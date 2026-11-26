@@ -1,0 +1,22 @@
+# Install once per clone: pre-commit install
+default_install_hook_types: [commit-msg]
+
+repos:
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        # Types and scopes of AGENTS.md "Commits"; keep both lists in sync with it.
+        args:
+          - --scopes=heads,bayesian,constraints,losses,infer,serving,core,spec,agents,user-guide,api,gallery
+          - feat
+          - fix
+          - perf
+          - refactor
+          - test
+          - docs
+          - build
+          - ci
+          - chore
+          - revert

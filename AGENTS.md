@@ -63,6 +63,7 @@ examples/                  # sphinx-gallery scripts, plot_<topic>.py (each must 
 
 ```bash
 pip install -e ".[dev]"                 # all extras + pytest, ruff, mypy, sphinx tools
+pre-commit install                      # once per clone: commit-msg hook ("Commits" below)
 pytest -q                               # unit tests + doctests
 ruff check . && ruff format --check .
 mypy src/kleros                         # strict = true in pyproject.toml
@@ -283,6 +284,10 @@ migrate>` footer. This applies to every change of the raw layout (SPEC §15, whi
 `CHANGELOG.md` entry) and to renamed or removed public names, even before the first release.
 
 **Footers**: `Refs: #<issue>` or `Fixes: #<issue>`; `Co-Authored-By:` for co-authors.
+
+**Check**: the `commit-msg` hook in `.pre-commit-config.yaml` rejects an unknown type or scope
+and a malformed header. Keep its lists in sync with the tables above. It does not check the
+subject's mood, case, length or final period; review those by hand.
 
 **One commit, one logical change**
 
