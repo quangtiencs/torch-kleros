@@ -13,7 +13,8 @@ distribution parameters and for conventions; they are not dependencies, not even
 `torch.distributions` first and scipy second (§16, `[stats]`).
 
 Contents: 1 Groups · 2 Conventions from other libraries · 3 Cross-cutting changes (D1–D12) ·
-4 Catalog · 5 Milestones · 6 Open questions · Appendix A Measurements
+4 Catalog · 5 Milestones · 6 Open questions · 7 Decisions · Appendix A Measurements ·
+Appendix B Experiments
 
 ---
 
@@ -75,6 +76,7 @@ Add to the constraint table:
 |---|---|---|---|
 | `logits_sigmoid` | identity; consumers apply `sigmoid` / `logsigmoid` | `log(p) − log1p(−p)`; needs `0 < p < 1`; probs alias | `prod(shape)` |
 | `unit_interval` | `m + (1 − 2m)·sigmoid(x)` with `m = min_positive` | `logit((v − m)/(1 − 2m))`; needs `m < v < 1 − m` | `prod(shape)` |
+| `positive_exp` | `exp(min(x, 80)) + min_positive` (log link) | `log(v − min_positive)`; needs `v > min_positive` | `prod(shape)` |
 | `lower_cholesky` | lower triangle from the raw block; diagonal `softplus(x) + min_positive` | diagonal `inverse_softplus(v − min_positive)`; needs a lower-triangular matrix with diagonal `> min_positive` | `n(n + 1)/2` for shape `(..., n, n)` |
 
 - **Raw size**: `ParamSpec` gains no field; the constraint gives the raw size of a shape. Every
@@ -82,6 +84,11 @@ Add to the constraint table:
 - **`lower_cholesky` layout**: the raw block lists the lower triangle row by row, in
   `torch.tril_indices(n, n)` order: `[L00, L10, L11, L20, L21, L22, ...]`. Golden layout tests
   pin it.
+- **Which positive constraint** (decision Q1, §7): `positive` (softplus) for distribution
+  parameters with role `scale`, which standardisation keeps near 1; `positive_exp` for unitless
+  positive distribution parameters without a role (`concentration`, `asymmetry`, `tailweight`)
+  and for count rates, which span orders of magnitude. The cap at 80 keeps `exp` finite in
+  float32; its gradient is zero only beyond `exp(80) ≈ 5.5e34`.
 - **Probs alias** extends to `logits_sigmoid`: `logits` → `probs`, `gate_logits` → `gate_probs`.
 - `unit_interval` keeps values away from 0 and 1 so that `log v` and `log1p(−v)` stay finite in
   float32 (`sigmoid` reaches exactly 1.0 for `x > 17`).
@@ -95,7 +102,7 @@ derives the kind from the roles in `param_specs()`:
 | Kind | When | Buffers | `fit_target_stats_(y)` |
 |---|---|---|---|
 | affine | some distribution parameter has role `location` | `target_loc`, `target_scale` | population mean and std, as today |
-| scale-only | role `scale` but no `location` | `target_scale` | **mean of `y`**; needs mean `> 0` |
+| scale-only | role `scale` but no `location` | `target_scale` | **mean of `y`** over observed entries; needs mean `> 0` (decision Q2) |
 | none | no role | none | `TypeError`, as today |
 
 - Scale-only heads reject `target_loc=` with `TypeError`, saying that the head is scale-only.
@@ -188,7 +195,7 @@ Every head uses exactly one, stated in §13:
 
 **Accuracy tiers** (replaces the single bisection bound of §9):
 
-| Tier | Heads | `|F(Q(q)) − q|` for `q ∈ [1e-4, 1 − 1e-4]`, float32 |
+| Tier | Heads | `|F(Q(q)) − q|` for `q ∈ [1e-4, 1 − 1e-4]`, float32 and float64 (decision Q3) |
 |---|---|---|
 | exact | closed-form heads | rounding only |
 | `erf` | `ndtri` form, bisection on `erf`-based cdfs | ≤ 1e-5 (as today) |
@@ -208,9 +215,18 @@ For counts the answer is an integer; when `q` lies within the tier tolerance of 
 - Multi-part noise: each part declares its own trailing shape. `MultivariateNormalLowRank` uses
   `{"eps_factor": [..., rank], "eps_diag": [..., E]}`. §6 says parts are
   `[*sample_shape, B..., *part_shape]`.
-- No `rsample` (`NotImplementedError`, documented) for heads whose quantile is not
-  differentiable in closed form: discrete heads, Gamma, Beta, Dirichlet, VonMises, mixtures, and
-  hurdle heads. See open question Q4.
+- **Implicit reparameterisation** (decision Q4, §7): Gamma, Beta and Dirichlet have `rsample`,
+  as in torch, TFP and NumPyro. Gamma uses `torch.distributions.Gamma(...).rsample(...,
+  generator=)` (implicit gradients, available since torch 2.14). Beta and Dirichlet are built
+  from log-space Gamma draws, as TFP does: `log G(a) = log G(a + 1) + log(U)/a`, then
+  `sigmoid(log G₁ − log G₂)` or `softmax(log G)`, which does not underflow for small
+  concentrations and supports `generator=` (torch's own `Beta.rsample` and
+  `Dirichlet.rsample` do not). For these heads `sample` is `rsample` without gradients;
+  `transform_noise(base_noise)` stays the ONNX-safe inverse cdf for serving and agrees with
+  `sample` in distribution, not draw by draw. §9 states this exception.
+- No `rsample` (`NotImplementedError`, documented) for discrete heads, VonMises, mixtures and
+  hurdle heads: their samples are not differentiable in the distribution parameters, or no
+  stable implicit gradient exists in torch.
 
 ### D10. Summaries (§14)
 
@@ -258,8 +274,8 @@ is `logits_softmax`, `gate_logits` is `logits_sigmoid`; shapes are `E` = `event_
 | `IndependentLogistic` | `loc`, `scale` | affine | `sigmoid(z)` | `loc + scale·log(q/(1 − q))` | `ε = log(u/(1 − u))`; `loc + scale·ε` | yes | `loc`, `scale·π/√3` | scipy `logistic` |
 | `IndependentGumbel` | `loc`, `scale` | affine | `exp(−exp(−z))` | `loc − scale·log(−log q)` | `ε = −log(−log u)`; `loc + scale·ε` | yes | `loc + γ·scale`, `scale·π/√6` | torch `Gumbel` |
 | `IndependentCauchy` | `loc`, `scale` | affine | `½ + atan(z)/π` | `loc + scale·tan(π(q − ½))`, tan in Python | `ε = tan(π(u − ½))`; `loc + scale·ε` | yes | do not exist | torch `Cauchy` |
-| `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E, positive, no role) | affine | piecewise `exp` | `p₀ = κ²/(1 + κ²)`; `q ≤ p₀`: `loc + scale·κ·log(q/p₀)`, else `loc − (scale/κ)·log((1 − q)(1 + κ²))` | `u ~ U(0,1)`; quantile | yes | `loc + scale(1/κ − κ)`, `scale·√(1 + κ⁴)/κ` | scipy `laplace_asymmetric(kappa)` |
-| `IndependentJohnsonSU` | `loc`, `scale`, `skewness` (E, real, no role), `tailweight` (E, positive, no role) | affine | `Φ(γ + δ·asinh((y − loc)/scale))` | `loc + scale·sinh((z_q − γ)/δ)` | `ε ~ N(0,1)`; same map | yes | closed form (Notes) | scipy `johnsonsu(a=γ, b=δ)` |
+| `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E, `positive_exp`, no role) | affine | piecewise `exp` | `p₀ = κ²/(1 + κ²)`; `q ≤ p₀`: `loc + scale·κ·log(q/p₀)`, else `loc − (scale/κ)·log((1 − q)(1 + κ²))` | `u ~ U(0,1)`; quantile | yes | `loc + scale(1/κ − κ)`, `scale·√(1 + κ⁴)/κ` | scipy `laplace_asymmetric(kappa)` |
+| `IndependentJohnsonSU` | `loc`, `scale`, `skewness` (E, real, no role), `tailweight` (E, `positive_exp`, no role) | affine | `Φ(γ + δ·asinh((y − loc)/scale))` | `loc + scale·sinh((z_q − γ)/δ)` | `ε ~ N(0,1)`; same map | yes | closed form (Notes) | scipy `johnsonsu(a=γ, b=δ)` |
 | `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | none | step | `[q > 1 − p]` | `u`; `[u > 1 − p]` | no | `p`, `√(p(1 − p))` | torch `Bernoulli` |
 
 Notes:
@@ -281,11 +297,11 @@ Notes:
 
 | Head | Params | Std. | Support | cdf | Quantile | Noise → sample | `rsample` | mean, stddev | Ref. |
 |---|---|---|---|---|---|---|---|---|---|
-| `IndependentWeibull` | `scale`, `concentration` (E, positive, no role) | scale-only | `y > 0` | `−expm1(−(y/λ)^k)` | `λ·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `u`; quantile | yes | `weibull_moments` (D7) | torch `Weibull` |
-| `IndependentGamma` | `concentration` (E, positive, no role), `scale` | scale-only | `y > 0` | `gammainc(k, y/θ)` | bisection in `log y`, Gamma bracket (D8) | `u`; quantile | no | `kθ`, `√k·θ` | torch `Gamma(rate = 1/scale)` |
-| `IndependentBeta` | `proportion` (E, `unit_interval`, no role), `concentration` (E, positive, no role) | none | `0 < y < 1` | `betainc(pc, (1 − p)c, y, 1 − y)` | bisection in `logit y` | `u`; quantile | no | `p`, `√(p(1 − p)/(1 + c))` | torch `Beta` |
-| `IndependentPoisson` | `rate` | scale-only (D3) | integers `≥ 0` | `1 − gammainc(⌊y⌋ + 1, λ)` | integer bisection | `u`; quantile | no | `λ`, `√λ` | torch `Poisson` |
-| `IndependentNegativeBinomial` | `rate`, `concentration` (E, positive, no role) | scale-only (D3) | integers `≥ 0` | `betainc(r, ⌊y⌋ + 1, r/(r + μ), μ/(r + μ))` | integer bisection | `u`; quantile | no | `μ`, `√(μ + μ²/r)` | torch `NegativeBinomial(total_count = r, logits = log(μ/r))` |
+| `IndependentWeibull` | `scale`, `concentration` (E, `positive_exp`, no role) | scale-only | `y > 0` | `−expm1(−(y/λ)^k)` | `λ·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `u`; quantile | yes | `weibull_moments` (D7) | torch `Weibull` |
+| `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` | scale-only | `y > 0` | `gammainc(k, y/θ)` | bisection in `log y`, Gamma bracket (D8) | `u`; quantile (serving); implicit sampler for `sample` (D9) | yes (implicit) | `kθ`, `√k·θ` | torch `Gamma(rate = 1/scale)` |
+| `IndependentBeta` | `proportion` (E, `unit_interval`, no role), `concentration` (E, `positive_exp`, no role) | none | `0 < y < 1` | `betainc(pc, (1 − p)c, y, 1 − y)` | bisection in `logit y` | `u`; quantile (serving); log-space Gammas for `sample` (D9) | yes (implicit) | `p`, `√(p(1 − p)/(1 + c))` | torch `Beta` |
+| `IndependentPoisson` | `rate` (E, `positive_exp`, `scale`) | scale-only (D3) | integers `≥ 0` | `1 − gammainc(⌊y⌋ + 1, λ)` | integer bisection | `u`; quantile | no | `λ`, `√λ` | torch `Poisson` |
+| `IndependentNegativeBinomial` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`, no role) | scale-only (D3) | integers `≥ 0` | `betainc(r, ⌊y⌋ + 1, r/(r + μ), μ/(r + μ))` | integer bisection | `u`; quantile | no | `μ`, `√(μ + μ²/r)` | torch `NegativeBinomial(total_count = r, logits = log(μ/r))` |
 | `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none | `{0, …, K − 1}` | none (D11) | none | `u`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no | none; summaries `probs`, `mode` | torch `Categorical` |
 | `IndependentTruncatedNormal(low=, high=)` | `loc`, `scale` of the parent normal | affine | `[low, high]` | `(Φ(z) − Φ(α))/(Φ(β) − Φ(α))` | `ndtri` form: `loc + scale·Φ⁻¹(Φ(α) + q·Z)` | `u`; quantile | yes (`torch.special.ndtri`) | closed form (Notes) | scipy `truncnorm` |
 | `IndependentCensoredNormal(low=, high=)` | `loc`, `scale` of the latent normal | affine | `[low, high]`, atoms at the bounds | `Φ(z)` inside, 1 at `high` | `clamp(loc + scale·z_q, low, high)` | `ε ~ N(0,1)`; `clamp(loc + scale·ε, low, high)` | yes | closed form (Notes) | scipy `norm` + formula |
@@ -299,7 +315,7 @@ Notes:
   `to_torch` passes `rate = 1/scale`. Float32 resolves `y` only above the float32 tiny value, so
   levels below `Q(1e-4)` of a Gamma with `concentration < 0.1` underflow (documented floor).
 - **`IndependentBeta`**: mean-precision parameterisation of beta regression [1]:
-  `α = proportion·concentration`, `β = (1 − proportion)·concentration` (Q1). `y` equal to 0 or
+  `α = proportion·concentration`, `β = (1 − proportion)·concentration` (decision Q1). `y` equal to 0 or
   1 has `log_prob = −inf`; the docs point to the usual `(y(n − 1) + ½)/n` squeeze. Float32
   cannot resolve `y` within `6e-8` of 1, so quantiles above that are rounding-limited. The cdf is
   accurate for `concentration ≤ 5000` (Q7).
@@ -327,12 +343,12 @@ Notes:
 | `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, `scale`) | affine | marginal closed form, `σᵢ = ‖Lᵢ‖` | `ε ~ N(0, I)`; `loc + L ε` | yes | torch `MultivariateNormal(scale_tril)` |
 | `MultivariateNormalLowRank(rank=R)` | `loc` (E), `cov_factor` (E, R, real, `scale`), `scale_diag` (E) | affine | marginal closed form, `σᵢ = √(Σ_r W²ᵢᵣ + dᵢ²)` | `{"eps_factor", "eps_diag"}`; `loc + Wε_f + d ⊙ ε_d` | yes | torch `LowRankMultivariateNormal(cov_diag = d²)` |
 | `IndependentHurdleLogNormal` | `gate_logits`, `loc`, `scale` (of `log y` for `y > 0`) | affine on `log y`, `y > 0` only | `q ≤ π`: 0, else `exp(loc + scale·Φ⁻¹((q − π)/(1 − π)))` (`ndtri` form) | `u`; quantile | no | formula |
-| `IndependentHurdleGamma` | `gate_logits`, `concentration`, `scale` | scale-only, `y > 0` only | `q ≤ π`: 0, else Gamma quantile of `(q − π)/(1 − π)` | `u`; quantile | no | formula |
-| `IndependentZeroInflatedPoisson` | `gate_logits`, `rate` | scale-only | integer bisection on `π + (1 − π)F(k)` | `u`; quantile | no | formula |
-| `IndependentZeroInflatedNegativeBinomial` | `gate_logits`, `rate`, `concentration` | scale-only | as above | `u`; quantile | no | formula |
+| `IndependentHurdleGamma` | `gate_logits`, `concentration` (`positive_exp`), `scale` | scale-only, `y > 0` only | `q ≤ π`: 0, else Gamma quantile of `(q − π)/(1 − π)` | `u`; quantile | no | formula |
+| `IndependentZeroInflatedPoisson` | `gate_logits`, `rate` (`positive_exp`, `scale`) | scale-only | integer bisection on `π + (1 − π)F(k)` | `u`; quantile | no | formula |
+| `IndependentZeroInflatedNegativeBinomial` | `gate_logits`, `rate` (`positive_exp`, `scale`), `concentration` (`positive_exp`) | scale-only | as above | `u`; quantile | no | formula |
 | `IndependentMixtureLaplace`, `…Logistic`, `…LogNormal`, `…StudentT(df=)` (`num_components=K`) | `logits`, `loc`, `scale` (E, K) | affine (LogNormal: on `log y`) | bisection, component min/max bracket | `{"u", "eps"}`, as `IndependentMixtureNormal` | no | torch `MixtureSameFamily` (scipy for Logistic) |
-| `Dirichlet` (`event_shape = (..., K)`, joint over the last dim) | `concentration` (E, positive, no role) | none | marginal: bisection on `Beta(αᵢ, α₀ − αᵢ)` | per-component Gamma inverse cdf, normalised | no | torch `Dirichlet` |
-| `IndependentVonMises` | `loc` (E, real, no role), `concentration` (E, positive, no role) | none | circular, bisection on `(loc − π, loc + π]` | `u`; quantile | no | torch `VonMises` |
+| `Dirichlet` (`event_shape = (..., K)`, joint over the last dim) | `concentration` (E, `positive_exp`, no role) | none | marginal: bisection on `Beta(αᵢ, α₀ − αᵢ)` | serving: per-component Gamma inverse cdf, normalised; `sample`: `softmax` of log-space Gammas (D9) | yes (implicit) | torch `Dirichlet` |
+| `IndependentVonMises` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | none | circular, bisection on `(loc − π, loc + π]` | `u`; quantile | no | torch `VonMises` |
 
 Notes:
 
@@ -353,7 +369,8 @@ Notes:
   constant `ν`. The bracket of §13 stays exact for any continuous components. `safe_value` is
   the first component's location (LogNormal: `exp(loc[..., 0].clamp(-80, 80))`).
 - **`Dirichlet`**: `y` must be positive and sum to 1 within `1e-6·K` on the last dim. Sampling
-  through Gamma inverse cdfs is ONNX-safe but costly; the docs say so.
+  through Gamma inverse cdfs (serving, `transform_noise`) is ONNX-safe but costly; the docs say
+  so.
 - **`IndependentVonMises`**: `log_prob = κ·cos(y − μ) − log 2π − log(i0e(κ)) − κ` (training
   path). The ONNX-safe cdf uses the series `Σₙ (Iₙ(κ)/I₀(κ))·sin(n(y − μ))/n`, with Bessel
   ratios from a fixed-length backward recurrence, and a wrapped-normal approximation for large
@@ -380,15 +397,109 @@ Each head is one `feat(heads)` commit with its §13 entry, tests, docs and galle
 
 | # | Question | Proposal |
 |---|---|---|
-| Q1 | Beta parameterisation | `proportion` + `concentration` (beta regression), not torch's `concentration1`/`concentration0` |
-| Q2 | Statistic for scale-only `fit_target_stats_` | arithmetic mean of `y` (works with zeros, matches the mean parameterisation) |
-| Q3 | Tier "special" tolerance | accept 1e-4 in float32; 1e-8 in float64 |
-| Q4 | `rsample` for Gamma, Beta, Dirichlet | not in v1; later through torch's implicit reparameterisation on the training path |
+| Q1 | Beta parameterisation | **decided** (§7): `proportion` (`unit_interval`) + `concentration` (`positive_exp`) |
+| Q2 | Statistic for scale-only `fit_target_stats_` | **decided** (§7): arithmetic mean of observed `y` |
+| Q3 | Tier "special" tolerance | **decided** (§7): `|F(Q(q)) − q| ≤ 1e-4` in float32 and float64 |
+| Q4 | `rsample` for Gamma, Beta, Dirichlet | **decided** (§7): yes, implicit reparameterisation in v1 |
 | Q5 | Fixed-level asymmetric Laplace (`quantile=τ`, like NumPyro's `AsymmetricLaplaceQuantile`) | add as a constructor option of `IndependentAsymmetricLaplace` only if wanted for quantile regression |
 | Q6 | Joint mixture density network (shared weights across the event, Bishop 1994 [2]) | defer; `IndependentMixture*` covers per-element mixtures |
 | Q7 | `betainc` beyond `a + b = 5000` (large counts in NegativeBinomial, very concentrated Beta) | add a normal-approximation branch, validated like Wilson–Hilferty, in M3 |
 | Q8 | Student-t without scipy | compute `t.ppf` levels in Python float64 with `_math.betainc`; drop `[stats]` from the head |
 | Q9 | Names `rate` (count mean), `proportion`, `scale_diag` | as proposed |
+
+## 7. Decisions
+
+Each decision compares what `torch.distributions` (2.15.0), TFP (0.25.0) and NumPyro (0.22.0)
+implement, then picks the option that trains most stably and deploys most simply. Experiments
+are in Appendix B.
+
+### Q1 — Beta: `proportion` (`unit_interval`) and `concentration` (`positive_exp`)
+
+| Library | Distribution parameters | Notes from the source |
+|---|---|---|
+| torch | `Beta(concentration1, concentration0)` | built on `Dirichlet`; `log_prob` stacks `[y, 1 − y]`; `lgamma(a) + lgamma(b) − lgamma(a + b)` loses absolute precision in float32 for large `a + b` |
+| TFP | `Beta(concentration1, concentration0)` | `xlog1py` for `log(1 − y)`; `lbeta` cancels the large Stirling terms explicitly, as our centred prefactor does |
+| NumPyro | `Beta(concentration1, concentration0)`, `BetaProportion(mean, concentration)` | `BetaProportion` maps to `α = μφ`, `β = (1 − μ)φ` and cites [1] |
+
+Beta regression with an MLP, four links, 5 seeds (Appendix B, E1). With precision `φ ∈ [3, 20]`
+all four reach the same test NLL. With `φ ∈ [3, 500]`, lr 1e-3:
+
+| Link | Excess test NLL | Steps to < 0.05 | Max gradient norm |
+|---|---|---|---|
+| `α, β` softplus (torch-style) | 0.126 ± 0.008 | never | 2.4 |
+| `α, β` exp | 0.034 ± 0.009 | 880 | 25.8 |
+| `μ` sigmoid, `φ` softplus | 0.049 ± 0.009 | 1675 (4 of 5 runs) | 104.9 |
+| **`μ` sigmoid, `φ` exp** | **0.024 ± 0.003** | **800** | **13.4** |
+
+**Decision**: `proportion` + `concentration` with a log link. It trains best and with half the
+gradient norm of the next option. It is also the simplest to deploy: `proportion` is the mean,
+`init_bias_(proportion=y.mean())` is meaningful, and `to_torch` is one line. The softplus links
+fail because the network must output values up to 500 linearly, while the log link needs
+`log 500 ≈ 6`. This generalises: unitless positive distribution parameters use `positive_exp`
+(D2).
+
+### Q2 — scale-only standardisation: `target_scale = mean(y)`
+
+None of the three libraries standardises targets: all expect users to rescale `y` themselves,
+which Kleros forbids (§4.5). So the choice is decided by experiment (E2): Gamma regression with
+`y` scaled by `c ∈ {1e-3, 1, 1e4}` and Poisson regression with mean counts `c ∈ {0.5, 50, 5000}`,
+3 seeds.
+
+| `target_scale` | Gamma, `c = 1e4` (softplus link) | Poisson, `c = 0.5` | Poisson, `c = 5000` (log link) |
+|---|---|---|---|
+| none (1) | 31.4 (fails) | 0.006 | 0.945 |
+| **mean** | **0.021** | **0.006** | **0.078** |
+| geometric mean | 0.019 | undefined (zeros) | undefined |
+| median | 0.019 | diverged 3/3 (median = 0) | 0.079 |
+| std | 0.021 | 0.006 | 0.077 |
+
+(Excess test NLL over the true model, nats.) Without standardisation, large magnitudes fail. With
+it, every statistic gives the same Gamma result at every `c`, as scale equivariance predicts.
+**Decision**: the mean. It is defined for data with zeros (median and geometric mean are not), it
+does not fail on constant data (std does), and it makes the standardised mean 1, so
+`init_bias_(rate=1)` or `init_bias_(scale=1/k)` starts at the right level. DeepAR uses the same
+mean scaling for counts [3].
+
+The same experiment shows that the log link trains count rates better at large counts (Poisson
+`c = 5000`: 0.078 with `exp`, 0.176 with softplus), hence `positive_exp` for `rate`.
+
+### Q3 — accuracy tier "special": `|F(Q(q)) − q| ≤ 1e-4`, float32 and float64
+
+| Implementation (float32) | `gammainc`, `a = 1e3` | `gammainc`, `a = 1e5` | `betainc`, `(2000, 3000)` | ONNX-safe |
+|---|---|---|---|---|
+| torch `special.gammainc` (Cephes) | 8.0e-7 | 9.2e-6 | — (torch has no `betainc`) | no |
+| JAX `scipy.special` (used by NumPyro) | 3.2e-4 | 4.5e-2 | 4.2e-4 | no |
+| TFP (`tf.math.igamma`, `tf.math.betainc`) | not measured | not measured | not measured | no |
+| **Kleros `_math` (D7)** | **5.6e-6** | **4.8e-6** | **1.3e-5** | **yes** |
+
+(Max abs error over `x ∈ [Q(1e-4), Q(1 − 1e-4)]`. TFP was not measured: its JAX substrate does
+not import with JAX 0.12.) No reference library has an ONNX-safe
+incomplete gamma or beta. Ours is worse than torch's Cephes but better than what NumPyro gets in
+float32 at large shape values. **Decision**: a tolerance of 1e-4 for both dtypes, which leaves a
+factor 5 over the worst measured error for onnxruntime differences. Float64 does not tighten it,
+because the Wilson–Hilferty branch (`a ≥ 300`) is limited to about 2e-5 by the approximation, not
+by rounding. The tolerance is far below what calibration can detect: a cdf shift of 1e-4 needs
+about 10⁸ observations to show in a PIT histogram. Eager and ONNX use the same `_math` code,
+so the exported graph matches eager results; using torch's Cephes in eager mode would break
+that.
+
+### Q4 — `rsample` for Gamma, Beta, Dirichlet: yes, by implicit reparameterisation
+
+| Library | Gamma | Beta | Dirichlet |
+|---|---|---|---|
+| torch | `rsample(generator=)`; implicit gradient (`_standard_gamma`) | `rsample` via `Dirichlet`, no `generator` | `rsample` via `_sample_dirichlet`, no `generator` |
+| TFP | `FULLY_REPARAMETERIZED`, implicit partials; log-space draws on XLA | `sigmoid(log G₁ − log G₂)` from log-space Gammas | from Gammas |
+| NumPyro | `reparametrized_params = ["concentration", "rate"]` (`jax.random.gamma`) | from `Dirichlet` | `jax.random.dirichlet`, clipped to `[tiny, 1 − eps]` |
+
+Checks in torch 2.15 (E4): the gradients are correct (`dE[X]/da = 1.000` and
+`dE[log X]/da` = trigamma within Monte Carlo error, for `a` from 0.05 to 50); `Gamma.rsample`
+compiles with `torch.compile(fullgraph=True)` and runs on MPS; `generator=` exists since torch
+2.14. Log-space Gamma draws pass a KS test against `scipy.stats.loggamma` for `a` down to 0.002,
+where torch's `Beta.sample` is biased (`P(X < 1e-10)` = 0.451 against the exact 0.478).
+**Decision**: `rsample` in v1 (D9), built on the public `torch.distributions.Gamma.rsample`
+plus the log-space construction for Beta and Dirichlet. It enables sample-based losses (for
+example CRPS) for these heads at no serving cost, since serving keeps the inverse-cdf
+`transform_noise`.
 
 ## References
 
@@ -396,6 +507,9 @@ Each head is one `feat(heads)` commit with its §13 entry, tests, docs and galle
    proportions. *Journal of Applied Statistics* 31(7), 799–815. doi:10.1080/0266476042000214501
 2. Bishop, C. M. (1994). Mixture density networks. Technical report NCRG/94/004, Aston
    University.
+3. Salinas, D., Flunkert, V., Gasthaus, J. and Januschowski, T. (2020). DeepAR:
+   probabilistic forecasting with autoregressive recurrent networks. *International Journal
+   of Forecasting* 36(3), 1181–1191. doi:10.1016/j.ijforecast.2019.07.001
 
 ## Appendix A — Measurements
 
@@ -427,3 +541,22 @@ limited by the representation of `y`, not by the algorithm.
 
 **Gamma bracket**: `Q(q)/(θ·(q·Γ(k + 1))^{1/k}) ≥ 1 − 7e-14` and Cantelli `hi/Q(q) ≥ 1.05` for
 `k ∈ {0.05, …, 400}`, `q ∈ [1e-4, 1 − 1e-4]`.
+
+## Appendix B — Experiments
+
+Run with torch 2.15.0 on CPU in float32, Adam, batch 256, 2000 steps, MLP `4 → 64 → 64 → out`
+with SiLU, inputs `x ~ U(−2, 2)⁴`, 4000 training and 4000 test points. "Excess NLL" is the mean
+test NLL minus that of the true model.
+
+- **E1 (Q1)**: `μ(x) = sigmoid(2.5 sin x₀ + x₁)`, `φ(x)` log-uniform-like in `[3, φ_max]` through
+  `tanh(x₂)`; `y ~ Beta(μφ, (1 − μ)φ)` clamped to `[1e-6, 1 − 1e-6]`. Four links × lr
+  {1e-3, 3e-3} × 5 seeds. A first run with `φ ≥ 1` was discarded: clamping put atoms at the
+  bounds that the true model does not have, so excess NLL could be negative.
+- **E2 (Q2)**: Gamma with mean `c·exp(x₀)` and shape `exp(0.5 + 0.5x₁)`, concentration link
+  `exp`; Poisson with rate `c·exp(x₀)`. Scale or rate link softplus and exp, lr 3e-3, 3 seeds.
+- **E3 (Q3)**: as Appendix A, for `torch.special.gammainc` and `jax.scipy.special` 0.12.1.
+- **E4 (Q4)**: 4·10⁵ draws in float64 for the gradient checks, 2·10⁵ in float32 for the KS and
+  tail checks.
+
+The scripts are prototypes outside the repository; the tests of M3 reproduce the accuracy
+claims, and the gallery example for Beta regression reproduces E1.
