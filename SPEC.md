@@ -1,0 +1,457 @@
+# Kleros specification
+
+The standards every Kleros layer follows. Where code and this file disagree, this file wins.
+`AGENTS.md` says how to work in the repository.
+
+Contents: 1 Scope · 2 Terms · 3 Example · 4 API rules · 5 Declaring heads · 6 Shapes ·
+7 Standardisation · 8 Numerics · 9 Head methods · 10 Training · 11 Initialisation ·
+12 Bayesian modules · 13 Layer catalog · 14 Serving · 15 Persistence · 16 Dependencies
+
+---
+
+## 1. Scope
+
+Kleros provides probabilistic layers for PyTorch:
+
+- **Distribution heads** map a network's output to the parameters of the conditional
+  distribution `p(y | x)`. They are trained by maximum likelihood and served as deterministic
+  ONNX graphs.
+- **Bayesian modules** have a variational posterior over their own weights and are trained with
+  the ELBO.
+
+**Non-goals**: a general probabilistic programming language, MCMC, re-implementing
+`torch.distributions` (it is the test reference), frameworks other than PyTorch.
+
+## 2. Terms
+
+These words have one meaning everywhere in the code and docs.
+
+| Term | Meaning |
+|---|---|
+| **head** | A module that maps the network output to the parameters of the conditional distribution `p(y \| x)`. Its `forward` returns **params**. Base class: `kleros.layers.DistributionHead`. |
+| **raw** | The unconstrained input of a head, `[B..., input_size]`. Usually the output of an `nn.Linear` named `proj`. |
+| **params** | The **distribution parameters**: the plain `dict[str, Tensor]` returned by a head, constrained and in original units. Not the network weights returned by `model.parameters()`. Docs always write "distribution parameters", never a bare "parameters". |
+| **batch shape** `B...` | All dims of the head's input except the last. |
+| **event shape** | The shape of one target. `event_shape=()` means one scalar target per sample. |
+| **original units** | The units of `y`. Everything a user passes in or gets back is in original units. |
+| **standardised units** | `(y − target_loc) / target_scale`: what the network predicts internally (§7). |
+| **summary** | A served quantity: `mean`, `stddev`, `p50`, ... (§14). |
+| **bound distribution** | `head.bind(params)`: a plain Python view pairing a head with params, so its methods need no `params` argument (§9). |
+| **noise** | Standard random draws that do not depend on params; `transform_noise` maps them to samples (§9). |
+| **Bayesian module** | A module with a posterior over its weights. Returns a plain tensor (or params, if it is also a head) and has `kl()` (§12). |
+
+**Statistical reading.** A head is a generalised linear model on top of the network:
+
+| Statistics (GLM) | Kleros |
+|---|---|
+| linear predictor η | raw |
+| inverse link function | constraint (§5), e.g. `softplus + min_positive` |
+| family | head class, e.g. `IndependentNormal` |
+| distribution parameters θ(x) | params |
+| conditional distribution `p(y \| x)` | `head.bind(params)` |
+| predictive distribution | what is served (§14) |
+| functional of the distribution (mean, quantile) | summary |
+
+## 3. Example
+
+```python
+import torch.nn as nn
+import kleros
+
+head = kleros.layers.IndependentNormal(event_shape=1).fit_target_stats_(y_train)
+proj = nn.Linear(64, head.input_size)            # or nn.LazyLinear(head.input_size)
+model = nn.Sequential(nn.Linear(4, 64), nn.SiLU(), proj, head)
+
+loss_fn = kleros.losses.NLLLoss(head)
+params = model(x)                                 # {"loc": [B, 1], "scale": [B, 1]}
+loss = loss_fn(params, y)                         # y: exactly [B, 1]
+
+head.log_prob(params, y)                          # [B, 1]
+head.cdf(params, y)
+head.mean(params)
+head.quantiles(params, (0.1, 0.5, 0.9))           # [B, 1, 3]
+
+d = head.bind(params)                             # same methods, without passing params
+d.quantile(0.9)                                   # [B, 1]
+d.sample((100,))                                  # [100, B, 1], no gradient
+
+kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quantiles=(0.5, 0.9))
+# ONNX outputs: "mean", "p50", "p90", each [B, 1]
+```
+
+## 4. API rules
+
+0. **Namespaces, as in PyTorch** (`torch.nn`, `torch.optim`, ...). Every public name has exactly one
+   import path; the top-level `kleros` package re-exports only these namespaces and `__version__`.
+
+   | Namespace | Contents |
+   |---|---|
+   | `kleros.layers` | heads, Bayesian modules, `DistributionHead`, `BayesianModule`, `ParamSpec` |
+   | `kleros.losses` | `NLLLoss`, `ELBOLoss` |
+   | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
+   | `kleros.serving` | `export_onnx`, `find_head` |
+   | `kleros.constraints` | the constraint registry (§5) |
+
+   A new kind of component (for example optimizers) gets its own namespace, added to this table.
+1. **Constructors are keyword-only.** Positional arguments raise `TypeError`.
+2. **Heads return a plain dict of tensors**, never a `torch.distributions.Distribution` and never
+   a dict subclass (pytrees match the exact type, so a subclass breaks `torch.export`).
+3. **No hidden state** between calls. The only state is mode flags: `training` and Monte Carlo
+   sampling (§12).
+4. **Size the projection from the head**: `nn.Linear(n, head.input_size)`, or
+   `nn.LazyLinear(head.input_size)`. `kleros.layers.X.params_size(**same_kwargs)` gives the same number
+   without an instance. A head takes `in_features` only if it owns weights (§13 says which).
+5. **The head does the transforms.** Head methods take `y` and return results in original units.
+   The head applies standardisation and its own transforms (for example `log y` for LogNormal).
+   Callers never standardise or transform by hand.
+6. **Pass objects, not indices**: `kleros.losses.NLLLoss(head)`, `head.init_bias_(proj, ...)`. Docs never
+   use `model[-1]`.
+7. **Errors say what was expected, what was received, and the exact fix**, for example
+   `"IndependentNormal(event_shape=1) expects 2 input features (= IndependentNormal.params_size(event_shape=1)), got 64"`.
+
+## 5. Declaring heads
+
+`param_specs()` is the single source of truth for a head.
+
+```python
+@dataclass(frozen=True)
+class ParamSpec:
+    shape: tuple[int, ...]       # shape of the constrained distribution parameter
+    constraint: str              # "real" | "positive" | "logits_softmax"
+    role: str | None = None      # "location" | "scale" | None (unitless)
+
+class IndependentNormal(DistributionHead):
+    def param_specs(self) -> dict[str, ParamSpec]:
+        E = self.event_shape
+        return {
+            "loc":   ParamSpec(E, "real", role="location"),
+            "scale": ParamSpec(E, "positive", role="scale"),
+        }
+```
+
+From `param_specs()` the base class derives `input_size`, `params_size`, the raw layout, the
+size-mismatch error, standardisation, `init_bias_` slices and the default `safe_value`.
+Heads never override `input_size` or `params_size`. Constructors must stay cheap, because
+`params_size` builds an instance.
+
+**Constraints**
+
+| Constraint | Forward (raw → value) | Inverse (for `init_bias_`) |
+|---|---|---|
+| `real` | identity | identity |
+| `positive` | `softplus(x) + min_positive` | `inverse_softplus(v − min_positive)`; needs `v > min_positive` |
+| `logits_softmax` | identity; consumers apply `softmax` on the last axis | `log(p)`; needs `p > 0`, summing to 1 on the last axis (tolerance 1e-6) |
+
+A new constraint is added to this table together with its forward map, inverse and tests.
+
+- **`min_positive`** (default `1e-6`) is the floor of every positive value. For role `scale` it
+  is relative to `target_scale`; otherwise it is absolute.
+- **Probs alias**: a `logits` distribution parameter also accepts `probs` (`mix_logits` → `mix_probs`) in
+  `init_bias_`. Passing both is a `ValueError`.
+- **Raw layout**: the raw last dim concatenates each distribution parameter, in `param_specs()` order,
+  flattened row-major. `IndependentNormal(event_shape=3)` → `[loc0, loc1, loc2, s0, s1, s2]`.
+- **Hyper-parameters** (`df`, `num_components`, `min_positive`, `bisection_steps`, ...) are
+  Python values. Constants that depend only on them (for example `lgamma(df)`) are computed in
+  Python.
+
+## 6. Shapes
+
+| Tensor | Shape |
+|---|---|
+| raw | `[B..., input_size]` |
+| each param | `[B..., *spec.shape]` |
+| `y` | **exactly** `[B..., *event_shape]` |
+| `log_prob`, `pdf`, `cdf` | `[B..., *event_shape]` |
+| `nll` | `[B...]` (summed over event dims) |
+| `mean`, `stddev`, `quantile` | `[B..., *event_shape]` |
+| `quantiles` with `S` levels | `[B..., *event_shape, S]` |
+| noise, `sample`, `rsample`, `transform_noise` output | `[*sample_shape, B..., *event_shape]` |
+
+**No implicit right-aligned broadcasting.** It silently pairs the wrong axes (`y: [B]` against
+`loc: [B, 1]` gives `[B, B]`). Therefore:
+
+- `y` must match exactly, otherwise `ValueError` with both shapes. If event dims are missing,
+  the message suggests `y.unsqueeze(-1)` or `event_shape=()`.
+- `weight` and `mask` are `[B...]` (per sample) or `[B..., *event_shape]` (per element). A
+  per-sample value is reshaped to `[B..., 1, ..., 1]`. Any other shape is a `ValueError`.
+- **`mask` is `bool`, and `True` means observed.**
+- Target statistics are a scalar or exactly `event_shape` (§7). `init_bias_` values are a scalar,
+  exactly `event_shape`, or exactly `spec.shape`; an `event_shape` value gets trailing size-1 dims
+  appended to reach `spec.shape`.
+
+## 7. Standardisation
+
+Every head with a `location` or `scale` distribution parameter owns two float32 buffers,
+`target_loc` and `target_scale`, of shape `event_shape`, defaulting to `0` and `1`. Heads without
+such distribution parameters have no buffers and reject standardisation arguments with `TypeError`.
+
+**Setting them**
+
+- Constructor: `target_loc=` / `target_scale=`, each a scalar or exactly `event_shape`.
+- `head.fit_target_stats_(y, mask=None) -> head`:
+  - `y` is `[N..., *event_shape]`; reduces over all dims except the trailing event dims;
+  - ignores masked entries and NaNs; population statistics (`ddof=0`), accumulated in float64;
+  - applies the head's own target transform first (for example `log y`, requiring `y > 0` on
+    observed entries);
+  - raises `ValueError` if an element has fewer than 2 observed values or zero spread, and
+    suggests passing `target_scale=`.
+- Both paths require finite values and `target_scale > 0`.
+
+**Transforms by role** (the network predicts standardised `v`; `forward` returns original units)
+
+| Role | Original units |
+|---|---|
+| `location` | `target_loc + target_scale * v` |
+| `scale` | `target_scale * v` |
+| `None` | unchanged |
+
+`target_loc` / `target_scale` are reshaped by appending trailing size-1 dims to match
+`spec.shape` (§6).
+
+**NLL offset**: NLL in original units = standardised NLL + `Σ log target_scale` over observed
+elements, plus the log-Jacobian of the head's own target transform (`Σ log y` for `log y`).
+Gradients match up to rounding.
+
+**Buffer dtype**: if a head finds its buffers in a dtype other than float32 or float64 (for
+example after `model.half()`), it raises `TypeError` saying to use `torch.autocast` instead of
+`.half()`. fp16 overflows above 65504 and bf16 keeps only about 3 significant digits.
+
+## 8. Numerics
+
+- **Compute dtype**: head methods compute in `torch.promote_types(input.dtype, torch.float32)`
+  and return that dtype. So fp16 and bf16 inputs give float32 outputs, and float64 stays float64.
+- **Autocast**: head methods disable autocast for the input's device type, only when it is
+  enabled there. No autocast context is traced into an exported graph.
+- **Centred formulas only.** For example the mixture variance is `Σ w_k (s_k² + (μ_k − mean)²)`,
+  never `Σ w_k (s_k² + μ_k²) − mean²`. With μ ≈ 250000 and s = 0.5, the second form gives 0
+  instead of 0.707 in float32.
+- **Precision floor**: float32 resolves `|target_loc| · 2⁻²⁴` (0.0156 at 250000). When
+  `|target_loc| / target_scale > 1e4`, the docs recommend float64 inputs, or
+  `include_params=True` with float64 post-processing.
+- **Out-of-support `y`**: `log_prob` returns `-inf`, never NaN, and never raises. The eager check
+  is in `NLLLoss(validate=True)` (§10).
+- **Training path** (`log_prob`, `nll`, `train_nll`, `safe_value`, `rsample`, `kl`): any
+  differentiable op. No `.item()` and no Python `if` on tensor values, so
+  `torch.compile(fullgraph=True)` works.
+- **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
+  quantiles use it): ONNX-safe ops only: arithmetic, `exp`, `log`, `log1p`, `expm1`, `erf`,
+  `sign`, `abs`, `softplus`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp`, `where`, `cumsum`,
+  `gather`, `clamp`, `matmul`, reductions. Not allowed: `lgamma`, `digamma`, `erfinv`, `erfc`,
+  `gammainc`, `betainc`, `searchsorted`, `torch.distributions`, random sampling, `.item()`.
+
+## 9. Head methods
+
+| Method | Returns | Path |
+|---|---|---|
+| `forward(raw)` | params | serving |
+| `log_prob(p, y)`, `pdf(p, y)` | `[B..., *event_shape]` | training, research |
+| `nll(p, y)` | `[B...]` | training |
+| `train_nll(p, y)` | per-element training loss, `[B..., *event_shape]`; defaults to `-log_prob` | training |
+| `cdf(p, y)` | `[B..., *event_shape]` | serving when quantiles use it; otherwise may use scipy (documented) |
+| `mean(p)`, `stddev(p)` | `[B..., *event_shape]` | serving |
+| `quantile(p, q)`, `quantiles(p, qs)` | §6 | serving |
+| `safe_value(p)` | detached, in-support, shape of `y` | training |
+| `base_noise(p, sample_shape=(), generator=None)` | noise (§6) | research, training; never in a graph |
+| `transform_noise(p, noise)` | samples (§6) | serving |
+| `sample(p, sample_shape=(), generator=None)` | samples, detached | research, training |
+| `rsample(p, sample_shape=(), generator=None)` | samples, differentiable w.r.t. `p` | training |
+| `bind(p)` | a bound distribution | research, training; never returned by `forward` or exported |
+| `to_torch(p)` | a `torch.distributions.Distribution` whose `log_prob(y)` equals `-nll` | research only, never exported |
+
+- `pdf = exp(log_prob)`. Every head implements `cdf` (needed for calibration).
+- `train_nll` is overridden only when a head trains with a different objective than its
+  predictive NLL; §13 documents every override.
+
+**Bound distribution**: `d = head.bind(p)` stores `head` and `p` and nothing else. Every head
+method that takes `p` is available on `d` without it: `d.log_prob(y)`, `d.cdf(y)`, `d.quantile(q)`,
+`d.sample(...)`, ... Only `mean` and `stddev` become properties (`d.mean`, `d.stddev`), as in
+`torch.distributions`. It is a plain Python object, not a pytree;
+inside compiled or exported code, call the head methods directly.
+
+**Quantiles**
+
+- Levels are converted with `float(q)`, must lie in `(0, 1)`, and must be distinct. They become a
+  constant `[S]` tensor in the graph.
+- **Closed form** where possible: `loc + scale * z`, with `z` computed in Python (stdlib, or
+  scipy behind the `[stats]` extra). Monotone transforms reuse the base quantile.
+- **Bisection** otherwise: an ONNX-safe `cdf` plus `quantile_bracket(p, qs) -> (lo, hi)`, then
+  `bisection_steps` iterations (default 30), unrolled in the graph.
+  - Accuracy: `|cdf(Q(q)) − q| ≤ 1e-5` for `q ∈ [1e-4, 1 − 1e-4]`, unless a scale is near
+    `min_positive`; then the error is bounded only in x, by `(hi − lo) · 2^−bisection_steps`.
+    Levels outside that range are allowed but documented as approximate (ONNX has no `erfc`, so
+    the float32 cdf saturates near 0 and 1).
+
+**Sampling** is split into a random step and a deterministic step:
+
+| Step | Random? | Gradient w.r.t. `p` | Purpose |
+|---|---|---|---|
+| `base_noise` | yes | — (uses only shapes and hyper-parameters) | draw standard noise |
+| `transform_noise` | no | yes; ONNX-safe | map noise to samples in original units |
+| `sample` | yes | no (`torch.no_grad`) | `transform_noise(p, base_noise(p, ...))`; every head has it |
+| `rsample` | yes | yes | the same with gradients; reparameterisable heads only, otherwise `NotImplementedError` |
+
+- Noise is a tensor, or a dict of tensors for multi-part noise, each `[*sample_shape, B..., *event_shape]`.
+- `generator=` is a `torch.Generator`; otherwise the torch global generator is used.
+
+## 10. Training
+
+```python
+loss_fn = kleros.losses.NLLLoss(head, reduction="mean", validate=True)
+loss = loss_fn(params, y, weight=None, mask=None)
+```
+
+- The head is stored with `object.__setattr__`, not registered as a submodule. So
+  `loss_fn.state_dict()` is empty and `loss_fn.to(...)` does not touch the head.
+- The per-element loss is `head.train_nll`.
+- **Masked targets may be NaN.** Masked `y` is replaced by `head.safe_value(p)` before the loss,
+  and masked terms are removed with `torch.where`, never by multiplying (`NaN * 0 = NaN`).
+- `safe_value` defaults to the `location` distribution parameter. A head overrides it when that is not
+  in-support or not finite (§13). It never calls `mean`.
+- **Reductions**: masked per-element terms are summed over event dims to `[B...]`, weighted,
+  then:
+  - `"mean"` divides by the number of samples, even with `weight` (unlike torch's weighted mean;
+    the docstring says so);
+  - `"sum"` returns the total; `"none"` returns `[B...]`.
+- `validate=True` checks the support of observed `y` eagerly and raises `ValueError` naming the
+  positions. Use `validate=False` under `torch.compile`.
+- If `params` is not a dict with the head's names, raise `TypeError` explaining that heads
+  return params and that `head.to_torch(params)` gives a distribution.
+
+**ELBO** for models with Bayesian modules:
+
+```python
+loss_fn = kleros.losses.ELBOLoss(head, model, num_train=N, kl_weight=1.0)
+loss = loss_fn(params, y, weight=None, mask=None)
+# = NLLLoss(head, reduction="mean")(params, y, ...) + kl_weight * kleros.infer.kl_divergence(model) / N
+```
+
+Neither `head` nor `model` is registered as a submodule.
+
+## 11. Initialisation
+
+`head.init_bias_(proj, zero_weight=False, **values)` sets the slice of `proj.bias` for each named
+distribution parameter. Each value goes through its role's inverse (to standardised units), then its
+constraint's inverse.
+
+- Keywords are distribution-parameter names or the probs alias. Unknown keywords, out-of-constraint values and
+  wrong shapes (§6) raise `ValueError`.
+- Distribution parameters not passed keep their current bias.
+- `proj` must be the `nn.Linear` or `nn.LazyLinear` feeding the head, with
+  `out_features == input_size`. An uninitialised `LazyLinear` raises
+  `ValueError("proj is a LazyLinear that has not been initialised yet; run one forward pass first, e.g. model(x[:2])")`.
+- `zero_weight=True` also zeroes the matching rows of `proj.weight`. For `num_components > 1`, at
+  least one passed value must differ across components; otherwise `ValueError`, because identical
+  components never separate.
+
+## 12. Bayesian modules
+
+Every Bayesian module subclasses `kleros.layers.BayesianModule` and follows these rules:
+
+- `forward` returns a plain tensor (or params, if it is also a head).
+- `kl() -> scalar tensor`: the closed-form KL divergence from its posterior to its prior,
+  recomputed on every call, never cached.
+- **Sampling** happens when `module.training` is `True`, or inside `kleros.infer.mc_sample(model)`.
+  Otherwise the module is deterministic (posterior mean), so exported graphs are deterministic.
+- `with kleros.infer.mc_sample(model):` enables sampling in every Bayesian module of `model` and restores
+  the previous state on exit, even on error.
+- `kleros.infer.mc_predict(model, *inputs, num_samples=)` runs the model `num_samples` times inside
+  `mc_sample` and stacks the params on a new leading dim `[num_samples, B..., ...]`. Full
+  predictive samples: `head.sample(kleros.infer.mc_predict(...), (n,))`.
+- `kleros.infer.kl_divergence(model)` sums `kl()` over all Bayesian modules in `model`.
+- Randomness uses the torch global generator. Tests fix the seed.
+
+## 13. Layer catalog
+
+Every layer is listed here. A new layer adds its entry in the same change that adds its code.
+An entry states: params (shape, constraint, role), the target transform if any, how quantiles and
+`transform_noise` are computed, whether `rsample` exists, overrides of `safe_value` or
+`train_nll`, extra summaries, and restrictions.
+
+Unless stated otherwise, `loc` is `real` / `location`, `scale` is `positive` / `scale`, and `logits`
+is `logits_softmax` with no role.
+
+| Head | Params (shape) | Quantile | Noise → sample | `rsample` |
+|---|---|---|---|---|
+| `IndependentNormal` | `loc`, `scale` (E) | closed form, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·ε` | yes |
+| `IndependentLaplace` | `loc`, `scale` (E) | closed form, `z = −sign(q − ½)·log(1 − 2·abs(q − ½))` | `ε ~ Laplace(0,1)`; `loc + scale·ε` | yes |
+| `IndependentLogNormal` | `loc`, `scale` (E) of `log y` | `exp` of the Normal quantile | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
+| `IndependentStudentT(df=)` | `loc`, `scale` (E) | closed form, `scipy.stats.t.ppf` (`[stats]`) | `ε ~ StudentT(df)`; `loc + scale·ε` | yes |
+| `IndependentMixtureNormal(num_components=K)` | `logits`, `loc`, `scale` (E, K) | bisection | `{"u": U(0,1), "eps": N(0,1)}`; component `k = min(Σ_j [cumsum(probs)_j < u], K − 1)` via `gather`, then `loc_k + scale_k·ε` | no |
+
+Notes:
+
+- **`IndependentLogNormal`**: `y > 0`; target transform `log y`, so its statistics describe
+  `log y`. `mean = exp(loc + scale²/2)`, which is not `exp(median)`. `safe_value` is
+  `exp(loc.clamp(-80, 80))`.
+- **`IndependentStudentT`**: `df > 0`, fixed: a learned `df` would need the incomplete beta
+  function, which is not ONNX-safe. `mean` needs `df > 1` and `stddev` needs `df > 2`, otherwise
+  `ValueError`. Its research `cdf` uses scipy.
+- **`IndependentMixtureNormal`**: a mixture **per element**, not over the whole vector.
+  `safe_value` is `loc[..., 0]`. Quantile bracket per level: with `c_k = loc_k + scale_k·z_q`,
+  `lo = min_k c_k`, `hi = max_k c_k`. This is exact: at `lo` every component cdf is ≤ q, at `hi`
+  it is ≥ q.
+
+**Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
+`IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
+`df <= 2`.
+
+## 14. Serving
+
+```python
+kleros.serving.export_onnx(
+    model, example_inputs, path, *,
+    summaries=None,          # e.g. ("mean", "stddev"); None -> the head's defaults (§13)
+    quantiles=None,          # e.g. (0.05, 0.5, 0.95); None -> the head's defaults
+    include_params=False,    # also export params as "params.<name>"
+    input_names=None,        # required when the model takes more than one input
+    head=None,               # found with kleros.serving.find_head(model) when omitted
+    dynamic_batch=True,      # dim 0 of every input is dynamic
+    noise_input=False,       # add input "noise" and output "sample" (transform_noise)
+    **export_kwargs,         # passed to torch.onnx.export, e.g. opset_version, dynamic_shapes
+)
+```
+
+- **Mode**: the model is exported in `eval()` under `torch.no_grad()`, outside `mc_sample`.
+  Previous modes are restored afterwards (`try`/`finally`).
+- **Names**: `"mean"`, `"stddev"`, `"p50"`, `"params.loc"`, ... An unsupported summary raises
+  `ValueError` listing the supported ones. Quantile names use plain decimals, without exponents:
+
+  ```python
+  dec = (Decimal(repr(float(q))) * 100).normalize()
+  s = format(dec, "f")
+  if "." in s:
+      s = s.rstrip("0").rstrip(".")
+  name = "p" + s.replace(".", "_")
+  # 0.5 -> p50 · 0.025 -> p2_5 · 0.9999999 -> p99_99999 · 1e-7 -> p0_00001
+  ```
+
+- **Inputs**: `example_inputs` is a tensor or a tuple of tensors, positional to `model.forward`.
+  Names default to `("x",)`. With a dynamic batch, each example input needs batch size ≥ 2
+  (`torch.export` specialises size-1 dims), otherwise `ValueError`.
+- **Noise input**: with `noise_input=True` the graph takes an extra input `"noise"` (a dict of
+  noise becomes `"noise.<name>"`) of shape `[S, B..., *event_shape]` with a dynamic `S`, and
+  returns `"sample"` = `transform_noise(params, noise)`. The caller draws the noise, so the graph
+  stays deterministic.
+- **Wiring check**: `model(*example_inputs)` must return a dict with exactly the head's names and
+  shapes; otherwise raise, explaining that the model must end in the head.
+- **`find_head`** returns the outermost head. Zero or several raise an error asking for `head=`.
+- **Metadata** (JSON under the ONNX key `"kleros"`): `kleros_version`, `torch_version`,
+  `opset_version`, the head's class name and constructor arguments (without `target_loc` / `target_scale`), input names and shapes, and
+  output names and shapes with each quantile's exact float level.
+
+## 15. Persistence
+
+- Save weights with `state_dict` (safetensors, or `torch.save` loaded with `weights_only=True`).
+  Never pickle modules.
+- The raw layout gives meaning to `proj`'s weights, so a layout change is a breaking change:
+  update `tests/layers/heads/test_golden_layout.py` first, then the code, and note it in `CHANGELOG.md`.
+
+## 16. Dependencies
+
+- Python ≥ 3.11, `torch >= 2.14`. CI runs 2.14 and the latest release. No compatibility code for
+  older versions.
+- Extras: `[stats]` = scipy; `[export]` = onnx, onnxscript, onnxruntime, plus `[stats]`;
+  `[docs]` = sphinx, numpydoc, sphinx-gallery and the theme; `[dev]` = every extra plus pytest,
+  ruff and mypy.
+- Optional dependencies are imported lazily inside functions, never at module import or in
+  constructors. A missing one raises `ImportError` naming the extra.

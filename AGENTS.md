@@ -1,0 +1,312 @@
+# AGENTS.md — torch-kleros
+
+Probabilistic layers for PyTorch: distribution heads and Bayesian modules, trained with NLL or
+the ELBO and served as deterministic ONNX graphs.
+
+**`SPEC.md` holds the standards. This file says how to work in the repository.**
+If code and `SPEC.md` disagree, `SPEC.md` wins. If `SPEC.md` looks wrong or unclear, stop and
+propose the change in the PR description; never change behaviour silently.
+
+## Scope
+
+- Implement only what the task asks for. Do not add layers, options or helpers on your own.
+- The package is unreleased: renames need no aliases, and there is no compatibility code for
+  `torch < 2.14`.
+
+## Repository
+
+Public namespaces follow `SPEC.md` §4.0. Like `torch.nn`, each namespace re-exports names that live
+in private files below it, so files can be split without changing import paths.
+
+```
+src/kleros/
+  __init__.py              # re-exports the namespaces and __version__ only
+  py.typed
+  _typing.py               # Params, Noise
+  _math.py                 # shared ONNX-safe helpers (normal cdf, bisection, ...)
+  constraints.py           # kleros.constraints
+  layers/                  # kleros.layers
+    __init__.py            # re-exports every public layer
+    heads/
+      _base.py             # DistributionHead, ParamSpec: sizes, layout, standardisation,
+                           # bind, sampling, init_bias_
+      normal.py            # one file per family
+      laplace.py
+      lognormal.py
+      student_t.py
+      mixture_normal.py
+    bayesian/
+      _base.py             # BayesianModule
+  losses.py                # kleros.losses
+  infer.py                 # kleros.infer
+  serving.py               # kleros.serving
+
+tests/                     # mirrors src/kleros
+  layers/heads/
+    cases.py               # one entry per head: constructor kwargs + torch.distributions reference
+    test_contract.py       # runs every SPEC rule against every head in cases.py
+    test_golden_layout.py
+    test_<family>.py       # only formulas specific to one head
+  layers/bayesian/
+  test_constraints.py · test_losses.py · test_infer.py · test_serving.py
+docs/
+  conf.py
+  index.rst
+  glossary.rst             # the terms of SPEC.md §2, for :term: links
+  user_guide/              # one page per topic or family (heads, standardisation, Bayesian, serving)
+  api/                     # autosummary pages, one per namespace
+examples/                  # sphinx-gallery scripts, plot_<topic>.py (each must always run)
+```
+
+- A module becomes a package (`losses.py` → `losses/`) only when it grows; the import path stays.
+- Mark slow ONNX round-trips with `@pytest.mark.onnx`.
+
+```bash
+pip install -e ".[dev]"                 # all extras + pytest, ruff, mypy, sphinx tools
+pytest -q                               # unit tests + doctests
+ruff check . && ruff format --check .
+mypy src/kleros                         # strict = true in pyproject.toml
+sphinx-build -W --keep-going -b html docs docs/_build/html   # warnings are errors
+python examples/plot_<topic>.py
+```
+
+## Rules (details in SPEC.md)
+
+1. Heads return a plain dict of tensors and keep no hidden state except mode flags (§4).
+2. Constructors are keyword-only. A head declares only `param_specs()` (§5).
+3. Shapes are exact; no implicit right-aligned broadcasting. `mask` is bool, `True` = observed (§6).
+4. Head methods take and return original units. Callers never standardise or transform (§4, §7).
+5. Serving-path methods use ONNX-safe ops only. Training-path code has no `.item()` and no Python
+   `if` on tensor values (§8).
+6. Use centred formulas, and compute in at least float32 (§8).
+7. Import optional dependencies lazily, inside functions (§16).
+8. Every error says what was expected, what was received, and the exact fix.
+9. Docs and examples write `import kleros` (no alias) and full paths such as
+   `kleros.layers.IndependentNormal`. They use named variables (`head`, `proj`), never
+   `model[-1]`. Use the terms in `SPEC.md` §2 with exactly that meaning; write "distribution
+   parameters" for `params`, never a bare "parameters", which means network weights in PyTorch.
+10. Every public name has a docstring that follows "Documentation" below.
+11. Type hints: mypy passes on `src/kleros` with `strict = true`. Public signatures are fully annotated,
+    without `Any`; use the `Params` and `Noise` aliases from `_typing.py`.
+12. Ruff settings live in `pyproject.toml`: `line-length = 100`, rules `E, F, I, B, UP, D`. Every
+    `# noqa` names the rule and says why.
+
+## Adding a layer
+
+One change contains all of:
+
+1. The code in its own file: `layers/heads/<family>.py` or `layers/bayesian/<name>.py`, re-exported
+   from `kleros/layers/__init__.py`.
+2. Its entry in `SPEC.md` §13 (and a new constraint in §5, if any).
+3. For heads: an entry in `tests/layers/heads/cases.py` (so the contract and golden layout tests
+   cover it), plus `test_<family>.py` for formulas specific to it and its restrictions.
+4. A full docstring, its entry in `docs/api/`, and a section in `docs/user_guide/`
+   ("Documentation" below).
+
+## Documentation
+
+Docs follow scikit-learn and SciPy: every docstring is informative enough to use the object
+without reading its code.
+
+**Tooling**
+
+- Sphinx with `numpydoc`, `autodoc`, `autosummary`, `intersphinx` (Python, PyTorch, NumPy),
+  `sphinx.ext.mathjax`, `sphinx_gallery` and `sphinx.ext.extlinks` (`:doi:`, `:arxiv:` roles).
+- `numpydoc_validation_checks = {"all"}`, and ruff's `D` rules with `convention = "numpy"`.
+- Doctests run under `pytest`, not `sphinx.ext.doctest`.
+
+**Three kinds of pages**, as in scikit-learn
+
+| Kind | Where | Content |
+|---|---|---|
+| API reference | docstrings → `docs/api/` | What an object does, its arguments, returns, errors and formulas |
+| User guide | `docs/user_guide/` | Intuition first, then when to use it, then the math, then references. One or two short code snippets and a figure from the gallery. States costs and limits (for example bisection graph size, the float32 precision floor) |
+| Gallery | `examples/plot_*.py` | A complete task that shows why the feature is useful and, where possible, compares it with alternatives (for example Normal vs Student-t on heavy-tailed data) |
+
+**Docstring sections**, in numpydoc order, omitting the empty ones: short summary (one line) ·
+extended summary · `Read more in the :ref:`User Guide <...>`.` · Parameters · Attributes
+(classes) · Returns · Raises · Warns · See Also · Notes · References · Examples.
+
+**Types and shapes**
+
+- Tensors: `Tensor of shape (*batch_shape, *event_shape)`; add `, dtype=bool` when it matters.
+- Defaults at the end: `int, default=30`. Explain what `None` means: `default=None`.
+- Choices in braces, default first: `{"mean", "sum", "none"}, default="mean"`.
+- Containers with `of`: `tuple of float`, `dict of str to Tensor`.
+- Arguments sharing type and meaning go on one line: `target_loc, target_scale : ...`.
+- Use the terms of `SPEC.md` §2 and link them with `:term:`.
+
+**Section content**
+
+- **Raises**: every error a user can trigger (shape mismatch, invalid level, missing extra), with
+  the condition.
+- **See Also**: one name per line, `Name : one-line reason to prefer it.`
+- **Notes** for a head: the density or mass function as a `.. math::` block, the meaning of each
+  distribution parameter, when `mean` / `stddev` exist, how quantiles are computed and how
+  accurate they are, whether `rsample` exists, and any extra that is needed.
+- **References**: numbered `.. [1]`, cited as `[1]_`, with `:doi:` or `:arxiv:`. No web pages.
+- **Examples**: runnable as-is, with all imports. Show shapes or rounded values, never raw random
+  output. Use a seed when randomness is involved. Mark `# doctest: +SKIP` only for file output.
+- Docstring and `.rst` lines stay under 88 characters, except links and tables.
+- Version directives (`.. versionadded::`, `.. versionchanged::`) start with the first release.
+
+**Template for a head**
+
+```python
+class IndependentStudentT(DistributionHead):
+    r"""Student's t distribution head with fixed degrees of freedom.
+
+    Maps the network output to the location and scale of an independent
+    Student's t distribution for every element of the target. Its heavy
+    tails make the fit robust to outliers.
+
+    Read more in the :ref:`User Guide <heads-student-t>`.
+
+    Parameters
+    ----------
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    df : float
+        Degrees of freedom :math:`\nu > 0`. Fixed, not learned.
+    target_loc, target_scale : float or Tensor of shape event_shape, default=None
+        Standardisation statistics. ``None`` means 0 and 1. See
+        :meth:`fit_target_stats_`.
+    min_positive : float, default=1e-6
+        Floor of ``scale``, relative to ``target_scale``.
+
+    Attributes
+    ----------
+    input_size : int
+        Number of raw features the head expects.
+
+    Raises
+    ------
+    ValueError
+        If ``df <= 0``.
+
+    See Also
+    --------
+    IndependentNormal : Lighter tails; the limit as ``df`` goes to infinity.
+    IndependentLaplace : Exponential tails, closed-form quantiles without scipy.
+
+    Notes
+    -----
+    The density of one element is
+
+    .. math::
+
+        p(y) = \frac{\Gamma(\frac{\nu + 1}{2})}
+                    {\Gamma(\frac{\nu}{2}) \sqrt{\nu \pi} \, \sigma}
+               \left(1 + \frac{1}{\nu}
+               \left(\frac{y - \mu}{\sigma}\right)^2\right)^{-\frac{\nu + 1}{2}}
+
+    with :math:`\mu` = ``loc`` and :math:`\sigma` = ``scale``. The mean
+    exists for :math:`\nu > 1` and the standard deviation for
+    :math:`\nu > 2`. Quantiles are closed form and need the ``[stats]``
+    extra. ``rsample`` is available. ``df`` is fixed because a learned
+    ``df`` would need the incomplete beta function, which ONNX lacks.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentStudentT(event_shape=1, df=4.0)
+    >>> head.input_size
+    2
+    >>> params = head(torch.zeros(8, head.input_size))
+    >>> head.log_prob(params, torch.zeros(8, 1)).shape
+    torch.Size([8, 1])
+    """
+```
+
+## Tests
+
+- Every change lands with its tests. The suite and the examples stay green.
+- Reference comparisons (`torch.distributions`, scipy): float64, fixed seeds, `rtol=1e-6`.
+- float32, ONNX and `init_bias_` round-trips: `rtol=1e-4` plus `atol=1e-5 * max(1, |target_scale|)`.
+- Bisection quantiles: test only `q ∈ [1e-4, 1 − 1e-4]`.
+- Sampling and Bayesian modules: fix the seed and test sample statistics with a tolerance derived
+  from the sample size, never exact values.
+- ONNX round-trips use a batch size different from the export example, and include large
+  positive and negative raw inputs.
+- Layout changes: update `tests/layers/heads/test_golden_layout.py` first, then the code.
+
+## Commits
+
+Messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), in
+English:
+
+```
+<type>(<scope>)!: <subject>
+
+<body>
+
+<footers>
+```
+
+**Type**, one of
+
+| Type | Use for |
+|---|---|
+| `feat` | A new public name, argument or behaviour |
+| `fix` | A bug fix: wrong result, wrong error, crash |
+| `perf` | Faster or smaller (including ONNX graph size), same results |
+| `refactor` | Code change with no change in behaviour |
+| `test` | Tests only |
+| `docs` | Docstrings, `docs/`, `examples/`, `SPEC.md`, `AGENTS.md`, `README` |
+| `build` | `pyproject.toml`, dependencies, extras, packaging |
+| `ci` | CI configuration |
+| `chore` | Anything else that ships no code (tooling, `.gitignore`) |
+| `revert` | Reverts a commit; the body names its hash |
+
+**Scope** names the area the change touches. Omit it when the change spans several areas.
+
+| Scope | Covers |
+|---|---|
+| `heads` | `layers/heads/` |
+| `bayesian` | `layers/bayesian/` |
+| `constraints`, `losses`, `infer`, `serving` | The namespace of that name |
+| `core` | `__init__.py`, `_math.py`, `_typing.py` |
+| `spec` | `SPEC.md` |
+| `agents` | `AGENTS.md` |
+| `user-guide`, `api`, `gallery` | `docs/user_guide/`, `docs/api/`, `examples/` |
+
+**Subject**: imperative mood, lower case, no final period, at most 72 characters with the
+prefix. Name the object with its public path or family: `feat(heads): add IndependentStudentT`,
+`fix(serving): keep the quantile levels exact in metadata`.
+
+**Body** (optional for trivial changes): wrapped at 72 characters, says *why* and what a user
+notices, not how. Cite the rules it follows or changes as `SPEC §8`.
+
+**Breaking changes**: add `!` after the scope and a `BREAKING CHANGE: <what breaks and how to
+migrate>` footer. This applies to every change of the raw layout (SPEC §15, which also needs a
+`CHANGELOG.md` entry) and to renamed or removed public names, even before the first release.
+
+**Footers**: `Refs: #<issue>` or `Fixes: #<issue>`; `Co-Authored-By:` for co-authors.
+
+**One commit, one logical change**
+
+- A commit contains its tests and docs, and the suite, ruff, mypy and the docs build pass on
+  it. A new layer ("Adding a layer") is one `feat` commit.
+- A change to a `SPEC.md` rule lands in the same commit as the code that implements it, typed
+  by the code change (`feat`, `fix`, ...). `docs(spec)` is only for wording that changes no
+  behaviour.
+- Do not mix formatting or unrelated refactors into a `feat` or `fix` commit.
+
+Examples:
+
+```
+feat(heads): add IndependentStudentT
+
+Heavy tails make the fit robust to outliers (SPEC §13). df is fixed,
+because a learned df needs the incomplete beta function, which ONNX
+lacks.
+```
+
+```
+feat(heads)!: put loc before scale in the raw layout
+
+BREAKING CHANGE: weights of proj saved before this change load into the
+wrong distribution parameters. Retrain, or swap the two output blocks
+of proj's weight and bias.
+```
