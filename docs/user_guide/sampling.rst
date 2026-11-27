@@ -45,6 +45,7 @@ Head                                                  Noise                     
 :class:`~kleros.layers.IndependentGamma`              ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly  yes (implicit)
 :class:`~kleros.layers.IndependentBeta`               ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly  yes (implicit)
 :class:`~kleros.layers.IndependentPoisson`            ``U(0, 1)`` for ``transform_noise``; ``sample`` uses ``torch.poisson``         no
+:class:`~kleros.layers.IndependentNegativeBinomial`   ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gamma, then Poisson      no
 ====================================================  =============================================================================  ==============
 
 Bound distributions

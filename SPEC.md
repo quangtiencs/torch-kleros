@@ -425,6 +425,7 @@ is `logits_softmax` with no role.
 | `IndependentGamma(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role), `scale` (E) | bisection in `log y`, bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 | `IndependentBeta(bisection_steps=30)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | bisection in `logit y` down to the dtype's smallest subnormal, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
 | `IndependentPoisson(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
+| `IndependentNegativeBinomial(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
 
 Notes:
 
@@ -482,6 +483,11 @@ Notes:
   and `−λ` for `k = 0`. The cdf is `1 − gammainc(⌊y⌋ + 1, λ)`. Quantiles may be off by one when
   `q` lies within 1e-4 of a jump of `F`; float32 represents counts exactly up to `2^24`.
   `safe_value` is 0.
+- **`IndependentNegativeBinomial`**: NB2, `rate` = mean `μ`, `concentration` = `r`,
+  `var = μ + μ²/r`; `rate` differs from NumPyro's `GammaPoisson` rate. Scale-only on `rate`, as
+  for Poisson. `log_prob = log_beta_prefactor(r, k + 1, p, 1 − p) − log(k + r) − log(1 − p)` with
+  `p = r/(r + μ)`, `1 − p = μ/(r + μ)` (centred). The cdf is `betainc(r, ⌊y⌋ + 1, p, 1 − p)`.
+  `to_torch` passes `total_count = r`, `logits = log(μ/r)`. `safe_value` is 0.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

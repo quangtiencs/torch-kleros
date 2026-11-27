@@ -16,6 +16,7 @@ from kleros.layers.heads.laplace import IndependentLaplace
 from kleros.layers.heads.logistic import IndependentLogistic
 from kleros.layers.heads.lognormal import IndependentLogNormal
 from kleros.layers.heads.mixture_normal import IndependentMixtureNormal
+from kleros.layers.heads.negative_binomial import IndependentNegativeBinomial
 from kleros.layers.heads.normal import IndependentNormal
 from kleros.layers.heads.poisson import IndependentPoisson
 from kleros.layers.heads.student_t import IndependentStudentT
@@ -34,6 +35,7 @@ __all__ = [
     "IndependentLogNormal",
     "IndependentLogistic",
     "IndependentMixtureNormal",
+    "IndependentNegativeBinomial",
     "IndependentNormal",
     "IndependentPoisson",
     "IndependentStudentT",

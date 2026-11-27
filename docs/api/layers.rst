@@ -26,6 +26,7 @@ Distribution heads
    IndependentGamma
    IndependentBeta
    IndependentPoisson
+   IndependentNegativeBinomial
    IndependentStudentT
    IndependentMixtureNormal
 

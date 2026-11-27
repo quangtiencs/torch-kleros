@@ -43,7 +43,7 @@ real, skewed                           :class:`~kleros.layers.IndependentAsymmet
 binary, 0 or 1                         :class:`~kleros.layers.IndependentBernoulli`
 positive, lifetimes and waiting times  :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
 proportions in (0, 1)                  :class:`~kleros.layers.IndependentBeta`
-counts                                 :class:`~kleros.layers.IndependentPoisson`
+counts                                 :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
 =====================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -234,6 +234,25 @@ other values have ``log_prob = -inf``. Standardisation is scale-only on ``rate``
 as in DeepAR's mean scaling. ``log_prob`` uses a centred form that stays accurate in float32
 for counts in the millions. Quantiles are integers, found by integer bisection on the
 ONNX-safe cdf.
+
+
+.. _heads-negative-binomial:
+
+Negative binomial
+-----------------
+
+:class:`~kleros.layers.IndependentNegativeBinomial` adds a ``concentration`` ``r`` to the
+Poisson head: its variance is ``rate + rate**2 / r``, so it models overdispersed counts such
+as demand or clicks, where a Poisson head is overconfident. ``rate`` is the mean count (NB2),
+standardised as for the Poisson head. Its cdf is the ONNX-safe incomplete beta function, and
+``log_prob`` uses the centred beta prefactor.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_count_regression_001.png
+   :target: ../auto_examples/plot_count_regression.html
+   :align: center
+
+   On overdispersed counts the Poisson intervals are far too narrow
+   (:ref:`sphx_glr_auto_examples_plot_count_regression.py`).
 
 .. _heads-bernoulli:
 

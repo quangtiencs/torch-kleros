@@ -226,6 +226,22 @@ def _cases() -> list[Case]:
                 True,
                 discrete=True,
             ),
+            Case(
+                kleros.layers.IndependentNegativeBinomial,
+                {"event_shape": e},
+                lambda p: td.NegativeBinomial(
+                    total_count=p["concentration"],
+                    logits=torch.log(p["rate"]) - torch.log(p["concentration"]),
+                ),
+                lambda p, y: stats.nbinom.cdf(
+                    y, p["concentration"], p["concentration"] / (p["concentration"] + p["rate"])
+                ),
+                lambda p, q: stats.nbinom.ppf(
+                    q, p["concentration"], p["concentration"] / (p["concentration"] + p["rate"])
+                ),
+                True,
+                discrete=True,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(

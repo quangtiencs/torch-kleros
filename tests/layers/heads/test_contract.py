@@ -253,9 +253,11 @@ def test_sample_statistics(case: Case) -> None:
         tol = 6 * head.stddev(p) / math.sqrt(n)
         assert torch.all((s.mean(0) - head.mean(p)).abs() <= tol)
         if _samples_directly(head):  # the serving path must have the same distribution
-            noise = head.base_noise(p, (n,), generator=torch.Generator().manual_seed(1))
+            m = 4_000  # each served draw bisects the cdf, so fewer draws keep this fast
+            noise = head.base_noise(p, (m,), generator=torch.Generator().manual_seed(1))
             served = head.transform_noise(p, noise)
-            assert torch.all((served.mean(0) - head.mean(p)).abs() <= tol)
+            served_tol = 6 * head.stddev(p) / math.sqrt(m)
+            assert torch.all((served.mean(0) - head.mean(p)).abs() <= served_tol)
         return
     # The sample median is robust for every head, heavy tails included.
     median = s.median(0).values
@@ -542,6 +544,7 @@ def test_compile_fullgraph(case: Case) -> None:
 def test_onnx_round_trip(case: Case, tmp_path) -> None:
     import onnxruntime as ort
 
+    torch.manual_seed(0)  # the weights of proj decide the raw values; keep them fixed
     # Log-space statistics stay realistic for the log-normal head: exp amplifies their errors.
     tl, ts = (1.0, 2.0) if case.log_target else (50.0, 20.0)
     # Few bisection steps keep the export fast; parity does not depend on their number.
@@ -589,4 +592,7 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
         expected["sample"] = head.transform_noise(p_graph, noise)
     assert sorted(out) == sorted(expected)
     for key, value in expected.items():
-        np.testing.assert_allclose(out[key], value.numpy(), rtol=1e-4, atol=atol, err_msg=key)
+        # Integer quantiles and samples may differ by one where q sits on a jump of the cdf.
+        integer = case.discrete and not key.startswith("params.") and key not in summaries
+        tol = max(atol, 1.0) if integer else atol
+        np.testing.assert_allclose(out[key], value.numpy(), rtol=1e-4, atol=tol, err_msg=key)

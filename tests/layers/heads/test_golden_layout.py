@@ -98,3 +98,9 @@ def test_poisson_layout() -> None:
     head = kleros.layers.IndependentPoisson(event_shape=3)
     assert _positions(head) == {"rate": [0, 1, 2]}
     assert sorted(dict(head.named_buffers())) == ["target_scale"]
+
+
+def test_negative_binomial_layout() -> None:
+    head = kleros.layers.IndependentNegativeBinomial(event_shape=2)
+    assert list(head.param_specs()) == ["rate", "concentration"]
+    assert _positions(head) == {"rate": [0, 1], "concentration": [2, 3]}
