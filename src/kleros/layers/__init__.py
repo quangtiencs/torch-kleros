@@ -6,6 +6,7 @@ so files can be split without changing import paths.
 
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.laplace import IndependentLaplace
+from kleros.layers.heads.logistic import IndependentLogistic
 from kleros.layers.heads.lognormal import IndependentLogNormal
 from kleros.layers.heads.mixture_normal import IndependentMixtureNormal
 from kleros.layers.heads.normal import IndependentNormal
@@ -15,6 +16,7 @@ __all__ = [
     "DistributionHead",
     "IndependentLaplace",
     "IndependentLogNormal",
+    "IndependentLogistic",
     "IndependentMixtureNormal",
     "IndependentNormal",
     "IndependentStudentT",

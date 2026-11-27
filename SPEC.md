@@ -384,6 +384,7 @@ is `logits_softmax` with no role.
 | `IndependentLogNormal` | `loc`, `scale` (E) of `log y` | `exp` of the Normal quantile | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
 | `IndependentStudentT(df=)` | `loc`, `scale` (E) | closed form, `scipy.stats.t.ppf` (`[stats]`) | `ε ~ StudentT(df)`; `loc + scale·ε` | yes |
 | `IndependentMixtureNormal(num_components=K)` | `logits`, `loc`, `scale` (E, K) | bisection | `{"u": U(0,1), "eps": N(0,1)}`; component `k = min(Σ_j [cumsum(probs)_j < u], K − 1)` via `gather`, then `loc_k + scale_k·ε` | no |
+| `IndependentLogistic` | `loc`, `scale` (E) | closed form, `loc + scale·log(q/(1 − q))` | `ε = log(u) − log1p(−u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
 
 Notes:
 
@@ -397,6 +398,9 @@ Notes:
   `safe_value` is `loc[..., 0]`. Quantile bracket per level: with `c_k = loc_k + scale_k·z_q`,
   `lo = min_k c_k`, `hi = max_k c_k`. This is exact: at `lo` every component cdf is ≤ q, at `hi`
   it is ≥ q.
+- **`IndependentLogistic`**: the cdf is `exp(−softplus(−z))`, which keeps relative accuracy in
+  the lower tail in ONNX (`sigmoid` underflows there in onnxruntime). `to_torch` builds a
+  `TransformedDistribution` of `Uniform(0, 1)`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

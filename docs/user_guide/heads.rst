@@ -31,14 +31,14 @@ family.
 Choosing a head
 ---------------
 
-============================================  =========================================================
-Target                                        Head
-============================================  =========================================================
-real, light tails                             :class:`~kleros.layers.IndependentNormal`
-real, with outliers                           :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`
-positive, multiplicative errors               :class:`~kleros.layers.IndependentLogNormal`
-several modes per element                     :class:`~kleros.layers.IndependentMixtureNormal`
-============================================  =========================================================
+===============================  =======================================================================================
+Target                           Head
+===============================  =======================================================================================
+real, light tails                :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
+real, with outliers              :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`
+positive, multiplicative errors  :class:`~kleros.layers.IndependentLogNormal`
+several modes per element        :class:`~kleros.layers.IndependentMixtureNormal`
+===============================  =======================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
 prefix). Shapes are exact: ``y`` must have shape ``[B..., *event_shape]``, and nothing is
@@ -61,6 +61,17 @@ Laplace
 :class:`~kleros.layers.IndependentLaplace` has exponential tails. Its NLL grows linearly in
 the error, so ``loc`` estimates the conditional median, as an absolute-error regression
 does. Quantiles are closed form and the cdf is exact in float32.
+
+
+.. _heads-logistic:
+
+Logistic
+--------
+
+:class:`~kleros.layers.IndependentLogistic` has exponential tails, slightly heavier than
+the normal's, and a smooth peak. Everything is closed form: the cdf is the sigmoid of
+``(y - loc) / scale``, the quantile is ``loc + scale * log(q / (1 - q))`` and the standard
+deviation is ``scale * pi / sqrt(3)``.
 
 .. _heads-student-t:
 

@@ -39,6 +39,34 @@ class Case:
         return self.cls(**{**self.kwargs, **overrides})
 
 
+class ScipyReference:
+    """A scipy frozen distribution with the torch.distributions methods the tests use.
+
+    For families that torch.distributions lacks; continuous only.
+    """
+
+    def __init__(self, frozen) -> None:
+        self.frozen = frozen
+
+    def log_prob(self, y: torch.Tensor) -> torch.Tensor:
+        return torch.as_tensor(self.frozen.logpdf(y.detach().double().numpy()))
+
+    def sample(self) -> torch.Tensor:
+        return torch.as_tensor(self.frozen.rvs(random_state=np.random.default_rng(1)))
+
+    @property
+    def mean(self) -> torch.Tensor:
+        return torch.as_tensor(self.frozen.mean())
+
+    @property
+    def stddev(self) -> torch.Tensor:
+        return torch.as_tensor(self.frozen.std())
+
+
+def _np(p: Params) -> dict[str, np.ndarray]:
+    return {k: v.detach().double().numpy() for k, v in p.items()}
+
+
 def _mixture_cdf(p: dict[str, np.ndarray], y: np.ndarray) -> np.ndarray:
     logits = p["logits"]
     w = np.exp(logits - logits.max(-1, keepdims=True))
@@ -86,6 +114,14 @@ def _cases() -> list[Case]:
                 _mixture_cdf,
                 None,
                 False,
+            ),
+            Case(
+                kleros.layers.IndependentLogistic,
+                {"event_shape": e},
+                lambda p: ScipyReference(stats.logistic(*_np(p).values())),
+                lambda p, y: stats.logistic.cdf(y, p["loc"], p["scale"]),
+                lambda p, q: stats.logistic.ppf(q, p["loc"], p["scale"]),
+                True,
             ),
         ]
         for df in (4.0, 1.5, 0.8):

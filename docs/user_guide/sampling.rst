@@ -27,15 +27,16 @@ tensors. Pass ``generator=`` for reproducible draws:
 Heads whose samples are not differentiable in their distribution parameters raise
 ``NotImplementedError``.
 
-================================================  ===================================  ===========
-Head                                              Noise                                ``rsample``
-================================================  ===================================  ===========
-:class:`~kleros.layers.IndependentNormal`         standard normal                      yes
-:class:`~kleros.layers.IndependentLaplace`        standard Laplace                     yes
-:class:`~kleros.layers.IndependentLogNormal`      standard normal, then ``exp``        yes
-:class:`~kleros.layers.IndependentStudentT`       standard Student's t                 yes
-:class:`~kleros.layers.IndependentMixtureNormal`  ``{"eps": normal, "u": uniform}``    no
-================================================  ===================================  ===========
+================================================  =================================  ===========
+Head                                              Noise                              ``rsample``
+================================================  =================================  ===========
+:class:`~kleros.layers.IndependentNormal`         standard normal                    yes
+:class:`~kleros.layers.IndependentLaplace`        standard Laplace                   yes
+:class:`~kleros.layers.IndependentLogNormal`      standard normal, then ``exp``      yes
+:class:`~kleros.layers.IndependentStudentT`       standard Student's t               yes
+:class:`~kleros.layers.IndependentMixtureNormal`  ``{"eps": normal, "u": uniform}``  no
+:class:`~kleros.layers.IndependentLogistic`       standard logistic                  yes
+================================================  =================================  ===========
 
 Bound distributions
 -------------------

@@ -686,7 +686,9 @@ class DistributionHead(nn.Module):
         """
         p, batch = self._check_params(p)
         y = self._check_y(y, batch, _dtype_of(p), "log_prob")
-        return self._log_prob(p, y)
+        lp = self._log_prob(p, y)
+        # Infinite targets are out of support for every head: -inf, never inf - inf = NaN.
+        return torch.where(torch.isinf(y), torch.full_like(lp, -torch.inf), lp)
 
     def pdf(self, p: Params, y: Tensor) -> Tensor:
         """Compute the density (or mass) of ``y`` per element, ``exp(log_prob)``.
@@ -1250,6 +1252,11 @@ class DistributionHead(nn.Module):
         torch.distributions.Distribution
             Batch shape ``batch_shape`` and event shape ``event_shape``.
 
+        Raises
+        ------
+        NotImplementedError
+            If torch has no equivalent family (the head's Notes say so).
+
         See Also
         --------
         bind : The Kleros view of the same distribution.
@@ -1441,7 +1448,10 @@ class DistributionHead(nn.Module):
         raise NotImplementedError
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
-        raise NotImplementedError
+        raise NotImplementedError(
+            f"{type(self).__name__} has no torch.distributions equivalent; use the head's own "
+            "methods (log_prob, cdf, quantiles, sample)"
+        )
 
 
 class BoundDistribution:
