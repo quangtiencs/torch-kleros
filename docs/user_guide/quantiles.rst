@@ -28,6 +28,7 @@ Head                                                  Strategy     Notes
 :class:`~kleros.layers.IndependentGumbel`             closed form  ``loc - scale * log(-log(q))``
 :class:`~kleros.layers.IndependentCauchy`             closed form  ``loc + scale * tan(pi * (q - 1/2))``
 :class:`~kleros.layers.IndependentAsymmetricLaplace`  closed form  piecewise in ``q`` around ``p0 = k**2 / (1 + k**2)``
+:class:`~kleros.layers.IndependentJohnsonSU`          closed form  ``loc + scale * sinh((z - skewness) / tailweight)``
 ====================================================  ===========  ====================================================
 
 Accuracy

@@ -56,3 +56,14 @@ def test_asymmetric_laplace_layout() -> None:
     head = kleros.layers.IndependentAsymmetricLaplace(event_shape=2)
     assert list(head.param_specs()) == ["loc", "scale", "asymmetry"]
     assert _positions(head) == {"loc": [0, 1], "scale": [2, 3], "asymmetry": [4, 5]}
+
+
+def test_johnson_su_layout() -> None:
+    head = kleros.layers.IndependentJohnsonSU(event_shape=2)
+    assert list(head.param_specs()) == ["loc", "scale", "skewness", "tailweight"]
+    assert _positions(head) == {
+        "loc": [0, 1],
+        "scale": [2, 3],
+        "skewness": [4, 5],
+        "tailweight": [6, 7],
+    }

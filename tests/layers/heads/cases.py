@@ -151,6 +151,23 @@ def _cases() -> list[Case]:
                 True,
                 torch_equivalent=False,
             ),
+            Case(
+                kleros.layers.IndependentJohnsonSU,
+                {"event_shape": e},
+                lambda p: ScipyReference(
+                    stats.johnsonsu(
+                        _np(p)["skewness"], _np(p)["tailweight"], _np(p)["loc"], _np(p)["scale"]
+                    )
+                ),
+                lambda p, y: stats.johnsonsu.cdf(
+                    y, p["skewness"], p["tailweight"], p["loc"], p["scale"]
+                ),
+                lambda p, q: stats.johnsonsu.ppf(
+                    q, p["skewness"], p["tailweight"], p["loc"], p["scale"]
+                ),
+                True,
+                torch_equivalent=False,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(

@@ -39,7 +39,7 @@ real, with outliers                 :class:`~kleros.layers.IndependentStudentT`,
 positive, multiplicative errors     :class:`~kleros.layers.IndependentLogNormal`
 several modes per element           :class:`~kleros.layers.IndependentMixtureNormal`
 real, skewed to the right (maxima)  :class:`~kleros.layers.IndependentGumbel`
-real, skewed                        :class:`~kleros.layers.IndependentAsymmetricLaplace`
+real, skewed                        :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
 ==================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -129,6 +129,26 @@ residuals with every quantity in closed form. ``loc`` is the ``k**2 / (1 + k**2)
 not the median. With ``k`` fixed, its NLL is the pinball loss of quantile regression, but the
 head learns ``k``, so it serves a whole skewed distribution rather than one quantile.
 ``to_torch`` is not available: torch has no such family.
+
+
+.. _heads-johnson-su:
+
+Johnson SU
+----------
+
+:class:`~kleros.layers.IndependentJohnsonSU` pushes a normal variable through ``sinh``:
+``y = loc + scale * sinh((z - skewness) / tailweight)``. It learns skewness and tail weight
+separately, so one head covers symmetric, skewed, light-tailed and heavy-tailed residuals,
+with closed-form quantiles and exact samples. Its moments grow quickly for small
+``tailweight`` and overflow float32 below about 0.107; quantiles overflow only when the
+quantile itself leaves the float32 range.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_skewed_noise_001.png
+   :target: ../auto_examples/plot_skewed_noise.html
+   :align: center
+
+   With right-skewed noise, the normal head misplaces both tails; the asymmetric Laplace
+   and Johnson SU heads follow them (:ref:`sphx_glr_auto_examples_plot_skewed_noise.py`).
 
 .. _heads-lognormal:
 

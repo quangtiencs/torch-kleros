@@ -8,6 +8,7 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.asymmetric_laplace import IndependentAsymmetricLaplace
 from kleros.layers.heads.cauchy import IndependentCauchy
 from kleros.layers.heads.gumbel import IndependentGumbel
+from kleros.layers.heads.johnson_su import IndependentJohnsonSU
 from kleros.layers.heads.laplace import IndependentLaplace
 from kleros.layers.heads.logistic import IndependentLogistic
 from kleros.layers.heads.lognormal import IndependentLogNormal
@@ -20,6 +21,7 @@ __all__ = [
     "IndependentAsymmetricLaplace",
     "IndependentCauchy",
     "IndependentGumbel",
+    "IndependentJohnsonSU",
     "IndependentLaplace",
     "IndependentLogNormal",
     "IndependentLogistic",

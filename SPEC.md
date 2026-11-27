@@ -241,7 +241,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   differentiable op. No `.item()` and no Python `if` on tensor values, so
   `torch.compile(fullgraph=True)` works.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
-  quantiles use it): ONNX-safe ops only: arithmetic, `sqrt`, `pow`, `atan`, `exp`, `log`, `log1p`,
+  quantiles use it): ONNX-safe ops only: arithmetic, `sqrt`, `pow`, `atan`, `sinh`, `cosh`,
+  `asinh`, `exp`, `log`, `log1p`,
   `expm1`, `erf`, `sign`, `abs`, `softplus`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp`,
   `where`, `cumsum`, `gather`, `clamp`, `matmul`, reductions. Not allowed: `lgamma`, `digamma`,
   `erfinv`, `erfc`, `gammainc`, `betainc`, `searchsorted`, `torch.distributions`, random
@@ -393,6 +394,7 @@ is `logits_softmax` with no role.
 | `IndependentGumbel` | `loc`, `scale` (E) | closed form, `loc − scale·log(−log q)` | `ε = −log(−log u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
 | `IndependentCauchy` | `loc`, `scale` (E) | closed form, `loc + scale·tan(π(q − ½))`, tan in Python | `ε ~ Cauchy(0,1)`; `loc + scale·ε` | yes |
 | `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E; `asymmetry` is `positive_exp`, no role) | closed form, piecewise around `p₀ = κ²/(1 + κ²)` | `{"neg": Exp(1), "pos": Exp(1)}`; `loc + scale·(pos/κ − κ·neg)` | yes |
+| `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
 
 Notes:
 
@@ -418,6 +420,12 @@ Notes:
   `loc` is the `p₀`-quantile, not the median. `log p₀ = −softplus(−2 log κ)` and
   `log(1 − p₀) = −softplus(2 log κ)`, so nothing overflows for extreme `κ`. `to_torch` raises
   `NotImplementedError`: torch has no equivalent family.
+- **`IndependentJohnsonSU`**: scipy's `johnsonsu(a=skewness, b=tailweight)`. With
+  `w = exp(1/tailweight²)`: `mean = loc − scale·√w·sinh(skewness/tailweight)`,
+  `var = ½·scale²·(w − 1)(w·cosh(2·skewness/tailweight) + 1)`, `w − 1` from `_math.expm1`. In
+  float32 the moments overflow when `tailweight < 0.107`; quantiles overflow only when the
+  quantile itself exceeds the float32 range. `to_torch` raises
+  `NotImplementedError`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

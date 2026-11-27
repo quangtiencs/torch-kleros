@@ -19,6 +19,7 @@ Distribution heads
    IndependentGumbel
    IndependentCauchy
    IndependentAsymmetricLaplace
+   IndependentJohnsonSU
    IndependentLogNormal
    IndependentStudentT
    IndependentMixtureNormal

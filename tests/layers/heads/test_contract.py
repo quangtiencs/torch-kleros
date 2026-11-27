@@ -165,9 +165,12 @@ def test_quantile_accuracy_float32(case: Case) -> None:
     p = random_params(head, dtype=torch.float32)
     qs = head.quantiles(p, LEVELS)
     p64 = numpy_params({k: v.double() for k, v in p.items()})
+    q64 = head.quantiles({k: v.double() for k, v in p.items()}, LEVELS)
+    representable = q64.abs() < torch.finfo(torch.float32).max  # beyond it, float32 overflows
     for i, q in enumerate(LEVELS):
         err = np.abs(case.ref_cdf(p64, qs[..., i].double().numpy()) - q)
-        assert err.max() <= 1e-5, (q, err.max())
+        err = err[representable[..., i].numpy()]
+        assert err.max(initial=0.0) <= 1e-5, (q, err.max(initial=0.0))
 
 
 def test_quantile_levels_validated(case: Case) -> None:
