@@ -242,11 +242,25 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   `torch.compile(fullgraph=True)` works.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
   quantiles use it): ONNX-safe ops only: arithmetic, `sqrt`, `pow`, `atan`, `sinh`, `cosh`,
-  `asinh`, `exp`, `log`, `log1p`,
+  `asinh`, `floor`, `exp`, `log`, `log1p`,
   `expm1`, `erf`, `sign`, `abs`, `softplus`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp`,
   `where`, `cumsum`, `gather`, `clamp`, `matmul`, reductions. Not allowed: `lgamma`, `digamma`,
   `erfinv`, `erfc`, `gammainc`, `betainc`, `searchsorted`, `torch.distributions`, random
   sampling, `.item()`.
+- **Special functions**: the forbidden torch ops have ONNX-safe replacements in `_math.py`, the
+  same code in eager and exported graphs (design 0001, D7):
+
+  | Function | Method | Absolute error |
+  |---|---|---|
+  | `lgamma` | Lanczos (g = 7, n = 9) | relative 2e-6 (float32) |
+  | `ndtr`, `ndtri(p, 1 − p)` | `erf` above −3, an `erfc` approximation below (relative 1.2e-7); bisection for `ndtri` | `ndtr` relative 6e-7 in the lower tail (float32) |
+  | `gammainc(a, x)` | centred prefactor and a 256-term series for `a < 300`, Wilson–Hilferty above | 2e-5 |
+  | `betainc(a, b, x, 1 − x)` | centred prefactor and a 512-term series (swap at `x > ½`) for `ab/(a + b) ≤ 1000`, Paulson's approximation above | 3e-5 (float32, `min(a, b) < 1e5`), 2e-6 (float64) |
+  | `weibull_moments(k)` | `lgamma`, and a zeta series for `k ≥ 4` | relative 3e-6 (float32) |
+  | `student_t_ppf(q, df)` | pure Python, bisection on the float64 cdf | relative 1e-10 |
+
+  Truncated series return 1 when their terms peak beyond the series length, which happens
+  only far above the mean. `tests/test_math.py` checks every bound against scipy.
 - **Exported precision**: ONNX has no `Log1p` or `Expm1`; the exporter writes `log(1 + x)` and
   `exp(x) − 1`, which lose relative accuracy for small `x`. Where that matters on the serving
   path, use `_math.expm1`. onnxruntime's `Sigmoid` underflows to 0 below about −40 in float32;

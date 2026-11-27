@@ -1,0 +1,242 @@
+"""Accuracy of the ONNX-safe special functions (design 0001, D7 and Q7), against scipy."""
+
+import math
+
+import mpmath
+import numpy as np
+import pytest
+import torch
+import torch.nn as nn
+from scipy import special, stats
+
+from kleros import _math
+
+F32, F64 = torch.float32, torch.float64
+LEVELS = np.concatenate([np.linspace(1e-4, 1 - 1e-4, 200), [1e-4, 1e-3, 0.01, 0.5, 0.99, 0.999]])
+
+
+def _t(values, dtype) -> torch.Tensor:
+    return torch.as_tensor(np.asarray(values, dtype=np.float64)).to(dtype)
+
+
+# ---------------------------------------------------------------- gamma function
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-13), (F32, 3e-6)])
+def test_lgamma(dtype, rtol) -> None:
+    x = np.logspace(-3, 4, 500)
+    ref = np.array([math.lgamma(v) for v in x])
+    got = _math.lgamma(_t(x, dtype)).double().numpy()
+    assert np.max(np.abs(got - ref) / np.maximum(np.abs(ref), 1)) <= rtol
+
+
+def test_stirling_remainder_and_phi_ratio() -> None:
+    a = np.logspace(-2, 6, 300)
+    mpmath.mp.dps = 40
+    ref = [
+        float(mpmath.loggamma(v) - ((v - 0.5) * mpmath.log(v) - v + mpmath.log(2 * mpmath.pi) / 2))
+        for v in map(mpmath.mpf, a)
+    ]
+    got = _math.stirling_rem(_t(a, F64)).numpy()
+    np.testing.assert_allclose(got, ref, rtol=1e-9, atol=1e-14)
+    r = np.array([1e-30, 1e-3, 0.4, 0.5, 1 - 1e-9, 1.0, 1 + 1e-9, 3.0, 1e20])
+    got = _math.phi_ratio(_t(r, F64), torch.ones(len(r), dtype=F64)).numpy()
+    ref = np.array([float(mpmath.mpf(v) - 1 - mpmath.log(v)) for v in r])
+    np.testing.assert_allclose(got, ref, rtol=1e-12, atol=1e-300)
+
+
+# ---------------------------------------------------------------- normal distribution
+
+
+def test_ndtr_relative_accuracy_in_the_lower_tail() -> None:
+    z0 = np.linspace(-37, 8, 3001)
+    for dtype, rel_tail, abs_all in ((F64, 2e-7, 1e-10), (F32, 6e-7, 2e-7)):
+        zt = _t(z0, dtype)
+        # Reference at the rounded input: rounding z alone changes Phi by z^2 ulp far out.
+        z = zt.double().numpy()
+        ref = special.ndtr(z)
+        got = _math.ndtr(zt).double().numpy()
+        tail = (z < -3) & (ref > 1e-30)  # float32 subnormals start at 1.2e-38
+        assert np.max(np.abs(got[tail] - ref[tail]) / ref[tail]) <= rel_tail
+        assert np.max(np.abs(got - ref)) <= abs_all
+
+
+@pytest.mark.parametrize(("dtype", "atol"), [(F64, 1e-7), (F32, 2e-6)])
+def test_ndtri(dtype, atol) -> None:
+    p = np.array([1e-30, 1e-12, 1e-4, 0.01, 0.3, 0.5, 0.7, 0.99, 1 - 1e-4])
+    p_upper = np.array([1 - 1e-30, 1 - 1e-12, 1 - 1e-4, 0.99, 0.7, 0.5, 0.3, 0.01, 1e-4])
+    got = _math.ndtri(_t(p, dtype), _t(p_upper, dtype)).double().numpy()
+    ref = np.where(p <= 0.5, special.ndtri(p), -special.ndtri(p_upper))
+    np.testing.assert_allclose(got, ref, rtol=0, atol=atol)
+
+
+# ---------------------------------------------------------------- incomplete gamma
+
+
+GAMMA_SHAPES = [0.05, 0.1, 0.3, 1, 5, 30, 100, 299, 300, 1e3, 1e4, 1e5]
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_gammainc_at_quantiles(dtype) -> None:
+    worst = 0.0
+    for a in GAMMA_SHAPES:
+        x = stats.gamma.ppf(LEVELS, a)
+        x = x[x > 1e-30] if dtype == F32 else x  # float32 underflows below
+        got = _math.gammainc(torch.full((len(x),), a, dtype=dtype), _t(x, dtype)).double().numpy()
+        worst = max(worst, np.max(np.abs(got - special.gammainc(a, x))))
+    assert worst <= 2e-5  # Wilson-Hilferty above a = 300 sets the bound in both dtypes
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_gammainc_far_tails(dtype) -> None:
+    """Brackets and count cdfs evaluate far beyond the quantile range (design Q7)."""
+    x = np.logspace(-30, 7, 2001)
+    for a in GAMMA_SHAPES:
+        got = _math.gammainc(torch.full((len(x),), a, dtype=dtype), _t(x, dtype)).double().numpy()
+        err = np.abs(got - special.gammainc(a, x))
+        if dtype == F32:  # subtract the effect of rounding x to float32
+            density = np.exp(special.xlogy(a, x) - x - special.gammaln(a))
+            err = np.maximum(err - density * 1.2e-7, 0)
+        assert np.all(np.isfinite(got)) and err.max() <= 2e-5, a
+
+
+def test_gammainc_edges() -> None:
+    a = torch.tensor([0.5, 5.0, 500.0], dtype=F64)
+    assert torch.all(_math.gammainc(a, torch.zeros(3, dtype=F64)) == 0)
+
+
+# ---------------------------------------------------------------- incomplete beta
+
+
+BETA_SHAPES = [0.1, 0.5, 2, 5, 30, 100, 300, 1000, 3000, 1e4, 1e5, 1e6]
+
+
+def _beta_grid(a: float, b: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    x, y = stats.beta.ppf(LEVELS, a, b), stats.beta.isf(LEVELS, b, a)  # y = 1 - x exactly
+    ref = np.where(x > 0.5, 1 - special.betainc(b, a, y), special.betainc(a, b, x))
+    return x, y, ref
+
+
+def _betainc(a, b, x, y, dtype) -> np.ndarray:
+    full = lambda v: torch.full((len(x),), float(v), dtype=dtype)  # noqa: E731 - test helper
+    return _math.betainc(full(a), full(b), _t(x, dtype), _t(y, dtype)).double().numpy()
+
+
+def test_betainc_float64_everywhere() -> None:
+    worst = max(
+        np.max(np.abs(_betainc(a, b, *_beta_grid(a, b)[:2], F64) - _beta_grid(a, b)[2]))
+        for a in BETA_SHAPES
+        for b in BETA_SHAPES
+    )
+    assert worst <= 2e-6
+
+
+def test_betainc_float32_everywhere() -> None:
+    for a in BETA_SHAPES:
+        for b in BETA_SHAPES:
+            x, y, ref = _beta_grid(a, b)
+            keep = (x > 1e-30) & (y > 1e-30)
+            err = np.max(np.abs(_betainc(a, b, x[keep], y[keep], F32) - ref[keep]))
+            # Above 1e5 on both sides the float32 resolution of y is the floor.
+            assert err <= (3e-5 if min(a, b) < 1e5 else 1e-4), (a, b, err)
+
+
+def test_betainc_skewed_cases_of_the_proposal() -> None:
+    """(2, 1000) and (5, 1e5) failed with the Numerical Recipes swap rule (design Q7)."""
+    for a, b in ((2, 1000), (5, 1e5), (0.5, 1e6), (1e4, 1e4)):
+        x, y, ref = _beta_grid(a, b)
+        assert np.max(np.abs(_betainc(a, b, x, y, F32) - ref)) <= 3e-5
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_betainc_whole_interval(dtype) -> None:
+    logit = np.linspace(-69, 69, 1501)
+    x, y = 1 / (1 + np.exp(-logit)), 1 / (1 + np.exp(logit))
+    for a in BETA_SHAPES[::2]:
+        for b in BETA_SHAPES[1::2]:
+            ref = np.where(x > 0.5, 1 - special.betainc(b, a, y), special.betainc(a, b, x))
+            got = _betainc(a, b, x, y, dtype)
+            err = np.abs(got - ref)
+            if dtype == F32:
+                pdf = np.exp(
+                    special.xlogy(a - 1, x) + special.xlog1py(b - 1, -x) - special.betaln(a, b)
+                )
+                err = np.maximum(err - np.nan_to_num(pdf) * np.minimum(x, y) * 1.2e-7, 0)
+            assert np.all(np.isfinite(got)) and err.max() <= (1e-4 if dtype == F32 else 4e-6)
+
+
+def test_log_beta_prefactor_is_centred() -> None:
+    a, b = torch.tensor([3e4], dtype=F32), torch.tensor([2e4], dtype=F32)
+    x = torch.tensor([0.6], dtype=F32)
+    got = _math.log_beta_prefactor(a, b, x, 1 - x).item()
+    ref = float(3e4 * math.log(0.6) + 2e4 * math.log(0.4) - (special.betaln(3e4, 2e4)))
+    assert abs(got - ref) < 1e-3  # the naive float32 form is off by about 1
+
+
+# ---------------------------------------------------------------- Weibull and Student's t
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-9), (F32, 3e-6)])
+def test_weibull_moments(dtype, rtol) -> None:
+    k = np.array([0.3, 0.7, 1, 2, 3.9, 4, 10, 200, 1e3, 1e5])
+    mean, sd = _math.weibull_moments(_t(k, dtype))
+    mpmath.mp.dps = 40
+    ref_mean = [float(mpmath.gamma(1 + 1 / mpmath.mpf(v))) for v in k]
+    ref_sd = [
+        float(
+            mpmath.sqrt(
+                mpmath.gamma(1 + 2 / mpmath.mpf(v)) - mpmath.gamma(1 + 1 / mpmath.mpf(v)) ** 2
+            )
+        )
+        for v in k
+    ]
+    np.testing.assert_allclose(mean.double().numpy(), ref_mean, rtol=rtol)
+    np.testing.assert_allclose(sd.double().numpy(), ref_sd, rtol=rtol)
+
+
+@pytest.mark.parametrize("df", [0.3, 0.5, 1, 2, 3, 4, 10, 30, 100, 1e3, 1e4, 1e6])
+def test_student_t_ppf(df) -> None:
+    for q in (1e-4, 1e-3, 0.025, 0.1, 0.5, 0.9, 0.975, 0.999, 1 - 1e-4):
+        ref = stats.t.ppf(q, df)
+        got = _math.student_t_ppf(q, df)
+        assert abs(got - ref) <= 1e-10 * max(abs(ref), 1e-300) or (ref == 0 and abs(got) < 1e-12)
+
+
+# ---------------------------------------------------------------- export
+
+
+class _Functions(nn.Module):
+    def forward(self, a: torch.Tensor, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        b = a * 0.5 + 0.7
+        return (
+            _math.gammainc(a, x),
+            _math.betainc(a, b, x / (1 + x), 1 / (1 + x)),
+            _math.ndtr(x - 6),
+            _math.ndtri(x / (2 + 2 * x), (2 + x) / (2 + 2 * x)),
+            _math.lgamma(a),
+            *_math.weibull_moments(a),
+        )
+
+
+@pytest.mark.onnx
+def test_onnx_matches_eager(tmp_path) -> None:
+    import onnxruntime as ort
+
+    a = torch.logspace(-1, 4, 60)
+    x = torch.logspace(-3, 3, 60)
+    path = tmp_path / "math.onnx"
+    torch.onnx.export(
+        _Functions(),
+        (a, x),
+        path,
+        dynamo=True,
+        verbose=False,
+        input_names=["a", "x"],
+        dynamic_shapes=({0: torch.export.Dim("n")}, {0: torch.export.Dim("n")}),
+    )
+    a2, x2 = torch.logspace(-1.5, 5, 77), torch.logspace(-4, 4, 77)
+    got = ort.InferenceSession(str(path)).run(None, {"a": a2.numpy(), "x": x2.numpy()})
+    with torch.no_grad():
+        expected = _Functions()(a2, x2)
+    for g, e in zip(got, expected, strict=True):
+        np.testing.assert_allclose(g, e.numpy(), rtol=1e-4, atol=1e-6)

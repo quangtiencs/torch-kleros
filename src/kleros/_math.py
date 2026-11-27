@@ -3,6 +3,7 @@
 Every function used on the serving path is built from ONNX-safe operations only (SPEC §8).
 """
 
+import functools
 import math
 from collections.abc import Callable
 
@@ -67,3 +68,322 @@ def open_uniform(
     u = torch.rand(shape, dtype=dtype, device=device, generator=generator)
     info = torch.finfo(dtype)
     return u.clamp(min=info.tiny, max=1 - info.eps)
+
+
+# ---------------------------------------------------------------------- normal distribution
+
+# Numerical Recipes "erfcc": fractional error below 1.2e-7 for every x >= 0.
+_ERFC_COEFFS = (
+    -1.26551223,
+    1.00002368,
+    0.37409196,
+    0.09678418,
+    -0.18628806,
+    0.27886807,
+    -1.13520398,
+    1.48851587,
+    -0.82215223,
+    0.17087277,
+)
+
+
+def _ndtr_lower(z: Tensor) -> Tensor:
+    """Return ``Phi(z)`` for ``z <= 0`` with relative accuracy, from ONNX-safe operations."""
+    a = -z
+    t = 1 / (1 + 0.5 * (a / SQRT_2))
+    poly = torch.full_like(a, _ERFC_COEFFS[-1])
+    for c in reversed(_ERFC_COEFFS[:-1]):
+        poly = c + t * poly
+    # exp(-a^2 / 2) as exp(-s^2 / 2) exp(-(a - s)(a + s) / 2) with s = a rounded to 1/16: s^2 is
+    # exact, so neither the rounding of a^2 nor that of a / sqrt(2) is amplified by a^2.
+    s = torch.floor(a * 16) / 16
+    return 0.5 * t * torch.exp(-0.5 * s * s) * torch.exp(-0.5 * (a - s) * (a + s) + poly)
+
+
+def ndtr(z: Tensor) -> Tensor:
+    """Return the standard normal cdf, with relative accuracy in the lower tail.
+
+    Below ``z = -3`` it uses an ``erfc`` approximation (relative error below 1.2e-7), so
+    ``ndtr(-10)`` is ``7.6e-24`` rather than 0 in float32; above, ``erf``.
+    """
+    return torch.where(z < -3, _ndtr_lower(z.clamp(max=0.0)), normal_cdf(z))
+
+
+def ndtri(p: Tensor, p_upper: Tensor, steps: int = 40) -> Tensor:
+    """Return the standard normal quantile of ``p``, given ``p`` and ``1 - p`` separately.
+
+    Bisection on :func:`ndtr` in ``[-40, 0]`` for the smaller of the two tail probabilities,
+    mirrored for the upper half; passing ``1 - p`` exactly keeps the upper tail accurate.
+    """
+    lower = p <= p_upper
+    target = torch.where(lower, p, p_upper)
+    lo = torch.full_like(target, -40.0)
+    hi = torch.zeros_like(target)
+    z = bisect(ndtr, lo, hi, target, steps)
+    return torch.where(lower, z, -z)
+
+
+# ---------------------------------------------------------------------- gamma function
+
+_LANCZOS_G = 7.0
+_LANCZOS = (
+    0.99999999999980993,
+    676.5203681218851,
+    -1259.1392167224028,
+    771.32342877765313,
+    -176.61502916214059,
+    12.507343278686905,
+    -0.13857109526572012,
+    9.9843695780195716e-6,
+    1.5056327351493116e-7,
+)
+
+
+def _lanczos(x: Tensor) -> Tensor:
+    x = x - 1.0
+    s = torch.full_like(x, _LANCZOS[0])
+    for i in range(1, len(_LANCZOS)):
+        s = s + _LANCZOS[i] / (x + i)
+    t = x + _LANCZOS_G + 0.5
+    return LOG_SQRT_2PI + (x + 0.5) * torch.log(t) - t + torch.log(s)
+
+
+def lgamma(x: Tensor) -> Tensor:
+    """Return ``log Gamma(x)`` for ``x > 0`` (Lanczos, g = 7, n = 9; relative error ~2e-6 f32)."""
+    return torch.where(x >= 0.5, _lanczos(x.clamp(min=0.5)), _lanczos(x + 1) - torch.log(x))
+
+
+def stirling_rem(a: Tensor) -> Tensor:
+    """Return ``lgamma(a) - ((a - 1/2) log a - a + log(2 pi) / 2)``, the Stirling remainder."""
+    big = a.clamp(min=10.0)
+    inv = 1 / big
+    inv2 = inv * inv
+    series = inv * (1 / 12 - inv2 * (1 / 360 - inv2 * (1 / 1260 - inv2 / 1680)))
+    small = a.clamp(max=10.0)
+    direct = lgamma(small) - ((small - 0.5) * torch.log(small) - small + LOG_SQRT_2PI)
+    return torch.where(a >= 10.0, series, direct)
+
+
+def phi_ratio(num: Tensor, den: Tensor) -> Tensor:
+    """Return ``r - 1 - log r`` with ``r = num / den``, without cancellation near ``r = 1``."""
+    r = num / den
+    u = r - 1
+    centred = u - torch.log1p(u.clamp(min=-0.5))
+    direct = u - (torch.log(num) - torch.log(den))
+    # Near r = 1, u - log1p(u) cancels; the series u^2/2 - u^3/3 + ... keeps relative accuracy.
+    us = u.clamp(-0.01, 0.01)
+    poly = torch.zeros_like(us)
+    for m in range(8, -1, -1):  # u^2 * sum_m (-1)^m u^m / (m + 2)
+        poly = (-1) ** m / (m + 2) + us * poly
+    series = us * us * poly
+    out = torch.where(r < 0.5, direct, centred)
+    return torch.where(u.abs() < 0.01, series, out)
+
+
+def log_sum_exp_series(log_terms: Tensor) -> Tensor:
+    """Return ``log(1 + sum(exp(log_terms), -1))``, stable when the terms grow before they decay."""
+    m = log_terms.max(-1).values.clamp(min=0.0)
+    return m + torch.log(torch.exp(-m) + torch.exp(log_terms - m[..., None]).sum(-1))
+
+
+def wilson_hilferty(a: Tensor, x: Tensor) -> Tensor:
+    """Return the Wilson-Hilferty approximation of ``gammainc(a, x)``; error about 0.006 / a."""
+    u = (x - a) / a
+    z = (torch.expm1(torch.log1p(u.clamp(min=-1.0)) / 3) + 1 / (9 * a)) * 3 * torch.sqrt(a)
+    return normal_cdf(z)
+
+
+GAMMAINC_TERMS = 256
+GAMMAINC_SWITCH = 300.0
+
+
+def gammainc(a: Tensor, x: Tensor) -> Tensor:
+    """Return the regularised lower incomplete gamma function ``P(a, x)``, ONNX-safe.
+
+    For ``a < 300``: centred prefactor ``-a phi(x/a) - log(2 pi a)/2 - r(a)`` times the power
+    series ``sum_n x^n / ((a + 1) ... (a + n))``, 256 terms with one ``log`` per term ratio,
+    summed in log space. When the last term is still significant the peak of the terms lies
+    beyond the series, which happens only more than 10 standard deviations above the mean,
+    so the result is 1. From ``a = 300``, Wilson-Hilferty. Absolute error <= 2e-5.
+    """
+    ac = a.clamp(max=GAMMAINC_SWITCH)
+    log_pref = -ac * phi_ratio(x, ac) - 0.5 * torch.log(2 * math.pi * ac) - stirling_rem(ac)
+    n = torch.arange(1, GAMMAINC_TERMS, dtype=a.dtype, device=a.device)
+    log_terms = torch.cumsum(torch.log(x[..., None] / (ac[..., None] + n)), -1)
+    log_sum = log_sum_exp_series(log_terms)
+    series = torch.exp(log_pref + log_sum).clamp(max=1.0)
+    truncated = (log_terms[..., -1] - log_sum) > math.log(1e-7)
+    series = torch.where(truncated, torch.ones_like(series), series)
+    return torch.where(a < GAMMAINC_SWITCH, series, wilson_hilferty(a, x))
+
+
+# ---------------------------------------------------------------------- beta function
+
+BETAINC_TERMS = 512
+BETAINC_SWITCH = 1000.0
+
+
+def log_beta_prefactor(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
+    """Return ``log(x^a y^b / B(a, b))`` for ``x + y = 1``, centred: no large terms cancel."""
+    s = a + b
+    return (
+        -(a * phi_ratio(x, a / s) + b * phi_ratio(y, b / s))
+        + 0.5 * torch.log(a * b / s)
+        - LOG_SQRT_2PI
+        - (stirling_rem(a) + stirling_rem(b) - stirling_rem(s))
+    )
+
+
+def _betainc_series(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
+    swap = x > 0.5
+    aa, bb = torch.where(swap, b, a), torch.where(swap, a, b)
+    xx, yy = torch.where(swap, y, x), torch.where(swap, x, y)
+    s = aa + bb
+    log_pref = log_beta_prefactor(aa, bb, xx, yy) - torch.log(aa)
+    n = torch.arange(0, BETAINC_TERMS - 1, dtype=a.dtype, device=a.device)
+    ratio = xx[..., None] * ((s[..., None] + n) / (aa[..., None] + 1 + n))
+    log_terms = torch.cumsum(torch.log(ratio), -1)
+    log_sum = log_sum_exp_series(log_terms)
+    v = torch.exp(log_pref + log_sum).clamp(max=1.0)
+    # Peak beyond the series: only more than 5 standard deviations above the mean.
+    truncated = (log_terms[..., -1] - log_sum) > math.log(1e-7)
+    v = torch.where(truncated, torch.ones_like(v), v)
+    return torch.where(swap, 1 - v, v)
+
+
+def _betainc_paulson(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
+    # I_x(a, b) = P(F(2a, 2b) <= b x / (a y)), with the cube-root normal approximation.
+    c1, c2 = 1 / (9 * a), 1 / (9 * b)
+    lf3 = ((torch.log(b) - torch.log(a) + torch.log(x) - torch.log(y)) / 3).clamp(-30.0, 30.0)
+    num = (1 - c2) * expm1(lf3) + (c1 - c2)  # centred: no 1 - 1 cancellation
+    f3 = torch.exp(lf3)
+    return normal_cdf(num / torch.sqrt(c2 * f3 * f3 + c1))
+
+
+def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
+    """Return the regularised incomplete beta function ``I_x(a, b)``; ``y`` is ``1 - x``.
+
+    Passing ``1 - x`` separately keeps it exact when the caller knows it. For
+    ``h = ab / (a + b) <= 1000``: the positive series ``2F1(a + b, 1; a + 1; x)`` after the
+    symmetry ``I_x(a, b) = 1 - I_{1-x}(b, a)`` at ``x > 1/2``, 512 terms, with the
+    truncation guard of :func:`gammainc`. Above: Paulson's normal approximation. Absolute
+    error <= 2.5e-5 in float32 for ``min(a, b) < 1e5`` and <= 2e-6 in float64.
+    """
+    big = a * b / (a + b) > BETAINC_SWITCH
+    one = torch.ones_like(a)
+    series = _betainc_series(torch.where(big, one, a), torch.where(big, one, b), x, y)
+    return torch.where(big, _betainc_paulson(a, b, x, y), series)
+
+
+# ---------------------------------------------------------------------- Weibull moments
+
+
+def _zeta(n: int) -> float:
+    """Riemann zeta(n) for n >= 2 in float64 (direct sum plus Euler-Maclaurin tail)."""
+    m = 64
+    head = sum(float(k) ** -n for k in range(1, m))
+    fm = float(m)
+    tail = fm ** (1 - n) / (n - 1) + 0.5 * fm**-n + n / 12 * fm ** (-n - 1)
+    return head + tail - n * (n + 1) * (n + 2) / 720 * fm ** (-n - 3)
+
+
+# lgamma(1 + 2t) - 2 lgamma(1 + t) = sum_n (-1)^n zeta(n) (2^n - 2) / n * t^n, n >= 2.
+_WEIBULL_SERIES = tuple((-1) ** n * _zeta(n) * (2**n - 2) / n for n in range(2, 50))
+
+
+def weibull_moments(k: Tensor) -> tuple[Tensor, Tensor]:
+    """Return ``Gamma(1 + 1/k)`` and ``sqrt(Gamma(1 + 2/k) - Gamma(1 + 1/k)^2)``.
+
+    The variance factor is ``exp(2 lgamma(1 + 1/k)) * expm1(D)`` with
+    ``D = lgamma(1 + 2/k) - 2 lgamma(1 + 1/k)`` from a zeta series for ``k >= 4``, so it
+    does not cancel for large ``k`` (relative error <= 2.5e-6 in float32 for every ``k``).
+    """
+    t = 1 / k
+    lg1 = lgamma(1 + t)
+    ts = t.clamp(max=0.25)
+    series = torch.zeros_like(ts)
+    for c in reversed(_WEIBULL_SERIES):
+        series = (series + c) * ts
+    series = series * ts
+    direct = lgamma(1 + 2 * t) - 2 * lg1
+    d = torch.where(k >= 4, series, direct)
+    return torch.exp(lg1), torch.exp(lg1) * torch.sqrt(expm1(d))
+
+
+# ---------------------------------------------------------------------- Student's t (Python)
+
+
+def _stirling_rem_float(a: float) -> float:
+    if a >= 10:
+        inv2 = 1 / (a * a)
+        return (1 / 12 - inv2 * (1 / 360 - inv2 * (1 / 1260 - inv2 / 1680))) / a
+    return math.lgamma(a) - ((a - 0.5) * math.log(a) - a + LOG_SQRT_2PI)
+
+
+def _phi_ratio_float(num: float, den: float) -> float:
+    r = num / den
+    return (r - 1) - (math.log1p(r - 1) if r >= 0.5 else math.log(num) - math.log(den))
+
+
+def _log_beta_prefactor_float(a: float, b: float, x: float, y: float) -> float:
+    s = a + b
+    return (
+        -(a * _phi_ratio_float(x, a / s) + b * _phi_ratio_float(y, b / s))
+        + 0.5 * math.log(a * b / s)
+        - LOG_SQRT_2PI
+        - (_stirling_rem_float(a) + _stirling_rem_float(b) - _stirling_rem_float(s))
+    )
+
+
+def _betainc_float(a: float, b: float, x: float, y: float) -> float:
+    """Return the scalar float64 ``I_x(a, b)``, the algorithm of :func:`betainc`."""
+    if x <= 0.0:
+        return 0.0
+    if y <= 0.0:
+        return 1.0
+    if a * b / (a + b) > BETAINC_SWITCH:
+        c1, c2 = 1 / (9 * a), 1 / (9 * b)
+        lf3 = min(max((math.log(b / a) + math.log(x) - math.log(y)) / 3, -30.0), 30.0)
+        f3 = math.exp(lf3)
+        z = ((1 - c2) * math.expm1(lf3) + (c1 - c2)) / math.sqrt(c2 * f3 * f3 + c1)
+        return 0.5 * math.erfc(-z / math.sqrt(2))
+    swap = x > 0.5
+    if swap:
+        a, b, x, y = b, a, y, x
+    log_pref = _log_beta_prefactor_float(a, b, x, y) - math.log(a)
+    s = a + b
+    total, term = 1.0, 0.0
+    for n in range(BETAINC_TERMS - 1):
+        term += math.log(x * (s + n) / (a + 1 + n))
+        if term > 700:  # far above the mean: I = 1
+            total = math.inf
+            break
+        total += math.exp(term)
+        if term < math.log(total) - 40:
+            break
+    v = 1.0 if total == math.inf else min(math.exp(log_pref + math.log(total)), 1.0)
+    return 1 - v if swap else v
+
+
+def _student_t_cdf_float(t: float, df: float) -> float:
+    x = 1 / (1 + t * t / df)
+    y = 1 / (1 + df / (t * t)) if t != 0 else 0.0
+    tail = 0.5 * _betainc_float(df / 2, 0.5, x, y)
+    return 1 - tail if t > 0 else tail
+
+
+@functools.lru_cache(maxsize=4096)
+def student_t_ppf(q: float, df: float) -> float:
+    """Return the Student's t quantile as a Python float (a constant of the hyper-parameter).
+
+    Bisection on ``u = asinh(t)`` over ``[-340, 340]``, 110 steps, on the float64 cdf of
+    :func:`betainc`; relative error <= 3e-12 for ``df`` from 0.3 to 1e6.
+    """
+    lo, hi = -340.0, 340.0
+    for _ in range(110):
+        mid = 0.5 * (lo + hi)
+        if _student_t_cdf_float(math.sinh(mid), df) < q:
+            lo = mid
+        else:
+            hi = mid
+    return math.sinh(0.5 * (lo + hi))
