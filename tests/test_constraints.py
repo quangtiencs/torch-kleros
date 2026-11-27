@@ -5,21 +5,27 @@ import kleros
 
 
 def test_names_and_get() -> None:
-    assert kleros.constraints.names() == ("real", "positive", "logits_softmax")
+    assert kleros.constraints.names() == (
+        "real",
+        "positive",
+        "logits_softmax",
+        "logits_sigmoid",
+        "positive_exp",
+    )
     for name in kleros.constraints.names():
         assert kleros.constraints.get(name).name == name
     with pytest.raises(ValueError, match="unknown constraint 'nope'"):
         kleros.constraints.get("nope")
 
 
-@pytest.mark.parametrize("name", ["real", "positive", "logits_softmax"])
+@pytest.mark.parametrize("name", kleros.constraints.names())
 def test_round_trip(name: str) -> None:
     c = kleros.constraints.get(name)
     raw = torch.linspace(-30, 30, 101, dtype=torch.float64)
     value = c.forward(raw, min_positive=1e-6)
     back = c.inverse(value, min_positive=1e-6)
     # softplus saturates to min_positive far below zero, so compare where it is invertible
-    keep = raw > -12 if name == "positive" else slice(None)
+    keep = raw > -12 if name in ("positive", "positive_exp") else slice(None)
     torch.testing.assert_close(back[keep], raw[keep], rtol=1e-9, atol=1e-9)
 
 
@@ -50,3 +56,21 @@ def test_logits_from_probs() -> None:
         c.inverse_probs(torch.tensor([0.0, 1.0]))
     with pytest.raises(ValueError, match="sum to 1"):
         c.inverse_probs(torch.tensor([0.2, 0.2]))
+
+
+def test_positive_exp_is_a_capped_log_link() -> None:
+    c = kleros.constraints.get("positive_exp")
+    v = c.forward(torch.tensor([-200.0, 0.0, 2.0, 1e4]), min_positive=1e-6)
+    assert torch.isfinite(v).all() and v[0] == pytest.approx(1e-6)
+    assert v[1] == pytest.approx(1.0) and v[2] == pytest.approx(7.389056, rel=1e-6)
+    with pytest.raises(ValueError, match="> min_positive"):
+        c.inverse(torch.tensor([0.0]), min_positive=1e-6)
+
+
+def test_logits_sigmoid_from_probs() -> None:
+    c = kleros.constraints.get("logits_sigmoid")
+    probs = torch.tensor([1e-6, 0.3, 0.999], dtype=torch.float64)
+    torch.testing.assert_close(torch.sigmoid(c.inverse_probs(probs)), probs)
+    for bad in (0.0, 1.0, 1.5):
+        with pytest.raises(ValueError, match="strictly between 0 and 1"):
+            c.inverse_probs(torch.tensor([bad]))

@@ -117,7 +117,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
 @dataclass(frozen=True)
 class ParamSpec:
     shape: tuple[int, ...]       # shape of the constrained distribution parameter
-    constraint: str              # "real" | "positive" | "logits_softmax"
+    constraint: str              # a name in the constraint table below
     role: str | None = None      # "location" | "scale" | None (unitless)
 
 class IndependentNormal(DistributionHead):
@@ -141,13 +141,20 @@ Heads never override `input_size` or `params_size`. Constructors must stay cheap
 | `real` | identity | identity |
 | `positive` | `softplus(x) + min_positive` | `inverse_softplus(v − min_positive)`; needs `v > min_positive` |
 | `logits_softmax` | identity; consumers apply `softmax` on the last axis | `log(p)`; needs `p > 0`, summing to 1 on the last axis (tolerance 1e-6) |
+| `logits_sigmoid` | identity; consumers apply `sigmoid` / `logsigmoid` | `log(p) − log1p(−p)`; needs `0 < p < 1` |
+| `positive_exp` | `exp(min(x, 80)) + min_positive` (log link) | `log(v − min_positive)`; needs `v > min_positive` |
 
 A new constraint is added to this table together with its forward map, inverse and tests.
 
 - **`min_positive`** (default `1e-6`) is the floor of every positive value. For role `scale` it
   is relative to `target_scale`; otherwise it is absolute.
-- **Probs alias**: a `logits` distribution parameter also accepts `probs` (`mix_logits` → `mix_probs`) in
-  `init_bias_`. Passing both is a `ValueError`.
+- **Which positive constraint**: `positive` (softplus) for distribution parameters with role
+  `scale`, which standardisation keeps near 1; `positive_exp` for unitless positive distribution
+  parameters without a role (shape values such as `asymmetry` or `tailweight`), which span orders
+  of magnitude, so a log link trains them better. The cap at 80 keeps `exp` finite in float32.
+- **Probs alias**: a `logits` distribution parameter (`logits_softmax` or `logits_sigmoid`) also
+  accepts `probs` (`gate_logits` → `gate_probs`) in `init_bias_`. Passing both is a
+  `ValueError`.
 - **Raw layout**: the raw last dim concatenates each distribution parameter, in `param_specs()` order,
   flattened row-major. `IndependentNormal(event_shape=3)` → `[loc0, loc1, loc2, s0, s1, s2]`.
 - **Hyper-parameters** (`df`, `num_components`, `min_positive`, `bisection_steps`, ...) are

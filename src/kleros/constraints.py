@@ -11,7 +11,12 @@ Constraint                Forward (raw to value)          Inverse (value to raw)
 ``"real"``                identity                        identity
 ``"positive"``            ``softplus(x) + min_positive``  ``inverse_softplus(v - min_positive)``
 ``"logits_softmax"``      identity                        identity; ``log(p)`` for probabilities
+``"logits_sigmoid"``      identity                        identity; ``logit(p)`` for probabilities
+``"positive_exp"``        ``exp(min(x, 80)) + m``         ``log(v - m)``
 ========================  ==============================  =====================================
+
+Here ``m`` is ``min_positive``. ``"positive"`` suits scales, which standardisation keeps near 1;
+``"positive_exp"`` (a log link) suits unitless shape values that span orders of magnitude.
 """
 
 import torch
@@ -159,8 +164,8 @@ class _Positive(Constraint):
         return inverse_softplus(value - min_positive)
 
 
-class _LogitsSoftmax(Constraint):
-    name = "logits_softmax"
+class _Logits(Constraint):
+    """Logits: the raw value is used as is; ``init_bias_`` also accepts probabilities."""
 
     def forward(self, raw: Tensor, min_positive: float) -> Tensor:
         return raw
@@ -168,10 +173,18 @@ class _LogitsSoftmax(Constraint):
     def inverse(self, value: Tensor, min_positive: float) -> Tensor:
         if not bool(torch.isfinite(value).all()):
             raise ValueError(
-                "constraint 'logits_softmax' expects finite logits; pass finite values, or "
+                f"constraint {self.name!r} expects finite logits; pass finite values, or "
                 "probabilities through the probs alias"
             )
         return value
+
+    def inverse_probs(self, probs: Tensor) -> Tensor:
+        """Return the logits of valid probabilities, or raise ``ValueError``."""
+        raise NotImplementedError
+
+
+class _LogitsSoftmax(_Logits):
+    name = "logits_softmax"
 
     def inverse_probs(self, probs: Tensor) -> Tensor:
         """Logits ``log(p)`` of probabilities that are positive and sum to 1 on the last axis."""
@@ -190,7 +203,40 @@ class _LogitsSoftmax(Constraint):
         return torch.log(probs)
 
 
-_REGISTRY: dict[str, Constraint] = {c.name: c for c in (_Real(), _Positive(), _LogitsSoftmax())}
+class _LogitsSigmoid(_Logits):
+    name = "logits_sigmoid"
+
+    def inverse_probs(self, probs: Tensor) -> Tensor:
+        """Logits ``log(p) - log1p(-p)`` of probabilities strictly between 0 and 1."""
+        if not bool(((probs > 0) & (probs < 1)).all()):
+            raise ValueError(
+                "probabilities must lie strictly between 0 and 1, got values in "
+                f"[{float(probs.min()):g}, {float(probs.max()):g}]; clip them, e.g. to "
+                "[1e-6, 1 - 1e-6]"
+            )
+        return torch.log(probs) - torch.log1p(-probs)
+
+
+class _PositiveExp(Constraint):
+    name = "positive_exp"
+
+    def forward(self, raw: Tensor, min_positive: float) -> Tensor:
+        # The cap keeps exp finite in float32; its gradient is zero only beyond exp(80).
+        return torch.exp(raw.clamp(max=80.0)) + min_positive
+
+    def inverse(self, value: Tensor, min_positive: float) -> Tensor:
+        if not bool((torch.isfinite(value) & (value > min_positive)).all()):
+            raise ValueError(
+                f"constraint 'positive_exp' expects finite values > min_positive "
+                f"({min_positive:g}), got a minimum of {float(value.min()):g}; pass larger "
+                "values or a smaller min_positive"
+            )
+        return torch.log(value - min_positive)
+
+
+_REGISTRY: dict[str, Constraint] = {
+    c.name: c for c in (_Real(), _Positive(), _LogitsSoftmax(), _LogitsSigmoid(), _PositiveExp())
+}
 
 
 def get(name: str) -> Constraint:
@@ -251,6 +297,6 @@ def names() -> tuple[str, ...]:
     --------
     >>> import kleros
     >>> kleros.constraints.names()
-    ('real', 'positive', 'logits_softmax')
+    ('real', 'positive', 'logits_softmax', 'logits_sigmoid', 'positive_exp')
     """
     return tuple(_REGISTRY)

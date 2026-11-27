@@ -5,6 +5,7 @@ User guide
    :maxdepth: 2
 
    heads
+   links
    standardisation
    training
    quantiles
