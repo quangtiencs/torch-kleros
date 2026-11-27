@@ -30,6 +30,7 @@ class Case:
     positive_support: bool = False
     torch_equivalent: bool = True
     discrete: bool = False
+    log_target: bool = False  # the head standardises log y (log-normal)
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -108,6 +109,7 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.lognorm.ppf(q, p["scale"], scale=np.exp(p["loc"])),
                 True,
                 positive_support=True,
+                log_target=True,
             ),
             Case(
                 kleros.layers.IndependentMixtureNormal,
@@ -177,6 +179,15 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.bernoulli.ppf(q, 1 / (1 + np.exp(-p["logits"]))),
                 True,
                 discrete=True,
+            ),
+            Case(
+                kleros.layers.IndependentWeibull,
+                {"event_shape": e},
+                lambda p: td.Weibull(p["scale"], p["concentration"]),
+                lambda p, y: stats.weibull_min.cdf(y, p["concentration"], scale=p["scale"]),
+                lambda p, q: stats.weibull_min.ppf(q, p["concentration"], scale=p["scale"]),
+                True,
+                positive_support=True,
             ),
         ]
         for df in (4.0, 1.5, 0.8):

@@ -74,3 +74,9 @@ def test_bernoulli_layout() -> None:
     assert list(head.param_specs()) == ["logits"]
     assert _positions(head) == {"logits": [0, 1, 2]}
     assert head.input_size == 3 and not hasattr(head, "target_loc")
+
+
+def test_weibull_layout() -> None:
+    head = kleros.layers.IndependentWeibull(event_shape=2)
+    assert list(head.param_specs()) == ["scale", "concentration"]
+    assert _positions(head) == {"scale": [0, 1], "concentration": [2, 3]}

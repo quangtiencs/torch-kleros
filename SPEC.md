@@ -420,6 +420,7 @@ is `logits_softmax` with no role.
 | `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E; `asymmetry` is `positive_exp`, no role) | closed form, piecewise around `p₀ = κ²/(1 + κ²)` | `{"neg": Exp(1), "pos": Exp(1)}`; `loc + scale·(pos/κ − κ·neg)` | yes |
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
 | `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
+| `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 
 Notes:
 
@@ -457,6 +458,9 @@ Notes:
   `−binary_cross_entropy_with_logits`; `p = exp(−softplus(−logits))` and `1 − p` likewise, so
   rare events keep relative accuracy in ONNX. The cdf is a step. `safe_value` is 0.
   `init_bias_(proj, probs=...)` works through the alias.
+- **`IndependentWeibull`**: `y > 0`, scale-only standardisation. The cdf is
+  `−expm1(−(y/scale)^k)` with `_math.expm1`; `mean` and `stddev` come from
+  `_math.weibull_moments`. `safe_value` is `scale`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

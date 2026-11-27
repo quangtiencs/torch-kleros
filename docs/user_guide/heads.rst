@@ -31,17 +31,18 @@ family.
 Choosing a head
 ---------------
 
-==================================  ==================================================================================================================================
-Target                              Head
-==================================  ==================================================================================================================================
-real, light tails                   :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
-real, with outliers                 :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`, :class:`~kleros.layers.IndependentCauchy`
-positive, multiplicative errors     :class:`~kleros.layers.IndependentLogNormal`
-several modes per element           :class:`~kleros.layers.IndependentMixtureNormal`
-real, skewed to the right (maxima)  :class:`~kleros.layers.IndependentGumbel`
-real, skewed                        :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
-binary, 0 or 1                      :class:`~kleros.layers.IndependentBernoulli`
-==================================  ==================================================================================================================================
+=====================================  ==================================================================================================================================
+Target                                 Head
+=====================================  ==================================================================================================================================
+real, light tails                      :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
+real, with outliers                    :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`, :class:`~kleros.layers.IndependentCauchy`
+positive, multiplicative errors        :class:`~kleros.layers.IndependentLogNormal`
+several modes per element              :class:`~kleros.layers.IndependentMixtureNormal`
+real, skewed to the right (maxima)     :class:`~kleros.layers.IndependentGumbel`
+real, skewed                           :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
+binary, 0 or 1                         :class:`~kleros.layers.IndependentBernoulli`
+positive, lifetimes and waiting times  :class:`~kleros.layers.IndependentWeibull`
+=====================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
 prefix). Shapes are exact: ``y`` must have shape ``[B..., *event_shape]``, and nothing is
@@ -162,6 +163,19 @@ head applies the log, includes its Jacobian in the NLL, and computes its standar
 statistics on ``log y``. Its mean, ``exp(loc + scale**2 / 2)``, is larger than its median
 ``exp(loc)``.
 
+
+
+.. _heads-weibull:
+
+Weibull
+-------
+
+:class:`~kleros.layers.IndependentWeibull` models lifetimes and waiting times. Its shape
+``concentration`` below 1 means early failures, above 1 wear-out, and 1 the exponential
+distribution. It is **scale-only** (see :ref:`standardisation`): ``fit_target_stats_`` sets
+``target_scale`` to the mean of ``y``, and ``y`` is never shifted, so it stays positive.
+Quantiles are closed form; the mean and standard deviation use ``Gamma(1 + 1/k)`` and a
+series that avoids cancellation for large ``k``.
 
 .. _heads-bernoulli:
 

@@ -16,6 +16,7 @@ from kleros.layers.heads.lognormal import IndependentLogNormal
 from kleros.layers.heads.mixture_normal import IndependentMixtureNormal
 from kleros.layers.heads.normal import IndependentNormal
 from kleros.layers.heads.student_t import IndependentStudentT
+from kleros.layers.heads.weibull import IndependentWeibull
 
 __all__ = [
     "DistributionHead",
@@ -30,5 +31,6 @@ __all__ = [
     "IndependentMixtureNormal",
     "IndependentNormal",
     "IndependentStudentT",
+    "IndependentWeibull",
     "ParamSpec",
 ]

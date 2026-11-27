@@ -1,0 +1,174 @@
+"""Weibull distribution head."""
+
+import math
+from collections.abc import Sequence
+
+import torch
+from torch import Tensor
+
+from kleros import _math
+from kleros._typing import Noise, Params
+from kleros.layers.heads._base import DistributionHead, ParamSpec
+
+__all__ = ["IndependentWeibull"]
+
+
+class IndependentWeibull(DistributionHead):
+    r"""Weibull distribution head for positive targets.
+
+    Maps the network output to the scale and shape of an independent Weibull distribution
+    for every element of the target. It is the standard model of lifetimes and waiting
+    times: a shape below 1 means early failures, above 1 wear-out, and 1 the exponential
+    distribution.
+
+    Read more in the :ref:`User Guide <heads-weibull>`.
+
+    Parameters
+    ----------
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    target_scale : float or Tensor of shape event_shape, default=None
+        Scale-only standardisation statistic. ``None`` means 1. See
+        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`, which sets it to the mean
+        of ``y``.
+    min_positive : float, default=1e-6
+        Floor of ``scale`` (relative to ``target_scale``) and of ``concentration``.
+
+    Attributes
+    ----------
+    input_size : int
+        Number of raw features the head expects, ``2 * prod(event_shape)``.
+
+    Raises
+    ------
+    TypeError
+        If ``target_loc`` is passed: the head is scale-only.
+    ValueError
+        If ``event_shape``, ``min_positive`` or ``target_scale`` is invalid.
+
+    See Also
+    --------
+    IndependentGamma : Another flexible family for positive targets.
+    IndependentLogNormal : Heavier right tail, multiplicative errors.
+
+    Notes
+    -----
+    The support is :math:`y > 0`. The density of one element is
+
+    .. math::
+
+        p(y) = \frac{k}{\lambda} z^{k - 1} e^{-z^k}, \qquad z = \frac{y}{\lambda}
+
+    with :math:`\lambda` = ``scale`` (``"positive"``, role ``"scale"``) and :math:`k` =
+    ``concentration`` (``"positive_exp"``, no role). Standardisation is scale-only: ``y``
+    and ``scale`` are divided by ``target_scale``. The cdf is :math:`1 - e^{-z^k}`, computed
+    with an ONNX-safe ``expm1`` so the lower tail keeps relative accuracy. Quantiles are
+    closed form, :math:`\lambda (-\log(1 - q))^{1/k}`. The mean is
+    :math:`\lambda \Gamma(1 + 1/k)` and the standard deviation
+    :math:`\lambda \sqrt{\Gamma(1 + 2/k) - \Gamma(1 + 1/k)^2}`, computed without
+    cancellation for large ``k`` (relative error below 3e-6 in float32). Samples are
+    :math:`\lambda E^{1/k}` with a standard exponential :math:`E`, so ``rsample`` is
+    available.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> y = torch.tensor([[1.0], [2.0], [3.0]])
+    >>> head = kleros.layers.IndependentWeibull(event_shape=1).fit_target_stats_(y)
+    >>> head.target_scale
+    tensor([2.])
+    >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
+    >>> params = head(torch.zeros(3, head.input_size))
+    >>> head.quantiles(params, (0.5, 0.9)).shape
+    torch.Size([3, 1, 2])
+    """
+
+    has_rsample = True
+
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int] = (),
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        super().__init__(
+            event_shape=event_shape, target_scale=target_scale, min_positive=min_positive
+        )
+
+    def param_specs(self) -> dict[str, ParamSpec]:
+        """Declare ``scale`` and ``concentration``, both of shape ``event_shape``.
+
+        ``scale`` has role ``"scale"``, so standardisation is scale-only;
+        ``concentration`` is unitless and uses the log link ``"positive_exp"``.
+
+        Returns
+        -------
+        dict of str to ParamSpec
+            The two distribution parameters, in raw-layout order.
+
+        See Also
+        --------
+        DistributionHead.param_specs : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> list(kleros.layers.IndependentWeibull().param_specs())
+        ['scale', 'concentration']
+        """
+        e = self.event_shape
+        return {
+            "scale": ParamSpec(e, "positive", role="scale"),
+            "concentration": ParamSpec(e, "positive_exp"),
+        }
+
+    def _in_support(self, y: Tensor) -> Tensor:
+        return torch.isfinite(y) & (y > 0)
+
+    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
+        scale, k = p["scale"], p["concentration"]
+        positive = y > 0
+        log_z = torch.log(torch.where(positive, y, scale) / scale)
+        lp = torch.log(k) - torch.log(scale) + (k - 1) * log_z - torch.exp(k * log_z)
+        return torch.where(positive, lp, torch.full_like(lp, -torch.inf))
+
+    def _cdf(self, p: Params, y: Tensor) -> Tensor:
+        scale, k = p["scale"], p["concentration"]
+        positive = y > 0
+        log_z = torch.log(torch.where(positive, y, scale) / scale)
+        c = -_math.expm1(-torch.exp(k * log_z))
+        return torch.where(positive, c, torch.zeros_like(c))
+
+    def _mean(self, p: Params) -> Tensor:
+        return p["scale"] * _math.weibull_moments(p["concentration"])[0]
+
+    def _stddev(self, p: Params) -> Tensor:
+        return p["scale"] * _math.weibull_moments(p["concentration"])[1]
+
+    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
+        scale = p["scale"][..., None]
+        log_c = torch.tensor(
+            [math.log(-math.log1p(-q)) for q in levels], dtype=scale.dtype, device=scale.device
+        )
+        return scale * torch.exp(log_c / p["concentration"][..., None])
+
+    def _safe_value(self, p: Params) -> Tensor:
+        return p["scale"]
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        return torch.empty(shape, dtype=dtype, device=device).exponential_(generator=generator)
+
+    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        assert isinstance(noise, Tensor)
+        return p["scale"] * torch.exp(torch.log(noise) / p["concentration"])
+
+    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
+        return torch.distributions.Weibull(p["scale"], p["concentration"])

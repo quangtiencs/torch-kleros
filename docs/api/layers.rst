@@ -22,6 +22,7 @@ Distribution heads
    IndependentJohnsonSU
    IndependentBernoulli
    IndependentLogNormal
+   IndependentWeibull
    IndependentStudentT
    IndependentMixtureNormal
 
