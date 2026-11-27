@@ -15,6 +15,7 @@ Distribution heads
 
    IndependentNormal
    IndependentLaplace
+   IndependentLogNormal
 
 Base classes
 ------------

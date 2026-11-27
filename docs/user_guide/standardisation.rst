@@ -18,7 +18,8 @@ from training data:
 
 :meth:`~kleros.layers.DistributionHead.fit_target_stats_` computes the population mean and
 standard deviation per element in float64, ignoring masked entries and NaNs. Heads with their
-own target transform apply it first. You can also pass ``target_loc=`` and ``target_scale=`` to the constructor.
+own target transform apply it first: the log-normal head computes the statistics of
+``log y``. You can also pass ``target_loc=`` and ``target_scale=`` to the constructor.
 
 How each role is transformed
 ----------------------------
@@ -32,7 +33,8 @@ none (unitless)         ``v``, unchanged
 ======================  ====================================
 
 The NLL in original units equals the standardised NLL plus ``sum(log target_scale)`` over
-observed elements, plus the log-Jacobian of the head's own transform, if any. Gradients are the same up to rounding.
+observed elements, plus the log-Jacobian of the head's own transform (``sum(log y)`` for the
+log-normal head). Gradients are the same up to rounding.
 
 Limits
 ------

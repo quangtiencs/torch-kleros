@@ -32,6 +32,7 @@ Head                                              Noise                         
 ================================================  ===================================  ===========
 :class:`~kleros.layers.IndependentNormal`         standard normal                      yes
 :class:`~kleros.layers.IndependentLaplace`        standard Laplace                     yes
+:class:`~kleros.layers.IndependentLogNormal`      standard normal, then ``exp``        yes
 ================================================  ===================================  ===========
 
 Bound distributions

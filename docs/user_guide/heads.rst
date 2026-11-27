@@ -36,6 +36,7 @@ Target                                        Head
 ============================================  =========================================================
 real, light tails                             :class:`~kleros.layers.IndependentNormal`
 real, with outliers                           :class:`~kleros.layers.IndependentLaplace`
+positive, multiplicative errors               :class:`~kleros.layers.IndependentLogNormal`
 ============================================  =========================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -59,3 +60,14 @@ Laplace
 :class:`~kleros.layers.IndependentLaplace` has exponential tails. Its NLL grows linearly in
 the error, so ``loc`` estimates the conditional median, as an absolute-error regression
 does. Quantiles are closed form and the cdf is exact in float32.
+
+.. _heads-lognormal:
+
+Log-normal
+----------
+
+:class:`~kleros.layers.IndependentLogNormal` is a normal distribution for ``log y``. It
+suits positive, right-skewed targets such as prices or durations. Pass ``y`` itself: the
+head applies the log, includes its Jacobian in the NLL, and computes its standardisation
+statistics on ``log y``. Its mean, ``exp(loc + scale**2 / 2)``, is larger than its median
+``exp(loc)``.

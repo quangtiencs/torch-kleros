@@ -18,6 +18,7 @@ def test_normal_family_layout() -> None:
     for cls in (
         kleros.layers.IndependentNormal,
         kleros.layers.IndependentLaplace,
+        kleros.layers.IndependentLogNormal,
     ):
         head = cls(event_shape=3)
         assert list(head.param_specs()) == ["loc", "scale"]

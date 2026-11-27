@@ -59,6 +59,15 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.laplace.ppf(q, p["loc"], p["scale"]),
                 True,
             ),
+            Case(
+                kleros.layers.IndependentLogNormal,
+                {"event_shape": e},
+                lambda p: td.LogNormal(p["loc"], p["scale"]),
+                lambda p, y: stats.lognorm.cdf(y, p["scale"], scale=np.exp(p["loc"])),
+                lambda p, q: stats.lognorm.ppf(q, p["scale"], scale=np.exp(p["loc"])),
+                True,
+                positive_support=True,
+            ),
         ]
     return out
 
