@@ -43,9 +43,27 @@ Head                                                  Strategy           Notes
 Accuracy
 --------
 
-Closed forms are exact up to rounding. Bisection reaches ``|F(Q(q)) - q| <= 1e-5`` for
-``q`` in ``[1e-4, 1 - 1e-4]``, unless a scale is near ``min_positive``; then only the error
-in ``y`` is bounded, by the bracket width times ``2**-bisection_steps``. Levels outside that
-range are allowed but approximate: inside the bisection the float32 normal cdf comes from
-``erf``, which saturates about 5.3 standard deviations from the location. The ``cdf``
-methods themselves keep relative accuracy in the lower tail.
+Quantiles come in three accuracy tiers, for ``q`` in ``[1e-4, 1 - 1e-4]`` in float32 and
+float64:
+
+=========  ===========================  ================================================
+Tier       ``|F(Q(q)) - q|``            Heads
+=========  ===========================  ================================================
+exact      rounding only                closed forms: most location-scale heads, Weibull
+erf        ``<= 1e-5``                  normal mixtures, truncated normal (``ndtri``)
+special    ``<= 1e-4``                  gamma and beta (bisection on ``gammainc`` and
+                                        ``betainc``)
+=========  ===========================  ================================================
+
+Count heads return integers, ``min{k : F(k) >= q}``; they may be off by one when ``q`` sits
+on a jump of the cdf. When a scale is near ``min_positive`` only the error in ``y`` is
+bounded, by the bracket width times ``2**-bisection_steps``. Where the exact quantile is not
+representable in the dtype (a beta quantile within ``6e-8`` of 1 in float32, say), the
+result is the nearest representable value. Levels outside ``[1e-4, 1 - 1e-4]`` are allowed
+but approximate: inside the mixture bisection the float32 normal cdf comes from ``erf``,
+which saturates about 5.3 standard deviations from the location. The ``cdf`` methods keep
+relative accuracy in the lower tail.
+
+Every bisection step adds one cdf evaluation to an exported graph; ``gammainc`` and
+``betainc`` are vectors of 256 and 512 terms, so the graphs of the gamma, beta and count heads
+are large. Their ``sample`` draws directly and is much faster than ``transform_noise``.

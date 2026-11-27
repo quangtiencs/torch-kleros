@@ -316,10 +316,15 @@ inside compiled or exported code, call the head methods directly.
   scipy behind the `[stats]` extra). Monotone transforms reuse the base quantile.
 - **Bisection** otherwise: an ONNX-safe `cdf` plus `quantile_bracket(p, qs) -> (lo, hi)`, then
   `bisection_steps` iterations (default 30), unrolled in the graph.
-  - Accuracy: `|cdf(Q(q)) − q| ≤ 1e-5` for `q ∈ [1e-4, 1 − 1e-4]`, unless a scale is near
-    `min_positive`; then the error is bounded only in x, by `(hi − lo) · 2^−bisection_steps`.
-    Levels outside that range are allowed but documented as approximate (ONNX has no `erfc`, so
-    the float32 cdf saturates near 0 and 1).
+  - Accuracy tiers, for `q ∈ [1e-4, 1 − 1e-4]` in float32 and float64 (design 0001, D8 and
+    Q3): **exact** (closed forms: rounding only), **erf** (`|cdf(Q(q)) − q| ≤ 1e-5`: the
+    `ndtri` form and bisection on `erf`-based cdfs) and **special** (`≤ 1e-4`: bisection on
+    `gammainc` or `betainc`). Each head's Notes name its tier. When a scale is near
+    `min_positive` the error is bounded only in x, by `(hi − lo) · 2^−bisection_steps`; where
+    the exact quantile is not representable (it rounds to a bound of the dtype), the result is
+    the nearest representable value.
+  - **Integer quantiles** (counts) are `min{k : F(k) ≥ q}` by integer bisection between
+    Cantelli brackets; they may be off by one when `q` lies within the tier of a jump of `F`.
 
 **Sampling** is split into a random step and a deterministic step:
 
