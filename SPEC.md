@@ -451,7 +451,7 @@ kleros.serving.export_onnx(
 - Python ≥ 3.11, `torch >= 2.14`. CI runs 2.14 and the latest release. No compatibility code for
   older versions.
 - Extras: `[stats]` = scipy; `[export]` = onnx, onnxscript, onnxruntime, plus `[stats]`;
-  `[docs]` = sphinx, numpydoc, sphinx-gallery and the theme; `[dev]` = every extra plus pytest,
-  ruff and mypy.
+  `[docs]` = sphinx, numpydoc, sphinx-gallery, matplotlib (for the gallery) and the theme;
+  `[dev]` = every extra plus pytest, ruff, mypy and pre-commit.
 - Optional dependencies are imported lazily inside functions, never at module import or in
   constructors. A missing one raises `ImportError` naming the extra.

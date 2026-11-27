@@ -1,0 +1,13 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+docs/_build/
+docs/auto_examples/
+docs/api/generated/
+docs/sg_execution_times.rst
+*.onnx

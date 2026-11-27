@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "torch-kleros"
+dynamic = ["version"]
+description = "Probabilistic layers for PyTorch: distribution heads trained with NLL and served as deterministic ONNX graphs"
+requires-python = ">=3.11"
+dependencies = ["torch>=2.14"]
+
+[project.optional-dependencies]
+stats = ["scipy>=1.11"]
+export = ["torch-kleros[stats]", "onnx>=1.17", "onnxscript>=0.2", "onnxruntime>=1.20"]
+docs = [
+    "sphinx>=8",
+    "numpydoc>=1.8",
+    "sphinx-gallery>=0.18",
+    "pydata-sphinx-theme>=0.16",
+    "matplotlib>=3.8",
+]
+dev = [
+    "torch-kleros[stats,export,docs]",
+    "pytest>=8",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "pre-commit>=4",
+]
+
+[tool.hatch.version]
+path = "src/kleros/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kleros"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+# Markdown files (SPEC.md, designs) keep their hand-aligned code comments.
+extend-exclude = ["docs/_build", "docs/auto_examples", "*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and the Sphinx configuration are not part of the documented API.
+"tests/**" = ["D"]
+"docs/conf.py" = ["D"]
+# Gallery scripts carry one module docstring (the page title); their code cells are comments.
+"examples/**" = ["D", "E402"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src/kleros"]
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "onnx.*", "onnxruntime.*", "onnx_ir.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["src/kleros", "tests"]
+addopts = "--doctest-modules -p no:cacheprovider"
+doctest_optionflags = ["NORMALIZE_WHITESPACE", "NUMBER"]
+markers = ["onnx: slow ONNX round-trips through onnxruntime"]
+filterwarnings = [
+    # The dynamo ONNX exporter warns about optional torchvision ops it cannot find.
+    "ignore:.*torchvision.*:UserWarning",
+]
