@@ -1,6 +1,7 @@
 """Export models that end in a distribution head to deterministic ONNX graphs."""
 
 import json
+import logging
 import os
 import warnings
 from collections.abc import Iterator, Sequence
@@ -329,17 +330,24 @@ def export_onnx(
             # The served module takes *args, which torch.export sees as one tuple argument.
             kwargs["dynamic_shapes"] = (tuple(kwargs["dynamic_shapes"]),)
         args = tuple(inputs) + tuple(noise_args)
-        with warnings.catch_warnings():
-            # Every input shares the one "batch" dim on purpose; the exporter warns about it.
-            warnings.filterwarnings("ignore", message=".*shares the same shape constraints.*")
-            program = torch.onnx.export(
-                served,
-                args,
-                dynamo=True,
-                input_names=names + noise_labels,
-                output_names=output_names,
-                **kwargs,
-            )
+        registration = logging.getLogger("torch.onnx._internal.exporter._registration")
+        level = registration.level
+        try:
+            with warnings.catch_warnings():
+                # Every input shares the one "batch" dim on purpose; the exporter warns.
+                warnings.filterwarnings("ignore", message=".*shares the same shape constraints.*")
+                # The exporter logs one warning per optional torchvision op it cannot find.
+                registration.setLevel(logging.ERROR)
+                program = torch.onnx.export(
+                    served,
+                    args,
+                    dynamo=True,
+                    input_names=names + noise_labels,
+                    output_names=output_names,
+                    **kwargs,
+                )
+        finally:
+            registration.setLevel(level)
         if program is None:  # only with dynamo=False, which export_onnx never uses
             raise RuntimeError("torch.onnx.export returned no program")
         outputs = served(*args)
