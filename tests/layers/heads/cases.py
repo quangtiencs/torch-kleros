@@ -32,6 +32,9 @@ class Case:
     discrete: bool = False
     log_target: bool = False  # the head standardises log y (log-normal)
     nominal: bool = False  # labels without order: no cdf, no quantiles
+    bounded: bool = False  # low/high hyper-parameters in original units
+    # Elements whose float32 results the head documents as accurate (default: all).
+    float32_valid: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
     quantile_tol: float = 1e-5  # |F(Q(q)) - q|: the "erf" tier, or 1e-4 for "special"
     extra: dict[str, object] = field(default_factory=dict)
 
@@ -70,6 +73,22 @@ class ScipyReference:
 
 def _np(p: Params) -> dict[str, np.ndarray]:
     return {k: v.detach().double().numpy() for k, v in p.items()}
+
+
+def _truncnorm(p, low: float, high: float):
+    q = {k: v.detach().double().numpy() if isinstance(v, torch.Tensor) else v for k, v in p.items()}
+    a, b = (low - q["loc"]) / q["scale"], (high - q["loc"]) / q["scale"]
+    return stats.truncnorm(a, b, q["loc"], q["scale"])
+
+
+def _truncnorm_mass_ok(low: float, high: float):
+    """float32 is accurate when the interval keeps at least 0.1 % of the parent mass."""
+
+    def ok(q: dict[str, np.ndarray]) -> np.ndarray:
+        a, b = (low - q["loc"]) / q["scale"], (high - q["loc"]) / q["scale"]
+        return (stats.norm.cdf(b) - stats.norm.cdf(a)) >= 1e-3
+
+    return ok
 
 
 def _mixture_cdf(p: dict[str, np.ndarray], y: np.ndarray) -> np.ndarray:
@@ -252,6 +271,28 @@ def _cases() -> list[Case]:
                 False,
                 discrete=True,
                 nominal=True,
+            ),
+            Case(
+                kleros.layers.IndependentTruncatedNormal,
+                {"event_shape": e, "low": -1.0, "high": 2.5},
+                lambda p: ScipyReference(_truncnorm(p, -1.0, 2.5)),
+                lambda p, y: _truncnorm(p, -1.0, 2.5).cdf(y),
+                lambda p, q: _truncnorm(p, -1.0, 2.5).ppf(q),
+                True,
+                torch_equivalent=False,
+                bounded=True,
+                float32_valid=_truncnorm_mass_ok(-1.0, 2.5),
+            ),
+            Case(
+                kleros.layers.IndependentTruncatedNormal,
+                {"event_shape": e, "low": 0.0},
+                lambda p: ScipyReference(_truncnorm(p, 0.0, np.inf)),
+                lambda p, y: _truncnorm(p, 0.0, np.inf).cdf(y),
+                lambda p, q: _truncnorm(p, 0.0, np.inf).ppf(q),
+                True,
+                torch_equivalent=False,
+                bounded=True,
+                float32_valid=_truncnorm_mass_ok(0.0, np.inf),
             ),
         ]
         for df in (4.0, 1.5, 0.8):

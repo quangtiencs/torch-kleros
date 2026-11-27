@@ -36,6 +36,7 @@ Head                                                  Strategy           Notes
 :class:`~kleros.layers.IndependentPoisson`            integer bisection  ``min{k : F(k) >= q}`` between Cantelli brackets
 :class:`~kleros.layers.IndependentNegativeBinomial`   integer bisection  on ``betainc(r, k + 1, p, 1 - p)``, Cantelli brackets
 :class:`~kleros.layers.IndependentCategorical`        none               labels have no order: ``NotImplementedError``
+:class:`~kleros.layers.IndependentTruncatedNormal`    closed form        ``loc + scale * ndtri(Phi(alpha) + q Z)``, ONNX-safe ``ndtri``
 ====================================================  =================  ========================================================================================
 
 Accuracy

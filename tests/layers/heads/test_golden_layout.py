@@ -111,3 +111,8 @@ def test_categorical_layout() -> None:
     assert _positions(head) == {"logits": [0, 1, 2, 3, 4, 5]}
     raw = torch.arange(6, dtype=torch.float64)[None]
     assert head(raw)["logits"].tolist() == [[[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]]
+
+
+def test_truncated_normal_layout() -> None:
+    head = kleros.layers.IndependentTruncatedNormal(event_shape=2, low=0.0)
+    assert _positions(head) == {"loc": [0, 1], "scale": [2, 3]}

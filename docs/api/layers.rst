@@ -22,6 +22,7 @@ Distribution heads
    IndependentJohnsonSU
    IndependentBernoulli
    IndependentCategorical
+   IndependentTruncatedNormal
    IndependentLogNormal
    IndependentWeibull
    IndependentGamma

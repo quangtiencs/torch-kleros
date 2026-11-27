@@ -225,6 +225,8 @@ def test_quantile_accuracy_float32(case: Case) -> None:
         # tolerance (y within 6e-8 of 1, say), float32 cannot do better.
         floor = np.abs(case.ref_cdf(p64, q64[..., i].float().double().numpy()) - q)
         keep = representable[..., i].numpy() & (floor <= case.quantile_tol / 2)
+        if case.float32_valid is not None:
+            keep &= case.float32_valid(p64)
         err = np.abs(case.ref_cdf(p64, qs[..., i].double().numpy()) - q)
         err = err[keep]
         assert err.max(initial=0.0) <= case.quantile_tol, (q, err.max(initial=0.0))
@@ -405,6 +407,8 @@ def test_nll_offset(case: Case) -> None:
         pytest.skip("no location or scale role")
     if case.discrete:
         pytest.skip("count heads scale the rate, not y, so there is no offset (SPEC §7)")
+    if case.bounded:
+        pytest.skip("the bounds are in original units, so the two heads differ in support")
     e = case.kwargs["event_shape"]
     head0 = case.make()
     head1 = case.make(**_stats(case, -2.0, 5.0))
@@ -423,6 +427,9 @@ def test_fit_target_stats(case: Case) -> None:
     y = torch.rand((50,) + e, generator=g, dtype=torch.float64) * 4 + 1
     if case.discrete:
         y = torch.floor(y)  # counts
+    if case.bounded:  # inside [low, high]
+        lo, hi = case.make()._lo, case.make()._hi
+        y = lo + (min(hi, lo + 4.0) - lo) * (y - 1) / 4
     y[0] = float("nan")
     mask = torch.ones(50, dtype=torch.bool)
     mask[1] = False
@@ -608,8 +615,22 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
             expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
         expected["sample"] = head.transform_noise(p_graph, noise)
     assert sorted(out) == sorted(expected)
+    valid = (
+        case.float32_valid({k: v.double().numpy() for k, v in p_graph.items()})
+        if case.float32_valid is not None
+        else None
+    )
     for key, value in expected.items():
         # Integer quantiles and samples may differ by one where q sits on a jump of the cdf.
         integer = case.discrete and not key.startswith("params.") and key not in summaries
         tol = max(atol, 1.0) if integer else atol
-        np.testing.assert_allclose(out[key], value.numpy(), rtol=1e-4, atol=tol, err_msg=key)
+        got, want = out[key], value.numpy()
+        if valid is not None and not key.startswith("params."):  # documented float32 range
+            mask = np.broadcast_to(
+                valid.reshape(valid.shape + (1,) * (want.ndim - valid.ndim))
+                if key != "sample"
+                else valid,
+                want.shape,
+            )
+            got, want = got[mask], want[mask]
+        np.testing.assert_allclose(got, want, rtol=1e-4, atol=tol, err_msg=key)

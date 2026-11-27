@@ -45,6 +45,7 @@ positive, lifetimes and waiting times  :class:`~kleros.layers.IndependentWeibull
 proportions in (0, 1)                  :class:`~kleros.layers.IndependentBeta`
 counts                                 :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
 classes 0, ..., K - 1                  :class:`~kleros.layers.IndependentCategorical`
+bounded, smooth near the bounds        :class:`~kleros.layers.IndependentTruncatedNormal`
 =====================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -303,6 +304,19 @@ instead:
 
    Class probabilities and the predicted class of a three-class problem
    (:ref:`sphx_glr_auto_examples_plot_multiclass.py`).
+
+
+.. _heads-truncated-normal:
+
+Truncated normal
+----------------
+
+:class:`~kleros.layers.IndependentTruncatedNormal` restricts a normal distribution to
+``[low, high]`` (either bound may be ``None``). Use it when the target cannot leave the
+bounds but may approach them smoothly. The bounds are Python floats in original units.
+The normalising mass ``Phi(beta) - Phi(alpha)`` is computed in a form that does not cancel
+when both bounds lie in the same tail, and quantiles invert the cdf in closed form with an
+ONNX-safe ``ndtri``.
 
 .. _heads-mixture-normal:
 

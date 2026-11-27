@@ -21,6 +21,7 @@ from kleros.layers.heads.negative_binomial import IndependentNegativeBinomial
 from kleros.layers.heads.normal import IndependentNormal
 from kleros.layers.heads.poisson import IndependentPoisson
 from kleros.layers.heads.student_t import IndependentStudentT
+from kleros.layers.heads.truncated_normal import IndependentTruncatedNormal
 from kleros.layers.heads.weibull import IndependentWeibull
 
 __all__ = [
@@ -41,6 +42,7 @@ __all__ = [
     "IndependentNormal",
     "IndependentPoisson",
     "IndependentStudentT",
+    "IndependentTruncatedNormal",
     "IndependentWeibull",
     "ParamSpec",
 ]

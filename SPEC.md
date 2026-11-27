@@ -429,6 +429,7 @@ is `logits_softmax` with no role.
 | `IndependentPoisson(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
 | `IndependentNegativeBinomial(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
 | `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
+| `IndependentTruncatedNormal(low=, high=)` | `loc`, `scale` (E) of the parent normal | closed form, `loc + scale·ndtri(Φ(α) + qZ, Φ(−β) + (1 − q)Z)` | `u ~ U(0,1)`; quantile. `sample` and `rsample` use `torch.special.ndtri` | yes |
 
 Notes:
 
@@ -495,6 +496,13 @@ Notes:
   dtype; other values have `log_prob = −inf`. No standardisation. `cdf` and `quantiles` raise
   `NotImplementedError`; `mean` and `stddev` do not exist. Summaries `probs` (`[B..., *E, K]`)
   and `mode` (`argmax`, `int64`), both head methods; the default is `probs`. `safe_value` is 0.
+- **`IndependentTruncatedNormal`**: `low`, `high` are Python floats in original units (at least
+  one; `None` for an open side; `low < high`). `α = (low − loc)/scale`, `β = (high − loc)/scale`,
+  `Z = Φ(β) − Φ(α)` in one of three forms (both bounds below the median, both above, across),
+  `log Z` from `log_ndtr` with sanitised branch inputs on the training path. In float32 the
+  moments and quantiles lose precision when the interval keeps less than about 0.1 % of the
+  parent mass, and `Z` underflows below about 1e-38. `safe_value` is
+  `clamp(loc, low, high)`. `to_torch` raises `NotImplementedError`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
