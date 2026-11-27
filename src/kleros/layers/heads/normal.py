@@ -72,6 +72,7 @@ class IndependentNormal(_LocationScaleHead):
     >>> head = kleros.layers.IndependentNormal(event_shape=1)
     >>> head.input_size
     2
+    >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
     >>> params = head(torch.zeros(8, head.input_size))
     >>> head.log_prob(params, torch.zeros(8, 1)).shape
     torch.Size([8, 1])

@@ -116,6 +116,10 @@ class DistributionHead(nn.Module):
     standardisation, validation, initialisation, sampling and the bound distribution)
     comes from this class. Every method takes and returns original units.
 
+    Users never constrain anything by hand: ``head(raw)`` maps any raw values to valid
+    distribution parameters. Methods trust the dict they receive and do not re-check its
+    values, so a hand-built dict must already be valid (for example ``scale > 0``).
+
     Read more in the :ref:`User Guide <heads>`.
 
     Parameters
@@ -166,6 +170,7 @@ class DistributionHead(nn.Module):
     >>> import torch
     >>> import kleros
     >>> head = kleros.layers.IndependentNormal(event_shape=2)
+    >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
     >>> params = head(torch.zeros(4, head.input_size))
     >>> sorted(params), params["loc"].shape
     (['loc', 'scale'], torch.Size([4, 2]))

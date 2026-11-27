@@ -71,6 +71,7 @@ class IndependentLogNormal(_LocationScaleHead):
     >>> import kleros
     >>> y = torch.tensor([[1.0], [10.0], [100.0]])
     >>> head = kleros.layers.IndependentLogNormal(event_shape=1).fit_target_stats_(y)
+    >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
     >>> params = head(torch.zeros(3, head.input_size))
     >>> head.quantile(params, 0.5)
     tensor([[10.0000],

@@ -90,6 +90,7 @@ class IndependentMixtureNormal(DistributionHead):
     >>> head = kleros.layers.IndependentMixtureNormal(event_shape=1, num_components=3)
     >>> head.input_size
     9
+    >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
     >>> params = head(torch.zeros(4, head.input_size))
     >>> params["loc"].shape
     torch.Size([4, 1, 3])

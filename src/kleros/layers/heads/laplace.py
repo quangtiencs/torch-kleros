@@ -69,6 +69,7 @@ class IndependentLaplace(_LocationScaleHead):
     >>> import torch
     >>> import kleros
     >>> head = kleros.layers.IndependentLaplace(event_shape=1)
+    >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
     >>> params = head(torch.zeros(8, head.input_size))
     >>> head.quantiles(params, (0.25, 0.75)).shape
     torch.Size([8, 1, 2])
