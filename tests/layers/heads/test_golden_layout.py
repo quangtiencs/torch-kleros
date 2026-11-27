@@ -80,3 +80,9 @@ def test_weibull_layout() -> None:
     head = kleros.layers.IndependentWeibull(event_shape=2)
     assert list(head.param_specs()) == ["scale", "concentration"]
     assert _positions(head) == {"scale": [0, 1], "concentration": [2, 3]}
+
+
+def test_gamma_layout() -> None:
+    head = kleros.layers.IndependentGamma(event_shape=2)
+    assert list(head.param_specs()) == ["concentration", "scale"]
+    assert _positions(head) == {"concentration": [0, 1], "scale": [2, 3]}

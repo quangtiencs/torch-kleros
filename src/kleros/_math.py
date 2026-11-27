@@ -197,6 +197,33 @@ GAMMAINC_TERMS = 256
 GAMMAINC_SWITCH = 300.0
 
 
+def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
+    """Return ``x -> gammainc(a, x)`` with every term that depends only on ``a`` computed once.
+
+    Bisection calls the result once per step, so hoisting the Stirling remainder, the
+    normalisation and the Wilson-Hilferty constants keeps exported graphs small.
+    """
+    ac = a.clamp(max=GAMMAINC_SWITCH)
+    log_norm = -0.5 * torch.log(2 * math.pi * ac) - stirling_rem(ac)
+    denom = ac[..., None] + torch.arange(1, GAMMAINC_TERMS, dtype=a.dtype, device=a.device)
+    use_series = a < GAMMAINC_SWITCH
+    wh_shift, wh_scale = 1 / (9 * a), 3 * torch.sqrt(a)
+
+    def evaluate(x: Tensor) -> Tensor:
+        log_pref = -ac * phi_ratio(x, ac) + log_norm
+        log_terms = torch.cumsum(torch.log(x[..., None] / denom), -1)
+        log_sum = log_sum_exp_series(log_terms)
+        series = torch.exp(log_pref + log_sum).clamp(max=1.0)
+        # Peak of the terms beyond the series: more than 10 standard deviations above.
+        truncated = (log_terms[..., -1] - log_sum) > math.log(1e-7)
+        series = torch.where(truncated, torch.ones_like(series), series)
+        u = ((x - a) / a).clamp(min=-1.0)
+        wh = normal_cdf((torch.expm1(torch.log1p(u) / 3) + wh_shift) * wh_scale)
+        return torch.where(use_series, series, wh)
+
+    return evaluate
+
+
 def gammainc(a: Tensor, x: Tensor) -> Tensor:
     """Return the regularised lower incomplete gamma function ``P(a, x)``, ONNX-safe.
 
@@ -206,15 +233,8 @@ def gammainc(a: Tensor, x: Tensor) -> Tensor:
     beyond the series, which happens only more than 10 standard deviations above the mean,
     so the result is 1. From ``a = 300``, Wilson-Hilferty. Absolute error <= 2e-5.
     """
-    ac = a.clamp(max=GAMMAINC_SWITCH)
-    log_pref = -ac * phi_ratio(x, ac) - 0.5 * torch.log(2 * math.pi * ac) - stirling_rem(ac)
-    n = torch.arange(1, GAMMAINC_TERMS, dtype=a.dtype, device=a.device)
-    log_terms = torch.cumsum(torch.log(x[..., None] / (ac[..., None] + n)), -1)
-    log_sum = log_sum_exp_series(log_terms)
-    series = torch.exp(log_pref + log_sum).clamp(max=1.0)
-    truncated = (log_terms[..., -1] - log_sum) > math.log(1e-7)
-    series = torch.where(truncated, torch.ones_like(series), series)
-    return torch.where(a < GAMMAINC_SWITCH, series, wilson_hilferty(a, x))
+    a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
+    return gammainc_at(a)(x)
 
 
 # ---------------------------------------------------------------------- beta function

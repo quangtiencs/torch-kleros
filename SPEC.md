@@ -421,6 +421,7 @@ is `logits_softmax` with no role.
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
 | `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
+| `IndependentGamma(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role), `scale` (E) | bisection in `log y`, bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 
 Notes:
 
@@ -461,6 +462,11 @@ Notes:
 - **`IndependentWeibull`**: `y > 0`, scale-only standardisation. The cdf is
   `−expm1(−(y/scale)^k)` with `_math.expm1`; `mean` and `stddev` come from
   `_math.weibull_moments`. `safe_value` is `scale`.
+- **`IndependentGamma`**: `y > 0`, scale-only. `log_prob` is centred:
+  `−log y − k·φ(z/k) + ½log(k/2π) − r(k)` with `z = y/θ`. The cdf is `_math.gammainc`; quantiles
+  meet the special tier. `sample` and `rsample` use `torch.distributions.Gamma.rsample`
+  (`generator=` supported); `transform_noise` agrees with them in distribution only (design
+  0001, D9). `to_torch` passes `rate = 1/scale`. `safe_value` is the mean.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

@@ -41,7 +41,7 @@ several modes per element              :class:`~kleros.layers.IndependentMixture
 real, skewed to the right (maxima)     :class:`~kleros.layers.IndependentGumbel`
 real, skewed                           :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
 binary, 0 or 1                         :class:`~kleros.layers.IndependentBernoulli`
-positive, lifetimes and waiting times  :class:`~kleros.layers.IndependentWeibull`
+positive, lifetimes and waiting times  :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
 =====================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -176,6 +176,27 @@ distribution. It is **scale-only** (see :ref:`standardisation`): ``fit_target_st
 ``target_scale`` to the mean of ``y``, and ``y`` is never shifted, so it stays positive.
 Quantiles are closed form; the mean and standard deviation use ``Gamma(1 + 1/k)`` and a
 series that avoids cancellation for large ``k``.
+
+
+.. _heads-gamma:
+
+Gamma
+-----
+
+:class:`~kleros.layers.IndependentGamma` is the usual GLM family for positive, right-skewed
+quantities whose spread grows with their level: amounts, durations, rainfall. It is
+scale-only, like the Weibull head. Its cdf is the ONNX-safe incomplete gamma function, and
+its quantiles bisect that cdf in ``log y`` between exact brackets, so they meet the
+"special" accuracy tier ``|F(Q(q)) - q| <= 1e-4``. ``rsample`` uses torch's implicit
+reparameterisation; the exported ``transform_noise`` is the inverse cdf of uniform noise,
+equal in distribution.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_positive_targets_001.png
+   :target: ../auto_examples/plot_positive_targets.html
+   :align: center
+
+   Log-normal, gamma and Weibull heads on gamma-distributed amounts in the thousands
+   (:ref:`sphx_glr_auto_examples_plot_positive_targets.py`).
 
 .. _heads-bernoulli:
 

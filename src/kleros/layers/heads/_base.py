@@ -1153,7 +1153,9 @@ class DistributionHead(nn.Module):
         """Draw samples without gradient.
 
         Equal to ``transform_noise(p, base_noise(p, sample_shape, generator))`` under
-        ``torch.no_grad()``. Every head has it.
+        ``torch.no_grad()``. Every head has it. Heads with implicit reparameterisation (the
+        head's Notes say so) draw directly instead; their draws agree with
+        ``transform_noise`` in distribution, not draw by draw.
 
         Parameters
         ----------
@@ -1182,7 +1184,13 @@ class DistributionHead(nn.Module):
         torch.Size([100, 3, 1])
         """
         with torch.no_grad():
-            return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
+            direct = self._sample_direct(p, sample_shape, generator)
+            if direct is not None:
+                return direct
+            direct = self._sample_direct(p, sample_shape, generator)
+        if direct is not None:
+            return direct
+        return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
 
     def rsample(
         self,
@@ -1473,6 +1481,16 @@ class DistributionHead(nn.Module):
         generator: torch.Generator | None,
     ) -> Noise:
         raise NotImplementedError
+
+    def _sample_direct(
+        self, p: Params, sample_shape: Sequence[int], generator: torch.Generator | None
+    ) -> Tensor | None:
+        """Sample without the noise split, or ``None`` to use ``transform_noise``.
+
+        Heads with implicit reparameterisation (design 0001, D9) return draws here: they
+        agree with ``transform_noise(base_noise)`` in distribution, not draw by draw.
+        """
+        return None
 
     def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
         raise NotImplementedError

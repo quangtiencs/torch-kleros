@@ -23,6 +23,7 @@ Distribution heads
    IndependentBernoulli
    IndependentLogNormal
    IndependentWeibull
+   IndependentGamma
    IndependentStudentT
    IndependentMixtureNormal
 

@@ -40,6 +40,11 @@ def _stats(case: Case, loc: float, scale: float) -> dict[str, object]:
     return stats
 
 
+def _samples_directly(head: kleros.layers.DistributionHead) -> bool:
+    """Heads with implicit reparameterisation sample without transform_noise (design D9)."""
+    return type(head)._sample_direct is not kleros.layers.DistributionHead._sample_direct
+
+
 def _batch_e(head: kleros.layers.DistributionHead, batch=(64,)) -> tuple[int, ...]:
     return batch + head.event_shape
 
@@ -180,7 +185,7 @@ def test_quantiles(case: Case) -> None:
     if not case.discrete:  # a discrete cdf jumps over most levels
         for i, q in enumerate(LEVELS):
             c = head.cdf(p, qs[..., i].contiguous())
-            assert torch.all((c - q).abs() <= 1e-5), (q, (c - q).abs().max())
+            assert torch.all((c - q).abs() <= case.quantile_tol), (q, (c - q).abs().max())
     _close(head.quantile(p, 0.9), qs[..., 4])
 
 
@@ -197,7 +202,7 @@ def test_quantile_accuracy_float32(case: Case) -> None:
     for i, q in enumerate(LEVELS):
         err = np.abs(case.ref_cdf(p64, qs[..., i].double().numpy()) - q)
         err = err[representable[..., i].numpy()]
-        assert err.max(initial=0.0) <= 1e-5, (q, err.max(initial=0.0))
+        assert err.max(initial=0.0) <= case.quantile_tol, (q, err.max(initial=0.0))
 
 
 def test_quantile_levels_validated(case: Case) -> None:
@@ -219,7 +224,8 @@ def test_sample_shapes_and_determinism(case: Case) -> None:
     assert s1.shape == (7, 3) + head.event_shape
     assert torch.equal(s1, s2) and not s1.requires_grad
     noise = head.base_noise(p, (7,), generator=torch.Generator().manual_seed(5))
-    assert torch.equal(head.transform_noise(p, noise), s1)
+    if not _samples_directly(head):
+        assert torch.equal(head.transform_noise(p, noise), s1)
 
 
 def test_sample_statistics(case: Case) -> None:
@@ -238,6 +244,10 @@ def test_sample_statistics(case: Case) -> None:
     assert torch.all((median - head.quantile(p, 0.5)).abs() <= tol)
     frac = (s <= head.quantile(p, 0.9)).double().mean(0)
     assert torch.all((frac - 0.9).abs() <= 6 * math.sqrt(0.09 / n))
+    if _samples_directly(head):  # the serving path must have the same distribution
+        noise = head.base_noise(p, (n,), generator=torch.Generator().manual_seed(1))
+        frac = (head.transform_noise(p, noise) <= head.quantile(p, 0.9)).double().mean(0)
+        assert torch.all((frac - 0.9).abs() <= 6 * math.sqrt(0.09 / n))
 
 
 def test_rsample(case: Case) -> None:

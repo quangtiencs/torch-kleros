@@ -31,6 +31,7 @@ class Case:
     torch_equivalent: bool = True
     discrete: bool = False
     log_target: bool = False  # the head standardises log y (log-normal)
+    quantile_tol: float = 1e-5  # |F(Q(q)) - q|: the "erf" tier, or 1e-4 for "special"
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -188,6 +189,16 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.weibull_min.ppf(q, p["concentration"], scale=p["scale"]),
                 True,
                 positive_support=True,
+            ),
+            Case(
+                kleros.layers.IndependentGamma,
+                {"event_shape": e},
+                lambda p: td.Gamma(p["concentration"], 1 / p["scale"]),
+                lambda p, y: stats.gamma.cdf(y, p["concentration"], scale=p["scale"]),
+                None,
+                False,
+                positive_support=True,
+                quantile_tol=1e-4,
             ),
         ]
         for df in (4.0, 1.5, 0.8):
