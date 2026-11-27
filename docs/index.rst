@@ -22,4 +22,5 @@ standard deviations, quantiles and samples.
    :maxdepth: 2
 
    auto_examples/index
+   api/index
    glossary
