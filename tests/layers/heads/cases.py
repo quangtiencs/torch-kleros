@@ -51,6 +51,14 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.norm.ppf(q, p["loc"], p["scale"]),
                 True,
             ),
+            Case(
+                kleros.layers.IndependentLaplace,
+                {"event_shape": e},
+                lambda p: td.Laplace(p["loc"], p["scale"]),
+                lambda p, y: stats.laplace.cdf(y, p["loc"], p["scale"]),
+                lambda p, q: stats.laplace.ppf(q, p["loc"], p["scale"]),
+                True,
+            ),
         ]
     return out
 

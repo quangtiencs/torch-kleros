@@ -31,6 +31,7 @@ Heads whose samples are not differentiable in their distribution parameters rais
 Head                                              Noise                                ``rsample``
 ================================================  ===================================  ===========
 :class:`~kleros.layers.IndependentNormal`         standard normal                      yes
+:class:`~kleros.layers.IndependentLaplace`        standard Laplace                     yes
 ================================================  ===================================  ===========
 
 Bound distributions

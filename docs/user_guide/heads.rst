@@ -35,6 +35,7 @@ Choosing a head
 Target                                        Head
 ============================================  =========================================================
 real, light tails                             :class:`~kleros.layers.IndependentNormal`
+real, with outliers                           :class:`~kleros.layers.IndependentLaplace`
 ============================================  =========================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -49,3 +50,12 @@ Normal
 :class:`~kleros.layers.IndependentNormal` has ``loc`` and ``scale`` per element. Its NLL is
 a squared error weighted by the learned noise level, plus ``log scale``. It is the right
 first choice for real targets whose errors have light tails. Quantiles are closed form.
+
+.. _heads-laplace:
+
+Laplace
+-------
+
+:class:`~kleros.layers.IndependentLaplace` has exponential tails. Its NLL grows linearly in
+the error, so ``loc`` estimates the conditional median, as an absolute-error regression
+does. Quantiles are closed form and the cdf is exact in float32.

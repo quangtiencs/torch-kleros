@@ -20,6 +20,7 @@ Bisection
 Head                                              Strategy      Notes
 ================================================  ============  =================================================
 :class:`~kleros.layers.IndependentNormal`         closed form   ``z`` from :class:`statistics.NormalDist`
+:class:`~kleros.layers.IndependentLaplace`        closed form   ``z = -sign(q - 1/2) log(1 - 2 |q - 1/2|)``
 ================================================  ============  =================================================
 
 Accuracy

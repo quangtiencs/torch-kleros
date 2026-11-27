@@ -1,0 +1,117 @@
+"""Laplace distribution head."""
+
+import math
+from collections.abc import Sequence
+
+import torch
+from torch import Tensor
+
+from kleros._typing import Noise, Params
+from kleros.layers.heads._location_scale import _LocationScaleHead
+
+__all__ = ["IndependentLaplace"]
+
+_LOG_2 = math.log(2.0)
+
+
+class IndependentLaplace(_LocationScaleHead):
+    r"""Laplace distribution head.
+
+    Maps the network output to the location and scale of an independent Laplace
+    distribution for every element of the target. Its NLL grows linearly in the error, so
+    it is the probabilistic counterpart of an absolute-error regression: robust to
+    outliers, with ``loc`` estimating the median.
+
+    Read more in the :ref:`User Guide <heads-laplace>`.
+
+    Parameters
+    ----------
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    target_loc, target_scale : float or Tensor of shape event_shape, default=None
+        Standardisation statistics. ``None`` means 0 and 1. See
+        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`.
+    min_positive : float, default=1e-6
+        Floor of ``scale``, relative to ``target_scale``.
+
+    Attributes
+    ----------
+    input_size : int
+        Number of raw features the head expects, ``2 * prod(event_shape)``.
+
+    Raises
+    ------
+    ValueError
+        If ``event_shape``, ``min_positive`` or the statistics are invalid.
+
+    See Also
+    --------
+    IndependentNormal : Lighter tails; the NLL is a squared-error loss.
+    IndependentStudentT : Polynomial tails, more robust still.
+
+    Notes
+    -----
+    The density of one element is
+
+    .. math::
+
+        p(y) = \frac{1}{2 b} \exp\left(-\frac{|y - \mu|}{b}\right)
+
+    with :math:`\mu` = ``loc`` (``"real"``, role ``"location"``) and :math:`b` = ``scale``
+    (``"positive"``, role ``"scale"``). The mean and median are ``loc`` and the standard
+    deviation is :math:`\sqrt{2} b`. Quantiles are closed form,
+    ``loc + scale * z`` with :math:`z = -\operatorname{sign}(q - \tfrac12)
+    \log(1 - 2 |q - \tfrac12|)`, and need no extra. The cdf is exact in float32 except
+    for rounding. ``rsample`` is available.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentLaplace(event_shape=1)
+    >>> params = head(torch.zeros(8, head.input_size))
+    >>> head.quantiles(params, (0.25, 0.75)).shape
+    torch.Size([8, 1, 2])
+    """
+
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int] = (),
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        super().__init__(
+            event_shape=event_shape,
+            target_loc=target_loc,
+            target_scale=target_scale,
+            min_positive=min_positive,
+        )
+
+    def _standard_log_prob(self, z: Tensor) -> Tensor:
+        return -z.abs() - _LOG_2
+
+    def _standard_cdf(self, z: Tensor) -> Tensor:
+        return 0.5 - 0.5 * torch.sign(z) * torch.expm1(-z.abs())
+
+    def _standard_quantiles(self, levels: list[float]) -> list[float]:
+        return [-math.copysign(1.0, q - 0.5) * math.log1p(-2 * abs(q - 0.5)) for q in levels]
+
+    def _stddev(self, p: Params) -> Tensor:
+        return math.sqrt(2.0) * p["scale"]
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        # Difference of two standard exponentials: no log(0) at the ends of U(0, 1).
+        e1 = torch.empty(shape, dtype=dtype, device=device).exponential_(generator=generator)
+        e2 = torch.empty(shape, dtype=dtype, device=device).exponential_(generator=generator)
+        return e1 - e2
+
+    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
+        return torch.distributions.Laplace(p["loc"], p["scale"])

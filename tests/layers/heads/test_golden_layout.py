@@ -15,7 +15,10 @@ def _positions(head: kleros.layers.DistributionHead) -> dict[str, list[int]]:
 
 
 def test_normal_family_layout() -> None:
-    for cls in (kleros.layers.IndependentNormal,):
+    for cls in (
+        kleros.layers.IndependentNormal,
+        kleros.layers.IndependentLaplace,
+    ):
         head = cls(event_shape=3)
         assert list(head.param_specs()) == ["loc", "scale"]
         assert _positions(head) == {"loc": [0, 1, 2], "scale": [3, 4, 5]}

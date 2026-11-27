@@ -14,6 +14,7 @@ Distribution heads
    :nosignatures:
 
    IndependentNormal
+   IndependentLaplace
 
 Base classes
 ------------
