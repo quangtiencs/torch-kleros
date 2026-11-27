@@ -264,7 +264,7 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   | Function | Method | Absolute error |
   |---|---|---|
   | `lgamma` | Lanczos (g = 7, n = 9) | relative 2e-6 (float32) |
-  | `ndtr`, `ndtri(p, 1 − p)` | `erf` above −3, an `erfc` approximation below (relative 1.2e-7); bisection for `ndtri` | `ndtr` relative 6e-7 in the lower tail (float32) |
+  | `ndtr`, `ndtri(p, 1 − p)` | `erf` above −1.5, rational `erfc` approximations below (Cephes in float64, Numerical Recipes in float32); `ndtri`: Acklam's approximation and two log-space Newton steps | `ndtr` relative 1e-13 (float64) and 6e-7 (float32) in the lower tail; `ndtri` 1e-13 (float64), 2e-6 (float32) |
   | `gammainc(a, x)` | centred prefactor and a 256-term series for `a < 300`, Wilson–Hilferty above | 2e-5 |
   | `betainc(a, b, x, 1 − x)` | centred prefactor and a 512-term series (swap at `x > ½`) for `ab/(a + b) ≤ 1000`, Paulson's approximation above | 3e-5 (float32, `min(a, b) < 1e5`), 2e-6 (float64) |
   | `weibull_moments(k)` | `lgamma`, and a zeta series for `k ≥ 4` | relative 3e-6 (float32) |

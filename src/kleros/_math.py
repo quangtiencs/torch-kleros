@@ -72,8 +72,51 @@ def open_uniform(
 
 # ---------------------------------------------------------------------- normal distribution
 
-# Numerical Recipes "erfcc": fractional error below 1.2e-7 for every x >= 0.
-_ERFC_COEFFS = (
+# Cephes ndtr.c rational approximations of erfc(x) = exp(-x^2) P(x) / Q(x): one for
+# 1 <= x < 8, one for x >= 8 (relative error near 1e-16 in float64). Highest degree first;
+# Q and S have an implicit leading coefficient 1.
+_ERFC_P = (
+    2.46196981473530512524e-10,
+    5.64189564831068821977e-1,
+    7.46321056442269912687e0,
+    4.86371970985681366614e1,
+    1.96520832956077098242e2,
+    5.26445194995477358631e2,
+    9.34528527171957607540e2,
+    1.02755188689515710272e3,
+    5.57535335369399327526e2,
+)
+_ERFC_Q = (
+    1.32281951154744992508e1,
+    8.67072140885989742329e1,
+    3.54937778887819891062e2,
+    9.75708501743205489753e2,
+    1.82390916687909736289e3,
+    2.24633760818710981792e3,
+    1.65666309194161350182e3,
+    5.57535340817727675546e2,
+)
+_ERFC_R = (
+    5.64189583547755073984e-1,
+    1.27536670759978104416e0,
+    5.01905042251180477414e0,
+    6.16021097993053585195e0,
+    7.40974269950448939160e0,
+    2.97886665372100240670e0,
+)
+_ERFC_S = (
+    2.26052863220117276590e0,
+    9.39603524938001434673e0,
+    1.20489539808096656605e1,
+    1.70814450747565897222e1,
+    9.60896809063285878198e0,
+    3.36907645100081516050e0,
+)
+
+
+# Numerical Recipes "erfcc", erfc(x) = t exp(-x^2 + poly(t)) with t = 1 / (1 + x/2): fractional
+# error below 1.2e-7 and few, small coefficients, so it is the more accurate one in float32.
+_ERFCC = (
     -1.26551223,
     1.00002368,
     0.37409196,
@@ -87,39 +130,105 @@ _ERFC_COEFFS = (
 )
 
 
+def _poly(x: Tensor, coeffs: tuple[float, ...], monic: bool = False) -> Tensor:
+    out = torch.ones_like(x) if monic else torch.full_like(x, coeffs[0])
+    for c in coeffs if monic else coeffs[1:]:
+        out = out * x + c
+    return out
+
+
 def _ndtr_lower(z: Tensor) -> Tensor:
-    """Return ``Phi(z)`` for ``z <= 0`` with relative accuracy, from ONNX-safe operations."""
-    a = -z
-    t = 1 / (1 + 0.5 * (a / SQRT_2))
-    poly = torch.full_like(a, _ERFC_COEFFS[-1])
-    for c in reversed(_ERFC_COEFFS[:-1]):
-        poly = c + t * poly
+    """Return ``Phi(z)`` for ``z <= -1.5`` with relative accuracy, from ONNX-safe ops.
+
+    float64 uses the Cephes rational approximations (relative error near 1e-13), float32 the
+    Numerical Recipes one (1.2e-7), whose few small coefficients round less in float32.
+    """
+    a = (-z).clamp(min=1.5, max=40.0)  # Phi(-40) underflows float64; keeps -inf finite
+    x = a / SQRT_2
+    if z.dtype == torch.float64:  # a Python choice on the dtype, not on tensor values
+        near = _poly(x, _ERFC_P) / _poly(x, _ERFC_Q, monic=True)
+        far = _poly(x, _ERFC_R) / _poly(x, _ERFC_S, monic=True)
+        ratio = torch.where(x < 8, near, far)
+    else:
+        t = 1 / (1 + 0.5 * x)
+        poly = torch.full_like(x, _ERFCC[-1])
+        for c in reversed(_ERFCC[:-1]):
+            poly = c + t * poly
+        ratio = t * torch.exp(poly)
     # exp(-a^2 / 2) as exp(-s^2 / 2) exp(-(a - s)(a + s) / 2) with s = a rounded to 1/16: s^2 is
     # exact, so neither the rounding of a^2 nor that of a / sqrt(2) is amplified by a^2.
     s = torch.floor(a * 16) / 16
-    return 0.5 * t * torch.exp(-0.5 * s * s) * torch.exp(-0.5 * (a - s) * (a + s) + poly)
+    return 0.5 * torch.exp(-0.5 * s * s) * torch.exp(-0.5 * (a - s) * (a + s)) * ratio
 
 
 def ndtr(z: Tensor) -> Tensor:
     """Return the standard normal cdf, with relative accuracy in the lower tail.
 
-    Below ``z = -3`` it uses an ``erfc`` approximation (relative error below 1.2e-7), so
-    ``ndtr(-10)`` is ``7.6e-24`` rather than 0 in float32; above, ``erf``.
+    Below ``z = -1.5`` it uses an ``erfc`` approximation (relative error near 1e-13 in float64
+    and 6e-7 in float32), so ``ndtr(-10)`` is ``7.6e-24`` rather than 0 in float32; above,
+    ``erf``.
     """
-    return torch.where(z < -3, _ndtr_lower(z.clamp(max=0.0)), normal_cdf(z))
+    return torch.where(z < -1.5, _ndtr_lower(z), normal_cdf(z))
 
 
-def ndtri(p: Tensor, p_upper: Tensor, steps: int = 40) -> Tensor:
+# Acklam's rational approximation of the normal quantile (relative error 1.15e-9).
+_ACKLAM_A = (
+    -3.969683028665376e01,
+    2.209460984245205e02,
+    -2.759285104469687e02,
+    1.383577518672690e02,
+    -3.066479806614716e01,
+    2.506628277459239e00,
+)
+_ACKLAM_B = (
+    -5.447609879822406e01,
+    1.615858368580409e02,
+    -1.556989798598866e02,
+    6.680131188771972e01,
+    -1.328068155288572e01,
+)
+_ACKLAM_C = (
+    -7.784894002430293e-03,
+    -3.223964580411365e-01,
+    -2.400758277161838e00,
+    -2.549732539343734e00,
+    4.374664141464968e00,
+    2.938163982698783e00,
+)
+_ACKLAM_D = (
+    7.784695709041462e-03,
+    3.224671290700398e-01,
+    2.445134137142996e00,
+    3.754408661907416e00,
+)
+NDTRI_NEWTON_STEPS = 2
+
+
+def ndtri(p: Tensor, p_upper: Tensor) -> Tensor:
     """Return the standard normal quantile of ``p``, given ``p`` and ``1 - p`` separately.
 
-    Bisection on :func:`ndtr` in ``[-40, 0]`` for the smaller of the two tail probabilities,
-    mirrored for the upper half; passing ``1 - p`` exactly keeps the upper tail accurate.
+    Works on the smaller of the two tail probabilities, mirrored for the upper half, so the
+    upper tail keeps its accuracy when the caller passes ``1 - p`` exactly. Acklam's
+    rational approximation (relative error 1.15e-9) is refined by two Newton steps on
+    ``log ndtr(z) = log t``, which reach the accuracy of :func:`ndtr`: about 1e-13 in
+    float64. Every operation is ONNX-safe and the cost is three ``ndtr`` evaluations.
     """
     lower = p <= p_upper
-    target = torch.where(lower, p, p_upper)
-    lo = torch.full_like(target, -40.0)
-    hi = torch.zeros_like(target)
-    z = bisect(ndtr, lo, hi, target, steps)
+    info = torch.finfo(p.dtype)
+    t = torch.where(lower, p, p_upper).clamp(min=info.tiny * info.eps, max=0.5)
+    # Lower tail (t < 0.02425) and central region.
+    qt = torch.sqrt(-2 * torch.log(t))
+    tail = _poly(qt, _ACKLAM_C) / _poly(qt, _ACKLAM_D + (1.0,))
+    qc = t - 0.5
+    r = qc * qc
+    central = _poly(r, _ACKLAM_A) * qc / _poly(r, _ACKLAM_B + (1.0,))
+    z = torch.where(t < 0.02425, tail, central)
+    log_t = torch.log(t)
+    for _ in range(NDTRI_NEWTON_STEPS):
+        # d log Phi / dz = pdf / Phi = exp(log pdf - log Phi), stable in the far tail.
+        log_cdf = torch.log(ndtr(z))
+        log_pdf = -0.5 * z * z - LOG_SQRT_2PI
+        z = z - (log_cdf - log_t) * torch.exp(log_cdf - log_pdf)
     return torch.where(lower, z, -z)
 
 

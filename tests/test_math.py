@@ -61,7 +61,7 @@ def test_ndtr_relative_accuracy_in_the_lower_tail() -> None:
         assert np.max(np.abs(got - ref)) <= abs_all
 
 
-@pytest.mark.parametrize(("dtype", "atol"), [(F64, 1e-7), (F32, 2e-6)])
+@pytest.mark.parametrize(("dtype", "atol"), [(F64, 1e-13), (F32, 2e-6)])
 def test_ndtri(dtype, atol) -> None:
     p = np.array([1e-30, 1e-12, 1e-4, 0.01, 0.3, 0.5, 0.7, 0.99, 1 - 1e-4])
     p_upper = np.array([1 - 1e-30, 1 - 1e-12, 1 - 1e-4, 0.99, 0.7, 0.5, 0.3, 0.01, 1e-4])
