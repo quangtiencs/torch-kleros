@@ -8,8 +8,19 @@ anything: prices around 250000, concentrations around 1e-6. A head therefore pre
 :term:`standardised units` and converts to :term:`original units` itself. You never
 standardise ``y`` by hand: every head method takes and returns original units.
 
-Each head with a ``location`` or ``scale`` distribution parameter owns two float32 buffers,
-``target_loc`` and ``target_scale`` (defaults 0 and 1), of shape ``event_shape``. Set them
+Each head with a ``location`` or ``scale`` distribution parameter owns float32 buffers of
+shape ``event_shape``. The roles decide which:
+
+======================================  ===================================  =================================
+Kind                                    Buffers                              ``fit_target_stats_(y)`` sets
+======================================  ===================================  =================================
+affine (a ``location`` role)            ``target_loc``, ``target_scale``     mean and standard deviation
+scale-only (a ``scale`` role only)      ``target_scale``                     mean of ``y``
+none (no role, e.g. Bernoulli)          none                                 raises ``TypeError``
+======================================  ===================================  =================================
+
+Scale-only heads model positive targets and counts, whose support a shift would leave. They
+use the mean, which is defined for data with zeros and for constant data. Set the statistics
 from training data:
 
 .. code-block:: python

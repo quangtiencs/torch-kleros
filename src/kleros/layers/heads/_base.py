@@ -128,8 +128,8 @@ class DistributionHead(nn.Module):
         Shape of one target. ``()`` means one scalar target per sample.
     target_loc, target_scale : float or Tensor of shape event_shape, default=None
         Standardisation statistics. ``None`` means 0 and 1. Only heads with a distribution
-        parameter of role ``"location"`` or ``"scale"`` accept them. See
-        :meth:`fit_target_stats_`.
+        parameter of role ``"location"`` or ``"scale"`` accept them; scale-only heads (a scale
+        role but no location) accept only ``target_scale``. See :meth:`fit_target_stats_`.
     min_positive : float, default=1e-6
         Floor of every positive distribution parameter, relative to ``target_scale`` for
         the role ``"scale"``.
@@ -143,12 +143,14 @@ class DistributionHead(nn.Module):
     has_rsample : bool
         Whether :meth:`rsample` exists for this head.
     target_loc, target_scale : Tensor of shape event_shape
-        Standardisation buffers, float32 by default. Only on heads with a role.
+        Standardisation buffers, float32 by default. Only on heads with a role; scale-only
+        heads have ``target_scale`` only.
 
     Raises
     ------
     TypeError
-        If ``target_loc`` or ``target_scale`` is passed to a head without a role.
+        If ``target_loc`` or ``target_scale`` is passed to a head without a role, or
+        ``target_loc`` to a scale-only head.
     ValueError
         If ``event_shape``, ``min_positive`` or the statistics are invalid.
 
@@ -219,9 +221,22 @@ class DistributionHead(nn.Module):
             offset += size
         self._layout = layout
         self._input_size = offset
-        self._has_buffers = any(spec.role is not None for spec in specs.values())
+        roles = {spec.role for spec in specs.values()}
+        self._has_buffers = bool(roles - {None})
+        # Scale-only standardisation: a scale role but no location (positive supports, counts).
+        self._scale_only = "scale" in roles and "location" not in roles
 
-        if self._has_buffers:
+        if self._scale_only:
+            if target_loc is not None:
+                raise TypeError(
+                    f"{type(self).__name__} is scale-only (it has no location role, because "
+                    "shifting y would leave its support), so it takes target_scale but no "
+                    "target_loc; remove target_loc"
+                )
+            self.register_buffer(
+                "target_scale", self._stat_tensor(target_scale, "target_scale", 1.0)
+            )
+        elif self._has_buffers:
             self.register_buffer("target_loc", self._stat_tensor(target_loc, "target_loc", 0.0))
             self.register_buffer(
                 "target_scale", self._stat_tensor(target_scale, "target_scale", 1.0)
@@ -424,7 +439,9 @@ class DistributionHead(nn.Module):
         Computes the population mean and standard deviation (``ddof=0``) of every target
         element, accumulated in float64, over all dims except the trailing event dims.
         Masked entries and NaNs are ignored. The head's own target transform (for example
-        ``log y`` for the log-normal head) is applied first.
+        ``log y`` for the log-normal head) is applied first. Scale-only heads (a scale role
+        but no location, for positive targets and counts) set ``target_scale`` to the mean of
+        ``y`` instead and have no ``target_loc``.
 
         Parameters
         ----------
@@ -444,7 +461,8 @@ class DistributionHead(nn.Module):
             If the head has no distribution parameter with a role, or ``mask`` is not bool.
         ValueError
             If the shapes do not match, an observed value is out of support or infinite, or
-            an element has fewer than 2 observed values or zero spread.
+            an element has fewer than 2 observed values or zero spread (scale-only heads:
+            no observed value, or a mean that is not positive).
 
         See Also
         --------
@@ -484,6 +502,16 @@ class DistributionHead(nn.Module):
         dims = tuple(range(y64.ndim - e))
         n = observed.sum(dims)
         mean = torch.where(observed, y64, 0).sum(dims) / n.clamp(min=1)
+        if self._scale_only:
+            # The mean, not the std: defined with zeros and for constant data (design Q2).
+            if bool((n < 1).any()) or not bool((mean > 0).all()):
+                raise ValueError(
+                    f"{name}.fit_target_stats_ sets target_scale to the mean of y, which must "
+                    f"be > 0 with at least one observed value per element; got a minimum of "
+                    f"{float(mean.min()):g}. Pass target_scale= to the constructor instead"
+                )
+            self.target_scale.copy_(mean.to(self.target_scale.dtype))
+            return self
         var = torch.where(observed, (y64 - mean) ** 2, 0).sum(dims) / n.clamp(min=1)
         std = var.sqrt()
         if bool((n < 2).any()):
@@ -501,7 +529,9 @@ class DistributionHead(nn.Module):
         return self
 
     def _buffers_in(self, dtype: torch.dtype, device: torch.device) -> tuple[Tensor, Tensor]:
-        loc, scale = self.target_loc, self.target_scale
+        scale = self.target_scale
+        # Scale-only heads have no location role, so this zero location is never applied.
+        loc = torch.zeros_like(scale) if self._scale_only else self.target_loc
         if loc.dtype not in (torch.float32, torch.float64) or scale.dtype not in (
             torch.float32,
             torch.float64,

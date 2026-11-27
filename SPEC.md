@@ -188,9 +188,19 @@ A new constraint is added to this table together with its forward map, inverse a
 
 ## 7. Standardisation
 
-Every head with a `location` or `scale` distribution parameter owns two float32 buffers,
-`target_loc` and `target_scale`, of shape `event_shape`, defaulting to `0` and `1`. Heads without
-such distribution parameters have no buffers and reject standardisation arguments with `TypeError`.
+The roles in `param_specs()` decide the kind of standardisation. Buffers are float32, of shape
+`event_shape`, defaulting to `0` and `1`:
+
+| Kind | When | Buffers | `fit_target_stats_(y)` |
+|---|---|---|---|
+| affine | some distribution parameter has role `location` | `target_loc`, `target_scale` | population mean and std |
+| scale-only | role `scale` but no `location` (positive supports, counts) | `target_scale` | mean of `y` over observed entries; needs mean `> 0` |
+| none | no role | none | `TypeError` |
+
+Shifting `y` would leave a positive support, hence scale-only. Its statistic is the mean, not
+the std or the median: it is defined for data with zeros and for constant data (design 0001,
+Q2). Scale-only heads reject `target_loc=` and heads without a role reject both arguments, with
+`TypeError`.
 
 **Setting them**
 
