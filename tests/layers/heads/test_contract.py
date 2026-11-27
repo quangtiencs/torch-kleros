@@ -1,0 +1,420 @@
+"""Every SPEC rule, run against every head in cases.py."""
+
+import math
+
+import numpy as np
+import pytest
+import torch
+import torch.nn as nn
+from cases import CASES, IDS, Case, numpy_params, random_params, ref_target
+
+import kleros
+
+pytestmark = pytest.mark.parametrize("case", CASES, ids=IDS)
+
+RTOL = 1e-6  # reference comparisons in float64
+
+
+def _close(a: torch.Tensor, b: object, rtol: float = RTOL, atol: float = 0.0) -> None:
+    np.testing.assert_allclose(
+        np.asarray(a.detach().double()), np.asarray(b, dtype=np.float64), rtol=rtol, atol=atol
+    )
+
+
+def _batch_e(head: kleros.layers.DistributionHead, batch=(64,)) -> tuple[int, ...]:
+    return batch + head.event_shape
+
+
+# ---------------------------------------------------------------- construction (§4, §5)
+
+
+def test_keyword_only_constructor(case: Case) -> None:
+    with pytest.raises(TypeError):
+        case.cls(case.kwargs["event_shape"])  # type: ignore[misc]
+
+
+def test_sizes(case: Case) -> None:
+    head = case.make()
+    expected = sum(math.prod(s.shape) for s in head.param_specs().values())
+    assert head.input_size == expected == case.cls.params_size(**case.kwargs)
+
+
+def test_input_size_error(case: Case) -> None:
+    head = case.make()
+    with pytest.raises(ValueError, match=rf"expects {head.input_size} input features .*got 64"):
+        head(torch.zeros(3, 64))
+
+
+def test_forward_shapes_and_plain_dict(case: Case) -> None:
+    head = case.make()
+    p = head(torch.zeros(5, 4, head.input_size))
+    assert type(p) is dict
+    assert list(p) == list(head.param_specs())
+    for name, spec in head.param_specs().items():
+        assert p[name].shape == (5, 4) + spec.shape
+
+
+def test_positive_floor(case: Case) -> None:
+    head = case.make(min_positive=1e-3)
+    p = head(torch.full((2, head.input_size), -1e4))
+    for name, spec in head.param_specs().items():
+        if spec.constraint == "positive":
+            assert torch.all(p[name] >= 1e-3)
+
+
+# ---------------------------------------------------------------- densities (§9)
+
+
+def test_log_prob_matches_reference(case: Case) -> None:
+    head = case.make()
+    p = random_params(head)
+    y = ref_target(case, p)
+    ref = case.reference(p).log_prob(y)
+    _close(head.log_prob(p, y), ref)
+    _close(head.pdf(p, y), ref.exp())
+
+
+def test_nll_and_to_torch(case: Case) -> None:
+    head = case.make()
+    p = random_params(head)
+    y = ref_target(case, p)
+    nll = head.nll(p, y)
+    assert nll.shape == (64,)
+    e = tuple(range(1, 1 + len(head.event_shape)))
+    _close(nll, -head.log_prob(p, y).sum(e) if e else -head.log_prob(p, y))
+    _close(head.to_torch(p).log_prob(y), -nll)
+    _close(head.train_nll(p, y), -head.log_prob(p, y))
+
+
+def test_cdf_matches_reference(case: Case) -> None:
+    head = case.make()
+    p = random_params(head)
+    y = ref_target(case, p)
+    _close(head.cdf(p, y), case.ref_cdf(numpy_params(p), y.numpy()), atol=1e-12)
+
+
+def test_out_of_support_is_minus_inf_not_nan(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(3,))
+    shape = (3,) + head.event_shape
+    for value in (-math.inf, math.inf, -1.0 if case.positive_support else 1e30, 0.0):
+        lp = head.log_prob(p, torch.full(shape, value, dtype=torch.float64))
+        assert not torch.isnan(lp).any()
+        if case.positive_support and value <= 0:
+            assert torch.all(lp == -math.inf)
+
+
+def test_y_shape_must_match(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(4,))
+    with pytest.raises(ValueError, match="expects y of shape"):
+        head.log_prob(p, torch.zeros((4,) + head.event_shape + (1,)))
+
+
+def test_params_must_be_the_plain_dict(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(4,))
+    with pytest.raises(TypeError, match="to_torch"):
+        head.quantile({k: v for k, v in list(p.items())[:-1]}, 0.5)
+
+
+# ---------------------------------------------------------------- summaries and quantiles
+
+
+def test_mean_and_stddev(case: Case) -> None:
+    head = case.make()
+    p = random_params(head)
+    ref = case.reference(p)
+    supported = head.supported_summaries()
+    if "mean" in supported:
+        _close(head.mean(p), ref.mean)
+    else:
+        with pytest.raises(ValueError, match="does not support the summary 'mean'"):
+            head.mean(p)
+    if "stddev" in supported:
+        _close(head.stddev(p), ref.stddev)
+    else:
+        with pytest.raises(ValueError, match="does not support the summary 'stddev'"):
+            head.stddev(p)
+    assert set(head.default_summaries()) <= set(supported)
+
+
+LEVELS = (1e-4, 0.01, 0.1, 0.5, 0.9, 0.99, 1 - 1e-4)
+
+
+def test_quantiles(case: Case) -> None:
+    head = case.make()
+    p = random_params(head)
+    qs = head.quantiles(p, LEVELS)
+    assert qs.shape == _batch_e(head) + (len(LEVELS),)
+    if case.closed_form_quantiles:
+        ref = np.stack([case.ref_ppf(numpy_params(p), q) for q in LEVELS], -1)
+        _close(qs, ref)
+    for i, q in enumerate(LEVELS):
+        c = head.cdf(p, qs[..., i].contiguous())
+        assert torch.all((c - q).abs() <= 1e-5), (q, (c - q).abs().max())
+    _close(head.quantile(p, 0.9), qs[..., 4])
+
+
+def test_quantile_accuracy_float32(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, dtype=torch.float32)
+    qs = head.quantiles(p, LEVELS)
+    p64 = numpy_params({k: v.double() for k, v in p.items()})
+    for i, q in enumerate(LEVELS):
+        err = np.abs(case.ref_cdf(p64, qs[..., i].double().numpy()) - q)
+        assert err.max() <= 1e-5, (q, err.max())
+
+
+def test_quantile_levels_validated(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(2,))
+    for bad in ((0.0,), (1.0,), (0.5, 0.5), ()):
+        with pytest.raises(ValueError):
+            head.quantiles(p, bad)
+
+
+# ---------------------------------------------------------------- sampling (§9)
+
+
+def test_sample_shapes_and_determinism(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(3,))
+    s1 = head.sample(p, (7,), generator=torch.Generator().manual_seed(5))
+    s2 = head.sample(p, (7,), generator=torch.Generator().manual_seed(5))
+    assert s1.shape == (7, 3) + head.event_shape
+    assert torch.equal(s1, s2) and not s1.requires_grad
+    noise = head.base_noise(p, (7,), generator=torch.Generator().manual_seed(5))
+    assert torch.equal(head.transform_noise(p, noise), s1)
+
+
+def test_sample_statistics(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(2,), spread=0.3)
+    n = 40_000
+    s = head.sample(p, (n,), generator=torch.Generator().manual_seed(0))
+    # The sample median is robust for every head, heavy tails included.
+    median = s.median(0).values
+    q25, q75 = head.quantile(p, 0.25), head.quantile(p, 0.75)
+    tol = 6 * (q75 - q25) / math.sqrt(n)
+    assert torch.all((median - head.quantile(p, 0.5)).abs() <= tol)
+    frac = (s <= head.quantile(p, 0.9)).double().mean(0)
+    assert torch.all((frac - 0.9).abs() <= 6 * math.sqrt(0.09 / n))
+
+
+def test_rsample(case: Case) -> None:
+    head = case.make()
+    raw = torch.randn(3, head.input_size, dtype=torch.float64, requires_grad=True)
+    p = head(raw)
+    if head.has_rsample:
+        s = head.rsample(p, (4,), generator=torch.Generator().manual_seed(0))
+        s.sum().backward()
+        assert raw.grad is not None and torch.isfinite(raw.grad).all()
+    else:
+        with pytest.raises(NotImplementedError):
+            head.rsample(p, (4,))
+
+
+def test_bad_noise_shape(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(3,))
+    noise = head.base_noise(p, (2,))
+    bad = (
+        {k: v[..., :1] if v.ndim > 1 else v[:1] for k, v in noise.items()}
+        if isinstance(noise, dict)
+        else torch.zeros(2, 4)
+    )
+    with pytest.raises(ValueError):
+        head.transform_noise(p, bad)
+
+
+def test_bind(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(4,))
+    y = ref_target(case, p)
+    d = head.bind(p)
+    _close(d.log_prob(y), head.log_prob(p, y))
+    _close(d.cdf(y), head.cdf(p, y))
+    _close(d.quantiles((0.2, 0.7)), head.quantiles(p, (0.2, 0.7)))
+    _close(d.safe_value(), head.safe_value(p))
+    if "mean" in head.supported_summaries():
+        _close(d.mean, head.mean(p))
+
+
+def test_safe_value_in_support_and_detached(case: Case) -> None:
+    head = case.make()
+    raw = torch.randn(4, head.input_size, requires_grad=True) * 30
+    p = head(raw)
+    v = head.safe_value(p)
+    assert v.shape == (4,) + head.event_shape and not v.requires_grad
+    assert torch.isfinite(head.log_prob(p, v)).all()
+    assert head._in_support(v).all()
+
+
+# ---------------------------------------------------------------- dtypes (§8)
+
+
+def test_compute_dtype(case: Case) -> None:
+    head = case.make()
+    p16 = head(torch.zeros(2, head.input_size, dtype=torch.float16))
+    assert all(v.dtype == torch.float32 for v in p16.values())
+    p64 = head(torch.zeros(2, head.input_size, dtype=torch.float64))
+    assert all(v.dtype == torch.float64 for v in p64.values())
+
+
+def test_autocast_is_disabled(case: Case) -> None:
+    head = case.make()
+    proj = nn.Linear(4, head.input_size)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        p = head(proj(torch.randn(3, 4)))
+        lp = head.log_prob(p, head.safe_value(p))
+    assert lp.dtype == torch.float32
+
+
+def test_half_buffers_rejected(case: Case) -> None:
+    head = case.make().half()
+    with pytest.raises(TypeError, match="autocast"):
+        head(torch.zeros(2, head.input_size))
+
+
+# ---------------------------------------------------------------- standardisation (§7)
+
+
+def test_standardisation_transforms_roles(case: Case) -> None:
+    e = case.kwargs["event_shape"]
+    tl = torch.full(e, 3.0) if e else 3.0
+    ts = torch.full(e, 7.0) if e else 7.0
+    head0, head1 = case.make(), case.make(target_loc=tl, target_scale=ts)
+    raw = torch.randn(5, head0.input_size, dtype=torch.float64)
+    p0, p1 = head0(raw), head1(raw)
+    for name, spec in head0.param_specs().items():
+        if spec.role == "location":
+            _close(p1[name], 3.0 + 7.0 * p0[name])
+        elif spec.role == "scale":
+            _close(p1[name], 7.0 * p0[name])
+        else:
+            _close(p1[name], p0[name])
+
+
+def test_nll_offset(case: Case) -> None:
+    if case.positive_support:
+        pytest.skip("the log-normal offset includes the Jacobian; see test_lognormal.py")
+    e = case.kwargs["event_shape"]
+    head0 = case.make()
+    head1 = case.make(target_loc=torch.full(e, -2.0), target_scale=torch.full(e, 5.0))
+    raw = torch.randn(6, head0.input_size, dtype=torch.float64)
+    y_std = ref_target(case, head0(raw))
+    y = -2.0 + 5.0 * y_std
+    offset = math.prod(e) * math.log(5.0)
+    _close(head1.nll(head1(raw), y), head0.nll(head0(raw), y_std) + offset)
+
+
+def test_fit_target_stats(case: Case) -> None:
+    e = case.kwargs["event_shape"]
+    g = torch.Generator().manual_seed(0)
+    y = torch.rand((50,) + e, generator=g, dtype=torch.float64) * 4 + 1
+    y[0] = float("nan")
+    mask = torch.ones(50, dtype=torch.bool)
+    mask[1] = False
+    head = case.make().fit_target_stats_(y, mask=mask)
+    t = torch.log(y[2:]) if case.positive_support else y[2:]
+    _close(head.target_loc, t.mean(0), rtol=1e-6)
+    _close(head.target_scale, t.std(0, correction=0), rtol=1e-6)
+    assert head.target_loc.dtype == torch.float32
+
+
+def test_fit_target_stats_errors(case: Case) -> None:
+    e = case.kwargs["event_shape"]
+    head = case.make()
+    with pytest.raises(ValueError, match="at least 2"):
+        head.fit_target_stats_(torch.ones((1,) + e))
+    with pytest.raises(ValueError, match="zero spread"):
+        head.fit_target_stats_(torch.ones((5,) + e))
+    if e:
+        with pytest.raises(ValueError, match="event_shape"):
+            head.fit_target_stats_(torch.ones(5, 7, 7, 7))
+    with pytest.raises(TypeError, match="bool"):
+        head.fit_target_stats_(torch.ones((5,) + e), mask=torch.ones(5))
+    if case.positive_support:
+        with pytest.raises(ValueError, match="out of support"):
+            head.fit_target_stats_(-torch.ones((5,) + e))
+
+
+def test_constructor_stats_validated(case: Case) -> None:
+    with pytest.raises(ValueError, match="target_scale must be > 0"):
+        case.make(target_scale=0.0)
+    with pytest.raises(ValueError, match="scalar or exactly event_shape"):
+        case.make(target_loc=torch.zeros(9, 9))
+    with pytest.raises(ValueError, match="finite"):
+        case.make(target_loc=float("nan"))
+
+
+# ---------------------------------------------------------------- initialisation (§11)
+
+
+def _init_values(head: kleros.layers.DistributionHead) -> dict[str, object]:
+    values: dict[str, object] = {}
+    for name, spec in head.param_specs().items():
+        k = spec.shape[-1] if spec.shape else 1
+        base = torch.linspace(0.5, 2.0, k, dtype=torch.float64)
+        base = base[0] if spec.shape == () else base.expand(spec.shape).clone()
+        if spec.constraint == "logits_softmax":
+            values[name.replace("logits", "probs")] = torch.softmax(base, -1)
+        elif spec.role == "location":
+            values[name] = base * 10 - 3
+        else:
+            values[name] = base * 4
+    return values
+
+
+def test_init_bias_round_trip(case: Case) -> None:
+    e = case.kwargs["event_shape"]
+    head = case.make(target_loc=torch.full(e, 10.0), target_scale=torch.full(e, 3.0))
+    proj = nn.Linear(5, head.input_size)
+    values = _init_values(head)
+    head.init_bias_(proj, zero_weight=True, **values)
+    p = head(proj(torch.randn(3, 5)))
+    for key, value in values.items():
+        name = key.replace("probs", "logits")
+        got = torch.softmax(p[name], -1) if key != name else p[name]
+        expected = torch.as_tensor(value).expand_as(got).to(got.dtype)
+        np.testing.assert_allclose(got.detach().numpy(), expected.numpy(), rtol=1e-4, atol=3e-5)
+
+
+def test_init_bias_errors(case: Case) -> None:
+    head = case.make()
+    proj = nn.Linear(5, head.input_size)
+    with pytest.raises(ValueError, match="unknown name"):
+        head.init_bias_(proj, nonsense=1.0)
+    with pytest.raises(ValueError, match="out_features"):
+        head.init_bias_(nn.Linear(5, head.input_size + 1), loc=0.0)
+    with pytest.raises(ValueError, match="LazyLinear"):
+        head.init_bias_(nn.LazyLinear(head.input_size), loc=0.0)
+    with pytest.raises(ValueError, match="must be a scalar"):
+        head.init_bias_(proj, loc=torch.zeros(11, 13))
+    scale_spec = head.param_specs()["scale"]
+    with pytest.raises(ValueError, match="min_positive"):
+        head.init_bias_(proj, scale=torch.zeros(scale_spec.shape))
+
+
+def test_init_bias_keeps_other_slices(case: Case) -> None:
+    head = case.make()
+    proj = nn.Linear(5, head.input_size)
+    before = proj.bias.detach().clone()
+    head.init_bias_(proj, loc=1.0)
+    _, spec, offset, size = next(t for t in head._layout if t[0] == "loc")
+    changed = torch.zeros(head.input_size, dtype=torch.bool)
+    changed[offset : offset + size] = True
+    assert torch.equal(proj.bias.detach()[~changed], before[~changed])
+
+
+# ---------------------------------------------------------------- compile and serving
+
+
+def test_compile_fullgraph(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(4,), dtype=torch.float32)
+    y = head.safe_value(p)
+    torch._dynamo.reset()  # each case recompiles the same code; stay under the cache limit
+    compiled = torch.compile(head.nll, fullgraph=True, backend="eager")
+    _close(compiled(p, y), head.nll(p, y), rtol=1e-6)

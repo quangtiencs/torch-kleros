@@ -1,0 +1,117 @@
+"""Normal distribution head."""
+
+from collections.abc import Sequence
+from statistics import NormalDist
+
+import torch
+from torch import Tensor
+
+from kleros import _math
+from kleros._typing import Noise, Params
+from kleros.layers.heads._location_scale import _LocationScaleHead
+
+__all__ = ["IndependentNormal"]
+
+
+class IndependentNormal(_LocationScaleHead):
+    r"""Normal distribution head.
+
+    Maps the network output to the location and scale of an independent normal
+    distribution for every element of the target. It is the default choice for real
+    targets with light tails, and the probabilistic counterpart of a squared-error
+    regression that also learns the noise level.
+
+    Read more in the :ref:`User Guide <heads-normal>`.
+
+    Parameters
+    ----------
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    target_loc, target_scale : float or Tensor of shape event_shape, default=None
+        Standardisation statistics. ``None`` means 0 and 1. See
+        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`.
+    min_positive : float, default=1e-6
+        Floor of ``scale``, relative to ``target_scale``.
+
+    Attributes
+    ----------
+    input_size : int
+        Number of raw features the head expects, ``2 * prod(event_shape)``.
+
+    Raises
+    ------
+    ValueError
+        If ``event_shape``, ``min_positive`` or the statistics are invalid.
+
+    See Also
+    --------
+    IndependentStudentT : Heavier tails, robust to outliers.
+    IndependentLaplace : Exponential tails; the NLL is an absolute-error loss.
+    IndependentMixtureNormal : Several modes per element.
+
+    Notes
+    -----
+    The density of one element is
+
+    .. math::
+
+        p(y) = \frac{1}{\sigma \sqrt{2 \pi}}
+               \exp\left(-\frac{1}{2} \left(\frac{y - \mu}{\sigma}\right)^2\right)
+
+    with :math:`\mu` = ``loc`` (``"real"``, role ``"location"``) and :math:`\sigma` =
+    ``scale`` (``"positive"``, role ``"scale"``). The mean is ``loc`` and the standard
+    deviation is ``scale``. Quantiles are closed form, ``loc + scale * z`` with ``z`` from
+    :class:`statistics.NormalDist`, so they need no extra. In float32 the serving ``cdf``
+    saturates beyond about 5.3 standard deviations, because ONNX has no ``erfc``.
+    ``rsample`` is available.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentNormal(event_shape=1)
+    >>> head.input_size
+    2
+    >>> params = head(torch.zeros(8, head.input_size))
+    >>> head.log_prob(params, torch.zeros(8, 1)).shape
+    torch.Size([8, 1])
+    """
+
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int] = (),
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        super().__init__(
+            event_shape=event_shape,
+            target_loc=target_loc,
+            target_scale=target_scale,
+            min_positive=min_positive,
+        )
+
+    def _standard_log_prob(self, z: Tensor) -> Tensor:
+        return _math.normal_log_pdf(z)
+
+    def _standard_cdf(self, z: Tensor) -> Tensor:
+        return _math.normal_cdf(z)
+
+    def _standard_quantiles(self, levels: list[float]) -> list[float]:
+        return [NormalDist().inv_cdf(q) for q in levels]
+
+    def _stddev(self, p: Params) -> Tensor:
+        return p["scale"]
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        return torch.randn(shape, dtype=dtype, device=device, generator=generator)
+
+    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
+        return torch.distributions.Normal(p["loc"], p["scale"])

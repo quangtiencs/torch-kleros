@@ -1,0 +1,80 @@
+"""One entry per head: constructor kwargs plus independent references.
+
+``test_contract.py`` runs every SPEC rule against every case here, so a new head is covered by
+adding its entry.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import numpy as np
+import torch
+import torch.distributions as td
+from scipy import stats
+
+import kleros
+
+Params = dict[str, torch.Tensor]
+
+
+@dataclass(frozen=True)
+class Case:
+    cls: type[kleros.layers.DistributionHead]
+    kwargs: dict[str, object]
+    # torch.distributions reference with batch shape [B..., *E] (no Independent).
+    reference: Callable[[Params], td.Distribution]
+    # scipy cdf and ppf on numpy arrays of the params, elementwise.
+    ref_cdf: Callable[[dict[str, np.ndarray], np.ndarray], np.ndarray]
+    ref_ppf: Callable[[dict[str, np.ndarray], float], np.ndarray] | None
+    closed_form_quantiles: bool
+    positive_support: bool = False
+    extra: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def id(self) -> str:
+        args = ",".join(f"{k}={v}" for k, v in self.kwargs.items())
+        return f"{self.cls.__name__}({args})"
+
+    def make(self, **overrides: object) -> kleros.layers.DistributionHead:
+        return self.cls(**{**self.kwargs, **overrides})
+
+
+def _cases() -> list[Case]:
+    out: list[Case] = []
+    for e in ((), (2,), (2, 3)):
+        out += [
+            Case(
+                kleros.layers.IndependentNormal,
+                {"event_shape": e},
+                lambda p: td.Normal(p["loc"], p["scale"]),
+                lambda p, y: stats.norm.cdf(y, p["loc"], p["scale"]),
+                lambda p, q: stats.norm.ppf(q, p["loc"], p["scale"]),
+                True,
+            ),
+        ]
+    return out
+
+
+CASES = _cases()
+IDS = [c.id for c in CASES]
+
+
+def random_params(
+    head: kleros.layers.DistributionHead,
+    batch: tuple[int, ...] = (64,),
+    dtype: torch.dtype = torch.float64,
+    seed: int = 0,
+    spread: float = 1.0,
+) -> Params:
+    g = torch.Generator().manual_seed(seed)
+    raw = torch.randn(batch + (head.input_size,), generator=g, dtype=dtype) * spread
+    return head(raw)
+
+
+def ref_target(case: Case, params: Params, seed: int = 1) -> torch.Tensor:
+    torch.manual_seed(seed)
+    return case.reference(params).sample()
+
+
+def numpy_params(params: Params) -> dict[str, np.ndarray]:
+    return {k: v.detach().double().numpy() for k, v in params.items()}

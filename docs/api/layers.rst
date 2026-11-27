@@ -1,0 +1,26 @@
+``kleros.layers``
+=================
+
+.. automodule:: kleros.layers
+   :no-members:
+
+Distribution heads
+------------------
+
+.. currentmodule:: kleros.layers
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   IndependentNormal
+
+Base classes
+------------
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   DistributionHead
+   ParamSpec

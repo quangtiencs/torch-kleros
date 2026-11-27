@@ -1,0 +1,1587 @@
+"""Base class of distribution heads: layout, standardisation, validation and sampling."""
+
+import functools
+import math
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any, ClassVar, Self, TypeVar, cast
+
+import torch
+from torch import Tensor, nn
+
+from kleros import constraints
+from kleros._typing import Noise, Params
+
+__all__ = ["BoundDistribution", "DistributionHead", "ParamSpec"]
+
+_ROLES = ("location", "scale")
+_FuncT = TypeVar("_FuncT", bound=Callable[..., Any])
+
+
+@dataclass(frozen=True)
+class ParamSpec:
+    """Declaration of one distribution parameter of a head.
+
+    A head declares its distribution parameters in :meth:`DistributionHead.param_specs`.
+    From these declarations the base class derives the input size, the raw layout,
+    standardisation and the slices that ``init_bias_`` sets.
+
+    Parameters
+    ----------
+    shape : tuple of int
+        Shape of the constrained distribution parameter, without batch dims. Distribution
+        parameters with a role start with the head's ``event_shape``.
+    constraint : {"real", "positive", "logits_softmax"}
+        Name of the constraint in :mod:`kleros.constraints` that maps raw outputs to values.
+    role : {None, "location", "scale"}, default=None
+        How standardisation transforms the value: ``"location"`` becomes
+        ``target_loc + target_scale * v``, ``"scale"`` becomes ``target_scale * v`` and
+        ``None`` (unitless) stays unchanged.
+
+    Raises
+    ------
+    ValueError
+        If the shape has non-positive sizes, or the constraint or role is unknown.
+
+    See Also
+    --------
+    DistributionHead : The base class that consumes the declarations.
+
+    Examples
+    --------
+    >>> import kleros
+    >>> kleros.layers.ParamSpec((3,), "positive", role="scale")
+    ParamSpec(shape=(3,), constraint='positive', role='scale')
+    """
+
+    shape: tuple[int, ...]
+    constraint: str
+    role: str | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the declaration."""
+        if not all(isinstance(s, int) and s >= 1 for s in self.shape):
+            raise ValueError(f"ParamSpec.shape must hold positive ints, got {self.shape!r}")
+        constraints.get(self.constraint)
+        if self.role is not None and self.role not in _ROLES:
+            raise ValueError(
+                f"ParamSpec.role must be None, 'location' or 'scale', got {self.role!r}"
+            )
+
+
+def _as_event_shape(event_shape: int | Sequence[int]) -> tuple[int, ...]:
+    shape = (event_shape,) if isinstance(event_shape, int) else tuple(event_shape)
+    if not all(isinstance(s, int) and not isinstance(s, bool) and s >= 1 for s in shape):
+        raise ValueError(
+            f"event_shape must be a positive int or a tuple of positive ints, got {event_shape!r}"
+        )
+    return shape
+
+
+def _shape_str(shape: Iterable[int]) -> str:
+    return "[" + ", ".join(str(int(s)) for s in shape) + "]"
+
+
+def _first_device(args: Iterable[object]) -> str:
+    for a in args:
+        if isinstance(a, Tensor):
+            return a.device.type
+        if isinstance(a, dict):
+            for v in a.values():
+                if isinstance(v, Tensor):
+                    return v.device.type
+    return "cpu"
+
+
+def _no_autocast(fn: _FuncT) -> _FuncT:
+    """Run a head method with autocast disabled on the input's device, only if enabled there."""
+
+    @functools.wraps(fn)
+    def wrapper(self: object, *args: object, **kwargs: object) -> object:
+        device = _first_device(args)
+        if torch.is_autocast_enabled(device):
+            with torch.autocast(device, enabled=False):
+                return fn(self, *args, **kwargs)
+        return fn(self, *args, **kwargs)
+
+    return cast(_FuncT, wrapper)
+
+
+class DistributionHead(nn.Module):
+    """Base class of distribution heads.
+
+    A head maps the raw output of a network to the distribution parameters of the
+    conditional distribution ``p(y | x)``, in original units. Subclasses declare their
+    distribution parameters in :meth:`param_specs`; everything else (input size, layout,
+    standardisation, validation, initialisation, sampling and the bound distribution)
+    comes from this class. Every method takes and returns original units.
+
+    Read more in the :ref:`User Guide <heads>`.
+
+    Parameters
+    ----------
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    target_loc, target_scale : float or Tensor of shape event_shape, default=None
+        Standardisation statistics. ``None`` means 0 and 1. Only heads with a distribution
+        parameter of role ``"location"`` or ``"scale"`` accept them. See
+        :meth:`fit_target_stats_`.
+    min_positive : float, default=1e-6
+        Floor of every positive distribution parameter, relative to ``target_scale`` for
+        the role ``"scale"``.
+
+    Attributes
+    ----------
+    event_shape : tuple of int
+        Shape of one target.
+    input_size : int
+        Number of raw features the head expects.
+    has_rsample : bool
+        Whether :meth:`rsample` exists for this head.
+    target_loc, target_scale : Tensor of shape event_shape
+        Standardisation buffers, float32 by default. Only on heads with a role.
+
+    Raises
+    ------
+    TypeError
+        If ``target_loc`` or ``target_scale`` is passed to a head without a role.
+    ValueError
+        If ``event_shape``, ``min_positive`` or the statistics are invalid.
+
+    See Also
+    --------
+    ParamSpec : The declaration of one distribution parameter.
+    kleros.losses.NLLLoss : The training loss.
+    kleros.serving.export_onnx : Export a model that ends in a head.
+
+    Notes
+    -----
+    Subclasses set their own hyper-parameters (for example ``df``) before calling
+    ``super().__init__``, because the base class reads :meth:`param_specs` while it
+    initialises. They implement the private hooks ``_log_prob``, ``_cdf``, ``_mean``,
+    ``_stddev``, ``_quantiles``, ``_draw_noise``, ``_transform_noise`` and ``_to_torch``.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentNormal(event_shape=2)
+    >>> params = head(torch.zeros(4, head.input_size))
+    >>> sorted(params), params["loc"].shape
+    (['loc', 'scale'], torch.Size([4, 2]))
+    """
+
+    # Whether rsample exists for this head (documented under Attributes).
+    has_rsample: ClassVar[bool] = False
+    # Names of the parts of multi-part noise, or None for one noise tensor.
+    _noise_names: ClassVar[tuple[str, ...] | None] = None
+
+    target_loc: Tensor
+    target_scale: Tensor
+
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int] = (),
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        super().__init__()
+        self.event_shape: tuple[int, ...] = _as_event_shape(event_shape)
+        min_positive = float(min_positive)
+        if not (math.isfinite(min_positive) and min_positive > 0):
+            raise ValueError(f"min_positive must be finite and > 0, got {min_positive!r}")
+        self.min_positive = min_positive
+
+        specs = self.param_specs()
+        if type(specs) is not dict or not specs:
+            raise TypeError(
+                f"{type(self).__name__}.param_specs() must return a non-empty dict of ParamSpec"
+            )
+        layout: list[tuple[str, ParamSpec, int, int]] = []
+        offset = 0
+        for name, spec in specs.items():
+            if not isinstance(spec, ParamSpec):
+                raise TypeError(f"param_specs()[{name!r}] must be a ParamSpec, got {spec!r}")
+            if spec.role is not None and spec.shape[: len(self.event_shape)] != self.event_shape:
+                raise ValueError(
+                    f"distribution parameter {name!r} has role {spec.role!r}, so its shape "
+                    f"{spec.shape} must start with event_shape {self.event_shape}"
+                )
+            size = math.prod(spec.shape)
+            layout.append((name, spec, offset, size))
+            offset += size
+        self._layout = layout
+        self._input_size = offset
+        self._has_buffers = any(spec.role is not None for spec in specs.values())
+
+        if self._has_buffers:
+            self.register_buffer("target_loc", self._stat_tensor(target_loc, "target_loc", 0.0))
+            self.register_buffer(
+                "target_scale", self._stat_tensor(target_scale, "target_scale", 1.0)
+            )
+        elif target_loc is not None or target_scale is not None:
+            raise TypeError(
+                f"{type(self).__name__} has no distribution parameter with a location or scale "
+                "role, so it takes no target_loc or target_scale; remove them"
+            )
+
+    # ------------------------------------------------------------------ declaration
+
+    def param_specs(self) -> dict[str, ParamSpec]:
+        """Declare the distribution parameters of the head.
+
+        This is the single source of truth of a head (SPEC §5): the input size, the raw
+        layout, standardisation and the ``init_bias_`` slices all derive from it. The raw
+        last dim concatenates the distribution parameters in this order, each flattened
+        row-major.
+
+        Returns
+        -------
+        dict of str to ParamSpec
+            One entry per distribution parameter, in raw-layout order.
+
+        See Also
+        --------
+        ParamSpec : The declaration of one distribution parameter.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentNormal(event_shape=3).param_specs()["scale"]
+        ParamSpec(shape=(3,), constraint='positive', role='scale')
+        """
+        raise NotImplementedError
+
+    @property
+    def input_size(self) -> int:
+        """Number of raw features the head expects.
+
+        Size the projection that feeds the head with it, as
+        ``nn.Linear(n, head.input_size)`` or ``nn.LazyLinear(head.input_size)``.
+
+        See Also
+        --------
+        params_size : The same number without an instance.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentNormal(event_shape=3).input_size
+        6
+        """
+        return self._input_size
+
+    @classmethod
+    def params_size(cls, **kwargs: object) -> int:
+        """Return the input size of a head built with ``kwargs``.
+
+        It builds a throwaway instance, which is cheap because constructors only store
+        hyper-parameters.
+
+        Parameters
+        ----------
+        **kwargs
+            The constructor arguments of the head.
+
+        Returns
+        -------
+        int
+            Equal to ``cls(**kwargs).input_size``.
+
+        See Also
+        --------
+        input_size : The same number on an instance.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentNormal.params_size(event_shape=3)
+        6
+        """
+        return int(cast(Any, cls)(**kwargs).input_size)
+
+    def default_summaries(self) -> tuple[str, ...]:
+        """Return the summaries that ``export_onnx`` serves by default.
+
+        The defaults are listed per head in SPEC §13; quantile levels are separate, see
+        :meth:`default_quantiles`.
+
+        Returns
+        -------
+        tuple of str
+            Names among :meth:`supported_summaries`.
+
+        See Also
+        --------
+        supported_summaries : All summaries the head can serve.
+        default_quantiles : The quantile levels served by default.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentNormal().default_summaries()
+        ('mean',)
+        """
+        return ("mean",)
+
+    def default_quantiles(self) -> tuple[float, ...]:
+        """Return the quantile levels that ``export_onnx`` serves by default.
+
+        Each level becomes one output, named as in SPEC §14 (``0.5`` gives ``"p50"``).
+
+        Returns
+        -------
+        tuple of float
+            Levels in ``(0, 1)``.
+
+        See Also
+        --------
+        default_summaries : The non-quantile summaries served by default.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentNormal().default_quantiles()
+        (0.5, 0.9)
+        """
+        return (0.5, 0.9)
+
+    def supported_summaries(self) -> tuple[str, ...]:
+        """Return the non-quantile summaries this head can serve.
+
+        A summary is missing when it does not exist for the distribution, for example the
+        mean of a Student's t distribution with ``df <= 1``.
+
+        Returns
+        -------
+        tuple of str
+            A subset of ``("mean", "stddev")``.
+
+        See Also
+        --------
+        default_summaries : The summaries served by default.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentNormal().supported_summaries()
+        ('mean', 'stddev')
+        """
+        return ("mean", "stddev")
+
+    def _signature_kwargs(self) -> dict[str, object]:
+        """Return the constructor arguments that identify the head in error messages."""
+        e = self.event_shape
+        return {"event_shape": e[0] if len(e) == 1 else e}
+
+    def _constructor_kwargs(self) -> dict[str, object]:
+        """Return the constructor arguments without the statistics, for export metadata."""
+        kwargs = dict(self._signature_kwargs())
+        kwargs["event_shape"] = list(self.event_shape)
+        kwargs["min_positive"] = self.min_positive
+        return kwargs
+
+    def _call_repr(self) -> str:
+        args = ", ".join(f"{k}={v!r}" for k, v in self._signature_kwargs().items())
+        return f"{type(self).__name__}({args})"
+
+    def extra_repr(self) -> str:
+        """Return the hyper-parameters shown by ``repr``."""
+        return ", ".join(f"{k}={v!r}" for k, v in self._signature_kwargs().items())
+
+    # ------------------------------------------------------------------ standardisation
+
+    def _stat_tensor(self, value: float | Tensor | None, name: str, default: float) -> Tensor:
+        if value is None:
+            return torch.full(self.event_shape, default, dtype=torch.float32)
+        t = torch.as_tensor(value, dtype=torch.float64).detach().cpu()
+        if t.shape != () and tuple(t.shape) != self.event_shape:
+            raise ValueError(
+                f"{name} must be a scalar or exactly event_shape {self.event_shape}, got shape "
+                f"{tuple(t.shape)}"
+            )
+        if not bool(torch.isfinite(t).all()):
+            raise ValueError(f"{name} must be finite, got {t.flatten()[:4].tolist()}")
+        if name == "target_scale" and not bool((t > 0).all()):
+            raise ValueError(f"target_scale must be > 0, got a minimum of {float(t.min()):g}")
+        return t.expand(self.event_shape).to(torch.float32).clone()
+
+    def _target_transform(self, y: Tensor) -> Tensor:
+        """Apply the head's own transform of ``y`` before standardisation (identity by default)."""
+        return y
+
+    @torch.no_grad()
+    def fit_target_stats_(self, y: Tensor, mask: Tensor | None = None) -> Self:
+        """Set ``target_loc`` and ``target_scale`` from training targets.
+
+        Computes the population mean and standard deviation (``ddof=0``) of every target
+        element, accumulated in float64, over all dims except the trailing event dims.
+        Masked entries and NaNs are ignored. The head's own target transform (for example
+        ``log y`` for the log-normal head) is applied first.
+
+        Parameters
+        ----------
+        y : Tensor of shape (*N, *event_shape)
+            Training targets in original units.
+        mask : Tensor of shape (*N,) or (*N, *event_shape), dtype=bool, default=None
+            ``True`` marks observed entries. ``None`` means all observed.
+
+        Returns
+        -------
+        Self
+            The head, so that calls chain.
+
+        Raises
+        ------
+        TypeError
+            If the head has no distribution parameter with a role, or ``mask`` is not bool.
+        ValueError
+            If the shapes do not match, an observed value is out of support or infinite, or
+            an element has fewer than 2 observed values or zero spread.
+
+        See Also
+        --------
+        kleros.losses.NLLLoss : Trains in standardised units through the head.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> y = torch.tensor([[1.0], [3.0]])
+        >>> head = kleros.layers.IndependentNormal(event_shape=1).fit_target_stats_(y)
+        >>> head.target_loc, head.target_scale
+        (tensor([2.]), tensor([1.]))
+        """
+        name = type(self).__name__
+        if not self._has_buffers:
+            raise TypeError(f"{name} has no location or scale role, so it has no target stats")
+        e = len(self.event_shape)
+        if y.ndim <= e or tuple(y.shape[y.ndim - e :]) != self.event_shape:
+            raise ValueError(
+                f"{name}.fit_target_stats_ expects y of shape [N..., *event_shape] with "
+                f"event_shape {self.event_shape} and at least one sample dim, got "
+                f"{_shape_str(y.shape)}"
+            )
+        y64 = y.detach().to(torch.float64)
+        observed = ~torch.isnan(y64)
+        if mask is not None:
+            observed = observed & _expand_per_element(mask, tuple(y.shape), e, "mask")
+        y64 = torch.where(observed, y64, torch.ones_like(y64))
+        in_support = self._in_support(y64)
+        if bool((observed & ~in_support).any()):
+            raise ValueError(
+                f"{name}.fit_target_stats_ found observed values out of support; check y, or "
+                "mask those entries"
+            )
+        y64 = self._target_transform(y64)
+        dims = tuple(range(y64.ndim - e))
+        n = observed.sum(dims)
+        mean = torch.where(observed, y64, 0).sum(dims) / n.clamp(min=1)
+        var = torch.where(observed, (y64 - mean) ** 2, 0).sum(dims) / n.clamp(min=1)
+        std = var.sqrt()
+        if bool((n < 2).any()):
+            raise ValueError(
+                f"{name}.fit_target_stats_ needs at least 2 observed values per element, got "
+                f"{int(n.min())}; pass target_loc= and target_scale= to the constructor instead"
+            )
+        if bool((std == 0).any()):
+            raise ValueError(
+                f"{name}.fit_target_stats_ found an element with zero spread; pass "
+                "target_scale= to the constructor instead"
+            )
+        self.target_loc.copy_(mean.to(self.target_loc.dtype))
+        self.target_scale.copy_(std.to(self.target_scale.dtype))
+        return self
+
+    def _buffers_in(self, dtype: torch.dtype, device: torch.device) -> tuple[Tensor, Tensor]:
+        loc, scale = self.target_loc, self.target_scale
+        if loc.dtype not in (torch.float32, torch.float64) or scale.dtype not in (
+            torch.float32,
+            torch.float64,
+        ):
+            raise TypeError(
+                f"{type(self).__name__} found target buffers of dtype {loc.dtype}; heads keep "
+                "them in float32 or float64. Use torch.autocast instead of .half(): fp16 "
+                "overflows above 65504 and bf16 keeps about 3 significant digits"
+            )
+        return loc.to(dtype=dtype, device=device), scale.to(dtype=dtype, device=device)
+
+    # ------------------------------------------------------------------ forward
+
+    @_no_autocast
+    def forward(self, raw: Tensor) -> Params:
+        """Map raw network outputs to distribution parameters in original units.
+
+        Splits the raw last dim in the order of :meth:`param_specs`, applies each
+        constraint and then the standardisation of each role. Uses ONNX-safe operations
+        only, so it runs in exported graphs.
+
+        Parameters
+        ----------
+        raw : Tensor of shape (*batch_shape, input_size)
+            Output of the projection that feeds the head.
+
+        Returns
+        -------
+        dict of str to Tensor
+            The distribution parameters, each of shape ``(*batch_shape, *spec.shape)``, in
+            the compute dtype (at least float32).
+
+        Raises
+        ------
+        ValueError
+            If the last dim of ``raw`` is not :attr:`input_size`.
+
+        See Also
+        --------
+        param_specs : The layout of ``raw``.
+        bind : Pair the result with the head.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=1)
+        >>> head(torch.zeros(3, 2))["scale"].shape
+        torch.Size([3, 1])
+        """
+        if raw.ndim < 1 or raw.shape[-1] != self.input_size:
+            got = raw.shape[-1] if raw.ndim >= 1 else "a 0-dim tensor"
+            args = ", ".join(f"{k}={v!r}" for k, v in self._signature_kwargs().items())
+            raise ValueError(
+                f"{self._call_repr()} expects {self.input_size} input features "
+                f"(= {type(self).__name__}.params_size({args})), got {got}"
+            )
+        dtype = _compute_dtype(raw.dtype)
+        raw = raw.to(dtype)
+        stats = self._buffers_in(dtype, raw.device) if self._has_buffers else None
+        params: Params = {}
+        for name, spec, offset, size in self._layout:
+            chunk = raw[..., offset : offset + size]
+            chunk = (
+                chunk.squeeze(-1)
+                if spec.shape == ()
+                else chunk.reshape(chunk.shape[:-1] + spec.shape)
+            )
+            value = constraints.get(spec.constraint).forward(chunk, self.min_positive)
+            if stats is not None and spec.role is not None:
+                loc, scale = (self._to_spec_shape(s, spec) for s in stats)
+                value = loc + scale * value if spec.role == "location" else scale * value
+            params[name] = value
+        return params
+
+    def _to_spec_shape(self, stat: Tensor, spec: ParamSpec) -> Tensor:
+        extra = len(spec.shape) - len(self.event_shape)
+        return stat.reshape(self.event_shape + (1,) * extra)
+
+    # ------------------------------------------------------------------ validation
+
+    def _check_params(self, p: Params) -> tuple[Params, tuple[int, ...]]:
+        """Check names and shapes, cast to the compute dtype, return the batch shape."""
+        names = [name for name, *_ in self._layout]
+        if type(p) is not dict or sorted(p) != sorted(names):
+            got = sorted(p) if isinstance(p, dict) else type(p).__name__
+            raise TypeError(
+                f"{type(self).__name__} methods take params, the plain dict returned by "
+                f"head(raw) with keys {names}; got {got}. For a torch.distributions object, "
+                "call head.to_torch(params)"
+            )
+        batch: tuple[int, ...] | None = None
+        for name, spec, *_ in self._layout:
+            t = p[name]
+            if not isinstance(t, Tensor):
+                raise TypeError(f"params[{name!r}] must be a Tensor, got {type(t).__name__}")
+            k = len(spec.shape)
+            if t.ndim < k or tuple(t.shape[t.ndim - k :]) != spec.shape:
+                raise ValueError(
+                    f"params[{name!r}] must have shape [B..., *{list(spec.shape)}], got "
+                    f"{_shape_str(t.shape)}"
+                )
+            b = tuple(t.shape[: t.ndim - k])
+            if batch is None:
+                batch = b
+            elif b != batch:
+                raise ValueError(
+                    f"params have different batch shapes: {_shape_str(batch)} and "
+                    f"{_shape_str(b)} (for {name!r})"
+                )
+        dtype = _compute_dtype(*(p[n].dtype for n in names))
+        assert batch is not None
+        return {n: p[n].to(dtype) for n in names}, batch
+
+    def _check_y(
+        self, y: Tensor, batch: tuple[int, ...], dtype: torch.dtype, method: str
+    ) -> Tensor:
+        expected = batch + self.event_shape
+        if tuple(y.shape) != expected:
+            hint = (
+                "; use y.unsqueeze(-1), or build the head with event_shape=()"
+                if tuple(y.shape) == expected[:-1]
+                else ""
+            )
+            raise ValueError(
+                f"{type(self).__name__}.{method} expects y of shape [B..., *event_shape] = "
+                f"{_shape_str(expected)}, got {_shape_str(y.shape)}{hint}"
+            )
+        return y.to(dtype)
+
+    def _in_support(self, y: Tensor) -> Tensor:
+        """Elementwise support check used by ``NLLLoss(validate=True)``."""
+        return torch.isfinite(y)
+
+    def _check_summary(self, name: str) -> None:
+        if name not in self.supported_summaries():
+            raise ValueError(
+                f"{self._call_repr()} does not support the summary {name!r}; supported: "
+                f"{list(self.supported_summaries())}"
+            )
+
+    # ------------------------------------------------------------------ public methods
+
+    @_no_autocast
+    def log_prob(self, p: Params, y: Tensor) -> Tensor:
+        """Compute the log density (or log mass) of ``y`` per element.
+
+        Out-of-support values give ``-inf``, never NaN, and never raise.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        y : Tensor of shape (*batch_shape, *event_shape)
+            Targets in original units. The shape must match exactly.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            Log density in original units.
+
+        Raises
+        ------
+        TypeError
+            If ``p`` is not the dict returned by the head.
+        ValueError
+            If the shape of ``y`` does not match.
+
+        See Also
+        --------
+        nll : The negative, summed over event dims.
+        pdf : The density itself.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=1)
+        >>> p = head(torch.zeros(2, 2))
+        >>> head.log_prob(p, torch.zeros(2, 1)).shape
+        torch.Size([2, 1])
+        """
+        p, batch = self._check_params(p)
+        y = self._check_y(y, batch, _dtype_of(p), "log_prob")
+        return self._log_prob(p, y)
+
+    def pdf(self, p: Params, y: Tensor) -> Tensor:
+        """Compute the density (or mass) of ``y`` per element, ``exp(log_prob)``.
+
+        Prefer :meth:`log_prob` for training: the density underflows in the tails.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        y : Tensor of shape (*batch_shape, *event_shape)
+            Targets in original units.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            Density in original units.
+
+        See Also
+        --------
+        log_prob : The logarithm, more accurate in the tails.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> p = {"loc": torch.zeros(1), "scale": torch.ones(1)}
+        >>> head.pdf(p, torch.zeros(1))
+        tensor([0.3989])
+        """
+        return torch.exp(self.log_prob(p, y))
+
+    def nll(self, p: Params, y: Tensor) -> Tensor:
+        """Compute the negative log likelihood per sample, summed over event dims.
+
+        This is the predictive NLL in original units. It equals the standardised NLL plus
+        ``sum(log target_scale)`` plus the log-Jacobian of the head's own target transform.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        y : Tensor of shape (*batch_shape, *event_shape)
+            Targets in original units.
+
+        Returns
+        -------
+        Tensor of shape batch_shape
+            NLL per sample.
+
+        See Also
+        --------
+        kleros.losses.NLLLoss : The training loss, with masks, weights and reductions.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=3)
+        >>> head.nll(head(torch.zeros(5, 6)), torch.zeros(5, 3)).shape
+        torch.Size([5])
+        """
+        lp = self.log_prob(p, y)
+        e = len(self.event_shape)
+        return -(lp.sum(tuple(range(lp.ndim - e, lp.ndim))) if e else lp)
+
+    def train_nll(self, p: Params, y: Tensor) -> Tensor:
+        """Compute the per-element training loss, ``-log_prob`` unless the head overrides it.
+
+        :class:`~kleros.losses.NLLLoss` sums this over event dims, so a head can train with
+        a different objective than its predictive NLL.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        y : Tensor of shape (*batch_shape, *event_shape)
+            Targets in original units.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            Loss per element.
+
+        See Also
+        --------
+        nll : The predictive NLL per sample.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> head.train_nll(head(torch.zeros(2, 2)), torch.zeros(2)).shape
+        torch.Size([2])
+        """
+        return -self.log_prob(p, y)
+
+    @_no_autocast
+    def cdf(self, p: Params, y: Tensor) -> Tensor:
+        """Compute the cumulative distribution function per element.
+
+        ONNX-safe when the head's quantiles use it; otherwise it may need scipy, as the
+        head's Notes state. In float32 the cdf saturates in the far tails, because ONNX
+        has no ``erfc``.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        y : Tensor of shape (*batch_shape, *event_shape)
+            Points in original units.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            ``P(Y <= y)``.
+
+        See Also
+        --------
+        quantile : The inverse function.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> head.cdf({"loc": torch.zeros(1), "scale": torch.ones(1)}, torch.zeros(1))
+        tensor([0.5000])
+        """
+        p, batch = self._check_params(p)
+        y = self._check_y(y, batch, _dtype_of(p), "cdf")
+        return self._cdf(p, y)
+
+    @_no_autocast
+    def mean(self, p: Params) -> Tensor:
+        """Compute the mean of the distribution per element.
+
+        Uses the closed form of the family, so it is exact up to rounding and ONNX-safe.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            Mean in original units.
+
+        Raises
+        ------
+        ValueError
+            If the mean does not exist (see :meth:`supported_summaries`).
+
+        See Also
+        --------
+        stddev : The standard deviation.
+        quantile : The median is ``quantile(p, 0.5)``.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> head.mean({"loc": torch.tensor([2.0]), "scale": torch.ones(1)})
+        tensor([2.])
+        """
+        self._check_summary("mean")
+        p, _ = self._check_params(p)
+        return self._mean(p)
+
+    @_no_autocast
+    def stddev(self, p: Params) -> Tensor:
+        """Compute the standard deviation of the distribution per element.
+
+        Computed with centred formulas, so it keeps its precision for large means.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            Standard deviation in original units.
+
+        Raises
+        ------
+        ValueError
+            If the standard deviation does not exist (see :meth:`supported_summaries`).
+
+        See Also
+        --------
+        mean : The mean.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> head.stddev({"loc": torch.zeros(1), "scale": torch.tensor([3.0])})
+        tensor([3.])
+        """
+        self._check_summary("stddev")
+        p, _ = self._check_params(p)
+        return self._stddev(p)
+
+    def quantile(self, p: Params, q: float) -> Tensor:
+        """Compute the quantile at one level per element.
+
+        Equal to ``quantiles(p, (q,))[..., 0]``; see :meth:`quantiles` for accuracy.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        q : float
+            Level in ``(0, 1)``.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            Quantile in original units.
+
+        Raises
+        ------
+        ValueError
+            If ``q`` is not in ``(0, 1)``.
+
+        See Also
+        --------
+        quantiles : Several levels at once, cheaper than repeated calls.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> head.quantile({"loc": torch.zeros(1), "scale": torch.ones(1)}, 0.5)
+        tensor([0.])
+        """
+        return self.quantiles(p, (q,))[..., 0]
+
+    @_no_autocast
+    def quantiles(self, p: Params, qs: Sequence[float]) -> Tensor:
+        """Compute the quantiles at several levels per element.
+
+        Levels are converted with ``float(q)`` and become a constant tensor in exported
+        graphs. The head's Notes say how quantiles are computed (closed form or bisection)
+        and how accurate they are.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        qs : sequence of float
+            Distinct levels in ``(0, 1)``.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape, len(qs))
+            Quantiles in original units, the last dim following ``qs``.
+
+        Raises
+        ------
+        ValueError
+            If a level is outside ``(0, 1)``, levels repeat, or ``qs`` is empty.
+
+        See Also
+        --------
+        quantile : One level.
+        cdf : The inverse function.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=1)
+        >>> head.quantiles(head(torch.zeros(4, 2)), (0.1, 0.5, 0.9)).shape
+        torch.Size([4, 1, 3])
+        """
+        levels = _levels(qs)
+        p, _ = self._check_params(p)
+        return self._quantiles(p, levels)
+
+    def safe_value(self, p: Params) -> Tensor:
+        """Return a detached, in-support value of the shape of ``y``.
+
+        :class:`~kleros.losses.NLLLoss` puts it in place of masked targets, so that masked
+        NaNs never reach the loss. The default is the ``location`` distribution parameter.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            Finite values inside the support, without gradient.
+
+        See Also
+        --------
+        kleros.losses.NLLLoss : Uses it for masked targets.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> head.safe_value({"loc": torch.tensor([1.5]), "scale": torch.ones(1)})
+        tensor([1.5000])
+        """
+        p, _ = self._check_params(p)
+        return self._safe_value(p).detach()
+
+    def base_noise(
+        self,
+        p: Params,
+        sample_shape: Sequence[int] = (),
+        generator: torch.Generator | None = None,
+    ) -> Noise:
+        """Draw standard noise for :meth:`transform_noise`.
+
+        The noise depends only on shapes and hyper-parameters, never on the values of the
+        distribution parameters. Never call it inside an exported graph: serving takes the
+        noise as an input instead (``noise_input=True``).
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head (only their shapes are used).
+        sample_shape : tuple of int, default=()
+            Leading sample dims.
+        generator : torch.Generator, default=None
+            Source of randomness. ``None`` means the torch global generator.
+
+        Returns
+        -------
+        Tensor or dict of str to Tensor
+            Noise of shape ``(*sample_shape, *batch_shape, *event_shape)``, or a dict of
+            such tensors for multi-part noise.
+
+        See Also
+        --------
+        transform_noise : The deterministic step.
+        sample : Both steps, without gradient.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=2)
+        >>> head.base_noise(head(torch.zeros(3, 4)), (10,)).shape
+        torch.Size([10, 3, 2])
+        """
+        p, batch = self._check_params(p)
+        ref = p[self._layout[0][0]]
+        shape = tuple(int(s) for s in sample_shape) + batch + self.event_shape
+        return self._draw_noise(shape, ref.dtype, ref.device, generator)
+
+    @_no_autocast
+    def transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        """Map standard noise to samples in original units.
+
+        Deterministic, differentiable in ``p`` and ONNX-safe: exported graphs with
+        ``noise_input=True`` call it on noise drawn by the caller.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        noise : Tensor or dict of str to Tensor
+            Noise as returned by :meth:`base_noise`, of shape
+            ``(*sample_shape, *batch_shape, *event_shape)``.
+
+        Returns
+        -------
+        Tensor of shape (*sample_shape, *batch_shape, *event_shape)
+            Samples in original units.
+
+        Raises
+        ------
+        ValueError
+            If the noise has the wrong parts or shapes.
+
+        See Also
+        --------
+        base_noise : The random step.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> p = {"loc": torch.tensor([1.0]), "scale": torch.tensor([2.0])}
+        >>> head.transform_noise(p, torch.tensor([[0.5]]))
+        tensor([[2.]])
+        """
+        p, batch = self._check_params(p)
+        dtype = _dtype_of(p)
+        tail = batch + self.event_shape
+        parts = noise if isinstance(noise, dict) else {"": noise}
+        expected = self._noise_names or ("",)
+        if sorted(parts) != sorted(expected) or (self._noise_names is None) != (
+            not isinstance(noise, dict)
+        ):
+            want = "one tensor" if self._noise_names is None else f"a dict with keys {expected}"
+            raise ValueError(
+                f"{type(self).__name__} expects noise as {want}, as base_noise returns"
+            )
+        checked: dict[str, Tensor] = {}
+        for key, t in parts.items():
+            if t.ndim < len(tail) or tuple(t.shape[t.ndim - len(tail) :]) != tail:
+                label = f"noise[{key!r}]" if key else "noise"
+                raise ValueError(
+                    f"{label} must have shape [*sample_shape, B..., *event_shape] ending in "
+                    f"{_shape_str(tail)}, got {_shape_str(t.shape)}"
+                )
+            checked[key] = t.to(dtype)
+        return self._transform_noise(p, checked[""] if "" in checked else checked)
+
+    def sample(
+        self,
+        p: Params,
+        sample_shape: Sequence[int] = (),
+        generator: torch.Generator | None = None,
+    ) -> Tensor:
+        """Draw samples without gradient.
+
+        Equal to ``transform_noise(p, base_noise(p, sample_shape, generator))`` under
+        ``torch.no_grad()``. Every head has it.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        sample_shape : tuple of int, default=()
+            Leading sample dims.
+        generator : torch.Generator, default=None
+            Source of randomness. ``None`` means the torch global generator.
+
+        Returns
+        -------
+        Tensor of shape (*sample_shape, *batch_shape, *event_shape)
+            Detached samples in original units.
+
+        See Also
+        --------
+        rsample : Samples with gradients, for reparameterisable heads.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=1)
+        >>> head.sample(head(torch.zeros(3, 2)), (100,)).shape
+        torch.Size([100, 3, 1])
+        """
+        with torch.no_grad():
+            return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
+
+    def rsample(
+        self,
+        p: Params,
+        sample_shape: Sequence[int] = (),
+        generator: torch.Generator | None = None,
+    ) -> Tensor:
+        """Draw samples that are differentiable with respect to ``p``.
+
+        Available on reparameterisable heads only (``has_rsample``); the head's Notes say
+        whether it exists.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        sample_shape : tuple of int, default=()
+            Leading sample dims.
+        generator : torch.Generator, default=None
+            Source of randomness. ``None`` means the torch global generator.
+
+        Returns
+        -------
+        Tensor of shape (*sample_shape, *batch_shape, *event_shape)
+            Samples in original units, with gradients.
+
+        Raises
+        ------
+        NotImplementedError
+            If the head is not reparameterisable, for example a mixture.
+
+        See Also
+        --------
+        sample : Samples without gradient, available on every head.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> loc = torch.zeros(1, requires_grad=True)
+        >>> head.rsample({"loc": loc, "scale": torch.ones(1)}, (5,)).requires_grad
+        True
+        """
+        if not self.has_rsample:
+            raise NotImplementedError(
+                f"{type(self).__name__} has no rsample: its samples are not differentiable in "
+                "the distribution parameters. Use sample(), or a loss that needs no samples"
+            )
+        return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
+
+    def bind(self, p: Params) -> "BoundDistribution":
+        """Pair the head with distribution parameters.
+
+        The result is a plain Python object (not a pytree) whose methods take no ``p``.
+        Inside compiled or exported code, call the head methods directly.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        BoundDistribution
+            The bound distribution; ``mean`` and ``stddev`` are properties.
+
+        See Also
+        --------
+        to_torch : A ``torch.distributions`` object instead.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=1)
+        >>> d = head.bind(head(torch.zeros(4, 2)))
+        >>> d.quantile(0.9).shape, d.mean.shape
+        (torch.Size([4, 1]), torch.Size([4, 1]))
+        """
+        self._check_params(p)
+        return BoundDistribution(self, p)
+
+    def to_torch(self, p: Params) -> torch.distributions.Distribution:
+        """Build the equivalent ``torch.distributions`` object.
+
+        For research only, never exported. Its ``log_prob(y)`` equals ``-nll(p, y)``:
+        event dims are reinterpreted with ``torch.distributions.Independent``.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        torch.distributions.Distribution
+            Batch shape ``batch_shape`` and event shape ``event_shape``.
+
+        See Also
+        --------
+        bind : The Kleros view of the same distribution.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=2)
+        >>> d = head.to_torch(head(torch.zeros(3, 4)))
+        >>> d.batch_shape, d.event_shape
+        (torch.Size([3]), torch.Size([2]))
+        """
+        p, _ = self._check_params(p)
+        d = self._to_torch(p)
+        if self.event_shape:
+            return torch.distributions.Independent(d, len(self.event_shape))
+        return d
+
+    # ------------------------------------------------------------------ initialisation
+
+    @torch.no_grad()
+    def init_bias_(
+        self, proj: nn.Linear, zero_weight: bool = False, **values: float | Tensor
+    ) -> None:
+        """Set the bias of ``proj`` so that the head starts at given values.
+
+        Each value goes through the inverse of its role (to standardised units), then the
+        inverse of its constraint. Distribution parameters not passed keep their bias.
+
+        Parameters
+        ----------
+        proj : torch.nn.Linear or torch.nn.LazyLinear
+            The projection feeding the head, with ``out_features == input_size``.
+        zero_weight : bool, default=False
+            Also zero the matching rows of ``proj.weight``, so the head starts exactly at
+            the values for every input.
+        **values : float or Tensor
+            Values in original units, keyed by distribution-parameter name (or the probs
+            alias of a ``logits`` name). Each is a scalar, exactly ``event_shape`` (trailing
+            size-1 dims are appended) or exactly the distribution parameter's shape.
+
+        Raises
+        ------
+        ValueError
+            For an unknown name, a name passed with its probs alias, a wrong shape, a value
+            outside the constraint, a mismatched or uninitialised ``proj``, or identical
+            components with ``zero_weight=True``.
+
+        See Also
+        --------
+        fit_target_stats_ : Set the standardisation first, so values map to sensible raws.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=1)
+        >>> proj = torch.nn.Linear(8, head.input_size)
+        >>> head.init_bias_(proj, zero_weight=True, loc=2.0, scale=0.5)
+        >>> head(proj(torch.randn(3, 8)))["scale"].detach()
+        tensor([[0.5000],
+                [0.5000],
+                [0.5000]])
+        """
+        name = type(self).__name__
+        if not isinstance(proj, nn.Linear):
+            raise ValueError(f"proj must be the nn.Linear feeding the head, got {type(proj)}")
+        if isinstance(proj.weight, nn.parameter.UninitializedParameter):
+            raise ValueError(
+                "proj is a LazyLinear that has not been initialised yet; run one forward pass "
+                "first, e.g. model(x[:2])"
+            )
+        if proj.out_features != self.input_size:
+            raise ValueError(
+                f"proj has out_features={proj.out_features}, but {self._call_repr()} expects "
+                f"{self.input_size}; build it as nn.Linear(n, head.input_size)"
+            )
+        if proj.bias is None:
+            raise ValueError("proj has no bias; build it with bias=True")
+
+        specs = {n: (spec, off, size) for n, spec, off, size in self._layout}
+        aliases = {
+            n.replace("logits", "probs"): n
+            for n, (spec, _, _) in specs.items()
+            if spec.constraint == "logits_softmax" and "logits" in n
+        }
+        resolved: dict[str, tuple[str, bool, float | Tensor]] = {}
+        for key, value in values.items():
+            if key in specs:
+                target, is_probs = key, False
+            elif key in aliases:
+                target, is_probs = aliases[key], True
+            else:
+                accepted = sorted(list(specs) + list(aliases))
+                raise ValueError(f"{name}.init_bias_ got an unknown name {key!r}; use {accepted}")
+            if target in resolved:
+                raise ValueError(
+                    f"{name}.init_bias_ got both {target!r} and its probs alias; pass one"
+                )
+            resolved[target] = (key, is_probs, value)
+
+        stats = self._buffers_in(torch.float64, torch.device("cpu")) if self._has_buffers else None
+        raws: dict[str, Tensor] = {}
+        for target, (key, is_probs, value) in resolved.items():
+            spec = specs[target][0]
+            v = self._init_value(key, value, spec)
+            if stats is not None and spec.role is not None:
+                loc, scale = (self._to_spec_shape(s, spec) for s in stats)
+                v = (v - loc) / scale if spec.role == "location" else v / scale
+            constraint = constraints.get(spec.constraint)
+            try:
+                if is_probs:
+                    assert isinstance(constraint, constraints._LogitsSoftmax)
+                    raw = constraint.inverse_probs(v)
+                else:
+                    raw = constraint.inverse(v, self.min_positive)
+            except ValueError as err:
+                units = (
+                    " (checked in standardised units, value / target_scale)"
+                    if (spec.role == "scale")
+                    else ""
+                )
+                raise ValueError(f"{name}.init_bias_({key}=...){units}: {err}") from None
+            raws[target] = raw
+
+        k = int(getattr(self, "num_components", 1))
+        if zero_weight and k > 1:
+            component = [n for n in raws if specs[n][0].shape[-1:] == (k,)]
+            if not any(bool((raws[n] != raws[n][..., :1]).any()) for n in component):
+                raise ValueError(
+                    f"{name}.init_bias_ with zero_weight=True needs at least one value that "
+                    "differs across components, because identical components never separate; "
+                    "for example pass loc with K different values"
+                )
+
+        for target, raw in raws.items():
+            _, offset, size = specs[target]
+            proj.bias[offset : offset + size] = raw.flatten().to(proj.bias.dtype)
+            if zero_weight:
+                proj.weight[offset : offset + size] = 0
+
+    def _init_value(self, key: str, value: float | Tensor, spec: ParamSpec) -> Tensor:
+        v = torch.as_tensor(value, dtype=torch.float64).detach().cpu()
+        shape = tuple(v.shape)
+        if shape == () or shape == spec.shape:
+            return v.expand(spec.shape).clone()
+        if shape == self.event_shape:
+            extra = len(spec.shape) - len(self.event_shape)
+            return v.reshape(shape + (1,) * extra).expand(spec.shape).clone()
+        raise ValueError(
+            f"{type(self).__name__}.init_bias_({key}=...) must be a scalar, exactly event_shape "
+            f"{self.event_shape} or exactly {spec.shape}, got shape {shape}"
+        )
+
+    # ------------------------------------------------------------------ hooks
+
+    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
+        raise NotImplementedError
+
+    def _cdf(self, p: Params, y: Tensor) -> Tensor:
+        raise NotImplementedError
+
+    def _mean(self, p: Params) -> Tensor:
+        raise NotImplementedError
+
+    def _stddev(self, p: Params) -> Tensor:
+        raise NotImplementedError
+
+    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
+        raise NotImplementedError
+
+    def _safe_value(self, p: Params) -> Tensor:
+        for name, spec, *_ in self._layout:
+            if spec.role == "location":
+                return p[name]
+        raise NotImplementedError(f"{type(self).__name__} must override _safe_value")
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        raise NotImplementedError
+
+    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        raise NotImplementedError
+
+    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
+        raise NotImplementedError
+
+
+class BoundDistribution:
+    """A head paired with distribution parameters, returned by :meth:`DistributionHead.bind`.
+
+    Every head method that takes ``p`` is available without it; ``mean`` and ``stddev``
+    are properties, as in ``torch.distributions``. It stores the head and the
+    distribution parameters and nothing else.
+
+    Parameters
+    ----------
+    head : DistributionHead
+        The head.
+    params : dict of str to Tensor
+        Distribution parameters returned by the head.
+
+    See Also
+    --------
+    DistributionHead.bind : The usual way to build it.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentNormal()
+    >>> d = head.bind({"loc": torch.zeros(2), "scale": torch.ones(2)})
+    >>> d.cdf(torch.zeros(2))
+    tensor([0.5000, 0.5000])
+    """
+
+    def __init__(self, head: DistributionHead, params: Params) -> None:
+        self.head = head
+        self.params = params
+
+    def __repr__(self) -> str:
+        """Return the head and the names of the distribution parameters."""
+        return f"BoundDistribution({self.head._call_repr()}, params={sorted(self.params)})"
+
+    def log_prob(self, y: Tensor) -> Tensor:
+        """Compute the log density; see :meth:`DistributionHead.log_prob`."""
+        return self.head.log_prob(self.params, y)
+
+    def pdf(self, y: Tensor) -> Tensor:
+        """Compute the density; see :meth:`DistributionHead.pdf`."""
+        return self.head.pdf(self.params, y)
+
+    def nll(self, y: Tensor) -> Tensor:
+        """Compute the NLL per sample; see :meth:`DistributionHead.nll`."""
+        return self.head.nll(self.params, y)
+
+    def train_nll(self, y: Tensor) -> Tensor:
+        """Compute the training loss per element; see :meth:`DistributionHead.train_nll`."""
+        return self.head.train_nll(self.params, y)
+
+    def cdf(self, y: Tensor) -> Tensor:
+        """Compute the cdf; see :meth:`DistributionHead.cdf`."""
+        return self.head.cdf(self.params, y)
+
+    @property
+    def mean(self) -> Tensor:
+        """Compute the mean; see :meth:`DistributionHead.mean`."""
+        return self.head.mean(self.params)
+
+    @property
+    def stddev(self) -> Tensor:
+        """Compute the standard deviation; see :meth:`DistributionHead.stddev`."""
+        return self.head.stddev(self.params)
+
+    def quantile(self, q: float) -> Tensor:
+        """Compute the quantile at one level; see :meth:`DistributionHead.quantile`."""
+        return self.head.quantile(self.params, q)
+
+    def quantiles(self, qs: Sequence[float]) -> Tensor:
+        """Compute the quantiles at several levels; see :meth:`DistributionHead.quantiles`."""
+        return self.head.quantiles(self.params, qs)
+
+    def safe_value(self) -> Tensor:
+        """Return an in-support value; see :meth:`DistributionHead.safe_value`."""
+        return self.head.safe_value(self.params)
+
+    def base_noise(
+        self, sample_shape: Sequence[int] = (), generator: torch.Generator | None = None
+    ) -> Noise:
+        """Draw standard noise; see :meth:`DistributionHead.base_noise`."""
+        return self.head.base_noise(self.params, sample_shape, generator)
+
+    def transform_noise(self, noise: Noise) -> Tensor:
+        """Map noise to samples; see :meth:`DistributionHead.transform_noise`."""
+        return self.head.transform_noise(self.params, noise)
+
+    def sample(
+        self, sample_shape: Sequence[int] = (), generator: torch.Generator | None = None
+    ) -> Tensor:
+        """Draw samples without gradient; see :meth:`DistributionHead.sample`."""
+        return self.head.sample(self.params, sample_shape, generator)
+
+    def rsample(
+        self, sample_shape: Sequence[int] = (), generator: torch.Generator | None = None
+    ) -> Tensor:
+        """Draw samples with gradients; see :meth:`DistributionHead.rsample`."""
+        return self.head.rsample(self.params, sample_shape, generator)
+
+    def to_torch(self) -> torch.distributions.Distribution:
+        """Build the ``torch.distributions`` object; see :meth:`DistributionHead.to_torch`."""
+        return self.head.to_torch(self.params)
+
+
+# ---------------------------------------------------------------------- helpers
+
+
+def _compute_dtype(*dtypes: torch.dtype) -> torch.dtype:
+    out = torch.float32
+    for d in dtypes:
+        out = torch.promote_types(out, d)
+    return out
+
+
+def _dtype_of(p: Params) -> torch.dtype:
+    return next(iter(p.values())).dtype
+
+
+def _levels(qs: Sequence[float]) -> list[float]:
+    if isinstance(qs, int | float | Tensor) and not (isinstance(qs, Tensor) and qs.ndim > 0):
+        raise TypeError("quantiles takes a sequence of levels, e.g. (0.1, 0.9); use quantile(p, q)")
+    levels = [float(q) for q in qs]
+    if not levels:
+        raise ValueError("quantiles needs at least one level")
+    bad = [q for q in levels if not (0.0 < q < 1.0)]
+    if bad:
+        raise ValueError(f"quantile levels must lie in (0, 1), got {bad}")
+    if len(set(levels)) != len(levels):
+        raise ValueError(f"quantile levels must be distinct, got {levels}")
+    return levels
+
+
+def _expand_per_element(m: Tensor, full: tuple[int, ...], event_ndim: int, what: str) -> Tensor:
+    """Expand a per-sample or per-element ``mask``/``weight`` to the full target shape."""
+    if what == "mask" and m.dtype != torch.bool:
+        raise TypeError(f"mask must be a bool tensor (True = observed), got dtype {m.dtype}")
+    batch = full[: len(full) - event_ndim]
+    if tuple(m.shape) == full:
+        return m
+    if tuple(m.shape) == batch:
+        return m.reshape(batch + (1,) * event_ndim).expand(full)
+    raise ValueError(
+        f"{what} must have shape [B...] = {_shape_str(batch)} (per sample) or "
+        f"[B..., *event_shape] = {_shape_str(full)} (per element), got {_shape_str(m.shape)}"
+    )

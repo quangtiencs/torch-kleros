@@ -1,0 +1,50 @@
+.. _sampling:
+
+Sampling and bound distributions
+================================
+
+Sampling is split into a random step and a deterministic step, so that exported graphs stay
+deterministic:
+
+============================================  ================  ============================
+Step                                          Random?           Gradient w.r.t. params
+============================================  ================  ============================
+``base_noise(params, sample_shape)``          yes               none
+``transform_noise(params, noise)``            no                yes; ONNX-safe
+``sample(params, sample_shape)``              yes               no
+``rsample(params, sample_shape)``             yes               yes, reparameterisable heads
+============================================  ================  ============================
+
+Noise has shape ``[*sample_shape, B..., *event_shape]``; multi-part noise is a dict of such
+tensors. Pass ``generator=`` for reproducible draws:
+
+.. code-block:: python
+
+    g = torch.Generator().manual_seed(0)
+    samples = head.sample(params, (100,), generator=g)  # [100, B, *event_shape]
+
+``rsample`` makes losses that need differentiable samples, such as a CRPS estimate, work.
+Heads whose samples are not differentiable in their distribution parameters raise
+``NotImplementedError``.
+
+================================================  ===================================  ===========
+Head                                              Noise                                ``rsample``
+================================================  ===================================  ===========
+:class:`~kleros.layers.IndependentNormal`         standard normal                      yes
+================================================  ===================================  ===========
+
+Bound distributions
+-------------------
+
+``head.bind(params)`` pairs a head with its distribution parameters, so the methods need no
+``params`` argument; ``mean`` and ``stddev`` become properties:
+
+.. code-block:: python
+
+    d = head.bind(model(x))
+    d.quantile(0.9)
+    d.mean
+
+It is a plain Python object. Inside compiled or exported code, call the head methods
+directly. ``head.to_torch(params)`` builds the equivalent :mod:`torch.distributions` object
+for research.

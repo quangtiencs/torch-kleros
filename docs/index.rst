@@ -21,6 +21,7 @@ standard deviations, quantiles and samples.
 .. toctree::
    :maxdepth: 2
 
+   user_guide/index
    auto_examples/index
    api/index
    glossary

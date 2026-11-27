@@ -1,0 +1,14 @@
+"""Layers: distribution heads and their base classes.
+
+Like :mod:`torch.nn`, this namespace re-exports names that live in private files below it,
+so files can be split without changing import paths.
+"""
+
+from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.normal import IndependentNormal
+
+__all__ = [
+    "DistributionHead",
+    "IndependentNormal",
+    "ParamSpec",
+]

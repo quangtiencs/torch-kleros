@@ -7,4 +7,5 @@ only these namespaces and ``__version__``.
 .. toctree::
    :maxdepth: 1
 
+   layers
    constraints

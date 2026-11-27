@@ -1,0 +1,90 @@
+"""Private base of heads with one ``loc`` and one ``scale`` per element."""
+
+from collections.abc import Sequence
+
+import torch
+from torch import Tensor
+
+from kleros._typing import Noise, Params
+from kleros.layers.heads._base import DistributionHead, ParamSpec
+
+
+class _LocationScaleHead(DistributionHead):
+    """``loc`` (real, location) and ``scale`` (positive, scale), both of shape event_shape.
+
+    Subclasses provide the standard family through ``_standard_*`` hooks on
+    ``z = (y - loc) / scale`` and ``_standard_quantiles``.
+    """
+
+    has_rsample = True
+
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int] = (),
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        super().__init__(
+            event_shape=event_shape,
+            target_loc=target_loc,
+            target_scale=target_scale,
+            min_positive=min_positive,
+        )
+
+    def param_specs(self) -> dict[str, ParamSpec]:
+        """Declare ``loc`` and ``scale``, both of shape ``event_shape``.
+
+        ``loc`` is ``"real"`` with role ``"location"``; ``scale`` is ``"positive"`` with role
+        ``"scale"``. The raw layout lists all locations, then all scales, row-major.
+
+        Returns
+        -------
+        dict of str to ParamSpec
+            The two distribution parameters, in raw-layout order.
+
+        See Also
+        --------
+        DistributionHead.param_specs : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> list(kleros.layers.IndependentNormal(event_shape=2).param_specs())
+        ['loc', 'scale']
+        """
+        e = self.event_shape
+        return {
+            "loc": ParamSpec(e, "real", role="location"),
+            "scale": ParamSpec(e, "positive", role="scale"),
+        }
+
+    # Standard family, on z = (y - loc) / scale.
+    def _standard_log_prob(self, z: Tensor) -> Tensor:
+        raise NotImplementedError
+
+    def _standard_cdf(self, z: Tensor) -> Tensor:
+        raise NotImplementedError
+
+    def _standard_quantiles(self, levels: list[float]) -> list[float]:
+        raise NotImplementedError
+
+    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
+        loc, scale = p["loc"], p["scale"]
+        return self._standard_log_prob((y - loc) / scale) - torch.log(scale)
+
+    def _cdf(self, p: Params, y: Tensor) -> Tensor:
+        return self._standard_cdf((y - p["loc"]) / p["scale"])
+
+    def _mean(self, p: Params) -> Tensor:
+        return p["loc"]
+
+    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
+        loc = p["loc"]
+        z = torch.tensor(self._standard_quantiles(levels), dtype=loc.dtype, device=loc.device)
+        return loc[..., None] + p["scale"][..., None] * z
+
+    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        assert isinstance(noise, Tensor)
+        return p["loc"] + p["scale"] * noise

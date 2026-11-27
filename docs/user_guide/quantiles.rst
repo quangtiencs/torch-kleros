@@ -1,0 +1,32 @@
+.. _quantiles:
+
+Quantiles
+=========
+
+:meth:`~kleros.layers.DistributionHead.quantiles` returns one quantile per level, in a new
+last dim: ``[B..., *event_shape, S]``. Levels are Python floats in ``(0, 1)``; they become
+constants in exported graphs. Each head uses one of two strategies:
+
+Closed form
+   ``loc + scale * z``, or a monotone transform of it, with ``z`` computed once in Python.
+   The graph contains a multiply and an add per level.
+
+Bisection
+   Bisect the ONNX-safe cdf between an exact bracket for ``bisection_steps`` iterations
+   (default 30). Each step halves the bracket and adds one cdf evaluation to an exported
+   graph, so the graph grows linearly with ``bisection_steps``.
+
+================================================  ============  =================================================
+Head                                              Strategy      Notes
+================================================  ============  =================================================
+:class:`~kleros.layers.IndependentNormal`         closed form   ``z`` from :class:`statistics.NormalDist`
+================================================  ============  =================================================
+
+Accuracy
+--------
+
+Closed forms are exact up to rounding. Bisection reaches ``|F(Q(q)) - q| <= 1e-5`` for
+``q`` in ``[1e-4, 1 - 1e-4]``, unless a scale is near ``min_positive``; then only the error
+in ``y`` is bounded, by the bracket width times ``2**-bisection_steps``. Levels outside that
+range are allowed but approximate: ONNX has no ``erfc``, so the float32 normal cdf
+saturates about 5.3 standard deviations from the location.
