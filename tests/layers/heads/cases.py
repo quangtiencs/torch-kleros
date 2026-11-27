@@ -123,6 +123,14 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.logistic.ppf(q, p["loc"], p["scale"]),
                 True,
             ),
+            Case(
+                kleros.layers.IndependentGumbel,
+                {"event_shape": e},
+                lambda p: td.Gumbel(p["loc"], p["scale"]),
+                lambda p, y: stats.gumbel_r.cdf(y, p["loc"], p["scale"]),
+                lambda p, q: stats.gumbel_r.ppf(q, p["loc"], p["scale"]),
+                True,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(

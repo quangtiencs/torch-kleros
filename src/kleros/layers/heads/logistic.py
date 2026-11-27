@@ -7,6 +7,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._location_scale import _LocationScaleHead
 
@@ -109,7 +110,7 @@ class IndependentLogistic(_LocationScaleHead):
         device: torch.device,
         generator: torch.Generator | None,
     ) -> Noise:
-        u = _open_uniform(shape, dtype, device, generator)
+        u = _math.open_uniform(shape, dtype, device, generator)
         return torch.log(u) - torch.log1p(-u)
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
@@ -122,15 +123,3 @@ class IndependentLogistic(_LocationScaleHead):
             torch.distributions.AffineTransform(loc, scale),
         ]
         return torch.distributions.TransformedDistribution(base, transforms, validate_args=False)
-
-
-def _open_uniform(
-    shape: tuple[int, ...],
-    dtype: torch.dtype,
-    device: torch.device,
-    generator: torch.Generator | None,
-) -> Tensor:
-    """Draw U(0, 1) kept inside the open interval, so logs of u and 1 - u stay finite."""
-    u = torch.rand(shape, dtype=dtype, device=device, generator=generator)
-    info = torch.finfo(dtype)
-    return u.clamp(min=info.tiny, max=1 - info.eps)

@@ -25,6 +25,7 @@ Head                                              Strategy     Notes
 :class:`~kleros.layers.IndependentStudentT`       closed form  ``z`` from ``scipy.stats.t.ppf``, ``[stats]`` extra
 :class:`~kleros.layers.IndependentMixtureNormal`  bisection    bracket: smallest and largest component quantile
 :class:`~kleros.layers.IndependentLogistic`       closed form  ``loc + scale * log(q / (1 - q))``
+:class:`~kleros.layers.IndependentGumbel`         closed form  ``loc - scale * log(-log(q))``
 ================================================  ===========  ===================================================
 
 Accuracy

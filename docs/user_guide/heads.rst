@@ -31,14 +31,15 @@ family.
 Choosing a head
 ---------------
 
-===============================  =======================================================================================
-Target                           Head
-===============================  =======================================================================================
-real, light tails                :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
-real, with outliers              :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`
-positive, multiplicative errors  :class:`~kleros.layers.IndependentLogNormal`
-several modes per element        :class:`~kleros.layers.IndependentMixtureNormal`
-===============================  =======================================================================================
+==================================  =======================================================================================
+Target                              Head
+==================================  =======================================================================================
+real, light tails                   :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
+real, with outliers                 :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`
+positive, multiplicative errors     :class:`~kleros.layers.IndependentLogNormal`
+several modes per element           :class:`~kleros.layers.IndependentMixtureNormal`
+real, skewed to the right (maxima)  :class:`~kleros.layers.IndependentGumbel`
+==================================  =======================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
 prefix). Shapes are exact: ``y`` must have shape ``[B..., *event_shape]``, and nothing is
@@ -72,6 +73,17 @@ Logistic
 the normal's, and a smooth peak. Everything is closed form: the cdf is the sigmoid of
 ``(y - loc) / scale``, the quantile is ``loc + scale * log(q / (1 - q))`` and the standard
 deviation is ``scale * pi / sqrt(3)``.
+
+
+.. _heads-gumbel:
+
+Gumbel
+------
+
+:class:`~kleros.layers.IndependentGumbel` is right-skewed: its left tail is very light and
+its right tail exponential. It is the limit law of maxima, so it suits targets that are the
+largest of many values, such as daily peak loads. ``loc`` is the mode, the mean is
+``loc + 0.5772 * scale``, and quantiles are closed form.
 
 .. _heads-student-t:
 

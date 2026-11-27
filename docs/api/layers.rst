@@ -16,6 +16,7 @@ Distribution heads
    IndependentNormal
    IndependentLaplace
    IndependentLogistic
+   IndependentGumbel
    IndependentLogNormal
    IndependentStudentT
    IndependentMixtureNormal

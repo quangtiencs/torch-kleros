@@ -1,0 +1,121 @@
+"""Gumbel distribution head."""
+
+import math
+from collections.abc import Sequence
+
+import torch
+from torch import Tensor
+
+from kleros import _math
+from kleros._typing import Noise, Params
+from kleros.layers.heads._location_scale import _LocationScaleHead
+
+__all__ = ["IndependentGumbel"]
+
+_EULER_GAMMA = 0.5772156649015329
+
+
+class IndependentGumbel(_LocationScaleHead):
+    r"""Gumbel (maximum extreme value) distribution head.
+
+    Maps the network output to the location and scale of an independent Gumbel
+    distribution for every element of the target. It is right-skewed, with a light left
+    tail and an exponential right tail, and it models maxima: the peak load of a day, the
+    highest water level of a year, the longest wait in a batch.
+
+    Read more in the :ref:`User Guide <heads-gumbel>`.
+
+    Parameters
+    ----------
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    target_loc, target_scale : float or Tensor of shape event_shape, default=None
+        Standardisation statistics. ``None`` means 0 and 1. See
+        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`.
+    min_positive : float, default=1e-6
+        Floor of ``scale``, relative to ``target_scale``.
+
+    Attributes
+    ----------
+    input_size : int
+        Number of raw features the head expects, ``2 * prod(event_shape)``.
+
+    Raises
+    ------
+    ValueError
+        If ``event_shape``, ``min_positive`` or the statistics are invalid.
+
+    See Also
+    --------
+    IndependentNormal : Symmetric, light tails.
+    IndependentLogNormal : Right-skewed, for positive targets.
+
+    Notes
+    -----
+    The density of one element is
+
+    .. math::
+
+        p(y) = \frac{1}{\beta} \exp\left(-z - e^{-z}\right), \qquad
+        z = \frac{y - \mu}{\beta}
+
+    with :math:`\mu` = ``loc`` (``"real"``, role ``"location"``) and :math:`\beta` =
+    ``scale`` (``"positive"``, role ``"scale"``). ``loc`` is the mode. The mean is
+    :math:`\mu + \gamma \beta` with :math:`\gamma` the Euler-Mascheroni constant, and the
+    standard deviation is :math:`\beta \pi / \sqrt{6}`. The cdf is
+    :math:`\exp(-e^{-z})`. Quantiles are closed form,
+    ``loc - scale * log(-log(q))``, and need no extra. ``rsample`` is available.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentGumbel(event_shape=1)
+    >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
+    >>> params = head(torch.zeros(8, head.input_size))
+    >>> head.quantiles(params, (0.5, 0.9)).shape
+    torch.Size([8, 1, 2])
+    """
+
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int] = (),
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        super().__init__(
+            event_shape=event_shape,
+            target_loc=target_loc,
+            target_scale=target_scale,
+            min_positive=min_positive,
+        )
+
+    def _standard_log_prob(self, z: Tensor) -> Tensor:
+        return -z - torch.exp(-z)
+
+    def _standard_cdf(self, z: Tensor) -> Tensor:
+        return torch.exp(-torch.exp(-z))
+
+    def _standard_quantiles(self, levels: list[float]) -> list[float]:
+        return [-math.log(-math.log(q)) for q in levels]
+
+    def _mean(self, p: Params) -> Tensor:
+        return p["loc"] + _EULER_GAMMA * p["scale"]
+
+    def _stddev(self, p: Params) -> Tensor:
+        return p["scale"] * (math.pi / math.sqrt(6.0))
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        u = _math.open_uniform(shape, dtype, device, generator)
+        return -torch.log(-torch.log(u))
+
+    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
+        return torch.distributions.Gumbel(p["loc"], p["scale"])

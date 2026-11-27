@@ -55,3 +55,15 @@ def bisect(
         lo = torch.where(below, mid, lo)
         hi = torch.where(below, hi, mid)
     return (lo + hi) / 2
+
+
+def open_uniform(
+    shape: tuple[int, ...],
+    dtype: torch.dtype,
+    device: torch.device,
+    generator: torch.Generator | None,
+) -> Tensor:
+    """Draw U(0, 1) kept inside the open interval, so logs of u and 1 - u stay finite."""
+    u = torch.rand(shape, dtype=dtype, device=device, generator=generator)
+    info = torch.finfo(dtype)
+    return u.clamp(min=info.tiny, max=1 - info.eps)

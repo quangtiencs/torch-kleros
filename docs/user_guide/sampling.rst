@@ -36,6 +36,7 @@ Head                                              Noise                         
 :class:`~kleros.layers.IndependentStudentT`       standard Student's t               yes
 :class:`~kleros.layers.IndependentMixtureNormal`  ``{"eps": normal, "u": uniform}``  no
 :class:`~kleros.layers.IndependentLogistic`       standard logistic                  yes
+:class:`~kleros.layers.IndependentGumbel`         standard Gumbel                    yes
 ================================================  =================================  ===========
 
 Bound distributions
