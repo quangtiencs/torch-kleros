@@ -39,6 +39,17 @@ class Case:
         return self.cls(**{**self.kwargs, **overrides})
 
 
+def _mixture_cdf(p: dict[str, np.ndarray], y: np.ndarray) -> np.ndarray:
+    logits = p["logits"]
+    w = np.exp(logits - logits.max(-1, keepdims=True))
+    w /= w.sum(-1, keepdims=True)
+    return (w * stats.norm.cdf((y[..., None] - p["loc"]) / p["scale"])).sum(-1)
+
+
+def _mixture_reference(p: Params) -> td.Distribution:
+    return td.MixtureSameFamily(td.Categorical(logits=p["logits"]), td.Normal(p["loc"], p["scale"]))
+
+
 def _cases() -> list[Case]:
     out: list[Case] = []
     for e in ((), (2,), (2, 3)):
@@ -67,6 +78,14 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.lognorm.ppf(q, p["scale"], scale=np.exp(p["loc"])),
                 True,
                 positive_support=True,
+            ),
+            Case(
+                kleros.layers.IndependentMixtureNormal,
+                {"event_shape": e, "num_components": 3},
+                _mixture_reference,
+                _mixture_cdf,
+                None,
+                False,
             ),
         ]
         for df in (4.0, 1.5, 0.8):

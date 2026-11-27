@@ -37,6 +37,7 @@ Target                                        Head
 real, light tails                             :class:`~kleros.layers.IndependentNormal`
 real, with outliers                           :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`
 positive, multiplicative errors               :class:`~kleros.layers.IndependentLogNormal`
+several modes per element                     :class:`~kleros.layers.IndependentMixtureNormal`
 ============================================  =========================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -90,3 +91,31 @@ suits positive, right-skewed targets such as prices or durations. Pass ``y`` its
 head applies the log, includes its Jacobian in the NLL, and computes its standardisation
 statistics on ``log y``. Its mean, ``exp(loc + scale**2 / 2)``, is larger than its median
 ``exp(loc)``.
+
+.. _heads-mixture-normal:
+
+Mixture of normals
+------------------
+
+:class:`~kleros.layers.IndependentMixtureNormal` has ``K`` components per element with
+weights, locations and scales of shape ``(*event_shape, K)``. It fits multimodal or skewed
+conditional distributions; it is the mixture density network of [1]_ with one mixture per
+element, not over the whole vector.
+
+Quantiles have no closed form: they are found by bisection on the cdf, between the smallest
+and the largest component quantile. Each of the ``bisection_steps`` (default 30) adds one
+cdf evaluation to an exported graph, so the graph grows linearly with it. ``rsample`` does
+not exist, because the choice of component is discrete.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_mixture_normal_001.png
+   :target: ../auto_examples/plot_mixture_normal.html
+   :align: center
+
+   A two-component mixture reproduces both branches of the data; a normal head fills the
+   gap between them (:ref:`sphx_glr_auto_examples_plot_mixture_normal.py`).
+
+References
+----------
+
+.. [1] Bishop, C. M. (1994). Mixture density networks. Technical report NCRG/94/004,
+   Aston University.

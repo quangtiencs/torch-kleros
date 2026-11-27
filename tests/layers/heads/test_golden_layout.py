@@ -32,3 +32,18 @@ def test_loc_values_follow_the_layout() -> None:
     raw = torch.arange(8, dtype=torch.float64)[None]
     p = head(raw)
     assert p["loc"].tolist() == [[[0.0, 1.0], [2.0, 3.0]]]
+
+
+def test_mixture_layout() -> None:
+    head = kleros.layers.IndependentMixtureNormal(event_shape=2, num_components=3)
+    assert list(head.param_specs()) == ["logits", "loc", "scale"]
+    assert _positions(head) == {
+        "logits": [0, 1, 2, 3, 4, 5],
+        "loc": [6, 7, 8, 9, 10, 11],
+        "scale": [12, 13, 14, 15, 16, 17],
+    }
+    raw = torch.arange(18, dtype=torch.float64)[None]
+    p = head(raw)
+    # Row-major: element 0 holds components 0..2, element 1 holds 3..5.
+    assert p["loc"].tolist() == [[[6.0, 7.0, 8.0], [9.0, 10.0, 11.0]]]
+    assert p["logits"].tolist() == [[[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]]

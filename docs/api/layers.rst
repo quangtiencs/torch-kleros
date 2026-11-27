@@ -17,6 +17,7 @@ Distribution heads
    IndependentLaplace
    IndependentLogNormal
    IndependentStudentT
+   IndependentMixtureNormal
 
 Base classes
 ------------
