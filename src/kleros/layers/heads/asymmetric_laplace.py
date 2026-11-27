@@ -1,0 +1,190 @@
+"""Asymmetric Laplace distribution head."""
+
+import math
+from collections.abc import Sequence
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor
+
+from kleros._typing import Noise, Params
+from kleros.layers.heads._base import DistributionHead, ParamSpec
+
+__all__ = ["IndependentAsymmetricLaplace"]
+
+
+class IndependentAsymmetricLaplace(DistributionHead):
+    r"""Asymmetric Laplace distribution head.
+
+    Maps the network output to the location, scale and asymmetry of an independent
+    asymmetric Laplace distribution for every element of the target. Its two exponential
+    tails decay at different rates, so it fits skewed residuals while keeping every
+    quantity closed form.
+
+    Read more in the :ref:`User Guide <heads-asymmetric-laplace>`.
+
+    Parameters
+    ----------
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    target_loc, target_scale : float or Tensor of shape event_shape, default=None
+        Standardisation statistics. ``None`` means 0 and 1. See
+        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`.
+    min_positive : float, default=1e-6
+        Floor of ``scale`` (relative to ``target_scale``) and of ``asymmetry``.
+
+    Attributes
+    ----------
+    input_size : int
+        Number of raw features the head expects, ``3 * prod(event_shape)``.
+
+    Raises
+    ------
+    ValueError
+        If ``event_shape``, ``min_positive`` or the statistics are invalid.
+
+    See Also
+    --------
+    IndependentLaplace : The symmetric case, ``asymmetry = 1``.
+    IndependentJohnsonSU : Skewness and tail weight learned separately.
+
+    Notes
+    -----
+    The density of one element is
+
+    .. math::
+
+        p(y) = \frac{1}{b} \frac{\kappa}{1 + \kappa^2}
+        \begin{cases}
+            \exp(-\kappa z) & z \ge 0 \\
+            \exp(z / \kappa) & z < 0
+        \end{cases}, \qquad z = \frac{y - \mu}{b}
+
+    with :math:`\mu` = ``loc`` (``"real"``, role ``"location"``), :math:`b` = ``scale``
+    (``"positive"``, role ``"scale"``) and :math:`\kappa` = ``asymmetry``
+    (``"positive_exp"``, no role). This is ``scipy.stats.laplace_asymmetric`` with
+    ``kappa = asymmetry``. :math:`\kappa > 1` gives a heavier left tail. ``loc`` is the
+    :math:`p_0`-quantile with :math:`p_0 = \kappa^2 / (1 + \kappa^2)`, not the median. The
+    mean is :math:`\mu + b (1/\kappa - \kappa)` and the standard deviation
+    :math:`b \sqrt{\kappa^{-2} + \kappa^2}`.
+
+    Quantiles are closed form and piecewise: :math:`\mu + b \kappa \log(q / p_0)` for
+    :math:`q \le p_0` and :math:`\mu - (b / \kappa) \log((1 - q) / (1 - p_0))` above, with
+    :math:`\log p_0 = -\operatorname{softplus}(-2 \log \kappa)` so that nothing overflows.
+    Samples are :math:`\mu + b (E_1 / \kappa - \kappa E_2)` with two standard
+    exponentials, so ``rsample`` is available. ``to_torch`` raises
+    ``NotImplementedError``: torch has no asymmetric Laplace distribution.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentAsymmetricLaplace(event_shape=1)
+    >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
+    >>> params = head(torch.zeros(8, head.input_size))
+    >>> sorted(params)
+    ['asymmetry', 'loc', 'scale']
+    >>> head.quantile(params, 0.5)[0]
+    tensor([0.])
+    """
+
+    has_rsample = True
+    _noise_names = ("neg", "pos")
+
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int] = (),
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        super().__init__(
+            event_shape=event_shape,
+            target_loc=target_loc,
+            target_scale=target_scale,
+            min_positive=min_positive,
+        )
+
+    def param_specs(self) -> dict[str, ParamSpec]:
+        """Declare ``loc``, ``scale`` and ``asymmetry``, each of shape ``event_shape``.
+
+        ``asymmetry`` is unitless and spans orders of magnitude, so it uses the log link
+        ``"positive_exp"`` and has no role.
+
+        Returns
+        -------
+        dict of str to ParamSpec
+            The three distribution parameters, in raw-layout order.
+
+        See Also
+        --------
+        DistributionHead.param_specs : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> head = kleros.layers.IndependentAsymmetricLaplace()
+        >>> head.param_specs()["asymmetry"]
+        ParamSpec(shape=(), constraint='positive_exp', role=None)
+        """
+        e = self.event_shape
+        return {
+            "loc": ParamSpec(e, "real", role="location"),
+            "scale": ParamSpec(e, "positive", role="scale"),
+            "asymmetry": ParamSpec(e, "positive_exp"),
+        }
+
+    @staticmethod
+    def _log_p0(log_k: Tensor) -> tuple[Tensor, Tensor]:
+        """Return ``log p0`` and ``log(1 - p0)`` with ``p0 = k^2 / (1 + k^2)``."""
+        return -F.softplus(-2 * log_k), -F.softplus(2 * log_k)
+
+    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
+        scale, k = p["scale"], p["asymmetry"]
+        log_k = torch.log(k)
+        z = (y - p["loc"]) / scale
+        tail = torch.where(z >= 0, z * k, -z / k)
+        return log_k - F.softplus(2 * log_k) - torch.log(scale) - tail
+
+    def _cdf(self, p: Params, y: Tensor) -> Tensor:
+        k = p["asymmetry"]
+        log_p0, log_1mp0 = self._log_p0(torch.log(k))
+        z = (y - p["loc"]) / p["scale"]
+        lower = torch.exp(log_p0 + z.clamp(max=0) / k)
+        upper = 1 - torch.exp(log_1mp0 - k * z.clamp(min=0))
+        return torch.where(z < 0, lower, upper)
+
+    def _mean(self, p: Params) -> Tensor:
+        k = p["asymmetry"]
+        return p["loc"] + p["scale"] * (1 / k - k)
+
+    def _stddev(self, p: Params) -> Tensor:
+        k = p["asymmetry"]
+        return p["scale"] * torch.sqrt(k**-2 + k**2)
+
+    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
+        loc, scale, k = (p[n][..., None] for n in ("loc", "scale", "asymmetry"))
+        log_p0, log_1mp0 = self._log_p0(torch.log(k))
+        log_q = torch.tensor([math.log(q) for q in levels], dtype=loc.dtype, device=loc.device)
+        log_1mq = torch.tensor([math.log1p(-q) for q in levels], dtype=loc.dtype, device=loc.device)
+        lower = loc + scale * k * (log_q - log_p0)
+        upper = loc - scale / k * (log_1mq - log_1mp0)
+        return torch.where(log_q <= log_p0, lower, upper)
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        neg, pos = torch.empty((2, *shape), dtype=dtype, device=device).exponential_(
+            generator=generator
+        )
+        return {"neg": neg, "pos": pos}
+
+    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        assert isinstance(noise, dict)
+        k = p["asymmetry"]
+        return p["loc"] + p["scale"] * (noise["pos"] / k - k * noise["neg"])

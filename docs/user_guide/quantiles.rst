@@ -16,18 +16,19 @@ Bisection
    (default 30). Each step halves the bracket and adds one cdf evaluation to an exported
    graph, so the graph grows linearly with ``bisection_steps``.
 
-================================================  ===========  ===================================================
-Head                                              Strategy     Notes
-================================================  ===========  ===================================================
-:class:`~kleros.layers.IndependentNormal`         closed form  ``z`` from :class:`statistics.NormalDist`
-:class:`~kleros.layers.IndependentLaplace`        closed form  ``z = -sign(q - 1/2) log(1 - 2 |q - 1/2|)``
-:class:`~kleros.layers.IndependentLogNormal`      closed form  ``exp(loc + scale * z)``
-:class:`~kleros.layers.IndependentStudentT`       closed form  ``z`` from ``scipy.stats.t.ppf``, ``[stats]`` extra
-:class:`~kleros.layers.IndependentMixtureNormal`  bisection    bracket: smallest and largest component quantile
-:class:`~kleros.layers.IndependentLogistic`       closed form  ``loc + scale * log(q / (1 - q))``
-:class:`~kleros.layers.IndependentGumbel`         closed form  ``loc - scale * log(-log(q))``
-:class:`~kleros.layers.IndependentCauchy`         closed form  ``loc + scale * tan(pi * (q - 1/2))``
-================================================  ===========  ===================================================
+====================================================  ===========  ====================================================
+Head                                                  Strategy     Notes
+====================================================  ===========  ====================================================
+:class:`~kleros.layers.IndependentNormal`             closed form  ``z`` from :class:`statistics.NormalDist`
+:class:`~kleros.layers.IndependentLaplace`            closed form  ``z = -sign(q - 1/2) log(1 - 2 |q - 1/2|)``
+:class:`~kleros.layers.IndependentLogNormal`          closed form  ``exp(loc + scale * z)``
+:class:`~kleros.layers.IndependentStudentT`           closed form  ``z`` from ``scipy.stats.t.ppf``, ``[stats]`` extra
+:class:`~kleros.layers.IndependentMixtureNormal`      bisection    bracket: smallest and largest component quantile
+:class:`~kleros.layers.IndependentLogistic`           closed form  ``loc + scale * log(q / (1 - q))``
+:class:`~kleros.layers.IndependentGumbel`             closed form  ``loc - scale * log(-log(q))``
+:class:`~kleros.layers.IndependentCauchy`             closed form  ``loc + scale * tan(pi * (q - 1/2))``
+:class:`~kleros.layers.IndependentAsymmetricLaplace`  closed form  piecewise in ``q`` around ``p0 = k**2 / (1 + k**2)``
+====================================================  ===========  ====================================================
 
 Accuracy
 --------

@@ -39,6 +39,7 @@ real, with outliers                 :class:`~kleros.layers.IndependentStudentT`,
 positive, multiplicative errors     :class:`~kleros.layers.IndependentLogNormal`
 several modes per element           :class:`~kleros.layers.IndependentMixtureNormal`
 real, skewed to the right (maxima)  :class:`~kleros.layers.IndependentGumbel`
+real, skewed                        :class:`~kleros.layers.IndependentAsymmetricLaplace`
 ==================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -115,6 +116,19 @@ Its tails are so heavy that the mean and the variance do not exist, so ``mean`` 
 ``stddev`` raise ``ValueError`` and only quantiles are served. ``loc`` is the median and
 ``scale`` the half interquartile range. Use it when wild errors are common and only robust
 summaries matter.
+
+
+.. _heads-asymmetric-laplace:
+
+Asymmetric Laplace
+------------------
+
+:class:`~kleros.layers.IndependentAsymmetricLaplace` adds a learned ``asymmetry`` ``k`` to
+the Laplace head: its left and right tails decay at rates ``1/k`` and ``k``. It fits skewed
+residuals with every quantity in closed form. ``loc`` is the ``k**2 / (1 + k**2)``-quantile,
+not the median. With ``k`` fixed, its NLL is the pinball loss of quantile regression, but the
+head learns ``k``, so it serves a whole skewed distribution rather than one quantile.
+``to_torch`` is not available: torch has no such family.
 
 .. _heads-lognormal:
 

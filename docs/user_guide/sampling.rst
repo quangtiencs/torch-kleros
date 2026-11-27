@@ -27,18 +27,19 @@ tensors. Pass ``generator=`` for reproducible draws:
 Heads whose samples are not differentiable in their distribution parameters raise
 ``NotImplementedError``.
 
-================================================  =================================  ===========
-Head                                              Noise                              ``rsample``
-================================================  =================================  ===========
-:class:`~kleros.layers.IndependentNormal`         standard normal                    yes
-:class:`~kleros.layers.IndependentLaplace`        standard Laplace                   yes
-:class:`~kleros.layers.IndependentLogNormal`      standard normal, then ``exp``      yes
-:class:`~kleros.layers.IndependentStudentT`       standard Student's t               yes
-:class:`~kleros.layers.IndependentMixtureNormal`  ``{"eps": normal, "u": uniform}``  no
-:class:`~kleros.layers.IndependentLogistic`       standard logistic                  yes
-:class:`~kleros.layers.IndependentGumbel`         standard Gumbel                    yes
-:class:`~kleros.layers.IndependentCauchy`         standard Cauchy                    yes
-================================================  =================================  ===========
+====================================================  ==================================  ===========
+Head                                                  Noise                               ``rsample``
+====================================================  ==================================  ===========
+:class:`~kleros.layers.IndependentNormal`             standard normal                     yes
+:class:`~kleros.layers.IndependentLaplace`            standard Laplace                    yes
+:class:`~kleros.layers.IndependentLogNormal`          standard normal, then ``exp``       yes
+:class:`~kleros.layers.IndependentStudentT`           standard Student's t                yes
+:class:`~kleros.layers.IndependentMixtureNormal`      ``{"eps": normal, "u": uniform}``   no
+:class:`~kleros.layers.IndependentLogistic`           standard logistic                   yes
+:class:`~kleros.layers.IndependentGumbel`             standard Gumbel                     yes
+:class:`~kleros.layers.IndependentCauchy`             standard Cauchy                     yes
+:class:`~kleros.layers.IndependentAsymmetricLaplace`  ``{"neg": Exp(1), "pos": Exp(1)}``  yes
+====================================================  ==================================  ===========
 
 Bound distributions
 -------------------

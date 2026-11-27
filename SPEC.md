@@ -392,6 +392,7 @@ is `logits_softmax` with no role.
 | `IndependentLogistic` | `loc`, `scale` (E) | closed form, `loc + scale·log(q/(1 − q))` | `ε = log(u) − log1p(−u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
 | `IndependentGumbel` | `loc`, `scale` (E) | closed form, `loc − scale·log(−log q)` | `ε = −log(−log u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
 | `IndependentCauchy` | `loc`, `scale` (E) | closed form, `loc + scale·tan(π(q − ½))`, tan in Python | `ε ~ Cauchy(0,1)`; `loc + scale·ε` | yes |
+| `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E; `asymmetry` is `positive_exp`, no role) | closed form, piecewise around `p₀ = κ²/(1 + κ²)` | `{"neg": Exp(1), "pos": Exp(1)}`; `loc + scale·(pos/κ − κ·neg)` | yes |
 
 Notes:
 
@@ -413,6 +414,10 @@ Notes:
 - **`IndependentCauchy`**: `mean` and `stddev` do not exist and raise `ValueError`. The cdf is
   `½ + atan(z)/π`, computed as `atan(−1/z)/π` for `z < 0` (relative accuracy in the lower
   tail).
+- **`IndependentAsymmetricLaplace`**: scipy's `laplace_asymmetric` with `kappa = asymmetry`.
+  `loc` is the `p₀`-quantile, not the median. `log p₀ = −softplus(−2 log κ)` and
+  `log(1 − p₀) = −softplus(2 log κ)`, so nothing overflows for extreme `κ`. `to_torch` raises
+  `NotImplementedError`: torch has no equivalent family.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

@@ -50,3 +50,9 @@ def test_mixture_layout() -> None:
     # Row-major: element 0 holds components 0..2, element 1 holds 3..5.
     assert p["loc"].tolist() == [[[6.0, 7.0, 8.0], [9.0, 10.0, 11.0]]]
     assert p["logits"].tolist() == [[[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]]
+
+
+def test_asymmetric_laplace_layout() -> None:
+    head = kleros.layers.IndependentAsymmetricLaplace(event_shape=2)
+    assert list(head.param_specs()) == ["loc", "scale", "asymmetry"]
+    assert _positions(head) == {"loc": [0, 1], "scale": [2, 3], "asymmetry": [4, 5]}

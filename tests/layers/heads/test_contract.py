@@ -82,7 +82,11 @@ def test_nll_and_to_torch(case: Case) -> None:
     assert nll.shape == (64,)
     e = tuple(range(1, 1 + len(head.event_shape)))
     _close(nll, -head.log_prob(p, y).sum(e) if e else -head.log_prob(p, y))
-    _close(head.to_torch(p).log_prob(y), -nll)
+    if case.torch_equivalent:
+        _close(head.to_torch(p).log_prob(y), -nll)
+    else:
+        with pytest.raises(NotImplementedError, match="no torch.distributions equivalent"):
+            head.to_torch(p)
     _close(head.train_nll(p, y), -head.log_prob(p, y))
 
 

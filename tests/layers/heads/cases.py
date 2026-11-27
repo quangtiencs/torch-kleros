@@ -28,6 +28,7 @@ class Case:
     ref_ppf: Callable[[dict[str, np.ndarray], float], np.ndarray] | None
     closed_form_quantiles: bool
     positive_support: bool = False
+    torch_equivalent: bool = True
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -138,6 +139,17 @@ def _cases() -> list[Case]:
                 lambda p, y: stats.cauchy.cdf(y, p["loc"], p["scale"]),
                 lambda p, q: stats.cauchy.ppf(q, p["loc"], p["scale"]),
                 True,
+            ),
+            Case(
+                kleros.layers.IndependentAsymmetricLaplace,
+                {"event_shape": e},
+                lambda p: ScipyReference(
+                    stats.laplace_asymmetric(_np(p)["asymmetry"], _np(p)["loc"], _np(p)["scale"])
+                ),
+                lambda p, y: stats.laplace_asymmetric.cdf(y, p["asymmetry"], p["loc"], p["scale"]),
+                lambda p, q: stats.laplace_asymmetric.ppf(q, p["asymmetry"], p["loc"], p["scale"]),
+                True,
+                torch_equivalent=False,
             ),
         ]
         for df in (4.0, 1.5, 0.8):
