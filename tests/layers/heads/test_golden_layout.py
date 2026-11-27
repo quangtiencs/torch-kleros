@@ -104,3 +104,10 @@ def test_negative_binomial_layout() -> None:
     head = kleros.layers.IndependentNegativeBinomial(event_shape=2)
     assert list(head.param_specs()) == ["rate", "concentration"]
     assert _positions(head) == {"rate": [0, 1], "concentration": [2, 3]}
+
+
+def test_categorical_layout() -> None:
+    head = kleros.layers.IndependentCategorical(event_shape=2, num_categories=3)
+    assert _positions(head) == {"logits": [0, 1, 2, 3, 4, 5]}
+    raw = torch.arange(6, dtype=torch.float64)[None]
+    assert head(raw)["logits"].tolist() == [[[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]]

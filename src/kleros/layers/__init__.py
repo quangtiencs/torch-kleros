@@ -8,6 +8,7 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.asymmetric_laplace import IndependentAsymmetricLaplace
 from kleros.layers.heads.bernoulli import IndependentBernoulli
 from kleros.layers.heads.beta import IndependentBeta
+from kleros.layers.heads.categorical import IndependentCategorical
 from kleros.layers.heads.cauchy import IndependentCauchy
 from kleros.layers.heads.gamma import IndependentGamma
 from kleros.layers.heads.gumbel import IndependentGumbel
@@ -27,6 +28,7 @@ __all__ = [
     "IndependentAsymmetricLaplace",
     "IndependentBernoulli",
     "IndependentBeta",
+    "IndependentCategorical",
     "IndependentCauchy",
     "IndependentGamma",
     "IndependentGumbel",

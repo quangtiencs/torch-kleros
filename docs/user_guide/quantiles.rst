@@ -35,6 +35,7 @@ Head                                                  Strategy           Notes
 :class:`~kleros.layers.IndependentBeta`               bisection          in ``logit y`` down to the smallest subnormal; special tier
 :class:`~kleros.layers.IndependentPoisson`            integer bisection  ``min{k : F(k) >= q}`` between Cantelli brackets
 :class:`~kleros.layers.IndependentNegativeBinomial`   integer bisection  on ``betainc(r, k + 1, p, 1 - p)``, Cantelli brackets
+:class:`~kleros.layers.IndependentCategorical`        none               labels have no order: ``NotImplementedError``
 ====================================================  =================  ========================================================================================
 
 Accuracy

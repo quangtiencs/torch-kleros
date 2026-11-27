@@ -296,7 +296,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 | `bind(p)` | a bound distribution | research, training; never returned by `forward` or exported |
 | `to_torch(p)` | a `torch.distributions.Distribution` whose `log_prob(y)` equals `-nll` | research only, never exported |
 
-- `pdf = exp(log_prob)`. Every head implements `cdf` (needed for calibration).
+- `pdf = exp(log_prob)`. Every head implements `cdf` (needed for calibration), except nominal
+  heads (categorical), whose labels have no order: their `cdf` and `quantiles` raise
+  `NotImplementedError` (design 0001, D11).
 - `train_nll` is overridden only when a head trains with a different objective than its
   predictive NLL; §13 documents every override.
 
@@ -426,6 +428,7 @@ is `logits_softmax` with no role.
 | `IndependentBeta(bisection_steps=30)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | bisection in `logit y` down to the dtype's smallest subnormal, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
 | `IndependentPoisson(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
 | `IndependentNegativeBinomial(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
+| `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
 
 Notes:
 
@@ -488,6 +491,10 @@ Notes:
   for Poisson. `log_prob = log_beta_prefactor(r, k + 1, p, 1 − p) − log(k + r) − log(1 − p)` with
   `p = r/(r + μ)`, `1 − p = μ/(r + μ)` (centred). The cdf is `betainc(r, ⌊y⌋ + 1, p, 1 − p)`.
   `to_torch` passes `total_count = r`, `logits = log(μ/r)`. `safe_value` is 0.
+- **`IndependentCategorical`**: `y` holds class indices of exact shape `[B..., *E]` in any
+  dtype; other values have `log_prob = −inf`. No standardisation. `cdf` and `quantiles` raise
+  `NotImplementedError`; `mean` and `stddev` do not exist. Summaries `probs` (`[B..., *E, K]`)
+  and `mode` (`argmax`, `int64`), both head methods; the default is `probs`. `safe_value` is 0.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
@@ -512,6 +519,8 @@ kleros.serving.export_onnx(
 
 - **Mode**: the model is exported in `eval()` under `torch.no_grad()`, outside `mc_sample`.
   Previous modes are restored afterwards (`try`/`finally`).
+- **Summaries** are head methods that take `p`: `mean` and `stddev` for most heads, `probs` and
+  `mode` for categorical heads (`head.supported_summaries()` lists them).
 - **Names**: `"mean"`, `"stddev"`, `"p50"`, `"params.loc"`, ... An unsupported summary raises
   `ValueError` listing the supported ones. Quantile names use plain decimals, without exponents:
 

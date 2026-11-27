@@ -125,6 +125,10 @@ def test_cdf_matches_reference(case: Case) -> None:
     head = case.make()
     p = random_params(head)
     y = ref_target(case, p)
+    if case.nominal:
+        with pytest.raises(NotImplementedError, match="no order"):
+            head.cdf(p, y)
+        return
     _close(head.cdf(p, y), case.ref_cdf(numpy_params(p), y.numpy()), atol=1e-12)
 
 
@@ -152,7 +156,7 @@ def test_params_must_be_the_plain_dict(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(4,))
     with pytest.raises(TypeError, match="to_torch"):
-        head.quantile({k: v for k, v in list(p.items())[:-1]}, 0.5)
+        head.safe_value({k: v for k, v in list(p.items())[:-1]})
 
 
 # ---------------------------------------------------------------- summaries and quantiles
@@ -182,6 +186,11 @@ LEVELS = (1e-4, 0.01, 0.1, 0.5, 0.9, 0.99, 1 - 1e-4)
 def test_quantiles(case: Case) -> None:
     head = case.make()
     p = random_params(head)
+    if case.nominal:
+        with pytest.raises(NotImplementedError, match="no order"):
+            head.quantiles(p, LEVELS)
+        assert head.default_quantiles() == ()
+        return
     qs = head.quantiles(p, LEVELS)
     assert qs.shape == _batch_e(head) + (len(LEVELS),)
     if case.closed_form_quantiles:
@@ -202,7 +211,7 @@ def test_quantiles(case: Case) -> None:
 
 
 def test_quantile_accuracy_float32(case: Case) -> None:
-    if case.discrete:
+    if case.discrete or case.nominal:
         pytest.skip("discrete quantiles are compared exactly in test_quantiles")
     head = case.make()
     p = random_params(head, dtype=torch.float32)
@@ -249,6 +258,12 @@ def test_sample_statistics(case: Case) -> None:
     p = random_params(head, batch=(2,), spread=0.3)
     n = 40_000
     s = head.sample(p, (n,), generator=torch.Generator().manual_seed(0))
+    if case.nominal:
+        k = head.num_categories
+        freq = torch.stack([(s == j).double().mean(0) for j in range(k)], -1)
+        probs = head.probs(p)
+        assert torch.all((freq - probs).abs() <= 6 * torch.sqrt(probs * (1 - probs) / n))
+        return
     if case.discrete:
         tol = 6 * head.stddev(p) / math.sqrt(n)
         assert torch.all((s.mean(0) - head.mean(p)).abs() <= tol)
@@ -310,8 +325,9 @@ def test_bind(case: Case) -> None:
     y = ref_target(case, p)
     d = head.bind(p)
     _close(d.log_prob(y), head.log_prob(p, y))
-    _close(d.cdf(y), head.cdf(p, y))
-    _close(d.quantiles((0.2, 0.7)), head.quantiles(p, (0.2, 0.7)))
+    if not case.nominal:
+        _close(d.cdf(y), head.cdf(p, y))
+        _close(d.quantiles((0.2, 0.7)), head.quantiles(p, (0.2, 0.7)))
     _close(d.safe_value(), head.safe_value(p))
     if "mean" in head.supported_summaries():
         _close(d.mean, head.mean(p))
@@ -555,7 +571,7 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
     model = nn.Sequential(proj, head)
     path = tmp_path / "head.onnx"
     summaries = head.supported_summaries()
-    levels = (0.05, 0.5, 0.95)
+    levels = () if case.nominal else (0.05, 0.5, 0.95)
     kleros.serving.export_onnx(
         model,
         torch.randn(8, 4),
@@ -587,8 +603,9 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
     with torch.no_grad():
         expected = {f"params.{k}": v for k, v in p.items()}
         expected.update({s: getattr(head, s)(p_graph) for s in summaries})
-        qs = head.quantiles(p_graph, levels)
-        expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
+        if levels:
+            qs = head.quantiles(p_graph, levels)
+            expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
         expected["sample"] = head.transform_noise(p_graph, noise)
     assert sorted(out) == sorted(expected)
     for key, value in expected.items():

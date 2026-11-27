@@ -104,7 +104,7 @@ class _Served(nn.Module):
         p: Params = self.model(*inputs)
         out: list[Tensor] = []
         for name in self.summaries:
-            out.append(head.mean(p) if name == "mean" else head.stddev(p))
+            out.append(getattr(head, name)(p))  # a summary is a head method of that name
         if self.levels:
             qs = head.quantiles(p, self.levels)
             out.extend(qs[..., i] for i in range(len(self.levels)))

@@ -21,6 +21,7 @@ Distribution heads
    IndependentAsymmetricLaplace
    IndependentJohnsonSU
    IndependentBernoulli
+   IndependentCategorical
    IndependentLogNormal
    IndependentWeibull
    IndependentGamma

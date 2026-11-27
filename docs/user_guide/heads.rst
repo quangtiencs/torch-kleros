@@ -44,6 +44,7 @@ binary, 0 or 1                         :class:`~kleros.layers.IndependentBernoul
 positive, lifetimes and waiting times  :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
 proportions in (0, 1)                  :class:`~kleros.layers.IndependentBeta`
 counts                                 :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
+classes 0, ..., K - 1                  :class:`~kleros.layers.IndependentCategorical`
 =====================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -279,6 +280,29 @@ The served summary is ``mean``, the probability. Probabilities are computed as
 
    Starting at the base rate removes the slow first phase of training on imbalanced data
    (:ref:`sphx_glr_auto_examples_plot_binary_calibration.py`).
+
+
+.. _heads-categorical:
+
+Categorical
+-----------
+
+:class:`~kleros.layers.IndependentCategorical` is multiclass classification: it predicts
+the logits of ``num_categories`` classes, and its NLL is the cross-entropy. Targets are class
+indices in any dtype. Labels have no order, so it has no cdf and no quantiles; it serves
+``probs`` (the class probabilities) and ``mode`` (the most probable class, ``int64``)
+instead:
+
+.. code-block:: python
+
+    kleros.serving.export_onnx(model, x[:8], "classifier.onnx", summaries=("probs", "mode"))
+
+.. figure:: /auto_examples/images/sphx_glr_plot_multiclass_001.png
+   :target: ../auto_examples/plot_multiclass.html
+   :align: center
+
+   Class probabilities and the predicted class of a three-class problem
+   (:ref:`sphx_glr_auto_examples_plot_multiclass.py`).
 
 .. _heads-mixture-normal:
 

@@ -378,7 +378,8 @@ class DistributionHead(nn.Module):
         Returns
         -------
         tuple of str
-            A subset of ``("mean", "stddev")``.
+            Names of head methods that take ``p``: ``("mean", "stddev")`` for most heads,
+            ``("probs", "mode")`` for categorical heads.
 
         See Also
         --------
@@ -839,6 +840,11 @@ class DistributionHead(nn.Module):
         Tensor of shape (*batch_shape, *event_shape)
             ``P(Y <= y)``.
 
+        Raises
+        ------
+        NotImplementedError
+            For nominal heads (categorical), whose labels have no order.
+
         See Also
         --------
         quantile : The inverse function.
@@ -990,6 +996,8 @@ class DistributionHead(nn.Module):
         ------
         ValueError
             If a level is outside ``(0, 1)``, levels repeat, or ``qs`` is empty.
+        NotImplementedError
+            For nominal heads (categorical), whose labels have no order.
 
         See Also
         --------

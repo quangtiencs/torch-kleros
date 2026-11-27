@@ -31,6 +31,7 @@ class Case:
     torch_equivalent: bool = True
     discrete: bool = False
     log_target: bool = False  # the head standardises log y (log-normal)
+    nominal: bool = False  # labels without order: no cdf, no quantiles
     quantile_tol: float = 1e-5  # |F(Q(q)) - q|: the "erf" tier, or 1e-4 for "special"
     extra: dict[str, object] = field(default_factory=dict)
 
@@ -241,6 +242,16 @@ def _cases() -> list[Case]:
                 ),
                 True,
                 discrete=True,
+            ),
+            Case(
+                kleros.layers.IndependentCategorical,
+                {"event_shape": e, "num_categories": 4},
+                lambda p: td.Categorical(logits=p["logits"]),
+                None,
+                None,
+                False,
+                discrete=True,
+                nominal=True,
             ),
         ]
         for df in (4.0, 1.5, 0.8):
