@@ -418,3 +418,50 @@ def test_compile_fullgraph(case: Case) -> None:
     torch._dynamo.reset()  # each case recompiles the same code; stay under the cache limit
     compiled = torch.compile(head.nll, fullgraph=True, backend="eager")
     _close(compiled(p, y), head.nll(p, y), rtol=1e-6)
+
+
+@pytest.mark.onnx
+def test_onnx_round_trip(case: Case, tmp_path) -> None:
+    import onnxruntime as ort
+
+    e = case.kwargs["event_shape"]
+    # Log-space statistics stay realistic for the log-normal head: exp amplifies their errors.
+    tl, ts = (1.0, 2.0) if case.positive_support else (50.0, 20.0)
+    head = case.make(target_loc=torch.full(e, tl), target_scale=torch.full(e, ts))
+    proj = nn.Linear(4, head.input_size)
+    model = nn.Sequential(proj, head)
+    path = tmp_path / "head.onnx"
+    summaries = head.supported_summaries()
+    levels = (0.05, 0.5, 0.95)
+    kleros.serving.export_onnx(
+        model,
+        torch.randn(8, 4),
+        path,
+        summaries=summaries,
+        quantiles=levels,
+        include_params=True,
+        noise_input=True,
+    )
+    sess = ort.InferenceSession(str(path))
+    # A different batch size, and raw outputs far from zero in both directions.
+    x = torch.cat([torch.randn(11, 4), torch.full((2, 4), 40.0), torch.full((2, 4), -40.0)])
+    with torch.no_grad():
+        p = model(x)
+        noise = head.base_noise(p, (3,), generator=torch.Generator().manual_seed(0))
+    feeds = {"x": x.numpy()}
+    if isinstance(noise, dict):
+        feeds.update({f"noise.{k}": v.numpy() for k, v in noise.items()})
+    else:
+        feeds["noise"] = noise.numpy()
+    names = [o.name for o in sess.get_outputs()]
+    out = dict(zip(names, sess.run(None, feeds), strict=True))
+    atol = 1e-5 * ts
+    with torch.no_grad():
+        expected = {s: getattr(head, s)(p) for s in summaries}
+        qs = head.quantiles(p, levels)
+        expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
+        expected.update({f"params.{k}": v for k, v in p.items()})
+        expected["sample"] = head.transform_noise(p, noise)
+    assert sorted(out) == sorted(expected)
+    for key, value in expected.items():
+        np.testing.assert_allclose(out[key], value.numpy(), rtol=1e-4, atol=atol, err_msg=key)

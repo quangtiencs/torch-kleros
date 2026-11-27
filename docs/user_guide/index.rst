@@ -9,3 +9,4 @@ User guide
    training
    quantiles
    sampling
+   serving

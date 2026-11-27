@@ -1,0 +1,372 @@
+"""Export models that end in a distribution head to deterministic ONNX graphs."""
+
+import json
+import os
+import warnings
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from decimal import Decimal
+from typing import Any
+
+import torch
+from torch import Tensor, nn
+
+from kleros._typing import Noise, Params
+from kleros.layers.heads._base import DistributionHead, _levels
+
+__all__ = ["export_onnx", "find_head"]
+
+
+def find_head(model: nn.Module) -> DistributionHead:
+    """Return the outermost distribution head of a model.
+
+    A head nested inside another head does not count; the outer one is returned.
+    :func:`export_onnx` calls this when ``head=`` is not given.
+
+    Parameters
+    ----------
+    model : torch.nn.Module
+        A model that contains exactly one outermost head.
+
+    Returns
+    -------
+    DistributionHead
+        The head.
+
+    Raises
+    ------
+    ValueError
+        If the model has no head, or several outermost heads.
+
+    See Also
+    --------
+    export_onnx : Uses the head to compute the served outputs.
+
+    Examples
+    --------
+    >>> import torch.nn as nn
+    >>> import kleros
+    >>> head = kleros.layers.IndependentNormal(event_shape=1)
+    >>> model = nn.Sequential(nn.Linear(4, head.input_size), head)
+    >>> kleros.serving.find_head(model) is head
+    True
+    """
+    found: list[DistributionHead] = []
+
+    def visit(module: nn.Module) -> None:
+        if isinstance(module, DistributionHead):
+            found.append(module)
+            return
+        for child in module.children():
+            visit(child)
+
+    visit(model)
+    if len(found) != 1:
+        what = "no distribution head" if not found else f"{len(found)} outermost heads"
+        raise ValueError(f"find_head found {what} in the model; pass head= explicitly")
+    return found[0]
+
+
+def _quantile_name(q: float) -> str:
+    """Output name of a quantile level, without exponents (SPEC §14): 0.025 -> ``p2_5``."""
+    dec = (Decimal(repr(float(q))) * 100).normalize()
+    s = format(dec, "f")
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return "p" + s.replace(".", "_")
+
+
+class _Served(nn.Module):
+    """The exported module: the model, then the head's summaries and quantiles."""
+
+    def __init__(
+        self,
+        model: nn.Module,
+        head: DistributionHead,
+        summaries: tuple[str, ...],
+        levels: list[float],
+        include_params: bool,
+        noise_names: tuple[str, ...] | None,
+        n_inputs: int,
+    ) -> None:
+        super().__init__()
+        self.model = model
+        object.__setattr__(self, "head", head)
+        self.summaries = summaries
+        self.levels = levels
+        self.include_params = include_params
+        self.noise_names = noise_names
+        self.n_inputs = n_inputs
+
+    def forward(self, *args: Tensor) -> tuple[Tensor, ...]:
+        head: DistributionHead = self.__dict__["head"]
+        inputs, rest = args[: self.n_inputs], args[self.n_inputs :]
+        p: Params = self.model(*inputs)
+        out: list[Tensor] = []
+        for name in self.summaries:
+            out.append(head.mean(p) if name == "mean" else head.stddev(p))
+        if self.levels:
+            qs = head.quantiles(p, self.levels)
+            out.extend(qs[..., i] for i in range(len(self.levels)))
+        if self.include_params:
+            out.extend(p[name] for name, *_ in head._layout)
+        if rest:
+            noise: Noise = (
+                rest[0]
+                if self.noise_names is None
+                else dict(zip(self.noise_names, rest, strict=True))
+            )
+            out.append(head.transform_noise(p, noise))
+        return tuple(out)
+
+
+@contextmanager
+def _eval_mode(model: nn.Module) -> Iterator[None]:
+    modes = [(m, m.training) for m in model.modules()]
+    try:
+        model.eval()
+        with torch.no_grad():
+            yield
+    finally:
+        for m, mode in modes:
+            m.training = mode
+
+
+def _require_export() -> None:
+    try:
+        import onnx  # noqa: F401 - the dynamo exporter needs it
+        import onnxscript  # noqa: F401 - the dynamo exporter needs it
+    except ImportError as err:
+        raise ImportError(
+            "export_onnx needs onnx and onnxscript; install the [export] extra: "
+            "pip install 'torch-kleros[export]'"
+        ) from err
+
+
+def export_onnx(
+    model: nn.Module,
+    example_inputs: Tensor | tuple[Tensor, ...],
+    path: str | os.PathLike[str],
+    *,
+    summaries: Sequence[str] | None = None,
+    quantiles: Sequence[float] | None = None,
+    include_params: bool = False,
+    input_names: Sequence[str] | None = None,
+    head: DistributionHead | None = None,
+    dynamic_batch: bool = True,
+    noise_input: bool = False,
+    **export_kwargs: object,
+) -> None:
+    """Export a model that ends in a head to a deterministic ONNX graph.
+
+    The graph computes the head's summaries and quantiles (and optionally its distribution
+    parameters and samples from caller-drawn noise) directly from the model's inputs.
+    The model is exported in ``eval()`` mode under ``torch.no_grad()``; previous modes are
+    restored afterwards.
+
+    Read more in the :ref:`User Guide <serving>`.
+
+    Parameters
+    ----------
+    model : torch.nn.Module
+        The model. Called as ``model(*example_inputs)``, it must return the head's
+        distribution parameters.
+    example_inputs : Tensor or tuple of Tensor
+        Positional inputs of ``model.forward``. With ``dynamic_batch=True`` each needs a
+        batch size of at least 2, because ``torch.export`` specialises size-1 dims.
+    path : str or os.PathLike
+        Output file.
+    summaries : sequence of str, default=None
+        Names among ``head.supported_summaries()``, for example ``("mean", "stddev")``.
+        ``None`` means ``head.default_summaries()``.
+    quantiles : sequence of float, default=None
+        Distinct levels in ``(0, 1)``, each served as an output named ``"p"`` plus the
+        level in percent, with ``_`` as decimal point: 0.5 gives ``"p50"``, 0.025 gives
+        ``"p2_5"``. ``None`` means ``head.default_quantiles()``.
+    include_params : bool, default=False
+        Also export the distribution parameters as ``"params.<name>"``.
+    input_names : sequence of str, default=None
+        Names of the inputs. ``None`` means ``("x",)``; required with several inputs.
+    head : DistributionHead, default=None
+        The head. ``None`` means :func:`find_head` of ``model``.
+    dynamic_batch : bool, default=True
+        Make dim 0 of every input dynamic.
+    noise_input : bool, default=False
+        Add the input ``"noise"`` (``"noise.<name>"`` for multi-part noise) of shape
+        ``(S, *batch_shape, *event_shape)`` with a dynamic ``S``, and the output
+        ``"sample"`` computed by ``head.transform_noise``. The caller draws the noise
+        (for example with ``head.base_noise``), so the graph stays deterministic.
+    **export_kwargs
+        Passed to :func:`torch.onnx.export`, for example ``opset_version`` or
+        ``dynamic_shapes``.
+
+    Raises
+    ------
+    ImportError
+        If the ``[export]`` extra is missing.
+    ValueError
+        If a summary is unsupported, a level is invalid, nothing would be exported, the
+        input names or batch sizes are wrong, or the model does not end in the head.
+
+    See Also
+    --------
+    find_head : How the head is found.
+
+    Notes
+    -----
+    The ONNX metadata key ``"kleros"`` holds JSON with ``kleros_version``,
+    ``torch_version``, ``opset_version``, the head's class name and constructor arguments
+    (without ``target_loc`` and ``target_scale``, which are baked into the graph), the
+    input names and shapes, and the output names and shapes with each quantile's exact
+    float level. Dynamic dims appear as ``"batch"`` and ``"samples"``.
+
+    Examples
+    --------
+    >>> import tempfile, os
+    >>> import torch
+    >>> import torch.nn as nn
+    >>> import kleros
+    >>> head = kleros.layers.IndependentNormal(event_shape=1)
+    >>> model = nn.Sequential(nn.Linear(4, head.input_size), head)
+    >>> path = os.path.join(tempfile.mkdtemp(), "model.onnx")
+    >>> kleros.serving.export_onnx(model, torch.randn(8, 4), path, quantiles=(0.1, 0.9))
+    >>> import onnx
+    >>> [o.name for o in onnx.load(path).graph.output]
+    ['mean', 'p10', 'p90']
+    """
+    _require_export()
+    import kleros
+
+    inputs = (example_inputs,) if isinstance(example_inputs, Tensor) else tuple(example_inputs)
+    if not inputs or not all(isinstance(t, Tensor) for t in inputs):
+        raise ValueError("example_inputs must be a tensor or a non-empty tuple of tensors")
+    if input_names is None:
+        if len(inputs) > 1:
+            raise ValueError(
+                f"the model takes {len(inputs)} inputs, so pass input_names=(...) with "
+                f"{len(inputs)} names"
+            )
+        names = ["x"]
+    else:
+        names = list(input_names)
+        if len(names) != len(inputs) or len(set(names)) != len(names):
+            raise ValueError(
+                f"input_names must hold {len(inputs)} distinct names, got {list(input_names)}"
+            )
+    if dynamic_batch:
+        small = [n for n, t in zip(names, inputs, strict=True) if t.ndim == 0 or t.shape[0] < 2]
+        if small:
+            raise ValueError(
+                f"with dynamic_batch=True every example input needs batch size >= 2, because "
+                f"torch.export specialises size-1 dims; got too small inputs {small}"
+            )
+
+    head = find_head(model) if head is None else head
+    chosen = head.default_summaries() if summaries is None else tuple(summaries)
+    for s in chosen:
+        if s not in head.supported_summaries():
+            hint = "; pass quantile levels with quantiles=" if s.startswith("p") else ""
+            raise ValueError(
+                f"{head._call_repr()} does not support the summary {s!r}; supported: "
+                f"{list(head.supported_summaries())}{hint}"
+            )
+    if len(set(chosen)) != len(chosen):
+        raise ValueError(f"summaries must be distinct, got {list(chosen)}")
+    levels = (
+        list(head.default_quantiles())
+        if quantiles is None
+        else (_levels(quantiles) if len(quantiles) else [])
+    )
+    if not chosen and not levels and not include_params and not noise_input:
+        raise ValueError("nothing to export: pass summaries, quantiles, include_params or noise")
+
+    with _eval_mode(model):
+        p = model(*inputs)
+        specs = {n: spec for n, spec, *_ in head._layout}
+        if type(p) is not dict or sorted(p) != sorted(specs):
+            got = sorted(p) if isinstance(p, dict) else type(p).__name__
+            raise ValueError(
+                f"the model must end in the head and return its distribution parameters "
+                f"{sorted(specs)}, got {got}; make the head the last module of the model"
+            )
+        _, batch = head._check_params(p)
+        if not batch or batch[0] != inputs[0].shape[0]:
+            raise ValueError(
+                f"the head's batch shape {list(batch)} does not start with the batch size "
+                f"{inputs[0].shape[0]} of the first input; make the head the last module"
+            )
+
+        noise_names: tuple[str, ...] | None = head._noise_names
+        noise_args: list[Tensor] = []
+        noise_labels: list[str] = []
+        if noise_input:
+            drawn = head.base_noise(p, (2,), torch.Generator(device=inputs[0].device))
+            if isinstance(drawn, dict):
+                assert noise_names is not None
+                noise_args = [drawn[n] for n in noise_names]
+                noise_labels = [f"noise.{n}" for n in noise_names]
+            else:
+                noise_args, noise_labels = [drawn], ["noise"]
+
+        served = _Served(
+            model, head, chosen, levels, include_params, noise_names, len(inputs)
+        ).eval()
+        output_names = list(chosen) + [_quantile_name(q) for q in levels]
+        if include_params:
+            output_names += [f"params.{n}" for n in specs]
+        if noise_input:
+            output_names.append("sample")
+
+        kwargs: dict[str, Any] = dict(export_kwargs)
+        kwargs.setdefault("verbose", False)
+        if dynamic_batch and "dynamic_shapes" not in kwargs:
+            batch_dim = torch.export.Dim("batch", min=1)
+            sample_dim = torch.export.Dim("samples", min=1)
+            dyn: list[dict[int, Any]] = [{0: batch_dim} for _ in inputs]
+            dyn += [{0: sample_dim, 1: batch_dim} for _ in noise_args]
+            kwargs["dynamic_shapes"] = tuple(dyn)
+        if "dynamic_shapes" in kwargs:
+            # The served module takes *args, which torch.export sees as one tuple argument.
+            kwargs["dynamic_shapes"] = (tuple(kwargs["dynamic_shapes"]),)
+        args = tuple(inputs) + tuple(noise_args)
+        with warnings.catch_warnings():
+            # Every input shares the one "batch" dim on purpose; the exporter warns about it.
+            warnings.filterwarnings("ignore", message=".*shares the same shape constraints.*")
+            program = torch.onnx.export(
+                served,
+                args,
+                dynamo=True,
+                input_names=names + noise_labels,
+                output_names=output_names,
+                **kwargs,
+            )
+        if program is None:  # only with dynamo=False, which export_onnx never uses
+            raise RuntimeError("torch.onnx.export returned no program")
+        outputs = served(*args)
+
+    def shape_of(t: Tensor, dims: dict[int, str]) -> list[int | str]:
+        return [dims.get(i, int(d)) for i, d in enumerate(t.shape)]
+
+    in_dims: dict[int, str] = {0: "batch"} if dynamic_batch else {}
+    noise_dims: dict[int, str] = {0: "samples", 1: "batch"} if dynamic_batch else {}
+    out_meta: list[dict[str, object]] = []
+    for i, (oname, t) in enumerate(zip(output_names, outputs, strict=True)):
+        dims = noise_dims if oname == "sample" else in_dims
+        entry: dict[str, object] = {"name": oname, "shape": shape_of(t, dims)}
+        if len(chosen) <= i < len(chosen) + len(levels):
+            entry["level"] = levels[i - len(chosen)]
+        out_meta.append(entry)
+    opset = next((v for domain, v in program.model.opset_imports.items() if domain == ""), None)
+    meta = {
+        "kleros_version": kleros.__version__,
+        "torch_version": torch.__version__,
+        "opset_version": opset,
+        "head": {"class": type(head).__name__, "kwargs": head._constructor_kwargs()},
+        "inputs": [
+            {"name": n, "shape": shape_of(t, noise_dims if n.startswith("noise") else in_dims)}
+            for n, t in zip(names + noise_labels, args, strict=True)
+        ],
+        "outputs": out_meta,
+    }
+    program.model.metadata_props["kleros"] = json.dumps(meta)
+    program.save(os.fspath(path))
