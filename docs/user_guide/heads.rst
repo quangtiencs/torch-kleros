@@ -31,22 +31,23 @@ family.
 Choosing a head
 ---------------
 
-=====================================  ==================================================================================================================================
-Target                                 Head
-=====================================  ==================================================================================================================================
-real, light tails                      :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
-real, with outliers                    :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`, :class:`~kleros.layers.IndependentCauchy`
-positive, multiplicative errors        :class:`~kleros.layers.IndependentLogNormal`
-several modes per element              :class:`~kleros.layers.IndependentMixtureNormal`
-real, skewed to the right (maxima)     :class:`~kleros.layers.IndependentGumbel`
-real, skewed                           :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
-binary, 0 or 1                         :class:`~kleros.layers.IndependentBernoulli`
-positive, lifetimes and waiting times  :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
-proportions in (0, 1)                  :class:`~kleros.layers.IndependentBeta`
-counts                                 :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
-classes 0, ..., K - 1                  :class:`~kleros.layers.IndependentCategorical`
-bounded, smooth near the bounds        :class:`~kleros.layers.IndependentTruncatedNormal`
-=====================================  ==================================================================================================================================
+======================================  ==================================================================================================================================
+Target                                  Head
+======================================  ==================================================================================================================================
+real, light tails                       :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
+real, with outliers                     :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`, :class:`~kleros.layers.IndependentCauchy`
+positive, multiplicative errors         :class:`~kleros.layers.IndependentLogNormal`
+several modes per element               :class:`~kleros.layers.IndependentMixtureNormal`
+real, skewed to the right (maxima)      :class:`~kleros.layers.IndependentGumbel`
+real, skewed                            :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
+binary, 0 or 1                          :class:`~kleros.layers.IndependentBernoulli`
+positive, lifetimes and waiting times   :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
+proportions in (0, 1)                   :class:`~kleros.layers.IndependentBeta`
+counts                                  :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
+classes 0, ..., K - 1                   :class:`~kleros.layers.IndependentCategorical`
+bounded, smooth near the bounds         :class:`~kleros.layers.IndependentTruncatedNormal`
+readings clipped at a bound (censored)  :class:`~kleros.layers.IndependentCensoredNormal`
+======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
 prefix). Shapes are exact: ``y`` must have shape ``[B..., *event_shape]``, and nothing is
@@ -317,6 +318,26 @@ bounds but may approach them smoothly. The bounds are Python floats in original 
 The normalising mass ``Phi(beta) - Phi(alpha)`` is computed in a form that does not cancel
 when both bounds lie in the same tail, and quantiles invert the cdf in closed form with an
 ONNX-safe ``ndtri``.
+
+
+.. _heads-censored-normal:
+
+Censored normal (Tobit)
+-----------------------
+
+:class:`~kleros.layers.IndependentCensoredNormal` models a latent normal variable observed
+through ``clip(y, low, high)``: a saturated sensor, a score with a floor, demand capped by
+stock. A reading at a bound counts as "at or beyond the bound" through the mass
+``Phi(alpha)`` or ``Phi(-beta)``, while readings inside use the density. A normal head would
+treat the clipped values as exact and bias its estimates near the bounds. Pass the clipped
+readings as they are: the comparison with the bounds is exact.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_censored_targets_001.png
+   :target: ../auto_examples/plot_censored_targets.html
+   :align: center
+
+   Readings clipped at 0 and 10: the censored head recovers the latent signal
+   (:ref:`sphx_glr_auto_examples_plot_censored_targets.py`).
 
 .. _heads-mixture-normal:
 

@@ -168,12 +168,13 @@ def test_mean_and_stddev(case: Case) -> None:
     ref = case.reference(p)
     supported = head.supported_summaries()
     if "mean" in supported:
-        _close(head.mean(p), ref.mean)
+        # atol: a censored mean can be ~1e-32 when nearly all mass sits on a zero bound.
+        _close(head.mean(p), ref.mean, atol=1e-14)
     else:
         with pytest.raises(ValueError, match="does not support the summary 'mean'"):
             head.mean(p)
     if "stddev" in supported:
-        _close(head.stddev(p), ref.stddev)
+        _close(head.stddev(p), ref.stddev, atol=1e-14)
     else:
         with pytest.raises(ValueError, match="does not support the summary 'stddev'"):
             head.stddev(p)
@@ -281,12 +282,14 @@ def test_sample_statistics(case: Case) -> None:
     q25, q75 = head.quantile(p, 0.25), head.quantile(p, 0.75)
     tol = 6 * (q75 - q25) / math.sqrt(n)
     assert torch.all((median - head.quantile(p, 0.5)).abs() <= tol)
-    frac = (s <= head.quantile(p, 0.9)).double().mean(0)
-    assert torch.all((frac - 0.9).abs() <= 6 * math.sqrt(0.09 / n))
+    q90 = head.quantile(p, 0.9)
+    target = head.cdf(p, q90)  # 0.9 for continuous heads; more on an atom (censored heads)
+    frac = (s <= q90).double().mean(0)
+    assert torch.all((frac - target).abs() <= 6 * torch.sqrt(target * (1 - target) / n) + 1e-12)
     if _samples_directly(head):  # the serving path must have the same distribution
         noise = head.base_noise(p, (n,), generator=torch.Generator().manual_seed(1))
-        frac = (head.transform_noise(p, noise) <= head.quantile(p, 0.9)).double().mean(0)
-        assert torch.all((frac - 0.9).abs() <= 6 * math.sqrt(0.09 / n))
+        frac = (head.transform_noise(p, noise) <= q90).double().mean(0)
+        assert torch.all((frac - target).abs() <= 6 * torch.sqrt(target * (1 - target) / n))
 
 
 def test_sample_has_no_gradient_even_from_trainable_params(case: Case) -> None:

@@ -23,6 +23,7 @@ Distribution heads
    IndependentBernoulli
    IndependentCategorical
    IndependentTruncatedNormal
+   IndependentCensoredNormal
    IndependentLogNormal
    IndependentWeibull
    IndependentGamma

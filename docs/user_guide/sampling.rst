@@ -48,6 +48,7 @@ Head                                                  Noise                     
 :class:`~kleros.layers.IndependentNegativeBinomial`   ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gamma, then Poisson         no
 :class:`~kleros.layers.IndependentCategorical`        ``U(0, 1)``, through the cumulative probabilities                                 no
 :class:`~kleros.layers.IndependentTruncatedNormal`    ``U(0, 1)``, inverse cdf; ``sample`` and ``rsample`` use ``torch.special.ndtri``  yes
+:class:`~kleros.layers.IndependentCensoredNormal`     standard normal, then ``clip``                                                    yes
 ====================================================  ================================================================================  ==============
 
 Bound distributions

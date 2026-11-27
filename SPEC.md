@@ -430,6 +430,7 @@ is `logits_softmax` with no role.
 | `IndependentNegativeBinomial(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
 | `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
 | `IndependentTruncatedNormal(low=, high=)` | `loc`, `scale` (E) of the parent normal | closed form, `loc + scale·ndtri(Φ(α) + qZ, Φ(−β) + (1 − q)Z)` | `u ~ U(0,1)`; quantile. `sample` and `rsample` use `torch.special.ndtri` | yes |
+| `IndependentCensoredNormal(low=, high=)` | `loc`, `scale` (E) of the latent normal | closed form, `clamp(loc + scale·z_q, low, high)` | `ε ~ N(0,1)`; `clamp(loc + scale·ε, low, high)` | yes |
 
 Notes:
 
@@ -503,6 +504,12 @@ Notes:
   moments and quantiles lose precision when the interval keeps less than about 0.1 % of the
   parent mass, and `Z` underflows below about 1e-38. `safe_value` is
   `clamp(loc, low, high)`. `to_torch` raises `NotImplementedError`.
+- **`IndependentCensoredNormal`** (Tobit): `y == low` contributes `log Φ(α)`, `y == high`
+  contributes `log Φ(−β)`, other `y` the normal density; the comparison is exact, so users pass
+  clipped data. The cdf is `Φ(z)` on `[low, high)` and 1 from `high`. The variance is the
+  centred integral of the clipped variable, in which the `1/Z` terms cancel; narrow intervals
+  use quadrature. `safe_value` is `clamp(loc, low, high)`. `to_torch` raises
+  `NotImplementedError`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

@@ -116,3 +116,8 @@ def test_categorical_layout() -> None:
 def test_truncated_normal_layout() -> None:
     head = kleros.layers.IndependentTruncatedNormal(event_shape=2, low=0.0)
     assert _positions(head) == {"loc": [0, 1], "scale": [2, 3]}
+
+
+def test_censored_normal_layout() -> None:
+    head = kleros.layers.IndependentCensoredNormal(event_shape=2, low=0.0)
+    assert _positions(head) == {"loc": [0, 1], "scale": [2, 3]}
