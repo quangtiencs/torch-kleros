@@ -2,27 +2,15 @@
 
 import math
 from collections.abc import Sequence
-from types import ModuleType
 
 import torch
 from torch import Tensor
 
+from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._location_scale import _LocationScaleHead
 
 __all__ = ["IndependentStudentT"]
-
-
-def _scipy(what: str) -> tuple[ModuleType, ModuleType]:
-    try:
-        import scipy.special
-        import scipy.stats
-    except ImportError as err:  # pragma: no cover - exercised only without scipy
-        raise ImportError(
-            f"IndependentStudentT.{what} needs scipy; install the [stats] extra: "
-            "pip install 'torch-kleros[stats]'"
-        ) from err
-    return scipy.special, scipy.stats
 
 
 class IndependentStudentT(_LocationScaleHead):
@@ -61,7 +49,7 @@ class IndependentStudentT(_LocationScaleHead):
     See Also
     --------
     IndependentNormal : Lighter tails; the limit as ``df`` goes to infinity.
-    IndependentLaplace : Exponential tails, closed-form quantiles without scipy.
+    IndependentLaplace : Exponential tails, a sharp peak at the median.
 
     Notes
     -----
@@ -78,10 +66,13 @@ class IndependentStudentT(_LocationScaleHead):
     ``scale`` (``"positive"``, role ``"scale"``). The mean ``loc`` exists for
     :math:`\nu > 1` and the standard deviation :math:`\sigma \sqrt{\nu / (\nu - 2)}` for
     :math:`\nu > 2`; otherwise they raise ``ValueError`` and are not served. Quantiles
-    are closed form, ``loc + scale * t_q`` with ``t_q`` from ``scipy.stats.t.ppf`` computed
-    in Python, so exported graphs contain only arithmetic. Quantiles and the research
-    ``cdf`` need the ``[stats]`` extra. ``rsample`` is available. ``df`` is fixed because
-    a learned ``df`` would need the incomplete beta function, which is not ONNX-safe.
+    are closed form, ``loc + scale * t_q``, with ``t_q`` computed once in Python by
+    bisection on a float64 cdf (relative error below 1e-10), so exported graphs contain
+    only arithmetic. The cdf, :math:`1 - \tfrac12 I_x(\nu/2, \tfrac12)` with
+    :math:`x = \nu / (\nu + z^2)`, mirrored below the median, comes from the ONNX-safe
+    incomplete beta function (absolute error below 1e-6 in float32). No extra is needed.
+    ``rsample`` is available. ``df`` is fixed: a learned ``df`` would need the gradient of
+    the incomplete beta function with respect to ``df``.
 
     Examples
     --------
@@ -172,13 +163,16 @@ class IndependentStudentT(_LocationScaleHead):
         return self._log_norm - (self.df + 1) / 2 * torch.log1p(z * z / self.df)
 
     def _standard_cdf(self, z: Tensor) -> Tensor:
-        special, _ = _scipy("cdf")
-        values = special.stdtr(self.df, z.detach().cpu().double().numpy())
-        return torch.as_tensor(values, dtype=z.dtype, device=z.device)
+        # x = df / (df + z^2) and 1 - x, each without cancellation or overflow of z^2.
+        z2 = z * z
+        x = 1 / (1 + z2 / self.df)
+        y = 1 / (1 + self.df / z2)
+        half = torch.full_like(z, 0.5)
+        tail = 0.5 * _math.betainc(torch.full_like(z, self.df / 2), half, x, y)
+        return torch.where(z > 0, 1 - tail, tail)
 
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
-        _, stats = _scipy("quantiles")
-        return [float(stats.t.ppf(q, self.df)) for q in levels]
+        return [_math.student_t_ppf(q, self.df) for q in levels]
 
     def _stddev(self, p: Params) -> Tensor:
         return p["scale"] * math.sqrt(self.df / (self.df - 2))

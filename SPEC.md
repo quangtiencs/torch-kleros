@@ -402,7 +402,7 @@ is `logits_softmax` with no role.
 | `IndependentNormal` | `loc`, `scale` (E) | closed form, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·ε` | yes |
 | `IndependentLaplace` | `loc`, `scale` (E) | closed form, `z = −sign(q − ½)·log(1 − 2·abs(q − ½))` | `ε ~ Laplace(0,1)`; `loc + scale·ε` | yes |
 | `IndependentLogNormal` | `loc`, `scale` (E) of `log y` | `exp` of the Normal quantile | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
-| `IndependentStudentT(df=)` | `loc`, `scale` (E) | closed form, `scipy.stats.t.ppf` (`[stats]`) | `ε ~ StudentT(df)`; `loc + scale·ε` | yes |
+| `IndependentStudentT(df=)` | `loc`, `scale` (E) | closed form, `_math.student_t_ppf` in Python | `ε ~ StudentT(df)`; `loc + scale·ε` | yes |
 | `IndependentMixtureNormal(num_components=K)` | `logits`, `loc`, `scale` (E, K) | bisection | `{"u": U(0,1), "eps": N(0,1)}`; component `k = min(Σ_j [cumsum(probs)_j < u], K − 1)` via `gather`, then `loc_k + scale_k·ε` | no |
 | `IndependentLogistic` | `loc`, `scale` (E) | closed form, `loc + scale·log(q/(1 − q))` | `ε = log(u) − log1p(−u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
 | `IndependentGumbel` | `loc`, `scale` (E) | closed form, `loc − scale·log(−log q)` | `ε = −log(−log u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
@@ -416,9 +416,10 @@ Notes:
 - **`IndependentLogNormal`**: `y > 0`; target transform `log y`, so its statistics describe
   `log y`. `mean = exp(loc + scale²/2)`, which is not `exp(median)`. `safe_value` is
   `exp(loc.clamp(-80, 80))`.
-- **`IndependentStudentT`**: `df > 0`, fixed: a learned `df` would need the incomplete beta
-  function, which is not ONNX-safe. `mean` needs `df > 1` and `stddev` needs `df > 2`, otherwise
-  `ValueError`. Its research `cdf` uses scipy.
+- **`IndependentStudentT`**: `df > 0`, fixed: a learned `df` would need the gradient of the
+  incomplete beta function in `df`. `mean` needs `df > 1` and `stddev` needs `df > 2`, otherwise
+  `ValueError`. Its cdf, `_math.betainc(ν/2, ½, ν/(ν + z²), z²/(ν + z²))` mirrored below the
+  median, is ONNX-safe; no extra is needed (design 0001, Q8).
 - **`IndependentMixtureNormal`**: a mixture **per element**, not over the whole vector.
   `safe_value` is `loc[..., 0]`. Quantile bracket per level: with `c_k = loc_k + scale_k·z_q`,
   `lo = min_k c_k`, `hi = max_k c_k`. This is exact: at `lo` every component cdf is ≤ q, at `hi`

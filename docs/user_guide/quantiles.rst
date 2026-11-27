@@ -22,7 +22,7 @@ Head                                                  Strategy     Notes
 :class:`~kleros.layers.IndependentNormal`             closed form  ``z`` from :class:`statistics.NormalDist`
 :class:`~kleros.layers.IndependentLaplace`            closed form  ``z = -sign(q - 1/2) log(1 - 2 |q - 1/2|)``
 :class:`~kleros.layers.IndependentLogNormal`          closed form  ``exp(loc + scale * z)``
-:class:`~kleros.layers.IndependentStudentT`           closed form  ``z`` from ``scipy.stats.t.ppf``, ``[stats]`` extra
+:class:`~kleros.layers.IndependentStudentT`           closed form  ``z`` from a float64 bisection in Python; no extra
 :class:`~kleros.layers.IndependentMixtureNormal`      bisection    bracket: smallest and largest component quantile
 :class:`~kleros.layers.IndependentLogistic`           closed form  ``loc + scale * log(q / (1 - q))``
 :class:`~kleros.layers.IndependentGumbel`             closed form  ``loc - scale * log(-log(q))``

@@ -95,9 +95,9 @@ Student's t
 :class:`~kleros.layers.IndependentStudentT` has polynomial tails controlled by the fixed
 degrees of freedom ``df``. Small ``df`` (3 to 5) makes the fit robust to gross outliers. The
 mean exists only for ``df > 1`` and the standard deviation for ``df > 2``. ``df`` is a
-hyper-parameter, not learned, because a learned ``df`` would need the incomplete beta
-function, which ONNX lacks. Quantiles need the ``[stats]`` extra (scipy); they are computed
-in Python, so exported graphs contain only arithmetic.
+hyper-parameter, not learned. Quantile constants are computed once in Python, so exported
+graphs contain only arithmetic, and the cdf comes from an ONNX-safe incomplete beta function;
+no extra is needed.
 
 .. figure:: /auto_examples/images/sphx_glr_plot_heavy_tails_001.png
    :target: ../auto_examples/plot_heavy_tails.html

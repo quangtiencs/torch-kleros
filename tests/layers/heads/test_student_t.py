@@ -53,3 +53,12 @@ def test_exported_quantiles_are_constants(tmp_path) -> None:
     kleros.serving.export_onnx(model, torch.randn(4, 3), path, summaries=("stddev",))
     ops = {n.op_type for n in onnx.load(path).graph.node}
     assert not ops & {"Erf", "Lgamma", "Loop"}
+
+
+def test_cdf_without_scipy_matches_scipy_in_float32() -> None:
+    for df in (0.5, 1.0, 3.0, 30.0, 1e4):
+        head = kleros.layers.IndependentStudentT(df=df)
+        t = torch.linspace(float(stats.t.ppf(1e-4, df)), float(stats.t.ppf(1 - 1e-4, df)), 801)
+        p = {"loc": torch.zeros(801), "scale": torch.ones(801)}
+        err = (head.cdf(p, t).double() - torch.as_tensor(stats.t.cdf(t.double().numpy(), df))).abs()
+        assert err.max() <= 1e-6, df
