@@ -143,6 +143,7 @@ Heads never override `input_size` or `params_size`. Constructors must stay cheap
 | `logits_softmax` | identity; consumers apply `softmax` on the last axis | `log(p)`; needs `p > 0`, summing to 1 on the last axis (tolerance 1e-6) |
 | `logits_sigmoid` | identity; consumers apply `sigmoid` / `logsigmoid` | `log(p) − log1p(−p)`; needs `0 < p < 1` |
 | `positive_exp` | `exp(min(x, 80)) + min_positive` (log link) | `log(v − min_positive)`; needs `v > min_positive` |
+| `unit_interval` | `m + (1 − 2m)·sigmoid(x)`, `m = min_positive` | `logit((v − m)/(1 − 2m))`; needs `m < v < 1 − m` |
 
 A new constraint is added to this table together with its forward map, inverse and tests.
 
@@ -422,6 +423,7 @@ is `logits_softmax` with no role.
 | `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentGamma(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role), `scale` (E) | bisection in `log y`, bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
+| `IndependentBeta(bisection_steps=30)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | bisection in `logit y` down to the dtype's smallest subnormal, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
 
 Notes:
 
@@ -467,6 +469,12 @@ Notes:
   meet the special tier. `sample` and `rsample` use `torch.distributions.Gamma.rsample`
   (`generator=` supported); `transform_noise` agrees with them in distribution only (design
   0001, D9). `to_torch` passes `rate = 1/scale`. `safe_value` is the mean.
+- **`IndependentBeta`**: mean-precision parameterisation, `α = proportion·concentration`,
+  `β = (1 − proportion)·concentration` (design 0001, Q1). No standardisation. `log_prob` is
+  `_math.log_beta_prefactor(α, β, y, 1 − y) − log y − log(1 − y)` (centred). `y` equal to 0 or
+  1 has `log_prob = −inf`. Quantiles meet the special tier; float32 cannot resolve `y` within
+  `6e-8` of 1. Log-space gamma draws, `log G(a) = log G(a + 1) + log(U)/a`, neither underflow
+  for small concentrations nor lose `generator=`. `safe_value` is `proportion`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

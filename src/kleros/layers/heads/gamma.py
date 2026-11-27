@@ -203,14 +203,7 @@ class IndependentGamma(DistributionHead):
 
     def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
         assert isinstance(noise, Tensor)
-        # Move the sample dims behind: quantiles take levels in the last dim.
-        n = noise.ndim - p["scale"].ndim
-        u = noise.permute(*range(n, noise.ndim), *range(n))
-        u = u.reshape(*p["scale"].shape, -1)
-        q = self._quantile_at(p, u)
-        return q.reshape(*p["scale"].shape, *noise.shape[:n]).permute(
-            *range(p["scale"].ndim, noise.ndim), *range(p["scale"].ndim)
-        )
+        return _math.levels_last(self._quantile_at, p, p["scale"], noise)
 
     def _sample_direct(
         self, p: Params, sample_shape: Sequence[int], generator: torch.Generator | None

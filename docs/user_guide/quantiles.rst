@@ -32,6 +32,7 @@ Head                                                  Strategy     Notes
 :class:`~kleros.layers.IndependentBernoulli`          closed form  ``1`` if ``q > 1 - p`` else ``0``; no default levels
 :class:`~kleros.layers.IndependentWeibull`            closed form  ``scale * (-log(1 - q))**(1 / concentration)``
 :class:`~kleros.layers.IndependentGamma`              bisection    in ``log y``; bracket from ``P(k, x) <= x**k / Gamma(k + 1)`` and Cantelli; special tier
+:class:`~kleros.layers.IndependentBeta`               bisection    in ``logit y`` down to the smallest subnormal; special tier
 ====================================================  ===========  ========================================================================================
 
 Accuracy

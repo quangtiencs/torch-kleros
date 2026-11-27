@@ -24,6 +24,7 @@ Distribution heads
    IndependentLogNormal
    IndependentWeibull
    IndependentGamma
+   IndependentBeta
    IndependentStudentT
    IndependentMixtureNormal
 

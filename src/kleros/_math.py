@@ -248,36 +248,52 @@ def log_beta_prefactor(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
     s = a + b
     return (
         -(a * phi_ratio(x, a / s) + b * phi_ratio(y, b / s))
-        + 0.5 * torch.log(a * b / s)
+        + 0.5 * (torch.log(a) + torch.log(b) - torch.log(s))  # a * b overflows float32
         - LOG_SQRT_2PI
         - (stirling_rem(a) + stirling_rem(b) - stirling_rem(s))
     )
 
 
-def _betainc_series(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
-    swap = x > 0.5
-    aa, bb = torch.where(swap, b, a), torch.where(swap, a, b)
-    xx, yy = torch.where(swap, y, x), torch.where(swap, x, y)
-    s = aa + bb
-    log_pref = log_beta_prefactor(aa, bb, xx, yy) - torch.log(aa)
+def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
+    """Return ``(x, y) -> betainc(a, b, x, y)`` with the terms of ``a`` and ``b`` computed once.
+
+    Both orientations of the series symmetry are prepared, since the choice depends on
+    ``x``; bisection then evaluates only the terms that depend on ``x``.
+    """
+    big = a * b / (a + b) > BETAINC_SWITCH
+    one = torch.ones_like(a)
+    sa, sb = torch.where(big, one, a), torch.where(big, one, b)  # series shapes
+    s = sa + sb
     n = torch.arange(0, BETAINC_TERMS - 1, dtype=a.dtype, device=a.device)
-    ratio = xx[..., None] * ((s[..., None] + n) / (aa[..., None] + 1 + n))
-    log_terms = torch.cumsum(torch.log(ratio), -1)
-    log_sum = log_sum_exp_series(log_terms)
-    v = torch.exp(log_pref + log_sum).clamp(max=1.0)
-    # Peak beyond the series: only more than 5 standard deviations above the mean.
-    truncated = (log_terms[..., -1] - log_sum) > math.log(1e-7)
-    v = torch.where(truncated, torch.ones_like(v), v)
-    return torch.where(swap, 1 - v, v)
+    num = s[..., None] + n
+    den_a, den_b = sa[..., None] + 1 + n, sb[..., None] + 1 + n
+    rem = stirling_rem(sa) + stirling_rem(sb) - stirling_rem(s)
+    half_log = 0.5 * (torch.log(sa) + torch.log(sb) - torch.log(s)) - LOG_SQRT_2PI - rem
+    c1, c2 = 1 / (9 * a), 1 / (9 * b)  # Paulson
+    log_ba = torch.log(b) - torch.log(a)
 
+    def evaluate(x: Tensor, y: Tensor) -> Tensor:
+        swap = x > 0.5
+        aa, bb = torch.where(swap, sb, sa), torch.where(swap, sa, sb)
+        xx, yy = torch.where(swap, y, x), torch.where(swap, x, y)
+        log_pref = (
+            -(aa * phi_ratio(xx, aa / s) + bb * phi_ratio(yy, bb / s)) + half_log - torch.log(aa)
+        )
+        den = torch.where(swap[..., None], den_b, den_a)
+        log_terms = torch.cumsum(torch.log(xx[..., None] * (num / den)), -1)
+        log_sum = log_sum_exp_series(log_terms)
+        v = torch.exp(log_pref + log_sum).clamp(max=1.0)
+        # Peak beyond the series: only more than 5 standard deviations above the mean.
+        truncated = (log_terms[..., -1] - log_sum) > math.log(1e-7)
+        v = torch.where(truncated, torch.ones_like(v), v)
+        series = torch.where(swap, 1 - v, v)
+        # I_x(a, b) = P(F(2a, 2b) <= b x / (a y)), with the cube-root normal approximation.
+        lf3 = ((log_ba + torch.log(x) - torch.log(y)) / 3).clamp(-30.0, 30.0)
+        f3 = torch.exp(lf3)
+        z = ((1 - c2) * expm1(lf3) + (c1 - c2)) / torch.sqrt(c2 * f3 * f3 + c1)
+        return torch.where(big, normal_cdf(z), series)
 
-def _betainc_paulson(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
-    # I_x(a, b) = P(F(2a, 2b) <= b x / (a y)), with the cube-root normal approximation.
-    c1, c2 = 1 / (9 * a), 1 / (9 * b)
-    lf3 = ((torch.log(b) - torch.log(a) + torch.log(x) - torch.log(y)) / 3).clamp(-30.0, 30.0)
-    num = (1 - c2) * expm1(lf3) + (c1 - c2)  # centred: no 1 - 1 cancellation
-    f3 = torch.exp(lf3)
-    return normal_cdf(num / torch.sqrt(c2 * f3 * f3 + c1))
+    return evaluate
 
 
 def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
@@ -286,13 +302,12 @@ def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
     Passing ``1 - x`` separately keeps it exact when the caller knows it. For
     ``h = ab / (a + b) <= 1000``: the positive series ``2F1(a + b, 1; a + 1; x)`` after the
     symmetry ``I_x(a, b) = 1 - I_{1-x}(b, a)`` at ``x > 1/2``, 512 terms, with the
-    truncation guard of :func:`gammainc`. Above: Paulson's normal approximation. Absolute
-    error <= 2.5e-5 in float32 for ``min(a, b) < 1e5`` and <= 2e-6 in float64.
+    truncation guard of :func:`gammainc`. Above: Paulson's normal approximation, centred
+    with ``expm1``. Absolute error <= 2.5e-5 in float32 for ``min(a, b) < 1e5`` and <= 2e-6
+    in float64.
     """
-    big = a * b / (a + b) > BETAINC_SWITCH
-    one = torch.ones_like(a)
-    series = _betainc_series(torch.where(big, one, a), torch.where(big, one, b), x, y)
-    return torch.where(big, _betainc_paulson(a, b, x, y), series)
+    a, b, x, y = torch.broadcast_tensors(a, b, x, y)  # type: ignore[no-untyped-call]
+    return betainc_at(a, b)(x, y)
 
 
 # ---------------------------------------------------------------------- Weibull moments
@@ -407,3 +422,20 @@ def student_t_ppf(q: float, df: float) -> float:
         else:
             hi = mid
     return math.sinh(0.5 * (lo + hi))
+
+
+def levels_last(
+    quantile_at: Callable[[dict[str, Tensor], Tensor], Tensor],
+    p: dict[str, Tensor],
+    ref: Tensor,
+    noise: Tensor,
+) -> Tensor:
+    """Apply ``quantile_at`` (levels in a trailing dim) to noise with leading sample dims.
+
+    ``noise`` has shape ``[*sample_shape, *ref.shape]``; the result has the same shape.
+    """
+    ndim = ref.ndim
+    n = noise.ndim - ndim
+    u = noise.permute(*range(n, noise.ndim), *range(n)).reshape(*ref.shape, -1)
+    q = quantile_at(p, u).reshape(*ref.shape, *noise.shape[:n])
+    return q.permute(*range(ndim, noise.ndim), *range(ndim))

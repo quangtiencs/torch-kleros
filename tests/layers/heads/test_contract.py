@@ -1,5 +1,6 @@
 """Every SPEC rule, run against every head in cases.py."""
 
+import inspect
 import math
 
 import numpy as np
@@ -38,6 +39,10 @@ def _stats(case: Case, loc: float, scale: float) -> dict[str, object]:
     if _scale_only(case):
         del stats["target_loc"]
     return stats
+
+
+def _constructor_args(case: Case) -> set[str]:
+    return set(inspect.signature(case.cls.__init__).parameters)
 
 
 def _samples_directly(head: kleros.layers.DistributionHead) -> bool:
@@ -531,7 +536,9 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
 
     # Log-space statistics stay realistic for the log-normal head: exp amplifies their errors.
     tl, ts = (1.0, 2.0) if case.log_target else (50.0, 20.0)
-    head = case.make(**_stats(case, tl, ts))
+    # Few bisection steps keep the export fast; parity does not depend on their number.
+    fast = {"bisection_steps": 6} if "bisection_steps" in _constructor_args(case) else {}
+    head = case.make(**_stats(case, tl, ts), **fast)
     ts = ts if _has_roles(case) else 1.0
     proj = nn.Linear(4, head.input_size)
     model = nn.Sequential(proj, head)
@@ -561,12 +568,17 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
     names = [o.name for o in sess.get_outputs()]
     out = dict(zip(names, sess.run(None, feeds), strict=True))
     atol = 1e-5 * ts
+    # Two stages: the graph's params against eager params, then everything else against
+    # eager evaluated on the graph's own params. One float32 ulp of a param (sigmoid differs
+    # by an ulp between torch and onnxruntime) can move a summary by more than the tolerance
+    # near a boundary, e.g. the beta stddev through 1 - proportion.
+    p_graph = {k: torch.from_numpy(out[f"params.{k}"]) for k in p}
     with torch.no_grad():
-        expected = {s: getattr(head, s)(p) for s in summaries}
-        qs = head.quantiles(p, levels)
+        expected = {f"params.{k}": v for k, v in p.items()}
+        expected.update({s: getattr(head, s)(p_graph) for s in summaries})
+        qs = head.quantiles(p_graph, levels)
         expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
-        expected.update({f"params.{k}": v for k, v in p.items()})
-        expected["sample"] = head.transform_noise(p, noise)
+        expected["sample"] = head.transform_noise(p_graph, noise)
     assert sorted(out) == sorted(expected)
     for key, value in expected.items():
         np.testing.assert_allclose(out[key], value.numpy(), rtol=1e-4, atol=atol, err_msg=key)

@@ -86,3 +86,9 @@ def test_gamma_layout() -> None:
     head = kleros.layers.IndependentGamma(event_shape=2)
     assert list(head.param_specs()) == ["concentration", "scale"]
     assert _positions(head) == {"concentration": [0, 1], "scale": [2, 3]}
+
+
+def test_beta_layout() -> None:
+    head = kleros.layers.IndependentBeta(event_shape=2)
+    assert list(head.param_specs()) == ["proportion", "concentration"]
+    assert _positions(head) == {"proportion": [0, 1], "concentration": [2, 3]}

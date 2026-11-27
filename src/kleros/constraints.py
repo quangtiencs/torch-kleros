@@ -13,6 +13,7 @@ Constraint                Forward (raw to value)          Inverse (value to raw)
 ``"logits_softmax"``      identity                        identity; ``log(p)`` for probabilities
 ``"logits_sigmoid"``      identity                        identity; ``logit(p)`` for probabilities
 ``"positive_exp"``        ``exp(min(x, 80)) + m``         ``log(v - m)``
+``"unit_interval"``       ``m + (1 - 2m) sigmoid(x)``     ``logit((v - m) / (1 - 2m))``
 ========================  ==============================  =====================================
 
 Here ``m`` is ``min_positive``. ``"positive"`` suits scales, which standardisation keeps near 1;
@@ -164,6 +165,27 @@ class _Positive(Constraint):
         return inverse_softplus(value - min_positive)
 
 
+class _UnitInterval(Constraint):
+    name = "unit_interval"
+
+    def forward(self, raw: Tensor, min_positive: float) -> Tensor:
+        # Kept min_positive away from 0 and 1, so log v and log(1 - v) stay finite. The clamp
+        # guards the exported graph: onnxruntime evaluated the affine map to 1 + 1e-6.
+        m = min_positive
+        return (m + (1 - 2 * m) * torch.sigmoid(raw)).clamp(m, 1 - m)
+
+    def inverse(self, value: Tensor, min_positive: float) -> Tensor:
+        m = min_positive
+        if not bool(((value > m) & (value < 1 - m)).all()):
+            raise ValueError(
+                f"constraint 'unit_interval' expects values in (min_positive, 1 - min_positive) "
+                f"= ({m:g}, {1 - m:g}), got values in [{float(value.min()):g}, "
+                f"{float(value.max()):g}]; clip them"
+            )
+        u = (value - m) / (1 - 2 * m)
+        return torch.log(u) - torch.log1p(-u)
+
+
 class _Logits(Constraint):
     """Logits: the raw value is used as is; ``init_bias_`` also accepts probabilities."""
 
@@ -235,7 +257,15 @@ class _PositiveExp(Constraint):
 
 
 _REGISTRY: dict[str, Constraint] = {
-    c.name: c for c in (_Real(), _Positive(), _LogitsSoftmax(), _LogitsSigmoid(), _PositiveExp())
+    c.name: c
+    for c in (
+        _Real(),
+        _Positive(),
+        _LogitsSoftmax(),
+        _LogitsSigmoid(),
+        _PositiveExp(),
+        _UnitInterval(),
+    )
 }
 
 
@@ -297,6 +327,6 @@ def names() -> tuple[str, ...]:
     --------
     >>> import kleros
     >>> kleros.constraints.names()
-    ('real', 'positive', 'logits_softmax', 'logits_sigmoid', 'positive_exp')
+    ('real', 'positive', 'logits_softmax', 'logits_sigmoid', 'positive_exp', 'unit_interval')
     """
     return tuple(_REGISTRY)

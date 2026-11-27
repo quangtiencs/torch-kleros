@@ -42,6 +42,7 @@ real, skewed to the right (maxima)     :class:`~kleros.layers.IndependentGumbel`
 real, skewed                           :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
 binary, 0 or 1                         :class:`~kleros.layers.IndependentBernoulli`
 positive, lifetimes and waiting times  :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
+proportions in (0, 1)                  :class:`~kleros.layers.IndependentBeta`
 =====================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -197,6 +198,27 @@ equal in distribution.
 
    Log-normal, gamma and Weibull heads on gamma-distributed amounts in the thousands
    (:ref:`sphx_glr_auto_examples_plot_positive_targets.py`).
+
+
+.. _heads-beta:
+
+Beta
+----
+
+:class:`~kleros.layers.IndependentBeta` is beta regression for proportions in ``(0, 1)``:
+rates, shares, fractions. It predicts the mean ``proportion`` and a ``concentration`` (the
+precision: larger means tighter). The concentration uses a log link, which trains better
+than softplus when it spans orders of magnitude. Proportions are not standardised.
+``log_prob`` stays accurate for very concentrated targets, where differences of ``lgamma``
+values would cancel. Targets equal to 0 or 1 have ``log_prob = -inf``: squeeze them first,
+e.g. ``(y * (n - 1) + 0.5) / n``.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_beta_regression_001.png
+   :target: ../auto_examples/plot_beta_regression.html
+   :align: center
+
+   The log link for ``concentration`` against a softplus link
+   (:ref:`sphx_glr_auto_examples_plot_beta_regression.py`).
 
 .. _heads-bernoulli:
 

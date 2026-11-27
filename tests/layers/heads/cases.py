@@ -200,6 +200,23 @@ def _cases() -> list[Case]:
                 positive_support=True,
                 quantile_tol=1e-4,
             ),
+            Case(
+                kleros.layers.IndependentBeta,
+                {"event_shape": e},
+                lambda p: td.Beta(
+                    p["proportion"] * p["concentration"],
+                    (1 - p["proportion"]) * p["concentration"],
+                ),
+                lambda p, y: stats.beta.cdf(
+                    y,
+                    p["proportion"] * p["concentration"],
+                    (1 - p["proportion"]) * p["concentration"],
+                ),
+                None,
+                False,
+                positive_support=True,
+                quantile_tol=1e-4,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(

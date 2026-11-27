@@ -11,6 +11,7 @@ def test_names_and_get() -> None:
         "logits_softmax",
         "logits_sigmoid",
         "positive_exp",
+        "unit_interval",
     )
     for name in kleros.constraints.names():
         assert kleros.constraints.get(name).name == name
@@ -25,7 +26,8 @@ def test_round_trip(name: str) -> None:
     value = c.forward(raw, min_positive=1e-6)
     back = c.inverse(value, min_positive=1e-6)
     # softplus saturates to min_positive far below zero, so compare where it is invertible
-    keep = raw > -12 if name in ("positive", "positive_exp") else slice(None)
+    # Floors make the positive and unit-interval maps flat far out; compare where invertible.
+    keep = raw.abs() < 12 if name in ("positive", "positive_exp", "unit_interval") else slice(None)
     torch.testing.assert_close(back[keep], raw[keep], rtol=1e-9, atol=1e-9)
 
 
@@ -74,3 +76,11 @@ def test_logits_sigmoid_from_probs() -> None:
     for bad in (0.0, 1.0, 1.5):
         with pytest.raises(ValueError, match="strictly between 0 and 1"):
             c.inverse_probs(torch.tensor([bad]))
+
+
+def test_unit_interval_stays_inside() -> None:
+    c = kleros.constraints.get("unit_interval")
+    v = c.forward(torch.tensor([-1e4, 0.0, 1e4]), min_positive=1e-6)
+    assert v[0] == pytest.approx(1e-6) and v[1] == pytest.approx(0.5) and v[2] < 1
+    with pytest.raises(ValueError, match="clip"):
+        c.inverse(torch.tensor([0.0]), min_positive=1e-6)
