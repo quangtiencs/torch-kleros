@@ -61,8 +61,9 @@ class IndependentNormal(_LocationScaleHead):
     with :math:`\mu` = ``loc`` (``"real"``, role ``"location"``) and :math:`\sigma` =
     ``scale`` (``"positive"``, role ``"scale"``). The mean is ``loc`` and the standard
     deviation is ``scale``. Quantiles are closed form, ``loc + scale * z`` with ``z`` from
-    :class:`statistics.NormalDist`, so they need no extra. In float32 the serving ``cdf``
-    saturates beyond about 5.3 standard deviations, because ONNX has no ``erfc``.
+    :class:`statistics.NormalDist`, so they need no extra. The ``cdf`` keeps relative
+    accuracy in the lower tail (an ONNX-safe ``erfc`` approximation below -3 standard
+    deviations); the upper tail ``1 - cdf`` is accurate in absolute terms only.
     ``rsample`` is available.
 
     Examples
@@ -97,7 +98,7 @@ class IndependentNormal(_LocationScaleHead):
         return _math.normal_log_pdf(z)
 
     def _standard_cdf(self, z: Tensor) -> Tensor:
-        return _math.normal_cdf(z)
+        return _math.ndtr(z)
 
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         return [NormalDist().inv_cdf(q) for q in levels]

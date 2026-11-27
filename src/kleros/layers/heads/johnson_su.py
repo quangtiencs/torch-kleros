@@ -163,7 +163,7 @@ class IndependentJohnsonSU(DistributionHead):
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         z = (y - p["loc"]) / p["scale"]
-        return _math.normal_cdf(p["skewness"] + p["tailweight"] * torch.asinh(z))
+        return _math.ndtr(p["skewness"] + p["tailweight"] * torch.asinh(z))
 
     def _mean(self, p: Params) -> Tensor:
         delta = p["tailweight"]

@@ -174,14 +174,18 @@ class IndependentMixtureNormal(DistributionHead):
         comp = _math.normal_log_pdf(z) - torch.log(scale)
         return torch.logsumexp(torch.log_softmax(p["logits"], -1) + comp, -1)
 
-    def _cdf_at(self, p: Params, x: Tensor) -> Tensor:
-        """Cdf at points ``x`` of shape ``[B..., *E, S]``."""
+    def _cdf_at(self, p: Params, x: Tensor, tails: bool = False) -> Tensor:
+        """Cdf at points ``x`` of shape ``[B..., *E, S]``; ``tails`` keeps lower-tail accuracy.
+
+        Bisection uses the cheaper ``erf`` form: its absolute accuracy suffices for levels in
+        ``[1e-4, 1 - 1e-4]``, and ``ndtr`` would triple the graph of every step.
+        """
         w = torch.softmax(p["logits"], -1)[..., None]
         z = (x[..., None, :] - p["loc"][..., None]) / p["scale"][..., None]
-        return (w * _math.normal_cdf(z)).sum(-2)
+        return (w * (_math.ndtr(z) if tails else _math.normal_cdf(z))).sum(-2)
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
-        return self._cdf_at(p, y[..., None])[..., 0]
+        return self._cdf_at(p, y[..., None], tails=True)[..., 0]
 
     def _mean(self, p: Params) -> Tensor:
         return (torch.softmax(p["logits"], -1) * p["loc"]).sum(-1)

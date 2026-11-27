@@ -110,7 +110,7 @@ class IndependentLogNormal(_LocationScaleHead):
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         positive = y > 0
         log_y = torch.log(torch.where(positive, y, torch.ones_like(y)))
-        c = _math.normal_cdf((log_y - p["loc"]) / p["scale"])
+        c = _math.ndtr((log_y - p["loc"]) / p["scale"])
         return torch.where(positive, c, torch.zeros_like(c))
 
     def _mean(self, p: Params) -> Tensor:

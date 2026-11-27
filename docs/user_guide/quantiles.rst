@@ -38,5 +38,6 @@ Accuracy
 Closed forms are exact up to rounding. Bisection reaches ``|F(Q(q)) - q| <= 1e-5`` for
 ``q`` in ``[1e-4, 1 - 1e-4]``, unless a scale is near ``min_positive``; then only the error
 in ``y`` is bounded, by the bracket width times ``2**-bisection_steps``. Levels outside that
-range are allowed but approximate: ONNX has no ``erfc``, so the float32 normal cdf
-saturates about 5.3 standard deviations from the location.
+range are allowed but approximate: inside the bisection the float32 normal cdf comes from
+``erf``, which saturates about 5.3 standard deviations from the location. The ``cdf``
+methods themselves keep relative accuracy in the lower tail.
