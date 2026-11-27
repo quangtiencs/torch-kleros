@@ -67,3 +67,10 @@ def test_johnson_su_layout() -> None:
         "skewness": [4, 5],
         "tailweight": [6, 7],
     }
+
+
+def test_bernoulli_layout() -> None:
+    head = kleros.layers.IndependentBernoulli(event_shape=3)
+    assert list(head.param_specs()) == ["logits"]
+    assert _positions(head) == {"logits": [0, 1, 2]}
+    assert head.input_size == 3 and not hasattr(head, "target_loc")

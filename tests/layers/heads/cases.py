@@ -29,6 +29,7 @@ class Case:
     closed_form_quantiles: bool
     positive_support: bool = False
     torch_equivalent: bool = True
+    discrete: bool = False
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -167,6 +168,15 @@ def _cases() -> list[Case]:
                 ),
                 True,
                 torch_equivalent=False,
+            ),
+            Case(
+                kleros.layers.IndependentBernoulli,
+                {"event_shape": e},
+                lambda p: td.Bernoulli(logits=p["logits"]),
+                lambda p, y: stats.bernoulli.cdf(y, 1 / (1 + np.exp(-p["logits"]))),
+                lambda p, q: stats.bernoulli.ppf(q, 1 / (1 + np.exp(-p["logits"]))),
+                True,
+                discrete=True,
             ),
         ]
         for df in (4.0, 1.5, 0.8):

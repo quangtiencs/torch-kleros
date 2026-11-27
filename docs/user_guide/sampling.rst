@@ -40,6 +40,7 @@ Head                                                  Noise                     
 :class:`~kleros.layers.IndependentCauchy`             standard Cauchy                     yes
 :class:`~kleros.layers.IndependentAsymmetricLaplace`  ``{"neg": Exp(1), "pos": Exp(1)}``  yes
 :class:`~kleros.layers.IndependentJohnsonSU`          standard normal, then ``sinh``      yes
+:class:`~kleros.layers.IndependentBernoulli`          ``U(0, 1)``                         no
 ====================================================  ==================================  ===========
 
 Bound distributions

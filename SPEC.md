@@ -395,6 +395,7 @@ is `logits_softmax` with no role.
 | `IndependentCauchy` | `loc`, `scale` (E) | closed form, `loc + scale·tan(π(q − ½))`, tan in Python | `ε ~ Cauchy(0,1)`; `loc + scale·ε` | yes |
 | `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E; `asymmetry` is `positive_exp`, no role) | closed form, piecewise around `p₀ = κ²/(1 + κ²)` | `{"neg": Exp(1), "pos": Exp(1)}`; `loc + scale·(pos/κ − κ·neg)` | yes |
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
+| `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 
 Notes:
 
@@ -426,10 +427,16 @@ Notes:
   float32 the moments overflow when `tailweight < 0.107`; quantiles overflow only when the
   quantile itself exceeds the float32 range. `to_torch` raises
   `NotImplementedError`.
+- **`IndependentBernoulli`**: no standardisation (no role). `y` in any real, integer or bool
+  dtype; values other than 0 and 1 have `log_prob = −inf`. `log_prob` is
+  `−binary_cross_entropy_with_logits`; `p = exp(−softplus(−logits))` and `1 − p` likewise, so
+  rare events keep relative accuracy in ONNX. The cdf is a step. `safe_value` is 0.
+  `init_bias_(proj, probs=...)` works through the alias.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
-`df <= 2`, and `IndependentCauchy`, which serves `p50` and `p90` only.
+`df <= 2`, `IndependentCauchy`, which serves `p50` and `p90` only, and `IndependentBernoulli`,
+which serves `mean` only.
 
 ## 14. Serving
 

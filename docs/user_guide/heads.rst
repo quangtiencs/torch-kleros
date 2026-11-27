@@ -40,6 +40,7 @@ positive, multiplicative errors     :class:`~kleros.layers.IndependentLogNormal`
 several modes per element           :class:`~kleros.layers.IndependentMixtureNormal`
 real, skewed to the right (maxima)  :class:`~kleros.layers.IndependentGumbel`
 real, skewed                        :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
+binary, 0 or 1                      :class:`~kleros.layers.IndependentBernoulli`
 ==================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -160,6 +161,33 @@ suits positive, right-skewed targets such as prices or durations. Pass ``y`` its
 head applies the log, includes its Jacobian in the NLL, and computes its standardisation
 statistics on ``log y``. Its mean, ``exp(loc + scale**2 / 2)``, is larger than its median
 ``exp(loc)``.
+
+
+.. _heads-bernoulli:
+
+Bernoulli
+---------
+
+:class:`~kleros.layers.IndependentBernoulli` predicts the logit of ``P(y = 1)`` for binary
+targets; its NLL is the binary cross-entropy. Targets may be float, integer or bool; values
+other than 0 and 1 have ``log_prob = -inf``, and ``NLLLoss`` reports them. The head has no
+standardisation. Start it at the base rate of the training data, which speeds up training
+on imbalanced data:
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentBernoulli(event_shape=1)
+    head.init_bias_(proj, probs=y_train.float().mean())
+
+The served summary is ``mean``, the probability. Probabilities are computed as
+``exp(-softplus(-logits))``, which keeps relative accuracy for rare events in ONNX.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_binary_calibration_001.png
+   :target: ../auto_examples/plot_binary_calibration.html
+   :align: center
+
+   Starting at the base rate removes the slow first phase of training on imbalanced data
+   (:ref:`sphx_glr_auto_examples_plot_binary_calibration.py`).
 
 .. _heads-mixture-normal:
 

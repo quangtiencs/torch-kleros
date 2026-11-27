@@ -21,6 +21,18 @@ def _close(a: torch.Tensor, b: object, rtol: float = RTOL, atol: float = 0.0) ->
     )
 
 
+def _has_roles(case: Case) -> bool:
+    return case.make()._has_buffers
+
+
+def _stats(case: Case, loc: float, scale: float) -> dict[str, object]:
+    """Constructor statistics, or nothing for heads without a role (they reject them)."""
+    if not _has_roles(case):
+        return {}
+    e = case.kwargs["event_shape"]
+    return {"target_loc": torch.full(e, loc), "target_scale": torch.full(e, scale)}
+
+
 def _batch_e(head: kleros.layers.DistributionHead, batch=(64,)) -> tuple[int, ...]:
     return batch + head.event_shape
 
@@ -55,11 +67,13 @@ def test_forward_shapes_and_plain_dict(case: Case) -> None:
 
 
 def test_positive_floor(case: Case) -> None:
+    positive = [n for n, s in case.make().param_specs().items() if s.constraint.startswith("pos")]
+    if not positive:
+        pytest.skip("no positive distribution parameter")
     head = case.make(min_positive=1e-3)
     p = head(torch.full((2, head.input_size), -1e4))
-    for name, spec in head.param_specs().items():
-        if spec.constraint == "positive":
-            assert torch.all(p[name] >= 1e-3)
+    for name in positive:
+        assert torch.all(p[name] >= 1e-3)
 
 
 # ---------------------------------------------------------------- densities (§9)
@@ -106,6 +120,8 @@ def test_out_of_support_is_minus_inf_not_nan(case: Case) -> None:
         assert not torch.isnan(lp).any()
         if case.positive_support and value <= 0:
             assert torch.all(lp == -math.inf)
+    if case.discrete:
+        assert torch.all(head.log_prob(p, torch.full(shape, 0.5, dtype=torch.float64)) == -math.inf)
 
 
 def test_y_shape_must_match(case: Case) -> None:
@@ -154,13 +170,16 @@ def test_quantiles(case: Case) -> None:
     if case.closed_form_quantiles:
         ref = np.stack([case.ref_ppf(numpy_params(p), q) for q in LEVELS], -1)
         _close(qs, ref)
-    for i, q in enumerate(LEVELS):
-        c = head.cdf(p, qs[..., i].contiguous())
-        assert torch.all((c - q).abs() <= 1e-5), (q, (c - q).abs().max())
+    if not case.discrete:  # a discrete cdf jumps over most levels
+        for i, q in enumerate(LEVELS):
+            c = head.cdf(p, qs[..., i].contiguous())
+            assert torch.all((c - q).abs() <= 1e-5), (q, (c - q).abs().max())
     _close(head.quantile(p, 0.9), qs[..., 4])
 
 
 def test_quantile_accuracy_float32(case: Case) -> None:
+    if case.discrete:
+        pytest.skip("discrete quantiles are compared exactly in test_quantiles")
     head = case.make()
     p = random_params(head, dtype=torch.float32)
     qs = head.quantiles(p, LEVELS)
@@ -200,6 +219,10 @@ def test_sample_statistics(case: Case) -> None:
     p = random_params(head, batch=(2,), spread=0.3)
     n = 40_000
     s = head.sample(p, (n,), generator=torch.Generator().manual_seed(0))
+    if case.discrete:
+        tol = 6 * head.stddev(p) / math.sqrt(n)
+        assert torch.all((s.mean(0) - head.mean(p)).abs() <= tol)
+        return
     # The sample median is robust for every head, heavy tails included.
     median = s.median(0).values
     q25, q75 = head.quantile(p, 0.25), head.quantile(p, 0.75)
@@ -279,6 +302,8 @@ def test_autocast_is_disabled(case: Case) -> None:
 
 
 def test_half_buffers_rejected(case: Case) -> None:
+    if not _has_roles(case):
+        pytest.skip("no standardisation buffers")
     head = case.make().half()
     with pytest.raises(TypeError, match="autocast"):
         head(torch.zeros(2, head.input_size))
@@ -287,7 +312,18 @@ def test_half_buffers_rejected(case: Case) -> None:
 # ---------------------------------------------------------------- standardisation (§7)
 
 
+def test_heads_without_roles_reject_stats(case: Case) -> None:
+    if _has_roles(case):
+        pytest.skip("the head has a location or scale role")
+    with pytest.raises(TypeError):  # the constructor does not even take them
+        case.cls(**case.kwargs, target_loc=1.0)
+    with pytest.raises(TypeError, match="no target stats"):
+        case.make().fit_target_stats_(torch.zeros((4,) + case.kwargs["event_shape"]))
+
+
 def test_standardisation_transforms_roles(case: Case) -> None:
+    if not _has_roles(case):
+        pytest.skip("no location or scale role")
     e = case.kwargs["event_shape"]
     tl = torch.full(e, 3.0) if e else 3.0
     ts = torch.full(e, 7.0) if e else 7.0
@@ -306,6 +342,8 @@ def test_standardisation_transforms_roles(case: Case) -> None:
 def test_nll_offset(case: Case) -> None:
     if case.positive_support:
         pytest.skip("the log-normal offset includes the Jacobian; see test_lognormal.py")
+    if not _has_roles(case):
+        pytest.skip("no location or scale role")
     e = case.kwargs["event_shape"]
     head0 = case.make()
     head1 = case.make(target_loc=torch.full(e, -2.0), target_scale=torch.full(e, 5.0))
@@ -317,6 +355,8 @@ def test_nll_offset(case: Case) -> None:
 
 
 def test_fit_target_stats(case: Case) -> None:
+    if not _has_roles(case):
+        pytest.skip("no location or scale role")
     e = case.kwargs["event_shape"]
     g = torch.Generator().manual_seed(0)
     y = torch.rand((50,) + e, generator=g, dtype=torch.float64) * 4 + 1
@@ -331,6 +371,8 @@ def test_fit_target_stats(case: Case) -> None:
 
 
 def test_fit_target_stats_errors(case: Case) -> None:
+    if not _has_roles(case):
+        pytest.skip("no location or scale role")
     e = case.kwargs["event_shape"]
     head = case.make()
     with pytest.raises(ValueError, match="at least 2"):
@@ -348,6 +390,8 @@ def test_fit_target_stats_errors(case: Case) -> None:
 
 
 def test_constructor_stats_validated(case: Case) -> None:
+    if not _has_roles(case):
+        pytest.skip("no location or scale role")
     with pytest.raises(ValueError, match="target_scale must be > 0"):
         case.make(target_scale=0.0)
     with pytest.raises(ValueError, match="scalar or exactly event_shape"):
@@ -367,6 +411,8 @@ def _init_values(head: kleros.layers.DistributionHead) -> dict[str, object]:
         base = base[0] if spec.shape == () else base.expand(spec.shape).clone()
         if spec.constraint == "logits_softmax":
             values[name.replace("logits", "probs")] = torch.softmax(base, -1)
+        elif spec.constraint == "logits_sigmoid":
+            values[name.replace("logits", "probs")] = base / 2.5  # inside (0, 1)
         elif spec.role == "location":
             values[name] = base * 10 - 3
         else:
@@ -375,15 +421,16 @@ def _init_values(head: kleros.layers.DistributionHead) -> dict[str, object]:
 
 
 def test_init_bias_round_trip(case: Case) -> None:
-    e = case.kwargs["event_shape"]
-    head = case.make(target_loc=torch.full(e, 10.0), target_scale=torch.full(e, 3.0))
+    head = case.make(**_stats(case, 10.0, 3.0))
     proj = nn.Linear(5, head.input_size)
     values = _init_values(head)
     head.init_bias_(proj, zero_weight=True, **values)
     p = head(proj(torch.randn(3, 5)))
     for key, value in values.items():
         name = key.replace("probs", "logits")
-        got = torch.softmax(p[name], -1) if key != name else p[name]
+        constraint = head.param_specs()[name].constraint
+        squash = torch.sigmoid if constraint == "logits_sigmoid" else lambda t: torch.softmax(t, -1)
+        got = squash(p[name]) if key != name else p[name]
         expected = torch.as_tensor(value).expand_as(got).to(got.dtype)
         np.testing.assert_allclose(got.detach().numpy(), expected.numpy(), rtol=1e-4, atol=3e-5)
 
@@ -391,25 +438,28 @@ def test_init_bias_round_trip(case: Case) -> None:
 def test_init_bias_errors(case: Case) -> None:
     head = case.make()
     proj = nn.Linear(5, head.input_size)
+    first = next(iter(head.param_specs()))
     with pytest.raises(ValueError, match="unknown name"):
         head.init_bias_(proj, nonsense=1.0)
     with pytest.raises(ValueError, match="out_features"):
-        head.init_bias_(nn.Linear(5, head.input_size + 1), loc=0.0)
+        head.init_bias_(nn.Linear(5, head.input_size + 1), **{first: 0.0})
     with pytest.raises(ValueError, match="LazyLinear"):
-        head.init_bias_(nn.LazyLinear(head.input_size), loc=0.0)
+        head.init_bias_(nn.LazyLinear(head.input_size), **{first: 0.0})
     with pytest.raises(ValueError, match="must be a scalar"):
-        head.init_bias_(proj, loc=torch.zeros(11, 13))
-    scale_spec = head.param_specs()["scale"]
-    with pytest.raises(ValueError, match="min_positive"):
-        head.init_bias_(proj, scale=torch.zeros(scale_spec.shape))
+        head.init_bias_(proj, **{first: torch.zeros(11, 13)})
+    for name, spec in head.param_specs().items():
+        if spec.constraint.startswith("pos"):
+            with pytest.raises(ValueError, match="min_positive"):
+                head.init_bias_(proj, **{name: torch.zeros(spec.shape)})
 
 
 def test_init_bias_keeps_other_slices(case: Case) -> None:
     head = case.make()
     proj = nn.Linear(5, head.input_size)
     before = proj.bias.detach().clone()
-    head.init_bias_(proj, loc=1.0)
-    _, spec, offset, size = next(t for t in head._layout if t[0] == "loc")
+    first = next(iter(head.param_specs()))
+    head.init_bias_(proj, **{first: 1.0})
+    _, spec, offset, size = head._layout[0]
     changed = torch.zeros(head.input_size, dtype=torch.bool)
     changed[offset : offset + size] = True
     assert torch.equal(proj.bias.detach()[~changed], before[~changed])
@@ -431,10 +481,10 @@ def test_compile_fullgraph(case: Case) -> None:
 def test_onnx_round_trip(case: Case, tmp_path) -> None:
     import onnxruntime as ort
 
-    e = case.kwargs["event_shape"]
     # Log-space statistics stay realistic for the log-normal head: exp amplifies their errors.
     tl, ts = (1.0, 2.0) if case.positive_support else (50.0, 20.0)
-    head = case.make(target_loc=torch.full(e, tl), target_scale=torch.full(e, ts))
+    head = case.make(**_stats(case, tl, ts))
+    ts = ts if _has_roles(case) else 1.0
     proj = nn.Linear(4, head.input_size)
     model = nn.Sequential(proj, head)
     path = tmp_path / "head.onnx"

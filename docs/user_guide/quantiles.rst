@@ -29,6 +29,7 @@ Head                                                  Strategy     Notes
 :class:`~kleros.layers.IndependentCauchy`             closed form  ``loc + scale * tan(pi * (q - 1/2))``
 :class:`~kleros.layers.IndependentAsymmetricLaplace`  closed form  piecewise in ``q`` around ``p0 = k**2 / (1 + k**2)``
 :class:`~kleros.layers.IndependentJohnsonSU`          closed form  ``loc + scale * sinh((z - skewness) / tailweight)``
+:class:`~kleros.layers.IndependentBernoulli`          closed form  ``1`` if ``q > 1 - p`` else ``0``; no default levels
 ====================================================  ===========  ====================================================
 
 Accuracy

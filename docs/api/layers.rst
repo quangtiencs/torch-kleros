@@ -20,6 +20,7 @@ Distribution heads
    IndependentCauchy
    IndependentAsymmetricLaplace
    IndependentJohnsonSU
+   IndependentBernoulli
    IndependentLogNormal
    IndependentStudentT
    IndependentMixtureNormal
