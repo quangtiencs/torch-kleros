@@ -241,10 +241,15 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   differentiable op. No `.item()` and no Python `if` on tensor values, so
   `torch.compile(fullgraph=True)` works.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
-  quantiles use it): ONNX-safe ops only: arithmetic, `exp`, `log`, `log1p`, `expm1`, `erf`,
-  `sign`, `abs`, `softplus`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp`, `where`, `cumsum`,
-  `gather`, `clamp`, `matmul`, reductions. Not allowed: `lgamma`, `digamma`, `erfinv`, `erfc`,
-  `gammainc`, `betainc`, `searchsorted`, `torch.distributions`, random sampling, `.item()`.
+  quantiles use it): ONNX-safe ops only: arithmetic, `sqrt`, `pow`, `exp`, `log`, `log1p`,
+  `expm1`, `erf`, `sign`, `abs`, `softplus`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp`,
+  `where`, `cumsum`, `gather`, `clamp`, `matmul`, reductions. Not allowed: `lgamma`, `digamma`,
+  `erfinv`, `erfc`, `gammainc`, `betainc`, `searchsorted`, `torch.distributions`, random
+  sampling, `.item()`.
+- **Exported precision**: ONNX has no `Log1p` or `Expm1`; the exporter writes `log(1 + x)` and
+  `exp(x) − 1`, which lose relative accuracy for small `x`. Where that matters on the serving
+  path, use `_math.expm1`. onnxruntime's `Sigmoid` underflows to 0 below about −40 in float32;
+  use `exp(−softplus(−x))` for probabilities that must keep relative accuracy.
 
 ## 9. Head methods
 
