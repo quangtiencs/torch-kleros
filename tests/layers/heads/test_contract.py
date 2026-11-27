@@ -184,8 +184,15 @@ def test_quantiles(case: Case) -> None:
         _close(qs, ref)
     if not case.discrete:  # a discrete cdf jumps over most levels
         for i, q in enumerate(LEVELS):
-            c = head.cdf(p, qs[..., i].contiguous())
-            assert torch.all((c - q).abs() <= case.quantile_tol), (q, (c - q).abs().max())
+            qi = qs[..., i].contiguous()
+            c = head.cdf(p, qi)
+            # Format floor: the cdf jumps over q between qi and a neighbouring float, so qi is
+            # as good as any representable answer (y rounding to 0 or 1, say).
+            below = head.cdf(p, torch.nextafter(qi, torch.full_like(qi, -math.inf)))
+            above = head.cdf(p, torch.nextafter(qi, torch.full_like(qi, math.inf)))
+            straddles = ((c > q) & (below < q)) | ((c < q) & (above > q))
+            ok = ((c - q).abs() <= case.quantile_tol) | straddles
+            assert torch.all(ok), (q, (c - q).abs().max())
     _close(head.quantile(p, 0.9), qs[..., 4])
 
 
@@ -200,8 +207,12 @@ def test_quantile_accuracy_float32(case: Case) -> None:
     info = torch.finfo(torch.float32)  # beyond its range float32 overflows or underflows
     representable = (q64.abs() < info.max) & ((q64 == 0) | (q64.abs() > info.tiny))
     for i, q in enumerate(LEVELS):
+        # Format floor: where rounding the exact quantile to float32 alone misses the
+        # tolerance (y within 6e-8 of 1, say), float32 cannot do better.
+        floor = np.abs(case.ref_cdf(p64, q64[..., i].float().double().numpy()) - q)
+        keep = representable[..., i].numpy() & (floor <= case.quantile_tol / 2)
         err = np.abs(case.ref_cdf(p64, qs[..., i].double().numpy()) - q)
-        err = err[representable[..., i].numpy()]
+        err = err[keep]
         assert err.max(initial=0.0) <= case.quantile_tol, (q, err.max(initial=0.0))
 
 
@@ -248,6 +259,12 @@ def test_sample_statistics(case: Case) -> None:
         noise = head.base_noise(p, (n,), generator=torch.Generator().manual_seed(1))
         frac = (head.transform_noise(p, noise) <= head.quantile(p, 0.9)).double().mean(0)
         assert torch.all((frac - 0.9).abs() <= 6 * math.sqrt(0.09 / n))
+
+
+def test_sample_has_no_gradient_even_from_trainable_params(case: Case) -> None:
+    head = case.make()
+    p = head(torch.randn(3, head.input_size, requires_grad=True))
+    assert not head.sample(p, (2,)).requires_grad
 
 
 def test_rsample(case: Case) -> None:
@@ -442,6 +459,8 @@ def _init_values(head: kleros.layers.DistributionHead) -> dict[str, object]:
             values[name.replace("logits", "probs")] = torch.softmax(base, -1)
         elif spec.constraint == "logits_sigmoid":
             values[name.replace("logits", "probs")] = base / 2.5  # inside (0, 1)
+        elif spec.constraint == "unit_interval":
+            values[name] = base / 2.5
         elif spec.role == "location":
             values[name] = base * 10 - 3
         else:
@@ -486,8 +505,8 @@ def test_init_bias_keeps_other_slices(case: Case) -> None:
     head = case.make()
     proj = nn.Linear(5, head.input_size)
     before = proj.bias.detach().clone()
-    first = next(iter(head.param_specs()))
-    head.init_bias_(proj, **{first: 1.0})
+    key, value = next(iter(_init_values(head).items()))  # a valid value of the first one
+    head.init_bias_(proj, **{key: value})
     _, spec, offset, size = head._layout[0]
     changed = torch.zeros(head.input_size, dtype=torch.bool)
     changed[offset : offset + size] = True

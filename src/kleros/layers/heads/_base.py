@@ -31,7 +31,8 @@ class ParamSpec:
     shape : tuple of int
         Shape of the constrained distribution parameter, without batch dims. Distribution
         parameters with a role start with the head's ``event_shape``.
-    constraint : {"real", "positive", "positive_exp", "logits_softmax", "logits_sigmoid"}
+    constraint : {"real", "positive", "positive_exp", "unit_interval", "logits_softmax", \
+"logits_sigmoid"}
         Name of the constraint in :mod:`kleros.constraints` that maps raw outputs to values.
     role : {None, "location", "scale"}, default=None
         How standardisation transforms the value: ``"location"`` becomes
@@ -1187,10 +1188,7 @@ class DistributionHead(nn.Module):
             direct = self._sample_direct(p, sample_shape, generator)
             if direct is not None:
                 return direct
-            direct = self._sample_direct(p, sample_shape, generator)
-        if direct is not None:
-            return direct
-        return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
+            return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
 
     def rsample(
         self,
@@ -1240,6 +1238,9 @@ class DistributionHead(nn.Module):
                 f"{type(self).__name__} has no rsample: its samples are not differentiable in "
                 "the distribution parameters. Use sample(), or a loss that needs no samples"
             )
+        direct = self._sample_direct(p, sample_shape, generator)
+        if direct is not None:
+            return direct
         return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
 
     def bind(self, p: Params) -> "BoundDistribution":
