@@ -1,20 +1,21 @@
 # 0001 — Distribution catalog
 
-- **Status**: proposed
-- **Date**: 2026-11-27
-- **Amends**: `SPEC.md` §2, §5, §6, §7, §8, §9, §10, §13, §14
+- **Status**: accepted
+- **Date**: proposed 2026-11-27, accepted 2026-11-28
+- **Amends**: `SPEC.md` §2, §5, §6, §7, §8, §9, §10, §13, §14, §16
 
 This document designs every distribution head planned for Kleros, in four groups, and the
-changes to `SPEC.md` they need. It is a proposal: nothing here is a rule until it is moved into
-`SPEC.md`, in the same commit as the code that implements it (AGENTS.md, "Commits").
+changes to `SPEC.md` they need. It is accepted: every question is decided (§6, §7). Its rules
+still become binding only when they move into `SPEC.md`, in the same commit as the code that
+implements them (AGENTS.md, "Commits"); until then `SPEC.md` wins.
 
 Kleros runs on PyTorch only. TensorFlow Probability (TFP) and NumPyro were read for the names of
-distribution parameters and for conventions; they are not dependencies, not even for tests. Test references stay
-`torch.distributions` first and scipy second (§16, `[stats]`).
+distribution parameters and for conventions; they are not dependencies, not even for tests.
+Test references stay `torch.distributions` first and scipy second (§16, `[stats]`).
 
 Contents: 1 Groups · 2 Conventions from other libraries · 3 Cross-cutting changes (D1–D12) ·
-4 Catalog · 5 Milestones · 6 Open questions · 7 Decisions · Appendix A Measurements ·
-Appendix B Experiments
+4 Catalog · 5 Milestones · 6 Questions · 7 Decisions · 8 Usage · 9 Documentation and examples ·
+References · Appendix A Measurements · Appendix B Experiments
 
 ---
 
@@ -25,7 +26,7 @@ Appendix B Experiments
 | **A** — already in §13 | `IndependentNormal`, `IndependentLaplace`, `IndependentLogNormal`, `IndependentStudentT`, `IndependentMixtureNormal` | nothing new |
 | **B** — closed form, fits the current SPEC | `IndependentLogistic`, `IndependentGumbel`, `IndependentCauchy`, `IndependentAsymmetricLaplace`, `IndependentJohnsonSU`, `IndependentBernoulli` | constraint `logits_sigmoid` (D2) |
 | **C** — needs SPEC changes | `IndependentWeibull`, `IndependentGamma`, `IndependentBeta`, `IndependentPoisson`, `IndependentNegativeBinomial`, `IndependentCategorical`, `IndependentTruncatedNormal`, `IndependentCensoredNormal` | scale-only standardisation (D3), integer targets (D4), ONNX-safe special functions (D7), new quantile strategies (D8), new summaries (D10) |
-| **D** — larger design | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `IndependentHurdleLogNormal`, `IndependentHurdleGamma`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT`, `Dirichlet`, `IndependentVonMises` | joint heads (D5), constraint `lower_cholesky` (D2), multi-part noise shapes (D9) |
+| **D** — larger design | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MixtureMultivariateNormalDiag`, `IndependentHurdleLogNormal`, `IndependentHurdleGamma`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT`, `Dirichlet`, `IndependentVonMises` | joint heads (D5), constraint `lower_cholesky` (D2), multi-part noise shapes (D9) |
 
 ## 2. Conventions from other libraries
 
@@ -58,7 +59,7 @@ to float32 rounding.
 ### D1. Names (§4)
 
 - `Independent<Family>` for heads whose event elements are independent. Joint heads (D5) drop
-  the prefix: `MultivariateNormalTriL`, `Dirichlet`.
+  the prefix: `MultivariateNormalTriL`, `MixtureMultivariateNormalDiag`, `Dirichlet`.
 - Distribution-parameter names follow `torch.distributions` where they exist, because torch is
   the test reference and the target of `to_torch`.
 - Regression heads use the mean or a scale as distribution parameter where that is what the
@@ -148,8 +149,9 @@ Dirichlet). Rules:
 
 ### D6. ONNX-safe operations (§8)
 
-Add to the serving-path list: `sqrt`, `pow`, `floor`, `sin`, `cos`, `atan`, `argmax`. Each is a single standard ONNX operator. `lgamma`, `digamma`, `erfinv`, `erfc`,
-`gammainc` and `betainc` stay forbidden as torch ops; D7 provides ONNX-safe replacements.
+Add to the serving-path list: `sqrt`, `pow`, `floor`, `sin`, `cos`, `atan`, `argmax`. Each is a
+single standard ONNX operator. `lgamma`, `digamma`, `erfinv`, `erfc`, `gammainc` and `betainc`
+stay forbidden as torch ops; D7 provides ONNX-safe replacements.
 
 ### D7. Special functions in `_math.py`
 
@@ -162,17 +164,28 @@ implemented.
 |---|---|---|
 | `lgamma(x)`, `x > 0` | Lanczos (g = 7, n = 9); `lgamma(x + 1) − log x` below 0.5 | rel 1.8e-6 |
 | `stirling_rem(a)` = `lgamma(a) − Stirling(a)` | series in `1/a` for `a ≥ 10`, direct below | used only inside the next two |
-| `gammainc(a, x)` (regularised lower) | centred prefactor `−a·φ(x/a) − ½ log 2πa − r(a)` with `φ(r) = r − 1 − log r` computed via `log1p` near 1; vectorised power series (256 terms, `cumsum` of log terms) for `a < 300`; Wilson–Hilferty above | abs ≤ 2e-5 for `a ≥ 0.1` |
-| `betainc(a, b, x, 1 − x)` (regularised) | same centred prefactor; positive series `₂F₁(a + b, 1; a + 1; x)`, 512 terms; symmetry `I_x(a, b) = 1 − I_{1−x}(b, a)` when `x > (a + 1)/(a + b + 2)` | abs ≤ 1.3e-5 for `a + b ≤ 5000` |
+| `gammainc(a, x)` (regularised lower) | centred prefactor `−a·φ(x/a) − ½ log 2πa − r(a)` with `φ(r) = r − 1 − log r` (`phi_ratio`: `log1p` near 1, a direct log below ½); vectorised power series for `a < 300`: 256 terms, one `log` per term ratio, `cumsum`, summed in log space; Wilson–Hilferty [4] for `a ≥ 300`; truncation guard (below) | abs ≤ 2.7e-6 for `a < 300`, ≤ 1.8e-5 above |
+| `betainc(a, b, x, 1 − x)` (regularised) | same centred prefactor; positive series `₂F₁(a + b, 1; a + 1; x)`, 512 terms, built like `gammainc`'s, after the symmetry `I_x(a, b) = 1 − I_{1−x}(b, a)` when `x > ½`; Paulson's cube-root normal approximation [5], centred with `expm1`, when `h = ab/(a + b) > 1000`; truncation guard (decision Q7) | abs ≤ 2.5e-5 for `min(a, b) < 1e5`; ≤ 8.3e-5 above, the float32 floor of `y` |
 | `ndtri(p)` | bisection on `Φ` (`erf`), 30 steps, symmetric in the tails | limited by `erf` saturation: §9 floor |
 | `weibull_moments(k)` | `Γ(1 + 1/k)` via `lgamma`; variance via `expm1` of a ζ-series in `1/k` for `k ≥ 4` (no cancellation) | rel ≤ 2.5e-6 for all `k` |
+| `student_t_ppf(q, df)` | pure Python `math`, because `df` is a hyper-parameter (§5): bisection on `asinh(t)` over `[−340, 340]`, 110 steps, on the float64 Student-t cdf from the `betainc` algorithm (decision Q8) | rel ≤ 3e-12, `df` from 0.3 to 1e6 |
 
 - `betainc` takes `x` and `1 − x` separately, so callers that know `1 − x` exactly (Student-t
   `t²/(ν + t²)`, NegativeBinomial `μ/(r + μ)`) never round it.
-- Float64 inputs give accuracy near 1e-14 except where an algorithm switch applies (Wilson–
-  Hilferty: abs ≤ 2e-5 at `a = 300`, shrinking with `a`).
-- Graph cost: one `gammainc` is a `[..., 256]` tensor; one bisection quantile with 30 steps costs
-  30 such evaluations. The user guide states this.
+- **One `log` per term ratio**: `log(x·(s + n)/(a + 1 + n))`, not `log x + log(s + n) −
+  log(a + 1 + n)`. In float32, `log(s + n)` alone has an ulp of 1e-6 at `s = 1e6`, and `cumsum`
+  adds those errors up over hundreds of terms.
+- **Truncation guard**: when the last term is still above `1e-7` of the sum, the peak of the
+  terms lies beyond the series length. That happens only far above the mean (more than 10
+  standard deviations for `gammainc` with `a < 300`, more than 5 for `betainc` with
+  `h ≤ 1000`), so the result is 1. Without the guard both functions return values near 0 there
+  (Appendix A), which breaks brackets and the cdf of counts.
+- Float64 inputs give about 1e-14 except where an approximation applies: Wilson–Hilferty (abs ≤
+  1.8e-5 at `a = 300`, shrinking like `1/a`) and Paulson (≤ 1.7e-6 at `h = 1000`, shrinking like
+  `1/h`).
+- Graph cost: one `gammainc` is a `[..., 256]` tensor, one `betainc` a `[..., 512]` tensor plus
+  the Paulson branch (`where` evaluates both). One bisection quantile with 30 steps costs 30 such
+  evaluations. The user guide states this.
 
 ### D8. Quantile strategies (§9)
 
@@ -264,8 +277,10 @@ is `logits_softmax`, `gate_logits` is `logits_sigmoid`; shapes are `E` = `event_
 ### Group A (unchanged, already in §13)
 
 `IndependentNormal`, `IndependentLaplace`, `IndependentLogNormal`, `IndependentStudentT`,
-`IndependentMixtureNormal`, as specified in §13. One proposed change: with `_math.betainc`,
-`IndependentStudentT.cdf` becomes ONNX-safe and no longer needs scipy (Q8).
+`IndependentMixtureNormal`, as specified in §13. One change (decision Q8):
+`IndependentStudentT` no longer needs scipy. Its quantile constants come from
+`_math.student_t_ppf`, and its cdf, `_math.betainc(ν/2, ½, ν/(ν + t²), t²/(ν + t²))` mirrored for
+`t > 0`, is ONNX-safe. scipy stays a test reference only.
 
 ### Group B
 
@@ -284,7 +299,8 @@ Notes:
   (`mean`).
 - **`IndependentAsymmetricLaplace`**: `loc` is the `p₀`-quantile, not the median. With `κ` fixed,
   the NLL is the pinball loss at level `p₀` up to scale, which links it to quantile regression
-  (Q5). All formulas were checked against scipy (Appendix A).
+  (decision Q5: no fixed-level option in v1). All formulas were checked against scipy
+  (Appendix A).
 - **`IndependentJohnsonSU`**: `Y = loc + scale·sinh((Z − γ)/δ)` with `Z ~ N(0, 1)`. With
   `w = exp(1/δ²)`: `mean = loc − scale·√w·sinh(γ/δ)`,
   `var = ½·scale²·(w − 1)(w·cosh(2γ/δ) + 1)`. Positive `γ` gives negative skew. `asinh` is
@@ -317,8 +333,9 @@ Notes:
 - **`IndependentBeta`**: mean-precision parameterisation of beta regression [1]:
   `α = proportion·concentration`, `β = (1 − proportion)·concentration` (decision Q1). `y` equal to 0 or
   1 has `log_prob = −inf`; the docs point to the usual `(y(n − 1) + ½)/n` squeeze. Float32
-  cannot resolve `y` within `6e-8` of 1, so quantiles above that are rounding-limited. The cdf is
-  accurate for `concentration ≤ 5000` (Q7).
+  cannot resolve `y` within `6e-8` of 1, so quantiles above that are rounding-limited. The cdf
+  meets the special tier for every `concentration` (decision Q7); in float32, concentrations
+  above 1e5 reach the floor set by the resolution of `y`.
 - **`IndependentPoisson`, `IndependentNegativeBinomial`**: `rate` is the mean (NB2, as NumPyro's
   `NegativeBinomial2`); this differs from NumPyro's `GammaPoisson(concentration, rate)`, whose
   `rate` is the Gamma rate. `log_prob` uses `torch.lgamma` (training path). `safe_value` is 0.
@@ -342,6 +359,7 @@ Notes:
 |---|---|---|---|---|---|---|
 | `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, `scale`) | affine | marginal closed form, `σᵢ = ‖Lᵢ‖` | `ε ~ N(0, I)`; `loc + L ε` | yes | torch `MultivariateNormal(scale_tril)` |
 | `MultivariateNormalLowRank(rank=R)` | `loc` (E), `cov_factor` (E, R, real, `scale`), `scale_diag` (E) | affine | marginal closed form, `σᵢ = √(Σ_r W²ᵢᵣ + dᵢ²)` | `{"eps_factor", "eps_diag"}`; `loc + Wε_f + d ⊙ ε_d` | yes | torch `LowRankMultivariateNormal(cov_diag = d²)` |
+| `MixtureMultivariateNormalDiag(num_components=K)` (joint over the last dim) | `logits` (K, one set per vector), `loc`, `scale` (E, K) | affine | marginal: bisection, component min/max bracket | `{"u": [..., *E[:-1]], "eps": [..., *E]}`; one component per vector, then `loc_k + scale_k·ε` | no | torch `MixtureSameFamily(Categorical, Independent(Normal, 1))` |
 | `IndependentHurdleLogNormal` | `gate_logits`, `loc`, `scale` (of `log y` for `y > 0`) | affine on `log y`, `y > 0` only | `q ≤ π`: 0, else `exp(loc + scale·Φ⁻¹((q − π)/(1 − π)))` (`ndtri` form) | `u`; quantile | no | formula |
 | `IndependentHurdleGamma` | `gate_logits`, `concentration` (`positive_exp`), `scale` | scale-only, `y > 0` only | `q ≤ π`: 0, else Gamma quantile of `(q − π)/(1 − π)` | `u`; quantile | no | formula |
 | `IndependentZeroInflatedPoisson` | `gate_logits`, `rate` (`positive_exp`, `scale`) | scale-only | integer bisection on `π + (1 − π)F(k)` | `u`; quantile | no | formula |
@@ -353,11 +371,20 @@ Notes:
 Notes:
 
 - **Default summaries**: MVN: `mean`, `stddev`, `p50`, `p90` (marginal); hurdle and
-  zero-inflated heads and mixtures: `mean`, `p50`, `p90`; Dirichlet: `mean`; VonMises: `mean`.
+  zero-inflated heads and mixtures, joint or not: `mean`, `p50`, `p90`; Dirichlet: `mean`;
+  VonMises: `mean`.
 - **MVN heads** (D5): `event_shape` is one int `E ≥ 2`. For `scale_tril`, the role `scale`
   multiplies row `i` by `target_scale[i]` (the §7 rule that appends trailing size-1 dims gives
   exactly this). The raw size of `MultivariateNormalTriL` is `E + E(E + 1)/2`, so the user guide
   recommends `MultivariateNormalLowRank` above `E ≈ 30`. `safe_value` is `loc`.
+- **`MixtureMultivariateNormalDiag`** (decision Q6): a mixture over the whole vector with
+  diagonal components, the mixture density network of [2]. `log_prob` is
+  `logsumexp_k(log π_k + Σᵢ log N(yᵢ | μᵢₖ, σᵢₖ))`. Each margin is a mixture of normals with the
+  shared weights, so `cdf`, `quantile` and the exact bracket are those of
+  `IndependentMixtureNormal`. Per-element masks are exact: masked elements leave the sum over
+  `i`. The raw size is `K(1 + 2E)`. `safe_value` is `loc[..., 0]`. Full-covariance components
+  are left out: their raw size is `K(E + E(E + 1)/2)`, and more diagonal components approximate
+  them.
 - **Hurdle heads**: `π = sigmoid(gate_logits)` is `P(y = 0)`. Continuous bases have no mass at
   0, so hurdle and zero-inflated coincide; the name "hurdle" is used for them. Moments are
   centred: `var = (1 − π)·Var X + π(1 − π)·(E X)²`.
@@ -379,33 +406,40 @@ Notes:
 
 ## 5. Milestones
 
-Each head is one `feat(heads)` commit with its §13 entry, tests, docs and gallery updates.
+Each head is one `feat(heads)` commit with its §13 entry, tests, docstring, API entry, user-guide
+section and gallery updates (AGENTS.md, "Adding a layer"; §9 lists the pages). A milestone is
+merged when the suite, the examples and the docs build pass.
 
 1. **M1 — base and group A**: package skeleton (`pyproject.toml` with `pre-commit` in `[dev]`),
-   `DistributionHead`, `ParamSpec`, constraints, standardisation, `NLLLoss`, `export_onnx`; then
-   Normal, Laplace, LogNormal, StudentT, MixtureNormal.
+   Sphinx skeleton (`conf.py`, glossary, API pages), `DistributionHead`, `ParamSpec`,
+   constraints, standardisation, `NLLLoss`, `export_onnx`; then Normal, Laplace, LogNormal,
+   StudentT (with scipy, as §13 states today), MixtureNormal.
 2. **M2 — group B**: `logits_sigmoid`; Logistic, Gumbel, Cauchy, AsymmetricLaplace, JohnsonSU,
    Bernoulli.
 3. **M3 — special functions and group C**: `_math.lgamma`, `gammainc`, `betainc`, `ndtri`,
-   `weibull_moments`, each tested against scipy and through an ONNX round-trip; scale-only
-   standardisation, integer targets, quantile tiers, new summaries; then Weibull, Gamma, Beta
-   (`unit_interval`), Poisson, NegativeBinomial, Categorical, TruncatedNormal, CensoredNormal.
-4. **M4 — group D**: mixtures of other families; hurdle and zero-inflated heads; joint heads with
-   `lower_cholesky` (MVN TriL, MVN LowRank, Dirichlet); VonMises after its prototype.
+   `weibull_moments`, `student_t_ppf`, each tested against scipy and through an ONNX
+   round-trip; scale-only standardisation, integer targets, quantile tiers, new summaries;
+   StudentT moves to `_math` (decision Q8); then Weibull, Gamma, Beta (`unit_interval`),
+   Poisson, NegativeBinomial, Categorical, TruncatedNormal, CensoredNormal.
+4. **M4 — group D**: mixtures of other families; hurdle and zero-inflated heads; joint heads
+   (MVN TriL with `lower_cholesky`, MVN LowRank, `MixtureMultivariateNormalDiag`, Dirichlet);
+   VonMises after its prototype.
 
-## 6. Open questions
+## 6. Questions
 
-| # | Question | Proposal |
+All nine are decided; §7 gives the evidence for each.
+
+| # | Question | Decision |
 |---|---|---|
 | Q1 | Beta parameterisation | **decided** (§7): `proportion` (`unit_interval`) + `concentration` (`positive_exp`) |
 | Q2 | Statistic for scale-only `fit_target_stats_` | **decided** (§7): arithmetic mean of observed `y` |
 | Q3 | Tier "special" tolerance | **decided** (§7): `|F(Q(q)) − q| ≤ 1e-4` in float32 and float64 |
 | Q4 | `rsample` for Gamma, Beta, Dirichlet | **decided** (§7): yes, implicit reparameterisation in v1 |
-| Q5 | Fixed-level asymmetric Laplace (`quantile=τ`, like NumPyro's `AsymmetricLaplaceQuantile`) | add as a constructor option of `IndependentAsymmetricLaplace` only if wanted for quantile regression |
-| Q6 | Joint mixture density network (shared weights across the event, Bishop 1994 [2]) | defer; `IndependentMixture*` covers per-element mixtures |
-| Q7 | `betainc` beyond `a + b = 5000` (large counts in NegativeBinomial, very concentrated Beta) | add a normal-approximation branch, validated like Wilson–Hilferty, in M3 |
-| Q8 | Student-t without scipy | compute `t.ppf` levels in Python float64 with `_math.betainc`; drop `[stats]` from the head |
-| Q9 | Names `rate` (count mean), `proportion`, `scale_diag` | as proposed |
+| Q5 | Fixed-level asymmetric Laplace (`quantile=τ`, like NumPyro's `AsymmetricLaplaceQuantile`) | **decided** (§7): not in v1 |
+| Q6 | Joint mixture density network (shared weights across the event, Bishop 1994 [2]) | **decided** (§7): add `MixtureMultivariateNormalDiag` in M4 |
+| Q7 | `betainc` for large shape values (large counts in NegativeBinomial, very concentrated Beta) | **decided** (§7): swap at `x > ½`, truncation guard, Paulson branch for `h > 1000` |
+| Q8 | Student-t without scipy | **decided** (§7): `_math.student_t_ppf` in pure Python, ONNX-safe cdf; `[stats]` only for tests |
+| Q9 | Names `rate` (count mean), `proportion`, `scale_diag` | **decided** (§7): as proposed |
 
 ## 7. Decisions
 
@@ -470,15 +504,16 @@ The same experiment shows that the log link trains count rates better at large c
 | torch `special.gammainc` (Cephes) | 8.0e-7 | 9.2e-6 | — (torch has no `betainc`) | no |
 | JAX `scipy.special` (used by NumPyro) | 3.2e-4 | 4.5e-2 | 4.2e-4 | no |
 | TFP (`tf.math.igamma`, `tf.math.betainc`) | not measured | not measured | not measured | no |
-| **Kleros `_math` (D7)** | **5.6e-6** | **4.8e-6** | **1.3e-5** | **yes** |
+| **Kleros `_math` (D7)** | **5.5e-6** | **4.8e-6** | **2.3e-6** | **yes** |
 
-(Max abs error over `x ∈ [Q(1e-4), Q(1 − 1e-4)]`. TFP was not measured: its JAX substrate does
-not import with JAX 0.12.) No reference library has an ONNX-safe
-incomplete gamma or beta. Ours is worse than torch's Cephes but better than what NumPyro gets in
-float32 at large shape values. **Decision**: a tolerance of 1e-4 for both dtypes, which leaves a
-factor 5 over the worst measured error for onnxruntime differences. Float64 does not tighten it,
-because the Wilson–Hilferty branch (`a ≥ 300`) is limited to about 2e-5 by the approximation, not
-by rounding. The tolerance is far below what calibration can detect: a cdf shift of 1e-4 needs
+(Max abs error over `x ∈ [Q(1e-4), Q(1 − 1e-4)]`, with the D7 algorithms as decided in Q7. TFP
+was not measured: its JAX substrate does not import with JAX 0.12.) No reference library has an
+ONNX-safe incomplete gamma or beta. Ours is worse than torch's Cephes but better than what NumPyro
+gets in float32 at large shape values. **Decision**: a tolerance of 1e-4 for both dtypes, which
+leaves a factor 4 over the worst measured error (2.5e-5, away from the float32 floor of `y`) for
+onnxruntime differences. Float64 does not tighten it, because the Wilson–Hilferty branch
+(`a ≥ 300`) and the Paulson branch (Q7) are limited to about 2e-5 by the approximation, not by
+rounding. The tolerance is far below what calibration can detect: a cdf shift of 1e-4 needs
 about 10⁸ observations to show in a PIT histogram. Eager and ONNX use the same `_math` code,
 so the exported graph matches eager results; using torch's Cephes in eager mode would break
 that.
@@ -501,6 +536,275 @@ plus the log-space construction for Beta and Dirichlet. It enables sample-based 
 example CRPS) for these heads at no serving cost, since serving keeps the inverse-cdf
 `transform_noise`.
 
+### Q5 — fixed-level asymmetric Laplace: not in v1
+
+| Library | Asymmetric Laplace |
+|---|---|
+| torch | none |
+| TFP | none |
+| NumPyro | `AsymmetricLaplace(loc, scale, asymmetry)`; `AsymmetricLaplaceQuantile(loc, scale, quantile)`, the likelihood of Bayesian quantile regression [7] |
+
+With `asymmetry` fixed to `κ = √(τ/(1 − τ))`, `loc` is the τ-quantile and the NLL is
+`log scale` plus the pinball loss of [6] divided by `scale·√(τ(1 − τ))`, up to a constant. E7 fits the 0.9-quantile of
+`y = sin x₀ + σ(x)·ε` with right-skewed log-normal noise, 3 seeds:
+
+| Model | Mean abs error of the 0.9-quantile | Coverage `P(y ≤ q̂)` |
+|---|---|---|
+| **`IndependentAsymmetricLaplace`, `asymmetry` learned, `quantile(0.9)`** | **0.127** | 0.902 |
+| fixed-level ALD (`loc`, `scale`) | 0.153 | 0.892 |
+| pinball loss on a point output, no head | 0.146 | 0.894 |
+| `IndependentNormal`, `quantile(0.9)` | 0.206 | 0.909 |
+
+**Decision**: no `quantile=` option in v1. The fixed-level head is the pinball-loss estimator
+with a learned weight `1/scale`, and E7 shows the same accuracy, so it adds nothing over a loss
+that needs no head. Worse, its other quantiles, its cdf and its samples follow a shape fixed by
+τ, not learned, so everything it serves except the τ-quantile is wrong. The head with a learned
+`asymmetry` already gives the most accurate 0.9-quantile here. If users ask for it later, it is
+a constructor option `quantile=τ` that drops `asymmetry` from `param_specs()`, so the default
+layout does not change.
+
+### Q6 — joint mixture density network: `MixtureMultivariateNormalDiag` in M4
+
+| Library | Mixture over a vector |
+|---|---|
+| torch | `MixtureSameFamily(Categorical, Independent(Normal, 1))`, by composition |
+| TFP | `MixtureSameFamily(Categorical, MultivariateNormalDiag)` |
+| NumPyro | `MixtureSameFamily`, as torch |
+
+All three build it by composition; none maps a network output to it. E8 fits `y ∈ R²` with two
+modes at `±(m(x), m(x))`, 3 seeds:
+
+| Head, `K = 2` | Excess test NLL (nats per vector) |
+|---|---|
+| **joint mixture, diagonal components** | **0.038 ± 0.015** |
+| per-element mixture (`IndependentMixtureNormal(event_shape=2)`) | 0.722 ± 0.016 |
+
+The per-element mixture loses about `log 2 = 0.693` nats, the mutual information between the
+two elements: it puts mass on four modes instead of two. No head of the catalog can fit this
+data. **Decision**: add the joint head (Group D). D5 already gives its rules, and its margins are
+mixtures of normals, so cdf, quantile, bracket and serving cost are those of
+`IndependentMixtureNormal`. Full-covariance components are deferred, because their raw size grows
+with `E²`.
+
+### Q7 — `betainc` for large shape values: Paulson branch, plus two fixes
+
+| Library | Incomplete beta | ONNX-safe |
+|---|---|---|
+| torch | none (`torch.special` has no `betainc`) | — |
+| TFP | `tf.math.betainc` (not measured, as in Q3) | no |
+| NumPyro | `jax.scipy.special.betainc`: 4.2e-4 at `(2000, 3000)` in float32 (Q3) | no |
+
+Measuring the whole `(a, b)` plane from 0.1 to 1e6 (E5) showed that the proposal's claim, "abs ≤
+1.3e-5 for `a + b ≤ 5000`", was wrong. Its test cases had missed two defects:
+
+1. **Swap rule.** The Numerical Recipes rule `x > (a + 1)/(a + b + 2)` suits the continued
+   fraction, not the series: when one shape value is small, the swapped series converges like
+   `(1 − x)ⁿ`, with `1 − x` close to 1. The error was 5.9e-2 at `(2, 1000)` and 0.28 at
+   `(5, 1e5)`, both common in NegativeBinomial cdfs. Swapping at `x > ½` bounds the ratio of
+   the tail terms by ½.
+2. **Far tails.** Far above the mean, the terms peak beyond the series length, and both
+   `betainc` and `gammainc` returned values near 0 instead of 1. `gammainc(0.1, 107)` had error
+   1.0 in float32. Brackets and count cdfs evaluate exactly these points. The truncation guard
+   (D7) returns 1 there.
+
+When both shape values are large (`h = ab/(a + b) > 1000`), the series needs more than 512
+terms, because its terms decay over a width of about `√h`. The options, as max abs error in
+float64 to isolate the algorithm:
+
+| Option | `(1e4, 1e4)` | `(1e5, 1e5)` | `(1e6, 1e6)` | Graph |
+|---|---|---|---|---|
+| series, 512 terms | 1.7e-4 | 1.3e-1 | 3.6e-1 | — |
+| series, 2048 terms | 3.0e-13 | 2.6e-6 | 7.4e-2 | 4× larger |
+| **Paulson's approximation [5], centred** | **2.5e-7** | **2.5e-8** | **2.5e-9** | about 20 ops |
+
+**Decision**: the series (swap at `x > ½`, guard) for `h ≤ 1000` and Paulson's approximation
+above. Paulson treats `Beta(a, b)` through `F(2a, 2b)` with the Wilson–Hilferty cube root, so
+its error shrinks like `1/h` while the series cost grows like `√h`. Writing its numerator with
+`expm1` removes the `1 − 1` cancellation. Over the grid of E5 the worst error is 2.5e-5 in
+float32 for `min(a, b) < 1e5`, 8.3e-5 at `(1e5, 1e6)` (the float32 floor of `y`), and 1.7e-6 in
+float64. Over the whole interval `x ∈ [1e-30, 1 − 1e-30]` it is 6.1e-5 in float32 (after
+subtracting the effect of rounding `x`) and 3.4e-6 in float64. All of these are within the
+special tier.
+
+### Q8 — Student-t without scipy: yes
+
+| Library | Student-t cdf | Student-t quantile |
+|---|---|---|
+| torch | none: `cdf` raises `NotImplementedError` | none: `icdf` raises `NotImplementedError` |
+| TFP | `tf.math.betainc` | not checked |
+| NumPyro | `0.5·(1 + sign(z) − sign(z)·betainc(ν/2, ½, ν/(ν + z²)))` | none |
+
+None of these is ONNX-safe.
+
+§13 today takes the quantile constants from `scipy.stats.t.ppf` and computes the research cdf
+with scipy. With D7, both come from `_math` (E6):
+
+- Quantile constants by float64 bisection on `asinh(t)`, 110 steps: relative error ≤ 3e-12
+  against `scipy.stats.t.ppf` for `df` from 0.3 to 1e6 and levels from 1e-4 to `1 − 1e-4`, far
+  inside the `rtol=1e-6` of reference tests. Bisection on `t` or `atan(t)` loses relative
+  accuracy in the tails (1.4e-4 at `df = 0.3`); the bracket `±340` keeps `t²` finite.
+- ONNX-safe cdf: max abs error 8.9e-7 in float32 and 5.6e-11 in float64.
+
+**Decision**: `_math.student_t_ppf` in pure Python, because a constant of the hyper-parameter
+`df` must not be traced into an exported graph (§5); it mirrors the torch `betainc`, and tests
+compare the two. The cdf moves to the serving path, which Student-t mixtures (M4) and
+calibration in ONNX need. `IndependentStudentT` no longer needs `[stats]`; scipy stays a test
+reference.
+
+### Q9 — names `rate`, `proportion`, `scale_diag`: as proposed
+
+| Name | torch | TFP | NumPyro | Reason |
+|---|---|---|---|---|
+| `rate`, the mean count | `Poisson(rate)`, the mean | `Poisson(rate)` | `Poisson(rate)`; `GammaPoisson(rate)` is the Gamma rate | torch's meaning; one name for every count head, so the role `scale` and `init_bias_(rate=...)` read the same everywhere. The NegativeBinomial docstring states the difference from `GammaPoisson` |
+| `proportion` | — | — | `BetaProportion(mean)` | `mean` is reserved (D1) |
+| `scale_diag` | `cov_diag`, a variance | `scale_diag`, a standard deviation | `cov_diag` | a standard deviation has the role `scale` like every other scale; `to_torch` passes `cov_diag = scale_diag²` |
+
+`cov_factor` keeps torch's name. **Decision**: the names as proposed.
+
+## 8. Usage
+
+These snippets use the API of `SPEC.md` plus this document. They are not runnable until their
+milestone lands; then each becomes a doctest or a gallery script (§9). `x`, `y`, `y_train` and
+`counts` are tensors of the shapes in the comments, and `model` ends in `proj` and `head` as in
+`SPEC.md` §3.
+
+**Group B: skewed residuals, closed-form quantiles**
+
+```python
+import torch.nn as nn
+import kleros
+
+head = kleros.layers.IndependentJohnsonSU(event_shape=1).fit_target_stats_(y_train)
+proj = nn.Linear(64, head.input_size)                  # 4 distribution parameters per element
+model = nn.Sequential(nn.Linear(4, 64), nn.SiLU(), proj, head)
+loss_fn = kleros.losses.NLLLoss(head)
+
+params = model(x)            # {"loc", "scale", "skewness", "tailweight"}, each [B, 1]
+loss = loss_fn(params, y)    # y: exactly [B, 1]
+head.quantiles(params, (0.05, 0.5, 0.95))              # [B, 1, 3]
+```
+
+**Group B: binary targets**
+
+```python
+head = kleros.layers.IndependentBernoulli(event_shape=1)   # no standardisation
+proj = nn.Linear(64, head.input_size)
+head.init_bias_(proj, probs=0.3)                       # the probs alias of logits (D2)
+head.mean(model(x))                                    # P(y = 1), [B, 1]
+```
+
+**Group C: positive targets, scale-only standardisation**
+
+```python
+head = kleros.layers.IndependentGamma(event_shape=1).fit_target_stats_(y_train)
+head.target_scale            # mean of y_train; there is no target_loc (D3)
+proj = nn.Linear(64, head.input_size)
+head.init_bias_(proj, concentration=2.0, scale=head.target_scale / 2)   # mean = target_scale
+params = model(x)            # {"concentration": [B, 1], "scale": [B, 1]}
+head.rsample(params, (16,))  # [16, B, 1], differentiable (D9), e.g. for a CRPS loss
+```
+
+**Group C: proportions**
+
+```python
+head = kleros.layers.IndependentBeta(event_shape=1)    # y in (0, 1); no standardisation
+proj = nn.Linear(64, head.input_size)
+head.init_bias_(proj, proportion=y_train.mean(), concentration=10.0)
+params = model(x)            # {"proportion": [B, 1], "concentration": [B, 1]}
+```
+
+**Group C: counts**
+
+```python
+head = kleros.layers.IndependentNegativeBinomial(event_shape=1).fit_target_stats_(counts)
+params = model(x)            # {"rate": [B, 1], "concentration": [B, 1]}, rate = mean count
+loss = kleros.losses.NLLLoss(head)(params, counts)     # integer counts, any dtype
+head.quantiles(params, (0.5, 0.9))                     # integer-valued, [B, 1, 2]
+```
+
+**Group C: classes, bounds and censoring**
+
+```python
+head = kleros.layers.IndependentCategorical(event_shape=(), num_categories=5)
+kleros.serving.export_onnx(model, x[:8], "classifier.onnx", summaries=("probs", "mode"))
+# ONNX outputs: "probs" [B, 5] and "mode" [B] (int64); Categorical has no quantiles (D11)
+
+head = kleros.layers.IndependentCensoredNormal(event_shape=1, low=0.0, high=100.0)
+# y equal to 0.0 or 100.0 counts as "at or beyond the bound": pass the clipped readings as they are
+```
+
+**Group D: joint heads**
+
+```python
+head = kleros.layers.MixtureMultivariateNormalDiag(event_shape=2, num_components=3)
+params = model(x)            # {"logits": [B, 3], "loc": [B, 2, 3], "scale": [B, 2, 3]}
+head.log_prob(params, y)     # [B]: one joint density per vector (D5)
+head.quantile(params, 0.9)   # [B, 2]: per-margin quantiles
+
+head = kleros.layers.MultivariateNormalLowRank(event_shape=50, rank=4).fit_target_stats_(y_train)
+noise = head.base_noise(params, (100,))     # {"eps_factor": [100, B, 4], "eps_diag": [100, B, 50]}
+samples = head.transform_noise(params, noise)          # [100, B, 50]
+```
+
+**Serving with drawn noise**
+
+```python
+kleros.serving.export_onnx(
+    model, x[:8], "beta.onnx", quantiles=(0.1, 0.5, 0.9), noise_input=True,
+)
+# input "noise": U(0, 1) of shape [S, B, 1]; output "sample" by the inverse cdf (D9)
+```
+
+## 9. Documentation and examples
+
+Every head ships with the three kinds of pages of AGENTS.md ("Documentation"). This section fixes
+what each page says, so that docs land with the code and none is written as an afterthought.
+
+**Docstrings** follow the AGENTS.md template. For the heads of this document, Notes always give:
+the density or mass function; each distribution parameter with its constraint and link (D2); the
+support (D4); the standardisation kind (D3); when `mean` and `stddev` exist; the quantile
+strategy and its accuracy tier (D8); whether `rsample` exists and how (D9); the summaries
+(D10); exceptions (D11); and the float32 floors this document states (Gamma with
+`concentration < 0.1`, Beta near 1, TruncatedNormal beyond 5 standard deviations, JohnsonSU
+moments for `tailweight < 0.107`). Examples run as doctests with a fixed seed and show shapes.
+
+**User guide** (`docs/user_guide/`), one page per topic or family:
+
+| Page | Content | Sources here |
+|---|---|---|
+| `choosing_a_head.rst` | a decision table from the target (real, positive, `(0, 1)`, counts, classes, bounded, censored, many zeros, vectors, angles) to the head | §1, §4 |
+| `standardisation.rst` | affine, scale-only and none; why counts scale only `rate` | D3, Q2 |
+| `links.rst` | constraints as inverse links; `positive` against `positive_exp` | D2, Q1 |
+| `quantiles.rst` | the four strategies, the accuracy tiers, graph cost, float32 floors | D7, D8, Q3, Q7 |
+| `sampling.rst` | noise, inverse-cdf sampling, implicit reparameterisation | D9, Q4 |
+| `joint_heads.rst` | joint `log_prob` against marginal summaries; masks; calibration per margin | D5, Q6 |
+| one page per family group | real-valued (A, B), positive, proportions, counts and zero-inflation, classes, bounded and censored, mixtures, multivariate, circular | §4 notes |
+
+**Gallery** (`examples/`), each a complete task that compares alternatives:
+
+| Script | Task | Compares | Milestone |
+|---|---|---|---|
+| `plot_heavy_tails.py` | regression with outliers | Normal, Student-t, Laplace: NLL and PIT histograms | M1 |
+| `plot_mixture_normal.py` | bimodal regression | Normal against MixtureNormal | M1 |
+| `plot_onnx_export.py` | export and serve in onnxruntime | eager against ONNX summaries and noise samples | M1 |
+| `plot_skewed_noise.py` | skewed residuals | Normal, AsymmetricLaplace, JohnsonSU (the setting of E7) | M2 |
+| `plot_binary_calibration.py` | binary classification | Bernoulli reliability diagram; `init_bias_(probs=...)` | M2 |
+| `plot_positive_targets.py` | durations and amounts | LogNormal, Gamma, Weibull; scale-only standardisation | M3 |
+| `plot_beta_regression.py` | proportions | the four links of E1 (reproduces Q1) | M3 |
+| `plot_count_regression.py` | overdispersed counts | Poisson against NegativeBinomial; mean scaling (E2) | M3 |
+| `plot_censored_targets.py` | clipped sensor readings | Normal on clipped `y`, TruncatedNormal, CensoredNormal | M3 |
+| `plot_multiclass.py` | classification | Categorical `probs` and `mode` summaries | M3 |
+| `plot_zero_inflated.py` | intermittent demand | NegativeBinomial, ZINB, HurdleLogNormal | M4 |
+| `plot_multivariate.py` | correlated targets | independent Normal, MVN TriL, MVN LowRank | M4 |
+| `plot_mixture_density_network.py` | multimodal 2-D targets | per-element against joint mixture (reproduces E8) | M4 |
+| `plot_compositions.py` | shares that sum to 1 | Dirichlet | M4 |
+| `plot_wind_direction.py` | angles | Normal on angles against VonMises | M4 |
+
+**API reference** (`docs/api/`): every head in the `kleros.layers` autosummary page and every new
+constraint in `kleros.constraints`. **Glossary**: the new terms joint head, scale-only
+standardisation, accuracy tier, inverse-cdf sampling and implicit reparameterisation join
+`SPEC.md` §2 and `docs/glossary.rst` in M3 and M4, when the code that uses them lands.
+
 ## References
 
 1. Ferrari, S. and Cribari-Neto, F. (2004). Beta regression for modelling rates and
@@ -510,6 +814,14 @@ example CRPS) for these heads at no serving cost, since serving keeps the invers
 3. Salinas, D., Flunkert, V., Gasthaus, J. and Januschowski, T. (2020). DeepAR:
    probabilistic forecasting with autoregressive recurrent networks. *International Journal
    of Forecasting* 36(3), 1181–1191. doi:10.1016/j.ijforecast.2019.07.001
+4. Wilson, E. B. and Hilferty, M. M. (1931). The distribution of chi-square. *Proceedings of
+   the National Academy of Sciences* 17(12), 684–688. doi:10.1073/pnas.17.12.684
+5. Paulson, E. (1942). An approximate normalization of the analysis of variance distribution.
+   *Annals of Mathematical Statistics* 13(2), 233–235. doi:10.1214/aoms/1177731608
+6. Koenker, R. and Bassett, G. (1978). Regression quantiles. *Econometrica* 46(1), 33–50.
+   doi:10.2307/1913643
+7. Yu, K. and Moyeed, R. A. (2001). Bayesian quantile regression. *Statistics & Probability
+   Letters* 54(4), 437–447. doi:10.1016/S0167-7152(01)00124-9
 
 ## Appendix A — Measurements
 
@@ -521,20 +833,27 @@ Johnson SU mean, std and quantile 2.7e-16; Gumbel 0; Logistic 2.2e-16; Cauchy qu
 (relative). Truncated-normal mean and variance match scipy to 1e-12. Censored-normal, hurdle
 log-normal, ZIP and ZINB moments match 2·10⁶ Monte Carlo draws within sampling error.
 
-**`gammainc`** (max abs error):
+**`gammainc`** (max abs error, the algorithm of D7):
 
 | a | 0.05 | 0.1 | 0.3 | 1 | 5 | 30 | 100 | 299 | 300 | 1e3 | 1e4 | 1e5 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| float32 | 1.3e-2 | 6.9e-5 | 8.2e-7 | 1.9e-6 | 2.6e-6 | 3.7e-6 | 1.0e-5 | 2.0e-5 | 1.8e-5 | 5.6e-6 | 2.1e-6 | 4.8e-6 |
-| float64 | 1.7e-15 | 1.3e-15 | 2.1e-15 | 4.2e-15 | 4.9e-15 | 8.7e-15 | 2.1e-14 | 3.2e-14 | 1.8e-5 | 5.2e-6 | 5.1e-7 | 5.1e-8 |
+| float32 | 3.4e-7 | 3.1e-7 | 3.4e-7 | 6.4e-7 | 1.1e-6 | 1.1e-6 | 1.8e-6 | 2.7e-6 | 1.8e-5 | 5.5e-6 | 2.2e-6 | 4.8e-6 |
+| float64 | 7.8e-16 | 1.0e-15 | 6.7e-16 | 1.9e-15 | 1.7e-15 | 1.4e-15 | 3.8e-15 | 7.3e-15 | 1.8e-5 | 5.2e-6 | 5.1e-7 | 5.1e-8 |
 
-At `a = 0.05` the lower levels underflow float32. From `a = 300`, Wilson–Hilferty is used.
+Float32 points with `x < 1e-30` are left out: they underflow (`a = 0.05` at low levels). From
+`a = 300`, Wilson–Hilferty is used. Over `x ∈ [1e-30, 1e7]` (E5) the error is ≤ 1.7e-5 in
+both dtypes; without the truncation guard it was 1.0 (`gammainc(0.1, 107)` in float32,
+`gammainc(0.1, 418)` in float64).
 
-**`betainc`** (max abs error, float32 with 512 terms | float64): `(2, 5)` 1.5e-6 | 1e-15;
-`(0.3, 20)` 2.8e-7 | 1e-15; `(20, 20)` 2.3e-7 | 2.5e-15; `(200, 300)` 1.7e-6 | 6.7e-15;
-`(900, 100)` 6.9e-6 | 8.7e-7; `(2000, 3000)` 1.3e-5 | 6.7e-9; `(1e4, 1e4)` 1.9e-4 | 1.7e-4.
-Cases with mass within float resolution of 1 — `(20, 0.3)`, `(1.5, 0.2)`, `(0.1, 0.1)` — are
-limited by the representation of `y`, not by the algorithm.
+**`betainc`** (max abs error, float32 | float64): `(2, 5)` 2.2e-6 | 1.7e-15; `(0.3, 20)`
+4.0e-7 | 1.1e-15; `(20, 20)` 1.3e-7 | 2.7e-15; `(200, 300)` 4.9e-6 | 7.9e-15; `(900, 100)`
+3.3e-6 | 5.1e-15; `(2000, 3000)` 2.3e-6 | 1.2e-6 (Paulson); `(2, 1000)` 5.5e-7 | 2.1e-14 (5.9e-2
+with the proposal's swap rule); `(1e4, 1e4)` 2.2e-6 | 2.5e-7 (1.9e-4 before); `(5, 1e5)` 1.1e-6 |
+2.4e-12 (0.28 before). Over the 12 × 12 grid of E5, from 0.1 to 1e6: ≤ 2.5e-5 in float32 for
+`min(a, b) < 1e5`, ≤ 8.3e-5 above (the float32 floor of `y`), ≤ 1.7e-6 in float64.
+
+**Student-t** (E6): `student_t_ppf` relative error ≤ 3e-12 against `scipy.stats.t.ppf`; cdf abs
+error ≤ 8.9e-7 (float32) and 5.6e-11 (float64).
 
 **Weibull stddev** (relative error, float32): ≤ 2.5e-6 for `k` from 0.3 to 1e5. The naive
 `Γ(1 + 2/k) − Γ(1 + 1/k)²` gives 8e-3 at `k = 200` and 100 % at `k = 1000`.
@@ -557,6 +876,20 @@ test NLL minus that of the true model.
 - **E3 (Q3)**: as Appendix A, for `torch.special.gammainc` and `jax.scipy.special` 0.12.1.
 - **E4 (Q4)**: 4·10⁵ draws in float64 for the gradient checks, 2·10⁵ in float32 for the KS and
   tail checks.
+- **E5 (Q7)**: `betainc` on a 12 × 12 grid of `(a, b)` from 0.1 to 1e6, at 409 levels from
+  `1e-4` to `1 − 1e-4`, against `scipy.special.betainc`; the reference takes the upper tail from
+  the exact `1 − x` (`1 − I_{1−x}(b, a)`), because `x` rounds to 1 there. Then over
+  `logit(x) ∈ [−69, 69]`, 4001 points, subtracting in float32 the cdf change caused by rounding
+  `x` and `1 − x`. `gammainc` likewise over `x ∈ [1e-30, 1e7]`, 3001 points.
+- **E6 (Q8)**: `df ∈ {0.3, 0.5, 1, 2, 3, 4, 10, 30, 100, 1e3, 1e4, 1e6}`, 13 levels from `1e-4`
+  to `1 − 1e-4`; cdf on 801 points over `[Q(1e-4), Q(1 − 1e-4)]`.
+- **E7 (Q5)**: `y = sin x₀ + (0.3 + 0.2x₁²)·ε` with `ε = exp(0.8Z) − exp(0.32)`, `Z ~ N(0, 1)`;
+  8000 training and 8000 test points, 3000 steps, lr 3e-3, 3 seeds. A first run with Gumbel
+  noise was discarded: its 0.9-quantile is within 2 % of the normal one, so it could not
+  separate the models.
+- **E8 (Q6)**: `y = s·(m, m) + 0.2·N(0, I₂)` with `s = ±1` at probability ½ and
+  `m = 1 + ½ sin x₀`; `K = 2`; 8000 training and 8000 test points, 3000 steps, lr 3e-3, 3 seeds.
 
 The scripts are prototypes outside the repository; the tests of M3 reproduce the accuracy
-claims, and the gallery example for Beta regression reproduces E1.
+claims, and the gallery reproduces E1 (`plot_beta_regression.py`) and E8
+(`plot_mixture_density_network.py`).
