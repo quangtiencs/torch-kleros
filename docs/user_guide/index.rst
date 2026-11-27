@@ -6,5 +6,6 @@ User guide
 
    heads
    standardisation
+   training
    quantiles
    sampling

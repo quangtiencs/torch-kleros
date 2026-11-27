@@ -4,8 +4,8 @@ Distribution heads map a network's output to the distribution parameters of ``p(
 They train with the negative log likelihood and export to deterministic ONNX graphs.
 """
 
-from kleros import constraints, layers
+from kleros import constraints, layers, losses
 
 __version__ = "0.1.0.dev0"
 
-__all__ = ["__version__", "constraints", "layers"]
+__all__ = ["__version__", "constraints", "layers", "losses"]

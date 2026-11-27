@@ -8,4 +8,5 @@ only these namespaces and ``__version__``.
    :maxdepth: 1
 
    layers
+   losses
    constraints
