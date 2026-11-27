@@ -113,7 +113,8 @@ without reading its code.
 
 - Sphinx with `numpydoc`, `autodoc`, `autosummary`, `intersphinx` (Python, PyTorch, NumPy),
   `sphinx.ext.mathjax`, `sphinx_gallery` and `sphinx.ext.extlinks` (`:doi:`, `:arxiv:` roles).
-- `numpydoc_validation_checks = {"all"}`, and ruff's `D` rules with `convention = "numpy"`.
+- `numpydoc_validation_checks = {"all", "GL01"}` (every check except GL01, because the template
+  below puts the summary on the opening line), and ruff's `D` rules with `convention = "numpy"`.
 - Doctests run under `pytest`, not `sphinx.ext.doctest`.
 
 **Three kinds of pages**, as in scikit-learn

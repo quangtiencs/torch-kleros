@@ -1,0 +1,47 @@
+Glossary
+========
+
+These words have one meaning everywhere in the code and the documentation (``SPEC.md`` §2).
+
+.. glossary::
+
+   head
+      A module that maps the network output to the parameters of the conditional
+      distribution ``p(y | x)``. Its ``forward`` returns :term:`params`. Base class:
+      :class:`kleros.layers.DistributionHead`.
+
+   raw
+      The unconstrained input of a head, ``[B..., input_size]``. Usually the output of an
+      ``nn.Linear`` named ``proj``.
+
+   params
+   distribution parameters
+      The plain ``dict[str, Tensor]`` returned by a head, constrained and in
+      :term:`original units`. Not the network weights returned by ``model.parameters()``.
+
+   batch shape
+      All dims of the head's input except the last, written ``B...``.
+
+   event shape
+      The shape of one target. ``event_shape=()`` means one scalar target per sample.
+
+   original units
+      The units of ``y``. Everything a user passes in or gets back is in original units.
+
+   standardised units
+      ``(y - target_loc) / target_scale``: what the network predicts internally.
+
+   summary
+      A served quantity: ``mean``, ``stddev``, ``p50``, ...
+
+   bound distribution
+      ``head.bind(params)``: a plain Python view pairing a head with params, so its methods
+      need no ``params`` argument.
+
+   noise
+      Standard random draws that do not depend on params; ``transform_noise`` maps them to
+      samples.
+
+   Bayesian module
+      A module with a posterior over its weights. It returns a plain tensor (or params, if
+      it is also a head) and has ``kl()``.
