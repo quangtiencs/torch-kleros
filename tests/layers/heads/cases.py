@@ -217,6 +217,15 @@ def _cases() -> list[Case]:
                 positive_support=True,
                 quantile_tol=1e-4,
             ),
+            Case(
+                kleros.layers.IndependentPoisson,
+                {"event_shape": e},
+                lambda p: td.Poisson(p["rate"]),
+                lambda p, y: stats.poisson.cdf(y, p["rate"]),
+                lambda p, q: stats.poisson.ppf(q, p["rate"]),
+                True,
+                discrete=True,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(

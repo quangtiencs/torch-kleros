@@ -424,6 +424,32 @@ def student_t_ppf(q: float, df: float) -> float:
     return math.sinh(0.5 * (lo + hi))
 
 
+# ---------------------------------------------------------------------- counts
+
+
+def integer_bisect(
+    cdf: Callable[[Tensor], Tensor], lo: Tensor, hi: Tensor, levels: Tensor, steps: int
+) -> Tensor:
+    """Return ``min{k : cdf(k) >= levels}`` for integers ``k`` in ``(lo, hi]``.
+
+    Needs ``cdf(lo) < levels <= cdf(hi)``; ``steps`` halvings cover ranges up to
+    ``2**steps``. Unrolled into ONNX-safe operations (``floor``, ``where``).
+    """
+    for _ in range(steps):
+        mid = torch.floor((lo + hi) / 2)
+        above = cdf(mid) >= levels
+        hi = torch.where(above, mid, hi)
+        lo = torch.where(above, lo, mid)
+    return hi
+
+
+def count_bracket(mean: Tensor, std: Tensor, q: Tensor) -> tuple[Tensor, Tensor]:
+    """Return integer brackets with ``cdf(lo) < q <= cdf(hi)``, from Cantelli's inequality."""
+    lo = torch.floor((mean - std * torch.sqrt((1 - q) / q)).clamp(min=0.0)) - 1
+    hi = torch.ceil(mean + std * torch.sqrt(q / (1 - q)))
+    return lo, hi
+
+
 def levels_last(
     quantile_at: Callable[[dict[str, Tensor], Tensor], Tensor],
     p: dict[str, Tensor],

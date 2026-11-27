@@ -252,6 +252,10 @@ def test_sample_statistics(case: Case) -> None:
     if case.discrete:
         tol = 6 * head.stddev(p) / math.sqrt(n)
         assert torch.all((s.mean(0) - head.mean(p)).abs() <= tol)
+        if _samples_directly(head):  # the serving path must have the same distribution
+            noise = head.base_noise(p, (n,), generator=torch.Generator().manual_seed(1))
+            served = head.transform_noise(p, noise)
+            assert torch.all((served.mean(0) - head.mean(p)).abs() <= tol)
         return
     # The sample median is robust for every head, heavy tails included.
     median = s.median(0).values
@@ -381,6 +385,8 @@ def test_nll_offset(case: Case) -> None:
         pytest.skip("the log-normal offset includes the Jacobian; see test_lognormal.py")
     if not _has_roles(case):
         pytest.skip("no location or scale role")
+    if case.discrete:
+        pytest.skip("count heads scale the rate, not y, so there is no offset (SPEC §7)")
     e = case.kwargs["event_shape"]
     head0 = case.make()
     head1 = case.make(**_stats(case, -2.0, 5.0))
@@ -397,6 +403,8 @@ def test_fit_target_stats(case: Case) -> None:
     e = case.kwargs["event_shape"]
     g = torch.Generator().manual_seed(0)
     y = torch.rand((50,) + e, generator=g, dtype=torch.float64) * 4 + 1
+    if case.discrete:
+        y = torch.floor(y)  # counts
     y[0] = float("nan")
     mask = torch.ones(50, dtype=torch.bool)
     mask[1] = False

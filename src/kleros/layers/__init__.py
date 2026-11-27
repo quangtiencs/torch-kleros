@@ -17,6 +17,7 @@ from kleros.layers.heads.logistic import IndependentLogistic
 from kleros.layers.heads.lognormal import IndependentLogNormal
 from kleros.layers.heads.mixture_normal import IndependentMixtureNormal
 from kleros.layers.heads.normal import IndependentNormal
+from kleros.layers.heads.poisson import IndependentPoisson
 from kleros.layers.heads.student_t import IndependentStudentT
 from kleros.layers.heads.weibull import IndependentWeibull
 
@@ -34,6 +35,7 @@ __all__ = [
     "IndependentLogistic",
     "IndependentMixtureNormal",
     "IndependentNormal",
+    "IndependentPoisson",
     "IndependentStudentT",
     "IndependentWeibull",
     "ParamSpec",

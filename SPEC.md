@@ -424,6 +424,7 @@ is `logits_softmax` with no role.
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentGamma(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role), `scale` (E) | bisection in `log y`, bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 | `IndependentBeta(bisection_steps=30)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | bisection in `logit y` down to the dtype's smallest subnormal, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
+| `IndependentPoisson(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
 
 Notes:
 
@@ -475,6 +476,12 @@ Notes:
   1 has `log_prob = −inf`. Quantiles meet the special tier; float32 cannot resolve `y` within
   `6e-8` of 1. Log-space gamma draws, `log G(a) = log G(a + 1) + log(U)/a`, neither underflow
   for small concentrations nor lose `generator=`. `safe_value` is `proportion`.
+- **`IndependentPoisson`**: counts in any dtype; non-integer or negative `y` has
+  `log_prob = −inf`. Scale-only on `rate`: `y` is never transformed and there is no NLL offset
+  (a mass has no Jacobian). `log_prob` is centred, `−k·φ(λ/k) − ½log(2πk) − r(k)` for `k ≥ 1`
+  and `−λ` for `k = 0`. The cdf is `1 − gammainc(⌊y⌋ + 1, λ)`. Quantiles may be off by one when
+  `q` lies within 1e-4 of a jump of `F`; float32 represents counts exactly up to `2^24`.
+  `safe_value` is 0.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

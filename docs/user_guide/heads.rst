@@ -43,6 +43,7 @@ real, skewed                           :class:`~kleros.layers.IndependentAsymmet
 binary, 0 or 1                         :class:`~kleros.layers.IndependentBernoulli`
 positive, lifetimes and waiting times  :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
 proportions in (0, 1)                  :class:`~kleros.layers.IndependentBeta`
+counts                                 :class:`~kleros.layers.IndependentPoisson`
 =====================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -219,6 +220,20 @@ e.g. ``(y * (n - 1) + 0.5) / n``.
 
    The log link for ``concentration`` against a softplus link
    (:ref:`sphx_glr_auto_examples_plot_beta_regression.py`).
+
+
+.. _heads-poisson:
+
+Poisson
+-------
+
+:class:`~kleros.layers.IndependentPoisson` is Poisson regression: it predicts the mean count
+``rate``, with variance equal to the mean. Targets are counts in any real or integer dtype;
+other values have ``log_prob = -inf``. Standardisation is scale-only on ``rate``:
+``fit_target_stats_`` sets ``target_scale`` to the mean count and ``y`` is never transformed,
+as in DeepAR's mean scaling. ``log_prob`` uses a centred form that stays accurate in float32
+for counts in the millions. Quantiles are integers, found by integer bisection on the
+ONNX-safe cdf.
 
 .. _heads-bernoulli:
 

@@ -92,3 +92,9 @@ def test_beta_layout() -> None:
     head = kleros.layers.IndependentBeta(event_shape=2)
     assert list(head.param_specs()) == ["proportion", "concentration"]
     assert _positions(head) == {"proportion": [0, 1], "concentration": [2, 3]}
+
+
+def test_poisson_layout() -> None:
+    head = kleros.layers.IndependentPoisson(event_shape=3)
+    assert _positions(head) == {"rate": [0, 1, 2]}
+    assert sorted(dict(head.named_buffers())) == ["target_scale"]

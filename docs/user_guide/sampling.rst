@@ -44,6 +44,7 @@ Head                                                  Noise                     
 :class:`~kleros.layers.IndependentWeibull`            standard exponential ``E``, then ``scale * E**(1 / k)``                        yes
 :class:`~kleros.layers.IndependentGamma`              ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly  yes (implicit)
 :class:`~kleros.layers.IndependentBeta`               ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly  yes (implicit)
+:class:`~kleros.layers.IndependentPoisson`            ``U(0, 1)`` for ``transform_noise``; ``sample`` uses ``torch.poisson``         no
 ====================================================  =============================================================================  ==============
 
 Bound distributions
