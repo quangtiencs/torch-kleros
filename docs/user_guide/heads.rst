@@ -31,15 +31,15 @@ family.
 Choosing a head
 ---------------
 
-==================================  =======================================================================================
+==================================  ==================================================================================================================================
 Target                              Head
-==================================  =======================================================================================
+==================================  ==================================================================================================================================
 real, light tails                   :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
-real, with outliers                 :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`
+real, with outliers                 :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`, :class:`~kleros.layers.IndependentCauchy`
 positive, multiplicative errors     :class:`~kleros.layers.IndependentLogNormal`
 several modes per element           :class:`~kleros.layers.IndependentMixtureNormal`
 real, skewed to the right (maxima)  :class:`~kleros.layers.IndependentGumbel`
-==================================  =======================================================================================
+==================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
 prefix). Shapes are exact: ``y`` must have shape ``[B..., *event_shape]``, and nothing is
@@ -103,6 +103,18 @@ in Python, so exported graphs contain only arithmetic.
 
    With 5 % outliers in training, the normal head widens its interval everywhere; the
    Student's t head stays tight (:ref:`sphx_glr_auto_examples_plot_heavy_tails.py`).
+
+
+.. _heads-cauchy:
+
+Cauchy
+------
+
+:class:`~kleros.layers.IndependentCauchy` is the Student's t distribution with ``df=1``.
+Its tails are so heavy that the mean and the variance do not exist, so ``mean`` and
+``stddev`` raise ``ValueError`` and only quantiles are served. ``loc`` is the median and
+``scale`` the half interquartile range. Use it when wild errors are common and only robust
+summaries matter.
 
 .. _heads-lognormal:
 

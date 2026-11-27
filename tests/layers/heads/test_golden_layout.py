@@ -19,6 +19,7 @@ def test_normal_family_layout() -> None:
         kleros.layers.IndependentNormal,
         kleros.layers.IndependentLaplace,
         kleros.layers.IndependentLogNormal,
+        kleros.layers.IndependentCauchy,
         kleros.layers.IndependentGumbel,
         kleros.layers.IndependentLogistic,
     ):

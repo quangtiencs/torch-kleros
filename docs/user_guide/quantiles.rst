@@ -26,6 +26,7 @@ Head                                              Strategy     Notes
 :class:`~kleros.layers.IndependentMixtureNormal`  bisection    bracket: smallest and largest component quantile
 :class:`~kleros.layers.IndependentLogistic`       closed form  ``loc + scale * log(q / (1 - q))``
 :class:`~kleros.layers.IndependentGumbel`         closed form  ``loc - scale * log(-log(q))``
+:class:`~kleros.layers.IndependentCauchy`         closed form  ``loc + scale * tan(pi * (q - 1/2))``
 ================================================  ===========  ===================================================
 
 Accuracy

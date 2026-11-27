@@ -241,7 +241,7 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   differentiable op. No `.item()` and no Python `if` on tensor values, so
   `torch.compile(fullgraph=True)` works.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
-  quantiles use it): ONNX-safe ops only: arithmetic, `sqrt`, `pow`, `exp`, `log`, `log1p`,
+  quantiles use it): ONNX-safe ops only: arithmetic, `sqrt`, `pow`, `atan`, `exp`, `log`, `log1p`,
   `expm1`, `erf`, `sign`, `abs`, `softplus`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp`,
   `where`, `cumsum`, `gather`, `clamp`, `matmul`, reductions. Not allowed: `lgamma`, `digamma`,
   `erfinv`, `erfc`, `gammainc`, `betainc`, `searchsorted`, `torch.distributions`, random
@@ -391,6 +391,7 @@ is `logits_softmax` with no role.
 | `IndependentMixtureNormal(num_components=K)` | `logits`, `loc`, `scale` (E, K) | bisection | `{"u": U(0,1), "eps": N(0,1)}`; component `k = min(Σ_j [cumsum(probs)_j < u], K − 1)` via `gather`, then `loc_k + scale_k·ε` | no |
 | `IndependentLogistic` | `loc`, `scale` (E) | closed form, `loc + scale·log(q/(1 − q))` | `ε = log(u) − log1p(−u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
 | `IndependentGumbel` | `loc`, `scale` (E) | closed form, `loc − scale·log(−log q)` | `ε = −log(−log u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
+| `IndependentCauchy` | `loc`, `scale` (E) | closed form, `loc + scale·tan(π(q − ½))`, tan in Python | `ε ~ Cauchy(0,1)`; `loc + scale·ε` | yes |
 
 Notes:
 
@@ -409,10 +410,13 @@ Notes:
   `TransformedDistribution` of `Uniform(0, 1)`.
 - **`IndependentGumbel`**: `loc` is the mode; `mean = loc + γ·scale` (Euler–Mascheroni `γ`),
   `stddev = scale·π/√6`.
+- **`IndependentCauchy`**: `mean` and `stddev` do not exist and raise `ValueError`. The cdf is
+  `½ + atan(z)/π`, computed as `atan(−1/z)/π` for `z < 0` (relative accuracy in the lower
+  tail).
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
-`df <= 2`.
+`df <= 2`, and `IndependentCauchy`, which serves `p50` and `p90` only.
 
 ## 14. Serving
 

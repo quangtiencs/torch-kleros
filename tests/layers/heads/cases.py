@@ -131,6 +131,14 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.gumbel_r.ppf(q, p["loc"], p["scale"]),
                 True,
             ),
+            Case(
+                kleros.layers.IndependentCauchy,
+                {"event_shape": e},
+                lambda p: td.Cauchy(p["loc"], p["scale"]),
+                lambda p, y: stats.cauchy.cdf(y, p["loc"], p["scale"]),
+                lambda p, q: stats.cauchy.ppf(q, p["loc"], p["scale"]),
+                True,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(
