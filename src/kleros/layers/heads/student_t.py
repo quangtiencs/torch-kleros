@@ -1,0 +1,199 @@
+"""Student's t distribution head."""
+
+import math
+from collections.abc import Sequence
+from types import ModuleType
+
+import torch
+from torch import Tensor
+
+from kleros._typing import Noise, Params
+from kleros.layers.heads._location_scale import _LocationScaleHead
+
+__all__ = ["IndependentStudentT"]
+
+
+def _scipy(what: str) -> tuple[ModuleType, ModuleType]:
+    try:
+        import scipy.special
+        import scipy.stats
+    except ImportError as err:  # pragma: no cover - exercised only without scipy
+        raise ImportError(
+            f"IndependentStudentT.{what} needs scipy; install the [stats] extra: "
+            "pip install 'torch-kleros[stats]'"
+        ) from err
+    return scipy.special, scipy.stats
+
+
+class IndependentStudentT(_LocationScaleHead):
+    r"""Student's t distribution head with fixed degrees of freedom.
+
+    Maps the network output to the location and scale of an independent Student's t
+    distribution for every element of the target. Its heavy tails make the fit robust to
+    outliers: one wild target moves the fit far less than under a normal head.
+
+    Read more in the :ref:`User Guide <heads-student-t>`.
+
+    Parameters
+    ----------
+    df : float
+        Degrees of freedom :math:`\nu > 0`. Fixed, not learned.
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    target_loc, target_scale : float or Tensor of shape event_shape, default=None
+        Standardisation statistics. ``None`` means 0 and 1. See
+        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`.
+    min_positive : float, default=1e-6
+        Floor of ``scale``, relative to ``target_scale``.
+
+    Attributes
+    ----------
+    df : float
+        Degrees of freedom.
+    input_size : int
+        Number of raw features the head expects, ``2 * prod(event_shape)``.
+
+    Raises
+    ------
+    ValueError
+        If ``df <= 0`` or is not finite, or another argument is invalid.
+
+    See Also
+    --------
+    IndependentNormal : Lighter tails; the limit as ``df`` goes to infinity.
+    IndependentLaplace : Exponential tails, closed-form quantiles without scipy.
+
+    Notes
+    -----
+    The density of one element is
+
+    .. math::
+
+        p(y) = \frac{\Gamma(\frac{\nu + 1}{2})}
+                    {\Gamma(\frac{\nu}{2}) \sqrt{\nu \pi} \, \sigma}
+               \left(1 + \frac{1}{\nu}
+               \left(\frac{y - \mu}{\sigma}\right)^2\right)^{-\frac{\nu + 1}{2}}
+
+    with :math:`\mu` = ``loc`` (``"real"``, role ``"location"``) and :math:`\sigma` =
+    ``scale`` (``"positive"``, role ``"scale"``). The mean ``loc`` exists for
+    :math:`\nu > 1` and the standard deviation :math:`\sigma \sqrt{\nu / (\nu - 2)}` for
+    :math:`\nu > 2`; otherwise they raise ``ValueError`` and are not served. Quantiles
+    are closed form, ``loc + scale * t_q`` with ``t_q`` from ``scipy.stats.t.ppf`` computed
+    in Python, so exported graphs contain only arithmetic. Quantiles and the research
+    ``cdf`` need the ``[stats]`` extra. ``rsample`` is available. ``df`` is fixed because
+    a learned ``df`` would need the incomplete beta function, which is not ONNX-safe.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentStudentT(event_shape=1, df=4.0)
+    >>> head.input_size
+    2
+    >>> params = head(torch.zeros(8, head.input_size))
+    >>> head.log_prob(params, torch.zeros(8, 1)).shape
+    torch.Size([8, 1])
+    """
+
+    def __init__(
+        self,
+        *,
+        df: float,
+        event_shape: int | Sequence[int] = (),
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        df = float(df)
+        if not (math.isfinite(df) and df > 0):
+            raise ValueError(f"IndependentStudentT needs a finite df > 0, got df={df!r}")
+        self.df = df
+        nu = df
+        self._log_norm = (
+            math.lgamma((nu + 1) / 2) - math.lgamma(nu / 2) - 0.5 * math.log(nu * math.pi)
+        )
+        super().__init__(
+            event_shape=event_shape,
+            target_loc=target_loc,
+            target_scale=target_scale,
+            min_positive=min_positive,
+        )
+
+    def _signature_kwargs(self) -> dict[str, object]:
+        return {**super()._signature_kwargs(), "df": self.df}
+
+    def supported_summaries(self) -> tuple[str, ...]:
+        """Return the non-quantile summaries that exist for this ``df``.
+
+        The mean exists for ``df > 1`` and the standard deviation for ``df > 2``.
+        Quantiles exist for every ``df``.
+
+        Returns
+        -------
+        tuple of str
+            A subset of ``("mean", "stddev")``.
+
+        See Also
+        --------
+        DistributionHead.supported_summaries : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentStudentT(df=1.5).supported_summaries()
+        ('mean',)
+        """
+        return tuple(name for name, ok in (("mean", self.df > 1), ("stddev", self.df > 2)) if ok)
+
+    def default_summaries(self) -> tuple[str, ...]:
+        """Return ``("mean",)``, or nothing when the mean does not exist (``df <= 1``).
+
+        Quantiles stay available as defaults for every ``df``.
+
+        Returns
+        -------
+        tuple of str
+            The summaries that ``export_onnx`` serves by default.
+
+        See Also
+        --------
+        DistributionHead.default_summaries : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentStudentT(df=1.0).default_summaries()
+        ()
+        """
+        return ("mean",) if self.df > 1 else ()
+
+    def _standard_log_prob(self, z: Tensor) -> Tensor:
+        return self._log_norm - (self.df + 1) / 2 * torch.log1p(z * z / self.df)
+
+    def _standard_cdf(self, z: Tensor) -> Tensor:
+        special, _ = _scipy("cdf")
+        values = special.stdtr(self.df, z.detach().cpu().double().numpy())
+        return torch.as_tensor(values, dtype=z.dtype, device=z.device)
+
+    def _standard_quantiles(self, levels: list[float]) -> list[float]:
+        _, stats = _scipy("quantiles")
+        return [float(stats.t.ppf(q, self.df)) for q in levels]
+
+    def _stddev(self, p: Params) -> Tensor:
+        return p["scale"] * math.sqrt(self.df / (self.df - 2))
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        # t = z / sqrt(chi2_df / df), with chi2_df / df ~ Gamma(df/2, rate=df/2).
+        half = torch.tensor(self.df / 2, dtype=dtype, device=device)
+        g = torch.distributions.Gamma(half, half).rsample(shape, generator=generator)
+        z = torch.randn(shape, dtype=dtype, device=device, generator=generator)
+        return z * torch.rsqrt(g)
+
+    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
+        return torch.distributions.StudentT(self.df, p["loc"], p["scale"])

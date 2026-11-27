@@ -1,0 +1,55 @@
+import pytest
+import torch
+from scipy import stats
+
+import kleros
+
+
+def test_df_validated() -> None:
+    for df in (0.0, -1.0, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="df > 0"):
+            kleros.layers.IndependentStudentT(df=df)
+
+
+@pytest.mark.parametrize(
+    ("df", "supported", "defaults"),
+    [
+        (0.5, (), ()),
+        (1.0, (), ()),
+        (1.5, ("mean",), ("mean",)),
+        (3.0, ("mean", "stddev"), ("mean",)),
+    ],
+)
+def test_summaries_by_df(df, supported, defaults) -> None:
+    head = kleros.layers.IndependentStudentT(df=df)
+    assert head.supported_summaries() == supported
+    assert head.default_summaries() == defaults
+    assert head.default_quantiles() == (0.5, 0.9)
+
+
+def test_quantiles_follow_scipy_for_small_df() -> None:
+    head = kleros.layers.IndependentStudentT(df=0.5)
+    p = {
+        "loc": torch.tensor([1.0], dtype=torch.float64),
+        "scale": torch.tensor([2.0], dtype=torch.float64),
+    }
+    q = head.quantiles(p, (0.001, 0.999))
+    expected = 1.0 + 2.0 * stats.t.ppf([0.001, 0.999], 0.5)
+    torch.testing.assert_close(q[0], torch.tensor(expected, dtype=torch.float64))
+
+
+def test_repr_and_error_messages_name_df() -> None:
+    head = kleros.layers.IndependentStudentT(df=4.0, event_shape=1)
+    assert repr(head) == "IndependentStudentT(event_shape=1, df=4.0)"
+    with pytest.raises(ValueError, match=r"IndependentStudentT\(event_shape=1, df=4.0\) expects 2"):
+        head(torch.zeros(1, 3))
+
+
+def test_exported_quantiles_are_constants(tmp_path) -> None:
+    onnx = pytest.importorskip("onnx")
+    head = kleros.layers.IndependentStudentT(df=3.0, event_shape=1)
+    model = torch.nn.Sequential(torch.nn.Linear(3, head.input_size), head)
+    path = tmp_path / "t.onnx"
+    kleros.serving.export_onnx(model, torch.randn(4, 3), path, summaries=("stddev",))
+    ops = {n.op_type for n in onnx.load(path).graph.node}
+    assert not ops & {"Erf", "Lgamma", "Loop"}

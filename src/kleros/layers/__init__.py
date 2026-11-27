@@ -8,11 +8,13 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.laplace import IndependentLaplace
 from kleros.layers.heads.lognormal import IndependentLogNormal
 from kleros.layers.heads.normal import IndependentNormal
+from kleros.layers.heads.student_t import IndependentStudentT
 
 __all__ = [
     "DistributionHead",
     "IndependentLaplace",
     "IndependentLogNormal",
     "IndependentNormal",
+    "IndependentStudentT",
     "ParamSpec",
 ]

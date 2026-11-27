@@ -35,7 +35,7 @@ Choosing a head
 Target                                        Head
 ============================================  =========================================================
 real, light tails                             :class:`~kleros.layers.IndependentNormal`
-real, with outliers                           :class:`~kleros.layers.IndependentLaplace`
+real, with outliers                           :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`
 positive, multiplicative errors               :class:`~kleros.layers.IndependentLogNormal`
 ============================================  =========================================================
 
@@ -60,6 +60,25 @@ Laplace
 :class:`~kleros.layers.IndependentLaplace` has exponential tails. Its NLL grows linearly in
 the error, so ``loc`` estimates the conditional median, as an absolute-error regression
 does. Quantiles are closed form and the cdf is exact in float32.
+
+.. _heads-student-t:
+
+Student's t
+-----------
+
+:class:`~kleros.layers.IndependentStudentT` has polynomial tails controlled by the fixed
+degrees of freedom ``df``. Small ``df`` (3 to 5) makes the fit robust to gross outliers. The
+mean exists only for ``df > 1`` and the standard deviation for ``df > 2``. ``df`` is a
+hyper-parameter, not learned, because a learned ``df`` would need the incomplete beta
+function, which ONNX lacks. Quantiles need the ``[stats]`` extra (scipy); they are computed
+in Python, so exported graphs contain only arithmetic.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_heavy_tails_001.png
+   :target: ../auto_examples/plot_heavy_tails.html
+   :align: center
+
+   With 5 % outliers in training, the normal head widens its interval everywhere; the
+   Student's t head stays tight (:ref:`sphx_glr_auto_examples_plot_heavy_tails.py`).
 
 .. _heads-lognormal:
 
