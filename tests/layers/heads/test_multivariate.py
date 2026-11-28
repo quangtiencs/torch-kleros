@@ -72,3 +72,16 @@ def test_init_bias_from_a_covariance() -> None:
         rtol=1e-5,
         atol=1e-5,
     )
+
+
+def test_extreme_parameters_stay_finite_in_float32() -> None:
+    # raw * 30: scale diagonals at min_positive next to large off-diagonal entries.
+    head = kleros.layers.MultivariateNormalTriL(event_shape=3)
+    g = torch.Generator().manual_seed(3)
+    raw = (torch.randn(64, head.input_size, generator=g) * 30).requires_grad_()
+    y = head.sample(head(raw), generator=g)
+    mask = torch.rand(64, 3, generator=g) > 0.3
+    for m in (None, mask):
+        loss = kleros.losses.NLLLoss(head)(head(raw), y, mask=m)
+        (grad,) = torch.autograd.grad(loss, raw)
+        assert torch.isfinite(loss) and torch.isfinite(grad).all()

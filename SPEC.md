@@ -549,8 +549,9 @@ Notes:
   raises `NotImplementedError`. `init_bias_` accepts `gate_probs=`.
 - **Joint heads** (`joint_ndims = 1`, §6): `MultivariateNormalTriL` takes `event_shape = E ≥ 2`
   only. `log_prob` uses `solve_triangular` and the log of the diagonal; with a per-element mask
-  the loss uses the masked covariance `M Σ M + (I − M)` and its Cholesky factor, which is the
-  exact marginal of the observed elements. `to_torch` returns `MultivariateNormal`.
+  the loss uses the masked covariance `M Σ M + (I − M)`, the exact marginal of the observed
+  elements, through the QR decomposition of `[M L, I − M]ᵀ` (never `L Lᵀ`, whose condition number
+  is squared). `to_torch` returns `MultivariateNormal`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

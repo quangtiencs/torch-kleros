@@ -26,10 +26,10 @@ def _vector_shape(name: str, event_shape: int | Sequence[int]) -> int:
 class MultivariateNormalTriL(DistributionHead):
     r"""Multivariate normal head with a full covariance, through its Cholesky factor.
 
-    Maps the network output to the mean vector and the lower-triangular Cholesky factor of
-    the covariance of a multivariate normal distribution. Unlike the ``Independent`` heads it
-    models correlations between the target elements, so the joint likelihood, joint samples
-    and the uncertainty of sums or differences of elements are right.
+    Maps the network output to the mean vector and the lower-triangular Cholesky factor
+    of the covariance of a multivariate normal distribution. Unlike the ``Independent``
+    heads it models correlations between the target elements, so the joint likelihood,
+    joint samples and the uncertainty of sums or differences of elements are right.
 
     Read more in the :ref:`User Guide <heads-multivariate>`.
 
@@ -62,9 +62,9 @@ class MultivariateNormalTriL(DistributionHead):
 
     Notes
     -----
-    With :math:`\mu` = ``loc`` (shape ``(E,)``, ``"real"``, role ``"location"``) and
-    :math:`L` = ``scale_tril`` (shape ``(E, E)``, ``"lower_cholesky"``, role ``"scale"``),
-    the covariance is :math:`\Sigma = L L^\top` and
+    With :math:`\mu` = ``loc`` (shape ``(E,)``, ``"real"``, role ``"location"``)
+    and :math:`L` = ``scale_tril`` (shape ``(E, E)``, ``"lower_cholesky"``, role
+    ``"scale"``), the covariance is :math:`\Sigma = L L^\top` and
 
     .. math::
 
@@ -73,13 +73,14 @@ class MultivariateNormalTriL(DistributionHead):
 
     ``log_prob`` and ``nll`` are joint, of shape ``batch_shape``; ``cdf``, ``mean``,
     ``stddev`` and quantiles are marginal, per element, with
-    :math:`\sigma_i = \lVert L_{i\cdot} \rVert`. The role ``"scale"`` multiplies row ``i`` of
-    ``scale_tril`` by ``target_scale[i]``. The raw layout holds ``loc`` and then the lower
-    triangle of ``scale_tril``, row by row. With a per-element mask, the loss uses the exact
-    marginal density of the observed elements (masked covariance, then a Cholesky
-    factorisation). Samples are :math:`\mu + L \varepsilon` with standard normal
-    :math:`\varepsilon`, so ``rsample`` is available. The raw size grows as :math:`E^2`; for
-    large ``E`` prefer :class:`MultivariateNormalLowRank`.
+    :math:`\sigma_i = \lVert L_{i\cdot} \rVert`. The role ``"scale"`` multiplies
+    row ``i`` of ``scale_tril`` by ``target_scale[i]``. The raw layout holds ``loc`` and then the
+    lower triangle of ``scale_tril``, row by row. With a per-element mask, the loss uses
+    the exact marginal density of the observed elements, through the QR decomposition of
+    the masked factor, so it never forms :math:`L L^\top`. Samples are
+    :math:`\mu + L \varepsilon` with standard normal :math:`\varepsilon`, so ``rsample``
+    is available. The raw size grows as :math:`E^2`; for large ``E`` prefer
+    :class:`MultivariateNormalLowRank`.
 
     Examples
     --------
@@ -173,18 +174,19 @@ class MultivariateNormalTriL(DistributionHead):
         return -0.5 * (x * x).sum(-1) - log_det - e * _math.LOG_SQRT_2PI
 
     def _log_prob_observed(self, p: Params, y: Tensor, observed: Tensor) -> Tensor:
-        # Exact marginal of the observed elements: identity rows and columns for the others,
-        # whose residual is 0, contribute nothing to the quadratic form or the determinant.
+        # Exact marginal of the observed elements: the covariance M L L' M + (I - M) gives
+        # the others identity rows and columns, and their residual 0 adds nothing. Its
+        # triangular factor comes from the QR of [M L, I - M]', never from L L' itself,
+        # whose condition number is squared.
         lower = p["scale_tril"]
         m = observed.to(lower.dtype)
-        cov = lower @ lower.transpose(-1, -2)
-        eye = torch.eye(cov.shape[-1], dtype=cov.dtype, device=cov.device)
-        cov = cov * (m[..., :, None] * m[..., None, :]) + eye * (1 - m)[..., None]
-        chol: Tensor = torch.linalg.cholesky(cov)
+        eye = torch.eye(lower.shape[-1], dtype=lower.dtype, device=lower.device)
+        stacked = torch.cat([lower * m[..., None], eye * (1 - m)[..., None]], -1)
+        _, rfac = torch.linalg.qr(stacked.transpose(-1, -2))
         diff = ((y - p["loc"]) * m)[..., None]
-        x: Tensor = torch.linalg.solve_triangular(chol, diff, upper=False)[..., 0]
-        log_det = torch.log(torch.diagonal(chol, dim1=-2, dim2=-1)).sum(-1)
-        return -0.5 * (x * x).sum(-1) - log_det - m.sum(-1) * _math.LOG_SQRT_2PI
+        x: Tensor = torch.linalg.solve_triangular(rfac.transpose(-1, -2), diff, upper=False)[..., 0]
+        diag = torch.diagonal(rfac, dim1=-2, dim2=-1).abs()
+        return -0.5 * (x * x).sum(-1) - torch.log(diag).sum(-1) - m.sum(-1) * _math.LOG_SQRT_2PI
 
     def _sigma(self, p: Params) -> Tensor:
         lower = p["scale_tril"]
