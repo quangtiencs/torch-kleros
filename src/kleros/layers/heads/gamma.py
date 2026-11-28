@@ -160,9 +160,11 @@ class IndependentGamma(DistributionHead):
         k, scale = p["concentration"], p["scale"]
         positive = y > 0
         y_safe = torch.where(positive, y, scale)
+        # phi(y / (scale k)) from y and scale k directly: y / scale underflows to 0 for a
+        # subnormal y, while log y - log(scale k) stays finite.
         lp = (
             -torch.log(y_safe)
-            - k * _math.phi_ratio(y_safe / scale, k)
+            - k * _math.phi_ratio(y_safe, scale * k)
             + 0.5 * torch.log(k / (2 * math.pi))
             - _math.stirling_rem(k)
         )
