@@ -93,3 +93,14 @@ relative accuracy in the lower tail.
 Every bisection step adds one cdf evaluation to an exported graph; ``gammainc`` and
 ``betainc`` are vectors of 256 and 512 terms, so the graphs of the gamma, beta and count heads
 are large. Their ``sample`` draws directly and is much faster than ``transform_noise``.
+
+The count heads bisect between Cantelli brackets about :math:`32\sigma` apart for levels in
+:math:`[10^{-3}, 1 - 10^{-3}]`, so their quantiles are exact with
+:math:`\lceil \log_2(32\sigma + 2) \rceil` steps, :math:`\sigma` the largest standard
+deviation served: 8 steps at :math:`\sigma = 5`, 15 at :math:`10^3`, 24 at
+:math:`3 \cdot 10^5` (a negative binomial with mean :math:`10^5` and ``concentration``
+0.1). The default of 30 covers :math:`\sigma` up to about :math:`3 \cdot 10^7`. When the
+counts of a model are known to be smaller, a lower ``bisection_steps`` shrinks the graph
+and the latency in proportion, with the same results. ``transform_noise`` reaches levels
+within ``eps`` of 1, whose bracket is about :math:`3000\sigma` wide: keep about seven
+more steps for it.

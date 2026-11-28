@@ -71,7 +71,9 @@ assert outputs["p50"].shape == (3, 1)
 - Heads whose quantiles use bisection (mixtures, gamma, beta, counts, gated heads, von Mises,
   Dirichlet) unroll `bisection_steps` cdf evaluations per level into the graph. When the graph
   is too large or slow, serve fewer levels, serve `mean`/`stddev` only, or build the head with a
-  smaller `bisection_steps` (fewer steps mean less accurate quantiles).
+  smaller `bisection_steps` (fewer steps mean less accurate quantiles). Count heads stay exact
+  with `ceil(log2(32 * stddev + 2))` steps for levels in `[1e-3, 1 - 1e-3]`, where `stddev` is
+  the largest one served: 15 steps for a standard deviation of 1000.
 - Validate a new export once: run the session on held-out inputs and compare with the eager
   `head.mean(model(x))` and `head.quantiles(...)` (tolerances about `rtol=1e-4`).
 

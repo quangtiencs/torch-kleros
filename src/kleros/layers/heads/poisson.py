@@ -37,8 +37,10 @@ class IndependentPoisson(DistributionHead):
     min_positive : float, default=1e-6
         Floor of ``rate``, relative to ``target_scale``.
     bisection_steps : int, default=30
-        Integer bisection iterations of the quantiles and of ``transform_noise``; 30
-        covers counts up to about 1e9.
+        Integer bisection iterations of the quantiles and of ``transform_noise``. The
+        quantiles at levels in ``[1e-3, 1 - 1e-3]`` are exact with
+        ``ceil(log2(32 * stddev + 2))`` steps, so 30 covers a standard deviation up to
+        about 3e7; see the User Guide for lowering it.
 
     Attributes
     ----------
