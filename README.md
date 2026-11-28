@@ -104,8 +104,6 @@ blocks and error table are tested against the library.
 **Not yet implemented:**
 - Bayesian modules with a variational posterior over their weights. They are specified in
   `SPEC.md` §12.
-- Fixes for known limitations:
-  - float32 underflow of the truncated normal when it keeps a vanishing share of mass.
 
 ## Principles
 

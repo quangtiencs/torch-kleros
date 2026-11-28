@@ -324,8 +324,10 @@ Truncated normal
 ``[low, high]`` (either bound may be ``None``). Use it when the target cannot leave the
 bounds but may approach them smoothly. The bounds are Python floats in original units.
 The normalising mass ``Phi(beta) - Phi(alpha)`` is computed in a form that does not cancel
-when both bounds lie in the same tail, and quantiles invert the cdf in closed form with an
-ONNX-safe ``ndtri``.
+when both bounds lie in the same tail, and in log space, so that it cannot underflow when the
+interval keeps a vanishing share of the normal (``Phi(-40)`` is below even float64).
+Quantiles invert the cdf in closed form with an ONNX-safe ``ndtri`` that takes the log of
+the level.
 
 
 .. _heads-censored-normal:

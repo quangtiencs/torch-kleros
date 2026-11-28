@@ -12,6 +12,7 @@ from torch import Tensor
 
 LOG_SQRT_2PI = 0.5 * math.log(2 * math.pi)
 SQRT_2 = math.sqrt(2.0)
+LOG_HALF = math.log(0.5)
 
 
 def normal_cdf(z: Tensor) -> Tensor:
@@ -267,6 +268,54 @@ def ndtr(z: Tensor) -> Tensor:
     return torch.where(z < -1.5, _ndtr_lower(z), normal_cdf(z))
 
 
+def _log_ndtr_lower(z: Tensor) -> Tensor:
+    """Return ``log Phi(z)`` for ``z <= -1.5``: the log of :func:`_ndtr_lower`'s factors.
+
+    No factor is formed as a number, so the result never underflows, however far in the tail.
+    """
+    a = (-z).clamp(min=1.5, max=1e18)  # 1e18 keeps a * a finite in float32
+    s = torch.floor(a * 16) / 16
+    return -0.5 * s * s - 0.5 * (a - s) * (a + s) + _log_mills_lower(z) - LOG_SQRT_2PI
+
+
+def _log_mills_lower(z: Tensor) -> Tensor:
+    """Return ``log(Phi(z) / pdf(z))`` for ``z <= -1.5``, from the ``erfc`` approximation.
+
+    The ratio is about ``1 / |z|`` far in the tail; taking it from the approximation's
+    rational factor avoids subtracting ``log pdf(z)`` from ``log Phi(z)``, two numbers of
+    about ``z**2 / 2`` whose float32 difference has no correct digit at ``z = -3e4``.
+    """
+    a = (-z).clamp(min=1.5, max=1e18)  # the clamp of _log_ndtr_lower
+    x = a / SQRT_2
+    if z.dtype == torch.float64:  # a Python choice on the dtype, not on tensor values
+        near = _poly(x, _ERFC_P) / _poly(x, _ERFC_Q, monic=True)
+        far = _poly(x, _ERFC_R) / _poly(x, _ERFC_S, monic=True)
+        log_ratio = torch.log(torch.where(x < 8, near, far))
+    else:
+        t = 1 / (1 + 0.5 * x)
+        poly = torch.full_like(x, _ERFCC[-1])
+        for c in reversed(_ERFCC[:-1]):
+            poly = c + t * poly
+        log_ratio = torch.log(t) + poly
+    return LOG_HALF + log_ratio + LOG_SQRT_2PI
+
+
+def log_ndtr_safe(z: Tensor) -> Tensor:
+    """Return ``log Phi(z)`` from ONNX-safe operations (serving path).
+
+    Below ``z = -1.5``, the log of the ``erfc`` approximation of :func:`ndtr`, which never
+    underflows (``log Phi(-1e4) = -5e7``); above, ``log1p(-Phi(-z))`` with an accurate
+    ``Phi(-z)``, which keeps the relative accuracy of the tiny values near 0. Relative error
+    about 2e-12 in float64 and 2e-7 in float32. :func:`log_ndtr` is the training-path
+    version, with torch's function and exact float32 gradients.
+    """
+    lower = z < -1.5
+    zl = torch.where(lower, z, torch.full_like(z, -1.5))
+    zu = torch.where(lower, torch.zeros_like(z), z)
+    tail = torch.where(zu > 1.5, _ndtr_lower(-zu.clamp(min=1.5)), 1 - normal_cdf(zu))
+    return torch.where(lower, _log_ndtr_lower(zl), log1p(-tail))
+
+
 # Acklam's rational approximation of the normal quantile (relative error 1.15e-9).
 _ACKLAM_A = (
     -3.969683028665376e01,
@@ -298,6 +347,8 @@ _ACKLAM_D = (
     3.754408661907416e00,
 )
 NDTRI_NEWTON_STEPS = 2
+NDTRI_LOG_NEWTON_STEPS = 3
+_LOG_ACKLAM_SPLIT = math.log(0.02425)
 
 
 def ndtri(p: Tensor, p_upper: Tensor) -> Tensor:
@@ -325,6 +376,36 @@ def ndtri(p: Tensor, p_upper: Tensor) -> Tensor:
         log_cdf = torch.log(ndtr(z))
         log_pdf = -0.5 * z * z - LOG_SQRT_2PI
         z = z - (log_cdf - log_t) * torch.exp(log_cdf - log_pdf)
+    return torch.where(lower, z, -z)
+
+
+def ndtri_log(log_p: Tensor, log_p_upper: Tensor) -> Tensor:
+    """Return the standard normal quantile of ``p`` from ``log p`` and ``log(1 - p)``.
+
+    As :func:`ndtri`, but for probabilities that underflow: a truncated normal far in the
+    tail asks for ``Phi^{-1}(1e-60)``, which float32 cannot hold. Acklam's tail formula
+    needs only ``log t`` of the smaller tail ``t``; three Newton steps on
+    ``log_ndtr_safe(z) = log t`` refine it to the accuracy of the log cdf, about 1e-15 in
+    float64 and 2e-6 in float32. Every operation is ONNX-safe.
+    """
+    lower = log_p <= log_p_upper
+    log_t = torch.where(lower, log_p, log_p_upper).clamp(max=LOG_HALF)
+    qt = torch.sqrt(-2 * log_t)
+    tail = _poly(qt, _ACKLAM_C) / _poly(qt, _ACKLAM_D + (1.0,))
+    t = torch.exp(log_t)  # used only where t > 0.02425, which never underflows
+    qc = t - 0.5
+    r = qc * qc
+    central = _poly(r, _ACKLAM_A) * qc / _poly(r, _ACKLAM_B + (1.0,))
+    z = torch.where(log_t < _LOG_ACKLAM_SPLIT, tail, central)
+    for _ in range(NDTRI_LOG_NEWTON_STEPS):
+        # d log Phi / dz = pdf / Phi; in the tail its log is minus the log Mills ratio,
+        # taken directly so that two numbers of about z**2 / 2 are never subtracted.
+        log_cdf = log_ndtr_safe(z)
+        zt = torch.where(z < -1.5, z, torch.full_like(z, -1.5))
+        log_ratio = torch.where(
+            z < -1.5, _log_mills_lower(zt), log_cdf + 0.5 * z * z + LOG_SQRT_2PI
+        )
+        z = z - (log_cdf - log_t) * torch.exp(log_ratio)
     return torch.where(lower, z, -z)
 
 

@@ -349,3 +349,31 @@ def test_log_ndtr_values_and_gradients(dtype, rtol) -> None:
     np.testing.assert_allclose(
         grad.double().numpy(), want_grad, rtol=max(rtol, 1e-5), atol=grad_atol
     )
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-12), (F32, 3e-7)])
+def test_log_ndtr_safe_matches_mpmath(dtype, rtol) -> None:
+    # The ONNX-safe log cdf never underflows (log Phi(-1e4) = -5e7) and keeps the relative
+    # accuracy of the tiny values above the median (-5e-198 at x = 30 in float64).
+    mpmath.mp.dps = 400
+    xs = [-1e4, -1e3, -200, -40, -20, -13, -10, -5, -1.6, -1.5, -1.0, 0.0, 1.0, 1.6, 5, 9, 15, 30]
+    got = _math.log_ndtr_safe(_t(np.array(xs), dtype)).double().numpy()
+    for x, g in zip(xs, got, strict=True):
+        want = float(mpmath.log(mpmath.ncdf(x)))
+        if dtype == F32 and 0 < abs(want) < 1e-37:
+            continue  # not representable in float32
+        assert abs(g - want) <= rtol * abs(want), (x, g, want)
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-13), (F32, 3e-6)])
+def test_ndtri_log_inverts_the_log_cdf(dtype, rtol) -> None:
+    # Phi^{-1}(exp(-6e8)), far below any float, as a truncated normal at alpha = 3.5e4 needs.
+    mpmath.mp.dps = 50
+    for log_p in (-6e8, -1e5, -1e3, -100, -20, -5, -3.7, -1.0, -0.7):
+        t = torch.tensor([log_p], dtype=dtype)
+        z = float(_math.ndtri_log(t, torch.log(-torch.expm1(t)))[0])
+        guess = -math.sqrt(-2 * log_p) if log_p < -1 else 0.0
+        want = float(mpmath.findroot(lambda v, lp=log_p: mpmath.log(mpmath.ncdf(v)) - lp, guess))
+        assert abs(z - want) <= rtol * max(abs(want), 1e-3), (log_p, z, want)
+        # The upper half mirrors the lower one exactly.
+        assert float(_math.ndtri_log(torch.log(-torch.expm1(t)), t)[0]) == -z

@@ -73,6 +73,53 @@ def log_mass(alpha: Tensor, beta: Tensor) -> Tensor:
     return torch.where(lower, v_lower, torch.where(upper, v_upper, v_middle))
 
 
+def log_mass_safe(alpha: Tensor, beta: Tensor) -> Tensor:
+    """``log(Phi(beta) - Phi(alpha))`` from ONNX-safe operations (serving path).
+
+    The regions of :func:`log_mass`, with :func:`kleros._math.log_ndtr_safe`, so that the mass
+    of an interval far in a tail (``Phi(-15) = 4e-51``, below float32's range) stays finite.
+    The middle region keeps :func:`mass`, which is at least 0.19 there for intervals that are
+    not narrow.
+    """
+    log_ndtr = _math.log_ndtr_safe
+    lower, upper = beta <= 0, alpha >= 0
+    al = torch.where(lower, alpha, torch.full_like(alpha, -1.0))
+    bl = torch.where(lower, beta, torch.zeros_like(beta))
+    lb = log_ndtr(bl)
+    v_lower = lb + torch.log(-_math.expm1(log_ndtr(al) - lb))
+    au = torch.where(upper, alpha, torch.zeros_like(alpha))
+    bu = torch.where(upper, beta, torch.ones_like(beta))
+    la = log_ndtr(-au)
+    v_upper = la + torch.log(-_math.expm1(log_ndtr(-bu) - la))
+    am = torch.where(lower | upper, torch.full_like(alpha, -1.0), alpha)
+    bm = torch.where(lower | upper, torch.ones_like(beta), beta)
+    v_middle = torch.log(mass(am, bm))
+    return torch.where(lower, v_lower, torch.where(upper, v_upper, v_middle))
+
+
+def log_pdf(z: Tensor) -> Tensor:
+    """Return the standard normal log density, ``-inf`` at infinite ``z`` (ONNX-safe)."""
+    finite = torch.isfinite(z)
+    zs = torch.where(finite, z, torch.zeros_like(z))
+    lp = -0.5 * zs * zs - _math.LOG_SQRT_2PI
+    return torch.where(finite, lp, torch.full_like(z, -math.inf))
+
+
+def scaled_pdf(alpha: Tensor, beta: Tensor) -> Callable[[Tensor], Tensor]:
+    """Return the normal density divided by its value at the point of the interval nearest 0.
+
+    Ratios of integrals over the interval (its cdf, moments and quantiles) do not depend on
+    the factor, and the scaled density stays near 1 on the interval, so it cannot underflow
+    when the interval lies far in a tail (at ``alpha = 20`` the density itself is ``5e-88``).
+    """
+    c = torch.minimum(torch.maximum(torch.zeros_like(alpha), alpha), beta)
+
+    def f(t: Tensor) -> Tensor:
+        return torch.exp(-0.5 * (t - c) * (t + c))
+
+    return f
+
+
 # Gauss-Legendre, 5 points on [-1, 1]: exact for polynomials of degree 9; on intervals
 # narrower than NARROW standard deviations its error is below 1e-12 for these integrands.
 _GL_NODES = (0.0, -0.5384693101056831, 0.5384693101056831, -0.9061798459386640, 0.9061798459386640)
@@ -84,15 +131,24 @@ _GL_WEIGHTS = (
     0.2369268850561891,
 )
 NARROW = 0.5
+MOMENT_PIECES = 4
 
 
-def integrate(f: Callable[[Tensor], Tensor], a: Tensor, b: Tensor) -> Tensor:
-    """Return ``int_a^b f(t) dt`` by 5-point Gauss-Legendre quadrature (ONNX-safe)."""
-    mid, half = (a + b) / 2, (b - a) / 2
-    total = torch.zeros_like(mid)
-    for x, w in zip(_GL_NODES, _GL_WEIGHTS, strict=True):
-        total = total + w * f(mid + half * x)
-    return total * half
+def integrate(f: Callable[[Tensor], Tensor], a: Tensor, b: Tensor, pieces: int = 1) -> Tensor:
+    """Return ``int_a^b f(t) dt`` by 5-point Gauss-Legendre quadrature (ONNX-safe).
+
+    ``pieces`` splits ``[a, b]`` into that many equal parts, each with its own five points.
+    """
+    width = (b - a) / pieces
+    total = torch.zeros_like(a)
+    for k in range(pieces):
+        lo = a + k * width
+        mid, half = lo + width / 2, width / 2
+        part = torch.zeros_like(mid)
+        for x, w in zip(_GL_NODES, _GL_WEIGHTS, strict=True):
+            part = part + w * f(mid + half * x)
+        total = total + part * half
+    return total
 
 
 def narrow_moments(alpha: Tensor, beta: Tensor) -> tuple[Tensor, Tensor, Tensor]:
@@ -102,10 +158,14 @@ def narrow_moments(alpha: Tensor, beta: Tensor) -> tuple[Tensor, Tensor, Tensor]
     ``pdf(alpha) - pdf(beta)`` subtract nearly equal values. Quadrature on ``[alpha, beta]``
     does not, and the variance integrates ``(t - mean)^2`` directly.
     """
-    mass_ = integrate(pdf, alpha, beta)
-    mean = integrate(lambda t: t * pdf(t), alpha, beta) / mass_
-    var = integrate(lambda t: (t - mean) ** 2 * pdf(t), alpha, beta) / mass_
-    return mass_, mean, var
+    # The ratios below do not depend on the factor of the scaled density. Far in a tail it
+    # still falls by exp(-|c| (beta - alpha)) over the interval, up to e^-10 at |c| = 20:
+    # four pieces keep the quadrature exact to rounding there.
+    f = scaled_pdf(alpha, beta)
+    scaled_mass = integrate(f, alpha, beta, MOMENT_PIECES)
+    mean = integrate(lambda t: t * f(t), alpha, beta, MOMENT_PIECES) / scaled_mass
+    var = integrate(lambda t: (t - mean) ** 2 * f(t), alpha, beta, MOMENT_PIECES) / scaled_mass
+    return integrate(pdf, alpha, beta), mean, var
 
 
 NEWTON_STEPS = 4
@@ -118,9 +178,10 @@ def narrow_quantile(alpha: Tensor, beta: Tensor, q: Tensor) -> Tensor:
     cdf: the density varies little over a narrow interval, so four steps converge to
     rounding (quadratic convergence), with far fewer operations than bisection.
     """
-    total = integrate(pdf, alpha, beta)
+    f = scaled_pdf(alpha, beta)  # no underflow far in a tail; Newton's step is scale-free
+    total = integrate(f, alpha, beta)
     z = alpha + q * (beta - alpha)
     for _ in range(NEWTON_STEPS):
-        z = z - (integrate(pdf, alpha, z) - q * total) / pdf(z)
+        z = z - (integrate(f, alpha, z) - q * total) / f(z)
         z = torch.minimum(torch.maximum(z, alpha), beta)
     return z

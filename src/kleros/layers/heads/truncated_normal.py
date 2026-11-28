@@ -69,21 +69,26 @@ class IndependentTruncatedNormal(_LocationScaleHead):
     ((\varphi(\alpha) - \varphi(\beta))/Z)^2)`. ``loc`` is the mode only when it lies
     inside the bounds. :math:`Z` is computed in one of three forms (both bounds below the
     median, both above, or across it) so that it does not cancel; ``log Z`` uses
-    ``log_ndtr`` on the training path. When the interval is narrower than half a standard
-    deviation the closed forms subtract nearly equal values, so the mass, moments, cdf and
-    quantiles use 5-point Gauss-Legendre quadrature on the interval instead. In float32,
-    the moments and quantiles lose precision when the interval keeps less than about 0.1 %
-    of the parent mass (the
-    interval lies several standard deviations beyond ``loc``: ``loc + scale * z`` cancels),
-    and :math:`Z` underflows below about :math:`10^{-38}`; use float64 inputs there.
+    ``log_ndtr`` on the training path. The cdf, moments and quantiles work with
+    :math:`\log Z` and logs of tail probabilities from ONNX-safe functions, so an interval
+    that keeps a vanishing share of the parent normal (:math:`\Phi(-40) \approx 10^{-350}`,
+    below even float64) stays exact; :math:`Z` itself would underflow below about
+    :math:`10^{-38}` in float32. When the density varies little over the interval (it is
+    narrower than half a standard deviation, scaled by :math:`1 + |c|` with :math:`c` its
+    point nearest 0), the closed forms subtract nearly equal values, so the cdf and
+    quantiles use 5-point Gauss-Legendre quadrature of the density scaled to 1 at
+    :math:`c` instead; the moments do so on every interval narrower than half a standard
+    deviation, with four pieces. In float32, the moments lose precision when the interval
+    keeps less than about 0.1 % of the parent mass (the interval lies several standard
+    deviations beyond ``loc``, and ``loc + scale * shift`` cancels); use float64 inputs
+    there.
 
     Quantiles have the closed form
-    :math:`\mu + \sigma \Phi^{-1}(\Phi(\alpha) + q Z)`, evaluated with the ONNX-safe
-    ``ndtri`` from both :math:`\Phi(\alpha) + qZ` and its complement
-    :math:`\Phi(-\beta) + (1 - q) Z` ("erf" tier). ``transform_noise`` applies it to
-    ``U(0, 1)`` noise; ``sample`` and ``rsample`` apply the same map with
-    ``torch.special.ndtri``, which is differentiable. ``to_torch`` raises
-    ``NotImplementedError``.
+    :math:`\mu + \sigma \Phi^{-1}(\Phi(\alpha) + q Z)`. Its level is formed in log space,
+    as :math:`\log \Phi(\beta) + \log(q + (1 - q) \Phi(\alpha) / \Phi(\beta))` below the
+    median and the mirror above it, and inverted by the ONNX-safe ``ndtri_log`` ("erf"
+    tier). ``transform_noise``, ``sample`` and ``rsample`` apply it to ``U(0, 1)`` noise;
+    ``rsample`` differentiates through it. ``to_torch`` raises ``NotImplementedError``.
 
     Examples
     --------
@@ -143,31 +148,50 @@ class IndependentTruncatedNormal(_LocationScaleHead):
         inside = (y >= self._lo) & (y <= self._hi)
         return torch.where(inside, lp, torch.full_like(lp, -torch.inf))
 
-    def _narrow(self, alpha: Tensor, beta: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """Mask of narrow intervals, and ``alpha``, ``beta`` made harmless elsewhere."""
-        narrow = (beta - alpha) < _bounds.NARROW  # False for an infinite bound
+    def _narrow(
+        self, alpha: Tensor, beta: Tensor, *, tail_aware: bool = True
+    ) -> tuple[Tensor, Tensor, Tensor]:
+        """Mask of narrow intervals, and ``alpha``, ``beta`` made harmless elsewhere.
+
+        For the cdf and quantiles (``tail_aware``), narrow means that the density varies
+        little over the interval, so quadrature is exact to rounding: its width times
+        ``1 + |c|``, with ``c`` the point nearest 0, is below ``NARROW``. A wider interval
+        far in a tail uses the log-space closed forms, which do not cancel there. The
+        moments use the width alone: their closed-form variance cancels on any narrow
+        interval.
+        """
+        c = torch.minimum(torch.maximum(torch.zeros_like(alpha), alpha), beta)
+        width = (beta - alpha) * (1 + c.abs()) if tail_aware else beta - alpha
+        narrow = width < _bounds.NARROW  # False for an infinite bound
         a = torch.where(narrow, alpha, torch.zeros_like(alpha))
         return narrow, a, torch.where(narrow, beta, a + _bounds.NARROW)
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         alpha, beta = self._alpha_beta(p)
         z = (y.clamp(self._lo, self._hi) - p["loc"]) / p["scale"]
-        wide = (_bounds.mass(alpha, z) / _bounds.mass(alpha, beta)).clamp(0.0, 1.0)
+        # A ratio of masses in log space: both underflow when the interval is far in a tail.
+        below = z <= alpha  # mass(alpha, alpha) = 0, whose log is -inf
+        zw = torch.where(below, torch.maximum(alpha + 1, beta), z)
+        log_ratio = _bounds.log_mass_safe(alpha, zw) - _bounds.log_mass_safe(alpha, beta)
+        wide = torch.where(below, torch.zeros_like(z), torch.exp(log_ratio).clamp(0.0, 1.0))
         narrow, a, b = self._narrow(alpha, beta)
         zn = torch.minimum(torch.maximum(torch.where(narrow, z, a), a), b)
-        close = _bounds.integrate(_bounds.pdf, a, zn) / _bounds.integrate(_bounds.pdf, a, b)
+        f = _bounds.scaled_pdf(a, b)
+        close = _bounds.integrate(f, a, zn) / _bounds.integrate(f, a, b)
         return torch.where(narrow, close.clamp(0.0, 1.0), wide)
 
     def _moments(self, p: Params) -> tuple[Tensor, Tensor]:
         alpha, beta = self._alpha_beta(p)
-        z = _bounds.mass(alpha, beta)
-        pa, pb = _bounds.pdf(alpha), _bounds.pdf(beta)
+        # pdf / Z as exp(log pdf - log Z): both underflow far in a tail, their ratio does not.
+        log_z = _bounds.log_mass_safe(alpha, beta)
+        ra = torch.exp(_bounds.log_pdf(alpha) - log_z)
+        rb = torch.exp(_bounds.log_pdf(beta) - log_z)
         # alpha * pdf(alpha) is 0 at an infinite bound.
-        apa = torch.where(torch.isfinite(alpha), alpha * pa, torch.zeros_like(pa))
-        bpb = torch.where(torch.isfinite(beta), beta * pb, torch.zeros_like(pb))
-        shift = (pa - pb) / z
-        var = 1 + (apa - bpb) / z - shift * shift
-        narrow, a, b = self._narrow(alpha, beta)
+        ara = torch.where(torch.isfinite(alpha), alpha * ra, torch.zeros_like(ra))
+        brb = torch.where(torch.isfinite(beta), beta * rb, torch.zeros_like(rb))
+        shift = ra - rb
+        var = 1 + (ara - brb) - shift * shift
+        narrow, a, b = self._narrow(alpha, beta, tail_aware=False)
         _, n_shift, n_var = _bounds.narrow_moments(a, b)
         shift = torch.where(narrow, n_shift, shift)
         var = torch.where(narrow, n_var, var)
@@ -179,15 +203,39 @@ class IndependentTruncatedNormal(_LocationScaleHead):
     def _stddev(self, p: Params) -> Tensor:
         return self._moments(p)[1]
 
-    def _levels(self, p: Params, q: Tensor) -> tuple[Tensor, Tensor]:
-        """Return ``Phi(alpha) + q Z`` and its complement, both sums of positive terms."""
-        alpha, beta = (t[..., None] for t in self._alpha_beta(p))
-        z = _bounds.mass(alpha, beta)
-        return _math.ndtr(alpha) + q * z, _math.ndtr(-beta) + (1 - q) * z
+    def _log_levels(self, p: Params, q: Tensor) -> tuple[Tensor, Tensor]:
+        """Return the logs of ``Phi(alpha) + q Z`` and of ``Phi(-beta) + (1 - q) Z``.
+
+        Below the median both bounds' masses can underflow, so the lower level is
+        ``log Phi(beta) + log(q + (1 - q) exp(log Phi(alpha) - log Phi(beta)))``; above it,
+        the mirror for the upper level. Across the median the plain sums stay above 0.19.
+        """
+        alpha, beta = (t[..., None] + torch.zeros_like(q) for t in self._alpha_beta(p))
+        log_ndtr = _math.log_ndtr_safe
+        below, above = beta <= 0, alpha >= 0
+        al = torch.where(below, alpha, torch.full_like(alpha, -1.0))
+        bl = torch.where(below, beta, torch.zeros_like(beta))
+        lb = log_ndtr(bl)
+        low_lower = lb + torch.log(q + (1 - q) * torch.exp(log_ndtr(al) - lb))
+        au = torch.where(above, alpha, torch.zeros_like(alpha))
+        bu = torch.where(above, beta, torch.ones_like(beta))
+        la = log_ndtr(-au)
+        high_upper = la + torch.log((1 - q) + q * torch.exp(log_ndtr(-bu) - la))
+        am = torch.where(below | above, torch.full_like(alpha, -1.0), alpha)
+        bm = torch.where(below | above, torch.ones_like(beta), beta)
+        z = _bounds.mass(am, bm)
+        mid_lower = torch.log(_math.ndtr(am) + q * z)
+        mid_upper = torch.log(_math.ndtr(-bm) + (1 - q) * z)
+        # The complement of the small level is 1 - exp(level), at least 0.5: log1p keeps it.
+        low_upper = _math.log1p(-torch.exp(low_lower))
+        high_lower = _math.log1p(-torch.exp(high_upper))
+        lower = torch.where(below, low_lower, torch.where(above, high_lower, mid_lower))
+        upper = torch.where(below, low_upper, torch.where(above, high_upper, mid_upper))
+        return lower, upper
 
     def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
-        lower, upper = self._levels(p, q)
-        z = _math.ndtri(lower, upper)
+        log_lower, log_upper = self._log_levels(p, q)
+        z = _math.ndtri_log(log_lower, log_upper)
         # Narrow intervals: bisect the quadrature cdf inside [alpha, beta] instead.
         alpha, beta = (t[..., None] + torch.zeros_like(q) for t in self._alpha_beta(p))
         narrow, a, b = self._narrow(alpha, beta)
@@ -214,21 +262,3 @@ class IndependentTruncatedNormal(_LocationScaleHead):
     def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
         assert isinstance(noise, Tensor)
         return _math.levels_last(self._quantile_at, p, p["loc"], noise)
-
-    def _sample_direct(
-        self, p: Params, sample_shape: Sequence[int], generator: torch.Generator | None
-    ) -> Tensor | None:
-        p, batch = self._check_params(p)
-        ref = p["loc"]
-        shape = tuple(int(s) for s in sample_shape) + batch + self.event_shape
-        u = _math.open_uniform(shape, ref.dtype, ref.device, generator)
-        lower, upper = (t[..., 0] for t in self._levels(p, u[..., None]))
-        # torch.special.ndtri is differentiable; use the smaller tail for accuracy, and give
-        # the branch that is not selected a harmless input so its gradient stays finite.
-        use_lower = lower <= upper
-        half = torch.full_like(lower, 0.5)
-        tiny = torch.finfo(lower.dtype).tiny
-        lo_in = torch.where(use_lower, lower, half).clamp(min=tiny)
-        up_in = torch.where(use_lower, half, upper).clamp(min=tiny)
-        z = torch.where(use_lower, torch.special.ndtri(lo_in), -torch.special.ndtri(up_in))
-        return (p["loc"] + p["scale"] * z).clamp(self._lo, self._hi)
