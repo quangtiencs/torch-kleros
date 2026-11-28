@@ -667,6 +667,7 @@ which serves `mean` only.
 | Module | Replaces | Parameters | Sampling |
 |---|---|---|---|
 | `BayesianLinear(in_features=, out_features=, bias=True, prior_scale=None, init_scale=0.1)` | `nn.Linear` | `weight_loc`, `weight_rho` `[out, in]`; `bias_loc`, `bias_rho` `[out]` | local reparameterisation |
+| `BayesianConv1d`, `BayesianConv2d(in_channels=, out_channels=, kernel_size=, stride=1, padding=0, dilation=1, groups=1, bias=True, prior_scale=None, init_scale=0.1)` | `nn.Conv1d`, `nn.Conv2d` | `weight_*` `[out, in / groups, *kernel]`, `bias_*` `[out]`; `fan_in = in / groups · prod(kernel)` | local reparameterisation: `conv(x, μ)`, `conv(x², σ²)` |
 
 ## 14. Serving
 

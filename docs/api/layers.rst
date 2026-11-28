@@ -54,6 +54,8 @@ Bayesian modules
    :nosignatures:
 
    BayesianLinear
+   BayesianConv1d
+   BayesianConv2d
 
 Base classes
 ------------

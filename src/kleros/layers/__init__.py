@@ -5,6 +5,7 @@ so files can be split without changing import paths.
 """
 
 from kleros.layers.bayesian._base import BayesianModule
+from kleros.layers.bayesian.conv import BayesianConv1d, BayesianConv2d
 from kleros.layers.bayesian.linear import BayesianLinear
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.asymmetric_laplace import IndependentAsymmetricLaplace
@@ -43,6 +44,8 @@ from kleros.layers.heads.zero_inflated_negative_binomial import (
 from kleros.layers.heads.zero_inflated_poisson import IndependentZeroInflatedPoisson
 
 __all__ = [
+    "BayesianConv1d",
+    "BayesianConv2d",
     "BayesianLinear",
     "BayesianModule",
     "Dirichlet",

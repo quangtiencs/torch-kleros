@@ -82,11 +82,12 @@ outputs to them:
   known exposure, a series' own history, or a group's scale.
 - `init_bias_` sets the starting point in original units.
 
-**Bayesian modules.** `BayesianLinear` keeps a mean-field Gaussian posterior over its
-weights and samples with the local reparameterisation trick; `kleros.losses.ELBOLoss`
-trains it, and `kleros.infer.mc_sample`, `mc_predict` and `kl_divergence` sample weights
-at prediction time. The epistemic spread across weight samples grows away from the
-training data, while `eval` mode and exports use the posterior mean.
+**Bayesian modules.** `BayesianLinear`, `BayesianConv1d` and `BayesianConv2d` keep a
+mean-field Gaussian posterior over their weights and sample with the local
+reparameterisation trick; `kleros.losses.ELBOLoss` trains them, and
+`kleros.infer.mc_sample`, `mc_predict` and `kl_divergence` sample weights at prediction
+time. The epistemic spread across weight samples grows away from the training data, while
+`eval` mode and exports use the posterior mean.
 
 **Serving.**
 - `kleros.serving.export_onnx` writes an ONNX graph.
@@ -107,7 +108,7 @@ The results are part of the documentation.
 **An Agent Skill** in `skills/kleros` documents the public API for coding agents. Its code
 blocks and error table are tested against the library.
 
-**Not yet implemented:** Bayesian convolutional and embedding layers.
+**Not yet implemented:** a Bayesian embedding layer.
 
 ## Principles
 

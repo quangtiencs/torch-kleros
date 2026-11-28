@@ -235,6 +235,8 @@ assert draws.shape == (10, 50, 5, 1) and epistemic.shape == (5, 1)
 - `num_train` is the training-set size, not the batch size. `kl_weight` below 1 for the first
   epochs (KL warm-up) helps the fit; it rises to 1.
 - Use `kleros.infer.mc_sample(model)` as a context to sample in `eval` mode.
+- Convolutions: `kleros.layers.BayesianConv1d` / `BayesianConv2d` take the arguments of
+  `nn.Conv1d` / `nn.Conv2d` as keywords (`in_channels=`, `out_channels=`, `kernel_size=`, ...).
 - Every layer Bayesian with little data underfits (the prior dominates): prefer the last
   layer, fewer units, or KL warm-up. Mean-field posteriors understate the uncertainty
   between clusters of data; treat the spread as a lower bound.

@@ -45,6 +45,8 @@ The layers
 Layer                                      Replaces
 =========================================  =======================================================
 :class:`~kleros.layers.BayesianLinear`     :class:`torch.nn.Linear`
+:class:`~kleros.layers.BayesianConv1d`     :class:`torch.nn.Conv1d`
+:class:`~kleros.layers.BayesianConv2d`     :class:`torch.nn.Conv2d`
 =========================================  =======================================================
 
 Each layer keeps a mean-field Gaussian posterior :math:`q(w) = \mathcal{N}(\mu, \sigma^2)`
