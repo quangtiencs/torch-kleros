@@ -6,6 +6,7 @@ import os
 import warnings
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -236,8 +237,80 @@ def export_onnx(
     ['mean', 'p10', 'p90']
     """
     _require_export()
-    import kleros
+    with _eval_mode(model):
+        plan = _prepare(
+            model,
+            example_inputs,
+            summaries=summaries,
+            quantiles=quantiles,
+            include_params=include_params,
+            input_names=input_names,
+            head=head,
+            dynamic_batch=dynamic_batch,
+            noise_input=noise_input,
+            dynamic_shapes=export_kwargs.pop("dynamic_shapes", None),
+        )
+        kwargs: dict[str, Any] = dict(export_kwargs)
+        kwargs.setdefault("verbose", False)
+        if plan.dynamic_shapes is not None:
+            kwargs["dynamic_shapes"] = plan.dynamic_shapes
+        registration = logging.getLogger("torch.onnx._internal.exporter._registration")
+        level = registration.level
+        try:
+            with warnings.catch_warnings():
+                # Every input shares the one "batch" dim on purpose; the exporter warns.
+                warnings.filterwarnings("ignore", message=".*shares the same shape constraints.*")
+                # The exporter logs one warning per optional torchvision op it cannot find.
+                registration.setLevel(logging.ERROR)
+                program = torch.onnx.export(
+                    plan.served,
+                    plan.args,
+                    dynamo=True,
+                    input_names=plan.input_names,
+                    output_names=plan.output_names,
+                    **kwargs,
+                )
+        finally:
+            registration.setLevel(level)
+        if program is None:  # only with dynamo=False, which export_onnx never uses
+            raise RuntimeError("torch.onnx.export returned no program")
+        outputs = plan.served(*plan.args)
 
+    opset = next((v for domain, v in program.model.opset_imports.items() if domain == ""), None)
+    meta = _metadata(plan, outputs, {"opset_version": opset})
+    program.model.metadata_props["kleros"] = json.dumps(meta)
+    program.save(os.fspath(path))
+
+
+@dataclass
+class _Plan:
+    """What an exporter needs: the served module, its example arguments and their names."""
+
+    served: _Served
+    args: tuple[Tensor, ...]
+    input_names: list[str]  # model inputs, then noise parts
+    output_names: list[str]
+    dynamic_shapes: tuple[object, ...] | None  # already wrapped for the served *args
+    dynamic_batch: bool
+
+
+def _prepare(
+    model: nn.Module,
+    example_inputs: Tensor | tuple[Tensor, ...],
+    *,
+    summaries: Sequence[str] | None,
+    quantiles: Sequence[float] | None,
+    include_params: bool,
+    input_names: Sequence[str] | None,
+    head: DistributionHead | None,
+    dynamic_batch: bool,
+    noise_input: bool,
+    dynamic_shapes: object,
+) -> _Plan:
+    """Validate the arguments shared by the exporters and build the served module.
+
+    Call it inside ``_eval_mode(model)``.
+    """
     inputs = (example_inputs,) if isinstance(example_inputs, Tensor) else tuple(example_inputs)
     if not inputs or not all(isinstance(t, Tensor) for t in inputs):
         raise ValueError("example_inputs must be a tensor or a non-empty tuple of tensors")
@@ -281,100 +354,95 @@ def export_onnx(
     if not chosen and not levels and not include_params and not noise_input:
         raise ValueError("nothing to export: pass summaries, quantiles, include_params or noise")
 
-    with _eval_mode(model):
-        p = model(*inputs)
-        specs = {n: spec for n, spec, *_ in head._layout}
-        if type(p) is not dict or sorted(p) != sorted(specs):
-            got = sorted(p) if isinstance(p, dict) else type(p).__name__
+    p = model(*inputs)
+    specs = {n: spec for n, spec, *_ in head._layout}
+    if type(p) is not dict or sorted(p) != sorted(specs):
+        got = sorted(p) if isinstance(p, dict) else type(p).__name__
+        raise ValueError(
+            f"the model must end in the head and return its distribution parameters "
+            f"{sorted(specs)}, got {got}; make the head the last module of the model"
+        )
+    _, batch = head._check_params(p)
+    if not batch or batch[0] != inputs[0].shape[0]:
+        raise ValueError(
+            f"the head's batch shape {list(batch)} does not start with the batch size "
+            f"{inputs[0].shape[0]} of the first input; make the head the last module"
+        )
+
+    noise_names: tuple[str, ...] | None = head._noise_names
+    noise_args: list[Tensor] = []
+    noise_labels: list[str] = []
+    if noise_input:
+        drawn = head.base_noise(p, (2,), torch.Generator(device=inputs[0].device))
+        if isinstance(drawn, dict):
+            assert noise_names is not None
+            noise_args = [drawn[n] for n in noise_names]
+            noise_labels = [f"noise.{n}" for n in noise_names]
+        else:
+            noise_args, noise_labels = [drawn], ["noise"]
+
+    served = _Served(model, head, chosen, levels, include_params, noise_names, len(inputs)).eval()
+    output_names = list(chosen) + [_quantile_name(q) for q in levels]
+    if include_params:
+        output_names += [f"params.{n}" for n in specs]
+    if noise_input:
+        output_names.append("sample")
+
+    if dynamic_batch and dynamic_shapes is None:
+        batch_dim = torch.export.Dim("batch", min=1)
+        sample_dim = torch.export.Dim("samples", min=1)
+        dyn: list[dict[int, Any]] = [{0: batch_dim} for _ in inputs]
+        dyn += [{0: sample_dim, 1: batch_dim} for _ in noise_args]
+        dynamic_shapes = tuple(dyn)
+    wrapped: tuple[object, ...] | None = None
+    if dynamic_shapes is not None:
+        if not isinstance(dynamic_shapes, tuple | list):
             raise ValueError(
-                f"the model must end in the head and return its distribution parameters "
-                f"{sorted(specs)}, got {got}; make the head the last module of the model"
+                "dynamic_shapes must be a tuple with one entry per input (model inputs, then "
+                f"noise parts), got {type(dynamic_shapes).__name__}"
             )
-        _, batch = head._check_params(p)
-        if not batch or batch[0] != inputs[0].shape[0]:
-            raise ValueError(
-                f"the head's batch shape {list(batch)} does not start with the batch size "
-                f"{inputs[0].shape[0]} of the first input; make the head the last module"
-            )
+        # The served module takes *args, which torch.export sees as one tuple argument.
+        wrapped = (tuple(dynamic_shapes),)
+    return _Plan(
+        served=served,
+        args=tuple(inputs) + tuple(noise_args),
+        input_names=names + noise_labels,
+        output_names=output_names,
+        dynamic_shapes=wrapped,
+        dynamic_batch=dynamic_batch,
+    )
 
-        noise_names: tuple[str, ...] | None = head._noise_names
-        noise_args: list[Tensor] = []
-        noise_labels: list[str] = []
-        if noise_input:
-            drawn = head.base_noise(p, (2,), torch.Generator(device=inputs[0].device))
-            if isinstance(drawn, dict):
-                assert noise_names is not None
-                noise_args = [drawn[n] for n in noise_names]
-                noise_labels = [f"noise.{n}" for n in noise_names]
-            else:
-                noise_args, noise_labels = [drawn], ["noise"]
 
-        served = _Served(
-            model, head, chosen, levels, include_params, noise_names, len(inputs)
-        ).eval()
-        output_names = list(chosen) + [_quantile_name(q) for q in levels]
-        if include_params:
-            output_names += [f"params.{n}" for n in specs]
-        if noise_input:
-            output_names.append("sample")
+def _metadata(
+    plan: _Plan, outputs: Sequence[Tensor], extra: dict[str, object]
+) -> dict[str, object]:
+    """Return the ``"kleros"`` metadata of an exported program (SPEC §14)."""
+    import kleros
 
-        kwargs: dict[str, Any] = dict(export_kwargs)
-        kwargs.setdefault("verbose", False)
-        if dynamic_batch and "dynamic_shapes" not in kwargs:
-            batch_dim = torch.export.Dim("batch", min=1)
-            sample_dim = torch.export.Dim("samples", min=1)
-            dyn: list[dict[int, Any]] = [{0: batch_dim} for _ in inputs]
-            dyn += [{0: sample_dim, 1: batch_dim} for _ in noise_args]
-            kwargs["dynamic_shapes"] = tuple(dyn)
-        if "dynamic_shapes" in kwargs:
-            # The served module takes *args, which torch.export sees as one tuple argument.
-            kwargs["dynamic_shapes"] = (tuple(kwargs["dynamic_shapes"]),)
-        args = tuple(inputs) + tuple(noise_args)
-        registration = logging.getLogger("torch.onnx._internal.exporter._registration")
-        level = registration.level
-        try:
-            with warnings.catch_warnings():
-                # Every input shares the one "batch" dim on purpose; the exporter warns.
-                warnings.filterwarnings("ignore", message=".*shares the same shape constraints.*")
-                # The exporter logs one warning per optional torchvision op it cannot find.
-                registration.setLevel(logging.ERROR)
-                program = torch.onnx.export(
-                    served,
-                    args,
-                    dynamo=True,
-                    input_names=names + noise_labels,
-                    output_names=output_names,
-                    **kwargs,
-                )
-        finally:
-            registration.setLevel(level)
-        if program is None:  # only with dynamo=False, which export_onnx never uses
-            raise RuntimeError("torch.onnx.export returned no program")
-        outputs = served(*args)
+    served = plan.served
+    head: DistributionHead = served.__dict__["head"]
 
     def shape_of(t: Tensor, dims: dict[int, str]) -> list[int | str]:
         return [dims.get(i, int(d)) for i, d in enumerate(t.shape)]
 
-    in_dims: dict[int, str] = {0: "batch"} if dynamic_batch else {}
-    noise_dims: dict[int, str] = {0: "samples", 1: "batch"} if dynamic_batch else {}
+    in_dims: dict[int, str] = {0: "batch"} if plan.dynamic_batch else {}
+    noise_dims: dict[int, str] = {0: "samples", 1: "batch"} if plan.dynamic_batch else {}
+    n_summaries, levels = len(served.summaries), served.levels
     out_meta: list[dict[str, object]] = []
-    for i, (oname, t) in enumerate(zip(output_names, outputs, strict=True)):
+    for i, (oname, t) in enumerate(zip(plan.output_names, outputs, strict=True)):
         dims = noise_dims if oname == "sample" else in_dims
         entry: dict[str, object] = {"name": oname, "shape": shape_of(t, dims)}
-        if len(chosen) <= i < len(chosen) + len(levels):
-            entry["level"] = levels[i - len(chosen)]
+        if n_summaries <= i < n_summaries + len(levels):
+            entry["level"] = levels[i - n_summaries]
         out_meta.append(entry)
-    opset = next((v for domain, v in program.model.opset_imports.items() if domain == ""), None)
-    meta = {
+    return {
         "kleros_version": kleros.__version__,
         "torch_version": torch.__version__,
-        "opset_version": opset,
+        **extra,
         "head": {"class": type(head).__name__, "kwargs": head._constructor_kwargs()},
         "inputs": [
             {"name": n, "shape": shape_of(t, noise_dims if n.startswith("noise") else in_dims)}
-            for n, t in zip(names + noise_labels, args, strict=True)
+            for n, t in zip(plan.input_names, plan.args, strict=True)
         ],
         "outputs": out_meta,
     }
-    program.model.metadata_props["kleros"] = json.dumps(meta)
-    program.save(os.fspath(path))
