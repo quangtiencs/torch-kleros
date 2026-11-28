@@ -52,6 +52,7 @@ Head                                                  Noise                     
 :class:`~kleros.layers.IndependentMixtureLaplace`     ``{"eps": Laplace, "u": uniform}``                                                no
 :class:`~kleros.layers.IndependentMixtureLogistic`    ``{"eps": logistic, "u": uniform}``                                               no
 :class:`~kleros.layers.IndependentMixtureLogNormal`   ``{"eps": normal, "u": uniform}``, then ``exp``                                   no
+:class:`~kleros.layers.IndependentMixtureStudentT`    ``{"eps": Student's t, "u": uniform}``                                            no
 ====================================================  ================================================================================  ==============
 
 Bound distributions

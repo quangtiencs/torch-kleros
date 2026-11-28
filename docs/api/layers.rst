@@ -35,6 +35,7 @@ Distribution heads
    IndependentMixtureLaplace
    IndependentMixtureLogistic
    IndependentMixtureLogNormal
+   IndependentMixtureStudentT
 
 Base classes
 ------------

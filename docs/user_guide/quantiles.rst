@@ -41,6 +41,7 @@ Head                                                  Strategy           Notes
 :class:`~kleros.layers.IndependentMixtureLaplace`     bisection          bracket: smallest and largest component quantile
 :class:`~kleros.layers.IndependentMixtureLogistic`    bisection          bracket: smallest and largest component quantile
 :class:`~kleros.layers.IndependentMixtureLogNormal`   bisection          in ``log y``; bracket from the component quantiles
+:class:`~kleros.layers.IndependentMixtureStudentT`    bisection          on ``betainc``; special tier
 ====================================================  =================  ========================================================================================
 
 Accuracy

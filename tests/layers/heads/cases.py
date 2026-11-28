@@ -456,6 +456,15 @@ def _cases() -> list[Case]:
                 positive_support=True,
                 log_target=True,
             ),
+            Case(
+                kleros.layers.IndependentMixtureStudentT,
+                {"event_shape": e, "num_components": 3, "df": 4.0},
+                lambda p: _ScipyMixture(p, lambda m, s: stats.t(4.0, m, s)),
+                lambda p, y: _ScipyMixture(_tensors(p), lambda m, s: stats.t(4.0, m, s)).cdf(y),
+                None,
+                False,
+                quantile_tol=1e-4,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(
