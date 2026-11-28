@@ -12,6 +12,7 @@ def _params(head: kleros.layers.DistributionHead, batch: int = 6) -> dict[str, t
 _JOINT = [
     kleros.layers.MultivariateNormalTriL(event_shape=3),
     kleros.layers.MultivariateNormalLowRank(event_shape=3, rank=2),
+    kleros.layers.MixtureMultivariateNormalDiag(event_shape=3, num_components=2),
 ]
 
 
@@ -24,8 +25,17 @@ def test_masked_loss_is_the_marginal_of_the_observed_elements(
     y[:, 1] = float("nan")
     mask = ~torch.isnan(y)
     loss = kleros.losses.NLLLoss(head, reduction="none")(p, y, mask=mask)
-    cov = head.to_torch(p).covariance_matrix
     keep = [0, 2]
+    if isinstance(head, kleros.layers.MixtureMultivariateNormalDiag):
+        marginal = torch.distributions.MixtureSameFamily(
+            torch.distributions.Categorical(logits=p["logits"]),
+            torch.distributions.Independent(
+                torch.distributions.Normal(p["loc"][:, keep].mT, p["scale"][:, keep].mT), 1
+            ),
+        )
+        torch.testing.assert_close(loss, -marginal.log_prob(y[:, keep]))
+        return
+    cov = head.to_torch(p).covariance_matrix
     marginal = torch.distributions.MultivariateNormal(
         p["loc"][:, keep], covariance_matrix=cov[:, keep][:, :, keep]
     )
@@ -120,3 +130,17 @@ def test_extreme_parameters_stay_finite_in_float32(head: kleros.layers.Distribut
         loss = kleros.losses.NLLLoss(head)(p, y, mask=m)
         (grad,) = torch.autograd.grad(loss, raw)
         assert torch.isfinite(loss) and torch.isfinite(grad).all()
+
+
+def test_mixture_samples_keep_the_elements_paired() -> None:
+    # Two well separated components at (-5, -5) and (5, 5): a vector never mixes them.
+    head = kleros.layers.MixtureMultivariateNormalDiag(event_shape=2, num_components=2)
+    p = {
+        "logits": torch.zeros(1, 2),
+        "loc": torch.tensor([[[-5.0, 5.0], [-5.0, 5.0]]]),
+        "scale": torch.full((1, 2, 2), 0.1),
+    }
+    s = head.sample(p, (2000,), generator=torch.Generator().manual_seed(0))[:, 0]
+    assert torch.all(torch.sign(s[:, 0]) == torch.sign(s[:, 1]))
+    share = (s[:, 0] > 0).float().mean()
+    assert abs(share - 0.5) < 4 * (0.25 / 2000) ** 0.5

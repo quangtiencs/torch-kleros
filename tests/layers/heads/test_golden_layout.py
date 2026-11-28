@@ -145,3 +145,16 @@ def test_multivariate_normal_lowrank_layout() -> None:
     }
     p = head(torch.arange(12, dtype=torch.float64)[None])
     assert p["cov_factor"][0].tolist() == [[3.0, 4.0], [5.0, 6.0], [7.0, 8.0]]
+
+
+def test_mixture_multivariate_normal_diag_layout() -> None:
+    # K shared logits, then loc and scale of shape (E, K), element by element.
+    head = kleros.layers.MixtureMultivariateNormalDiag(event_shape=2, num_components=3)
+    assert list(head.param_specs()) == ["logits", "loc", "scale"]
+    assert _positions(head) == {
+        "logits": [0, 1, 2],
+        "loc": [3, 4, 5, 6, 7, 8],
+        "scale": [9, 10, 11, 12, 13, 14],
+    }
+    p = head(torch.arange(15, dtype=torch.float64)[None])
+    assert p["loc"][0].tolist() == [[3.0, 4.0, 5.0], [6.0, 7.0, 8.0]]

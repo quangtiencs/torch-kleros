@@ -51,6 +51,7 @@ positive, several regimes               :class:`~kleros.layers.IndependentMixtur
 positive with exact zeros (hurdle)      :class:`~kleros.layers.IndependentHurdleLogNormal`
 counts with excess zeros                :class:`~kleros.layers.IndependentZeroInflatedPoisson`
 correlated real vector                  :class:`~kleros.layers.MultivariateNormalTriL`, :class:`~kleros.layers.MultivariateNormalLowRank`
+multimodal real vector                  :class:`~kleros.layers.MixtureMultivariateNormalDiag`
 ======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -458,6 +459,21 @@ of shape ``(E,)``; an exported graph with ``noise_input=True`` takes both.
    :align: center
 
    A rank-2 head recovers the correlation between the hours of a daily profile.
+
+When the target vector has several distinct solutions for the same input,
+:class:`~kleros.layers.MixtureMultivariateNormalDiag` is a mixture density network over the
+whole vector: ``K`` weights shared by the elements, and a diagonal normal per component.
+Each sample draws one component for the whole vector, so its elements come from the same
+solution. A per-element mixture such as :class:`~kleros.layers.IndependentMixtureNormal`
+has the right marginals but pairs the elements of different solutions. Its marginal
+quantiles use bisection, with the costs of the per-element mixtures.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_mixture_density_network_001.png
+   :target: ../auto_examples/plot_mixture_density_network.html
+   :align: center
+
+   Inverse kinematics of a two-link arm: only the joint mixture samples both solutions
+   with paired angles (:ref:`sphx_glr_auto_examples_plot_mixture_density_network.py`).
 
 References
 ----------

@@ -608,6 +608,22 @@ def _cases() -> list[Case]:
                 True,
             )
         )
+    for size, k in ((2, 1), (3, 3)):
+        out.append(
+            Case(
+                kleros.layers.MixtureMultivariateNormalDiag,
+                {"event_shape": (size,), "num_components": k},
+                lambda p: td.MixtureSameFamily(
+                    td.Categorical(logits=p["logits"]),
+                    td.Independent(
+                        td.Normal(p["loc"].movedim(-1, -2), p["scale"].movedim(-1, -2)), 1
+                    ),
+                ),
+                lambda p, y: _mixture_cdf({**p, "logits": p["logits"][..., None, :]}, y),
+                None,
+                False,
+            )
+        )
     return out
 
 

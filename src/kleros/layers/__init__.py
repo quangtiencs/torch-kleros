@@ -22,6 +22,7 @@ from kleros.layers.heads.lognormal import IndependentLogNormal
 from kleros.layers.heads.mixture_laplace import IndependentMixtureLaplace
 from kleros.layers.heads.mixture_logistic import IndependentMixtureLogistic
 from kleros.layers.heads.mixture_lognormal import IndependentMixtureLogNormal
+from kleros.layers.heads.mixture_multivariate_normal import MixtureMultivariateNormalDiag
 from kleros.layers.heads.mixture_normal import IndependentMixtureNormal
 from kleros.layers.heads.mixture_student_t import IndependentMixtureStudentT
 from kleros.layers.heads.multivariate_normal import MultivariateNormalTriL
@@ -38,6 +39,7 @@ from kleros.layers.heads.zero_inflated_negative_binomial import (
 from kleros.layers.heads.zero_inflated_poisson import IndependentZeroInflatedPoisson
 
 __all__ = [
+    "MixtureMultivariateNormalDiag",
     "MultivariateNormalLowRank",
     "MultivariateNormalTriL",
     "DistributionHead",

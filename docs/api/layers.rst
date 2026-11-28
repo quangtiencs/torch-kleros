@@ -30,6 +30,7 @@ Distribution heads
    IndependentZeroInflatedNegativeBinomial
    MultivariateNormalTriL
    MultivariateNormalLowRank
+   MixtureMultivariateNormalDiag
    IndependentLogNormal
    IndependentWeibull
    IndependentGamma
