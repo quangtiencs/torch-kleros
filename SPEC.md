@@ -35,6 +35,7 @@ These words have one meaning everywhere in the code and docs.
 | **event shape** | The shape of one target. `event_shape=()` means one scalar target per sample. |
 | **original units** | The units of `y`. Everything a user passes in or gets back is in original units. |
 | **standardised units** | `(y − target_loc) / target_scale`: what the network predicts internally (§7). |
+| **per-row statistics** | `target_loc` / `target_scale` passed to `forward` for each row, `[B..., *event_shape]`, in place of the head's buffers: an exposure, a baseline prediction, the scale of a row's own history (§7). Computed only from what is known when predicting. |
 | **summary** | A served quantity: `mean`, `stddev`, `p50`, ... (§14). |
 | **bound distribution** | `head.bind(params)`: a plain Python view pairing a head with params, so its methods need no `params` argument (§9). |
 | **noise** | Standard random draws that do not depend on params; `transform_noise` maps them to samples (§9). |
@@ -194,7 +195,8 @@ per element, with the shapes above. Elementwise heads have `joint_ndims = 0`.
 - `weight` and `mask` are `[B...]` (per sample) or `[B..., *event_shape]` (per element). A
   per-sample value is reshaped to `[B..., 1, ..., 1]`. Any other shape is a `ValueError`.
 - **`mask` is `bool`, and `True` means observed.**
-- Target statistics are a scalar or exactly `event_shape` (§7). `init_bias_` values are a scalar,
+- Target statistics are a scalar or exactly `event_shape` (§7); per-row statistics passed to
+  `forward` are exactly `[B..., *event_shape]`. `init_bias_` values are a scalar,
   exactly `event_shape`, or exactly `spec.shape`; an `event_shape` value gets trailing size-1 dims
   appended to reach `spec.shape`.
 
@@ -240,6 +242,27 @@ Q2). Scale-only heads reject `target_loc=` and heads without a role reject both 
 **NLL offset**: NLL in original units = standardised NLL + `Σ log target_scale` over observed
 elements, plus the log-Jacobian of the head's own target transform (`Σ log y` for `log y`).
 Gradients match up to rounding.
+
+**Per-row statistics**: `head(raw, target_loc=None, target_scale=None)` standardises each row
+with its own statistics, tensors of exactly `[B..., *event_shape]` (§6), in place of the
+buffers of the same name. Each one replaces only its own buffer, so an exposure passes only
+`target_scale` and a baseline prediction only `target_loc`.
+
+- Scale-only heads take `target_scale` only and heads without a role neither, with
+  `TypeError` (as in the constructor). A non-tensor is a `TypeError` that points to the
+  constructor for a single value.
+- Values are not checked (that would read tensor values on the serving path, §8): the caller
+  passes a positive, finite `target_scale`.
+- `min_positive` stays relative to the statistics of the row.
+- Only `forward` changes. The params are in original units, so every other method, the loss
+  and the exported graph work unchanged; each statistic becomes a named input of the graph.
+- **No target leakage.** `forward` takes no target. A per-row statistic must be computable
+  when predicting, from the row's inputs and from training data only: an exposure, a window
+  of history that ends before the target, a group statistic estimated out of fold, or a
+  baseline predicted out of fold. Never from the row's own `y`.
+- The buffers stay the fallback for rows without statistics of their own (a new group, a
+  short history) and are what the target-scale check of `NLLLoss` compares with (§10).
+  Estimate them with `estimate_target_stats_` as usual.
 
 **Buffer dtype**: if a head finds its buffers in a dtype other than float32 or float64 (for
 example after `model.half()`), it raises `TypeError` saying to use `torch.autocast` instead of
@@ -301,7 +324,7 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 
 | Method | Returns | Path |
 |---|---|---|
-| `forward(raw)` | params | serving |
+| `forward(raw, *, target_loc=None, target_scale=None)` | params | serving |
 | `log_prob(p, y)`, `pdf(p, y)` | `[B..., *event_shape]` | training, research |
 | `nll(p, y)` | `[B...]` | training |
 | `train_nll(p, y)` | per-element training loss, `[B..., *event_shape]`; defaults to `-log_prob` | training |
@@ -401,7 +424,8 @@ loss = loss_fn(params, y, weight=None, mask=None)
   The spread is the std for affine heads (judged with at least 8 observed values) and the
   mean for scale-only heads; zero spreads are not judged. The message names the element and
   the statistics, and says to call `estimate_target_stats_` or pass the statistics. Heads
-  without statistics are not checked.
+  without statistics are not checked. The check uses the head's buffers, not per-row
+  statistics passed to `forward`, which the loss never sees.
 - If `params` is not a dict with the head's names, raise `TypeError` explaining that heads
   return params and that `head.to_torch(params)` gives a distribution.
 

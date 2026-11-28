@@ -14,6 +14,10 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `... has no location or scale role, so it has no target stats` | `estimate_target_stats_` on Beta, Bernoulli, Categorical, Dirichlet or von Mises. | Do not call it. |
 | `estimate_target_stats_ needs at least 2 observed values per element` | Too few training targets. | Pass `target_loc=` and `target_scale=` to the constructor. |
 | `estimate_target_stats_ found an element with zero spread` | A constant target element. | Pass `target_scale=` to the constructor. |
+| `... is scale-only (...), so forward takes target_scale but no target_loc` | A per-row `target_loc` on a count or positive head. | Pass `target_scale` only; fold an offset into it. |
+| `... has no distribution parameter with a location or scale role, so forward takes no target_scale` | Per-row statistics on Beta, Bernoulli, Categorical, Dirichlet or von Mises. | Remove them. |
+| `....forward expects target_scale of shape [B..., *event_shape] = [3, 1], one value per row, got [3]` | A per-row statistic without the event dims. | `target_scale.reshape(3, 1)`, matching `raw`'s batch and the event shape. |
+| `IndependentNormal.forward takes target_scale as a Tensor of shape [B..., *event_shape], got float` | A number for every row. | Pass `target_scale=` to the constructor, or a tensor per row. |
 | `... does not support the summary 'stddev'; supported: [...]` | The moment does not exist (Cauchy, Student-t with small `df`, von Mises, categorical). | Use quantiles, or a summary from the list. |
 | `... has no rsample` | The head is not reparameterisable (mixtures, counts, gated heads, von Mises). | Use `sample`, or a score-function estimator. |
 | `... is a joint head, so weight must be constant within a vector` | Per-element weights on a joint head. | One weight per sample or per vector. |

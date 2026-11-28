@@ -35,6 +35,15 @@ The model is exported in ``eval()`` mode under ``torch.no_grad()``, and its prev
 are restored. Dim 0 of every input is dynamic; each example input needs a batch size of at
 least 2, because :func:`torch.export.export` specialises size-1 dims.
 
+A model with :term:`per-row statistics` (see :ref:`per-row-stats`) takes them as more
+inputs, and each one becomes a named input of the graph:
+
+.. code-block:: python
+
+    kleros.serving.export_onnx(model, (x[:8], exposure[:8]), "claims.onnx",
+                               input_names=("x", "exposure"))
+    session.run(None, {"x": x_new, "exposure": exposure_new})  # one row works too
+
 Outputs
 ~~~~~~~
 

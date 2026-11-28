@@ -163,3 +163,31 @@ def test_aoti_round_trip(head: kleros.layers.DistributionHead, tmp_path) -> None
     out = program(feeds)
     for key, want in expected.items():
         torch.testing.assert_close(out[key], want, rtol=1e-4, atol=1e-5, msg=key)
+
+
+def test_per_row_stats_are_program_inputs(tmp_path) -> None:
+    head = kleros.layers.IndependentNormal(event_shape=1)
+
+    class Baseline(nn.Module):
+        """A residual model: target_loc is a baseline prediction passed with each row."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            torch.manual_seed(0)
+            self.head = head
+            self.proj = nn.Linear(3, head.input_size)
+
+        def forward(self, x: torch.Tensor, baseline: torch.Tensor) -> dict[str, torch.Tensor]:
+            return self.head(self.proj(x), target_loc=baseline)
+
+    model = Baseline().eval()
+    path = tmp_path / "m.pt2"
+    kleros.serving.export_pt2(
+        model, (torch.randn(4, 3), torch.randn(4, 1)), path, input_names=("x", "baseline")
+    )
+    program = kleros.serving.load_pt2(path)
+    assert program.input_names == ("x", "baseline")
+    x, baseline = torch.randn(6, 3), 1e4 * torch.randn(6, 1)
+    with torch.no_grad():
+        want = head.mean(model(x, baseline))
+    torch.testing.assert_close(program({"x": x, "baseline": baseline})["mean"], want)

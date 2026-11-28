@@ -31,6 +31,8 @@ from training data:
 standard deviation per element in float64, ignoring masked entries and NaNs. Heads with their
 own target transform apply it first: the log-normal head computes the statistics of
 ``log y``. You can also pass ``target_loc=`` and ``target_scale=`` to the constructor.
+When rows carry their own scale, such as an exposure or the history of a series, pass
+them to ``forward`` instead: see :ref:`per-row-stats`.
 
 .. _standardisation-skipped:
 

@@ -7,6 +7,7 @@ User guide
    heads
    links
    standardisation
+   per_row_stats
    training
    quantiles
    sampling

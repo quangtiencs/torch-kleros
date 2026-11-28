@@ -130,3 +130,36 @@ def test_static_batch(tmp_path) -> None:
     kleros.serving.export_onnx(_model(), torch.randn(1, 3), path, dynamic_batch=False)
     meta = json.loads(onnx.load(path).metadata_props[0].value)
     assert meta["inputs"] == [{"name": "x", "shape": [1, 3]}]
+
+
+class _ExposureModel(nn.Module):
+    """A count model whose per-row target_scale is an input: the exposure of each row."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        torch.manual_seed(0)
+        self.head = kleros.layers.IndependentPoisson()
+        self.proj = nn.Linear(3, self.head.input_size)
+
+    def forward(self, x: torch.Tensor, exposure: torch.Tensor) -> dict[str, torch.Tensor]:
+        return self.head(self.proj(x), target_scale=0.1 * exposure)
+
+
+def test_per_row_stats_are_graph_inputs(tmp_path) -> None:
+    model = _ExposureModel().eval()
+    path = tmp_path / "m.onnx"
+    example = (torch.randn(4, 3), torch.rand(4) + 0.5)
+    kleros.serving.export_onnx(model, example, path, input_names=("x", "exposure"))
+    x = torch.cat([torch.randn(5, 3), torch.tensor([[30.0, -30.0, 30.0]])])
+    exposure = torch.tensor([0.1, 0.5, 1.0, 2.0, 10.0, 3.0])
+    with torch.no_grad():
+        p = model(x, exposure)
+        expected = [model.head.mean(p), *model.head.quantiles(p, (0.5, 0.9)).unbind(-1)]
+    got = ort.InferenceSession(str(path)).run(None, {"x": x.numpy(), "exposure": exposure.numpy()})
+    for g, e in zip(got, expected, strict=True):
+        np.testing.assert_allclose(g, e.numpy(), rtol=1e-4, atol=1e-5)
+    # A single row, as when one policy is priced.
+    one = ort.InferenceSession(str(path)).run(
+        None, {"x": x[:1].numpy(), "exposure": exposure[:1].numpy()}
+    )
+    np.testing.assert_allclose(one[0], expected[0][:1].numpy(), rtol=1e-4, atol=1e-5)

@@ -31,6 +31,13 @@ These words have one meaning everywhere in the code and the documentation (``SPE
    standardised units
       ``(y - target_loc) / target_scale``: what the network predicts internally.
 
+   per-row statistics
+      ``target_loc`` and ``target_scale`` passed to the head's ``forward`` for each row,
+      of shape ``(*batch_shape, *event_shape)``, in place of the head's buffers: an
+      exposure, a baseline prediction, the scale of a row's own history. Computed only
+      from what is known when predicting, never from the row's own target. See
+      :ref:`per-row-stats`.
+
    summary
       A served quantity: ``mean``, ``stddev``, ``p50``, ...
 

@@ -124,7 +124,8 @@ class NLLLoss(nn.Module):
     deviation for affine heads, from 8 or more values; the mean for scale-only heads) or
     an affine head's mean exceeds :math:`10^{3}` in absolute value. Large values make
     training slow; tiny ones fall below the scale floor ``min_positive``. Zero spreads
-    and heads without statistics are not judged.
+    and heads without statistics are not judged. The check uses the head's buffers: the
+    loss never sees :term:`per-row statistics` passed to the head's ``forward``.
 
     Masked targets may be NaN: they are replaced by ``head.safe_value(params)`` before the
     loss, and their terms are removed with ``torch.where``, never by multiplying (because

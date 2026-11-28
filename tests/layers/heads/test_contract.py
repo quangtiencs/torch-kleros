@@ -501,6 +501,49 @@ def test_estimate_target_stats_errors(case: Case) -> None:
             head.estimate_target_stats_(-torch.ones((5,) + e))
 
 
+def test_per_row_stats(case: Case) -> None:
+    """forward(raw, target_loc=, target_scale=) standardises each row with its own stats."""
+    head = case.make()
+    e = case.kwargs["event_shape"]
+    g = torch.Generator().manual_seed(0)
+    raw = torch.randn(3, head.input_size, generator=g, dtype=torch.float64)
+    # forward never sees a target, so per-row stats cannot leak y through the head.
+    assert "y" not in inspect.signature(head.forward).parameters
+    if not _has_roles(case):
+        for name in ("target_loc", "target_scale"):
+            with pytest.raises(TypeError, match="location or scale role"):
+                head(raw, **{name: torch.ones((3,) + e)})
+        return
+    locs, scales = (-2.0, 0.5, 7.0), (0.25, 1.0, 40.0)
+    row: dict[str, torch.Tensor] = {
+        "target_scale": torch.stack([torch.full(e, s, dtype=torch.float64) for s in scales])
+    }
+    if not _scale_only(case):
+        row["target_loc"] = torch.stack([torch.full(e, v, dtype=torch.float64) for v in locs])
+    p = head(raw, **row)
+    for i in range(3):
+        # Row i equals a head built with row i's stats, and a batch of one gives the same.
+        ref = case.make(**_stats(case, locs[i], scales[i]))(raw[i : i + 1])
+        alone = head(raw[i : i + 1], **{k: v[i : i + 1] for k, v in row.items()})
+        for name in p:
+            torch.testing.assert_close(p[name][i : i + 1], ref[name].double(), rtol=1e-6, atol=0)
+            torch.testing.assert_close(alone[name], p[name][i : i + 1], rtol=0, atol=0)
+    # One statistic alone replaces only its own buffer.
+    only_scale = head(raw, target_scale=row["target_scale"])
+    ref = [case.make(**_stats(case, 0.0, s))(raw[i : i + 1]) for i, s in enumerate(scales)]
+    for name in only_scale:
+        torch.testing.assert_close(
+            only_scale[name], torch.cat([r[name] for r in ref]).double(), rtol=1e-6, atol=0
+        )
+    with pytest.raises(ValueError, match=r"shape \[B\.\.\., \*event_shape\]"):
+        head(raw, target_scale=torch.ones((4,) + e))
+    with pytest.raises(TypeError, match="as a Tensor"):
+        head(raw, target_scale=2.0)  # type: ignore[arg-type]
+    if _scale_only(case):
+        with pytest.raises(TypeError, match="scale-only"):
+            head(raw, target_loc=torch.zeros((3,) + e))
+
+
 def test_constructor_stats_validated(case: Case) -> None:
     if not _has_roles(case):
         pytest.skip("no location or scale role")

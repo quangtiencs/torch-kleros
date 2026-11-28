@@ -76,6 +76,130 @@ loss = loss_fn(params, y, weight=weight, mask=mask)
 - **Joint heads**: one term per vector. A per-element mask gives the exact marginal of the
   observed elements; weights must be constant within a vector.
 
+## Per-row statistics: exposure, history, groups
+
+When a row's scale or offset is **known before its target**, pass it to the head's `forward`
+instead of letting the network learn it: `head(raw, target_loc=..., target_scale=...)`, tensors
+of exactly `[B..., *event_shape]`, in place of the buffers. Each replaces only its own buffer.
+Params come back in original units, so the loss, predictions and export are unchanged; each
+statistic becomes a named input of the exported graph. The model needs its own `forward`
+(`nn.Sequential` passes one input).
+
+**Leakage rule: compute a per-row statistic only from what is known when predicting that row**
+(its inputs, and training data only), and the same way in training and serving. `forward`
+takes no target, so the head itself cannot leak.
+
+| Source | Safe | Leaks the target |
+|---|---|---|
+| exposure (years in force, population, impressions) | pass it as an input | - |
+| history window of a time series | window built within each series, ending before the target | window that includes the target time, or slides across series |
+| group table (shop, sensor) | out of fold for training rows, all training rows for serving, global stats for small or unseen groups | estimated on all data, or in sample |
+| baseline model | out-of-fold predictions | in-sample predictions |
+| the row's own target | - | always (`target_scale = y.abs()`) |
+
+**Exposure** (a count model; the exposure is an input, never a divisor of `y`):
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x, exposure = torch.randn(256, 3), torch.rand(256) * 2 + 0.1  # years in force
+y = torch.poisson(0.3 * torch.exp(0.5 * x[:, 0]) * exposure)  # whole counts, shape [B]
+claim_rate = y.sum() / exposure.sum()  # from the training split only
+
+
+class ClaimsModel(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.head = kleros.layers.IndependentPoisson().estimate_target_stats_(y)
+        self.body = nn.Sequential(nn.Linear(3, 16), nn.SiLU(), nn.Linear(16, self.head.input_size))
+        self.register_buffer("claim_rate", claim_rate)
+
+    def forward(self, x: torch.Tensor, exposure: torch.Tensor) -> dict[str, torch.Tensor]:
+        return self.head(self.body(x), target_scale=self.claim_rate * exposure)
+
+
+model = ClaimsModel()
+loss = kleros.losses.NLLLoss(model.head)(model(x, exposure), y)
+loss.backward()
+one = model(x[:1], torch.tensor([0.5]))  # one new policy, six months
+assert model.head.mean(one).shape == (1,)
+```
+
+**History window** (standardise each row by its own past; fall back to the buffers for short
+histories; reduce over time `-1`, never over the batch):
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+past, n_observed = 1e3 * torch.rand(64, 28), torch.randint(1, 29, (64,))  # before the target
+y = 1e3 * torch.rand(64, 1)
+head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y)
+body = nn.Linear(28, head.input_size)
+
+loc = past.mean(-1, keepdim=True)  # [B, 1]: within each row
+scale = past.std(-1, keepdim=True).clamp(min=1e-3)
+short = (n_observed < 7)[:, None]
+loc = torch.where(short, head.target_loc, loc)
+scale = torch.where(short, head.target_scale, scale)
+params = head(body((past - loc) / scale), target_loc=loc, target_scale=scale)
+assert params["loc"].shape == (64, 1)
+```
+
+Build the windows per series (`groupby(series)` then `unfold`), never by sliding over all
+series concatenated.
+
+**Group table** (out of fold for training rows; id `G` is the fallback for unseen groups):
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+G = 10
+g_train = torch.randint(0, G, (500,))
+y_train = (10.0 ** torch.arange(G))[g_train, None] * (1 + 0.1 * torch.randn(500, 1))
+head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y_train)
+body = nn.Linear(3, head.input_size)
+
+
+def group_table(y, group, loc0, scale0, min_count=20):
+    n = torch.zeros(G + 1).index_add_(0, group, torch.ones_like(y[:, 0]))
+    mean = torch.zeros(G + 1).index_add_(0, group, y[:, 0]) / n.clamp(min=1)
+    dev2 = (y[:, 0] - mean[group]) ** 2  # centred
+    std = (torch.zeros(G + 1).index_add_(0, group, dev2) / n.clamp(min=1)).sqrt()
+    own = (n >= min_count) & (std > 0)
+    return torch.where(own, mean, loc0)[:, None], torch.where(own, std, scale0)[:, None]
+
+
+loc0, scale0 = head.target_loc, head.target_scale
+fold = torch.randint(0, 5, (500,))
+loc_tr, scale_tr = torch.empty_like(y_train), torch.empty_like(y_train)
+for k in range(5):  # a training row's statistics never contain its own target
+    out = fold != k
+    loc_k, scale_k = group_table(y_train[out], g_train[out], loc0, scale0)
+    loc_tr[~out], scale_tr[~out] = loc_k[g_train[~out]], scale_k[g_train[~out]]
+table_loc, table_scale = group_table(y_train, g_train, loc0, scale0)  # for serving
+
+params = head(body(torch.randn(500, 3)), target_loc=loc_tr, target_scale=scale_tr)
+g = torch.where(torch.tensor([3, 99]) < G, torch.tensor([3, 99]), G)  # id 99 is unseen
+served = head(body(torch.randn(2, 3)), target_loc=table_loc[g], target_scale=table_scale[g])
+assert torch.equal(table_loc[G], loc0)  # the fallback row holds the global statistics
+```
+
+- Scale-only heads take `target_scale` only. Values are not checked: pass a positive, finite
+  `target_scale`.
+- Still call `estimate_target_stats_`: the buffers are the fallback, and `NLLLoss`'s scale
+  check and `init_bias_` use them, never the per-row statistics.
+- Export with `input_names=("x", "exposure")` (or `"past"`, `"group"`, ...).
+
 ## Latent variables (VAE)
 
 The encoder of a VAE ends in a head for the code `z`; the decoder ends in a head for the data.
@@ -113,6 +237,8 @@ loss.backward()
 - [ ] `y` has shape `[N, *event_shape]` and lies in the head's support (positive, in (0, 1),
       whole numbers, ...).
 - [ ] `estimate_target_stats_(y_train)` called on training data only (heads with roles).
+- [ ] Per-row statistics, if any, computed without the row's own target: an exposure, a
+      window ending before the target, out-of-fold group or baseline statistics.
 - [ ] `proj = nn.Linear(n, head.input_size)`, head last in the model.
 - [ ] No manual standardisation, log transform or output activation.
 - [ ] Optimise the model's parameters; the head itself has no weights.

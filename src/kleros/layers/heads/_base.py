@@ -593,17 +593,34 @@ class DistributionHead(nn.Module):
     # ------------------------------------------------------------------ forward
 
     @_no_autocast
-    def forward(self, raw: Tensor) -> Params:
+    def forward(
+        self,
+        raw: Tensor,
+        *,
+        target_loc: Tensor | None = None,
+        target_scale: Tensor | None = None,
+    ) -> Params:
         """Map raw network outputs to distribution parameters in original units.
 
         Splits the raw last dim in the order of :meth:`param_specs`, applies each
         constraint and then the standardisation of each role. Uses ONNX-safe operations
         only, so it runs in exported graphs.
 
+        Read more in the :ref:`User Guide <per-row-stats>`.
+
         Parameters
         ----------
         raw : Tensor of shape (*batch_shape, input_size)
             Output of the projection that feeds the head.
+        target_loc, target_scale : Tensor of shape (*batch_shape, *event_shape), \
+default=None
+            :term:`Per-row statistics <per-row statistics>`: the standardisation of each
+            row, in place of the head's buffers of the same name. ``None`` uses the
+            buffer. Pass one, both, or neither: an exposure needs only ``target_scale``,
+            a baseline prediction only ``target_loc``. ``target_scale`` must be positive
+            and finite; it is not checked, because the check would read tensor values.
+            Compute them only from what is known when predicting, never from the row's
+            own target. Scale-only heads take ``target_scale`` only.
 
         Returns
         -------
@@ -613,13 +630,18 @@ class DistributionHead(nn.Module):
 
         Raises
         ------
+        TypeError
+            If ``target_loc`` is passed to a scale-only head, either statistic to a head
+            without a role, or a statistic is not a tensor.
         ValueError
-            If the last dim of ``raw`` is not :attr:`input_size`.
+            If the last dim of ``raw`` is not :attr:`input_size`, or a statistic is not
+            of shape ``(*batch_shape, *event_shape)``.
 
         See Also
         --------
         param_specs : The layout of ``raw``.
         bind : Pair the result with the head.
+        estimate_target_stats_ : One set of statistics for every row.
 
         Examples
         --------
@@ -628,6 +650,13 @@ class DistributionHead(nn.Module):
         >>> head = kleros.layers.IndependentNormal(event_shape=1)
         >>> head(torch.zeros(3, 2))["scale"].shape
         torch.Size([3, 1])
+
+        Per-row statistics, for example a known exposure of each row of a count head:
+
+        >>> head = kleros.layers.IndependentPoisson()
+        >>> exposure = torch.tensor([0.5, 1.0, 2.0])
+        >>> head(torch.zeros(3, 1), target_scale=exposure)["rate"]
+        tensor([0.5000, 1.0000, 2.0000])
         """
         if raw.ndim < 1 or raw.shape[-1] != self.input_size:
             got = raw.shape[-1] if raw.ndim >= 1 else "a 0-dim tensor"
@@ -638,6 +667,9 @@ class DistributionHead(nn.Module):
             )
         dtype = _compute_dtype(raw.dtype)
         raw = raw.to(dtype)
+        batch = tuple(raw.shape[:-1])
+        row_loc = self._row_stat(target_loc, "target_loc", batch, dtype)
+        row_scale = self._row_stat(target_scale, "target_scale", batch, dtype)
         stats = self._buffers_in(dtype, raw.device) if self._has_buffers else None
         params: Params = {}
         for name, spec, offset, size in self._layout:
@@ -646,13 +678,54 @@ class DistributionHead(nn.Module):
             value = constraint.forward(chunk, self.min_positive)
             if stats is not None and spec.role is not None:
                 loc, scale = (self._to_spec_shape(s, spec) for s in stats)
+                if row_loc is not None:
+                    loc = self._to_spec_shape(row_loc, spec, batch)
+                if row_scale is not None:
+                    scale = self._to_spec_shape(row_scale, spec, batch)
                 value = loc + scale * value if spec.role == "location" else scale * value
             params[name] = value
         return params
 
-    def _to_spec_shape(self, stat: Tensor, spec: ParamSpec) -> Tensor:
+    def _row_stat(
+        self, stat: Tensor | None, name: str, batch: tuple[int, ...], dtype: torch.dtype
+    ) -> Tensor | None:
+        """Check a per-row statistic of ``forward`` and cast it to the compute dtype."""
+        if stat is None:
+            return None
+        head = type(self).__name__
+        if not self._has_buffers:
+            raise TypeError(
+                f"{head} has no distribution parameter with a location or scale role, so "
+                f"forward takes no {name}; remove it"
+            )
+        if name == "target_loc" and self._scale_only:
+            raise TypeError(
+                f"{head} is scale-only (it has no location role, because shifting y would "
+                "leave its support), so forward takes target_scale but no target_loc; "
+                "remove target_loc, or fold an offset into target_scale"
+            )
+        if not isinstance(stat, Tensor):
+            raise TypeError(
+                f"{head}.forward takes {name} as a Tensor of shape [B..., *event_shape], got "
+                f"{type(stat).__name__}; for one value for every row, pass {name}= to the "
+                "constructor instead"
+            )
+        full = batch + self.event_shape
+        if tuple(stat.shape) != full:
+            hint = (
+                f"; add the event dims, e.g. {name}.reshape({_shape_str(full)[1:-1]})"
+                if stat.numel() == math.prod(full) and self.event_shape
+                else ""
+            )
+            raise ValueError(
+                f"{self._call_repr()}.forward expects {name} of shape [B..., *event_shape] = "
+                f"{_shape_str(full)}, one value per row, got {_shape_str(stat.shape)}{hint}"
+            )
+        return stat.to(dtype)
+
+    def _to_spec_shape(self, stat: Tensor, spec: ParamSpec, batch: tuple[int, ...] = ()) -> Tensor:
         extra = len(spec.shape) - len(self.event_shape)
-        return stat.reshape(self.event_shape + (1,) * extra)
+        return stat.reshape(batch + self.event_shape + (1,) * extra)
 
     # ------------------------------------------------------------------ validation
 

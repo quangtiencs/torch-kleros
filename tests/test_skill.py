@@ -237,6 +237,17 @@ TRIGGERS = {
     "estimate_target_stats_ found an element with zero spread": lambda t: (
         _normal().estimate_target_stats_(torch.ones(3, 1))
     ),
+    "... is scale-only (...), so forward takes target_scale but no target_loc": lambda t: (
+        kleros.layers.IndependentPoisson()(torch.zeros(3, 1), target_loc=torch.zeros(3))
+    ),
+    "... has no distribution parameter with a location or scale role, so forward takes no "
+    "target_scale": lambda t: kleros.layers.IndependentBernoulli()(
+        torch.zeros(3, 1), target_scale=torch.ones(3)
+    ),
+    "....forward expects target_scale of shape [B..., *event_shape] = [3, 1], one value per "
+    "row, got [3]": lambda t: _normal()(torch.zeros(3, 2), target_scale=torch.ones(3)),
+    "IndependentNormal.forward takes target_scale as a Tensor of shape [B..., *event_shape], "
+    "got float": lambda t: _normal()(torch.zeros(3, 2), target_scale=2.0),
     "... does not support the summary 'stddev'; supported: [...]": lambda t: (
         kleros.layers.IndependentCauchy().stddev({"loc": torch.zeros(2), "scale": torch.ones(2)})
     ),
