@@ -14,11 +14,15 @@ Constraint                Forward (raw to value)          Inverse (value to raw)
 ``"logits_sigmoid"``      identity                        identity; ``logit(p)`` for probabilities
 ``"positive_exp"``        ``exp(min(x, 80)) + m``         ``log(v - m)``
 ``"unit_interval"``       ``m + (1 - 2m) sigmoid(x)``     ``logit((v - m) / (1 - 2m))``
+``"lower_cholesky"``      lower triangle, diagonal        diagonal ``inverse_softplus(d - m)``
+                          ``softplus(x) + m``
 ========================  ==============================  =====================================
 
 Here ``m`` is ``min_positive``. ``"positive"`` suits scales, which standardisation keeps near 1;
 ``"positive_exp"`` (a log link) suits unitless shape values that span orders of magnitude.
 """
+
+import math
 
 import torch
 import torch.nn.functional as F
@@ -129,6 +133,96 @@ class Constraint:
         """
         raise NotImplementedError
 
+    def raw_size(self, shape: tuple[int, ...]) -> int:
+        """Return the number of raw values that a distribution parameter of ``shape`` needs.
+
+        Most constraints use one raw value per element; structured ones need fewer
+        (``"lower_cholesky"`` stores only the lower triangle).
+
+        Parameters
+        ----------
+        shape : tuple of int
+            Shape of the constrained distribution parameter.
+
+        Returns
+        -------
+        int
+            Size of its block in the raw last dim.
+
+        See Also
+        --------
+        unflatten : Turns the raw block into the parameter's shape.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.constraints.get("lower_cholesky").raw_size((3, 3))
+        6
+        """
+        return math.prod(shape)
+
+    def unflatten(self, raw: Tensor, shape: tuple[int, ...]) -> Tensor:
+        """Reshape a raw block ``[..., raw_size]`` into ``[..., *shape]`` before ``forward``.
+
+        The default is a row-major reshape; structured constraints place the raw values,
+        e.g. into the lower triangle of a matrix. ONNX-safe.
+
+        Parameters
+        ----------
+        raw : Tensor of shape (..., raw_size)
+            The block of the raw last dim.
+        shape : tuple of int
+            Shape of the constrained distribution parameter.
+
+        Returns
+        -------
+        Tensor of shape (..., *shape)
+            Raw values in the parameter's shape.
+
+        See Also
+        --------
+        flatten : The map in the other direction.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> kleros.constraints.get("real").unflatten(torch.arange(4.0), (2, 2))
+        tensor([[0., 1.],
+                [2., 3.]])
+        """
+        return raw.squeeze(-1) if shape == () else raw.reshape(raw.shape[:-1] + shape)
+
+    def flatten(self, raw: Tensor, shape: tuple[int, ...]) -> Tensor:
+        """Turn raw values of ``shape`` (from :meth:`inverse`) into the raw block.
+
+        ``init_bias_`` writes the result into the bias of the projection.
+
+        Parameters
+        ----------
+        raw : Tensor of shape shape
+            Raw values in the parameter's shape.
+        shape : tuple of int
+            Shape of the constrained distribution parameter.
+
+        Returns
+        -------
+        Tensor of shape (raw_size,)
+            The block of the raw last dim.
+
+        See Also
+        --------
+        unflatten : The map in the other direction.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> kleros.constraints.get("real").flatten(torch.eye(2), (2, 2))
+        tensor([1., 0., 0., 1.])
+        """
+        return raw.flatten()
+
     def __repr__(self) -> str:
         """Return ``Constraint('<name>')``."""
         return f"Constraint({self.name!r})"
@@ -184,6 +278,57 @@ class _UnitInterval(Constraint):
             )
         u = (value - m) / (1 - 2 * m)
         return torch.log(u) - torch.log1p(-u)
+
+
+class _LowerCholesky(Constraint):
+    """Lower-triangular matrices with a positive diagonal, from their lower triangle."""
+
+    name = "lower_cholesky"
+
+    @staticmethod
+    def _n(shape: tuple[int, ...]) -> int:
+        if len(shape) < 2 or shape[-1] != shape[-2]:
+            raise ValueError(f"constraint 'lower_cholesky' needs a shape (..., n, n), got {shape}")
+        return shape[-1]
+
+    def raw_size(self, shape: tuple[int, ...]) -> int:
+        n = self._n(shape)
+        return math.prod(shape[:-2]) * n * (n + 1) // 2
+
+    def unflatten(self, raw: Tensor, shape: tuple[int, ...]) -> Tensor:
+        n = self._n(shape)
+        m = n * (n + 1) // 2
+        block = raw.reshape(raw.shape[:-1] + shape[:-2] + (m,))
+        # Row by row in torch.tril_indices order; the upper triangle reads a padded zero.
+        rows, cols = torch.tril_indices(n, n)
+        index = torch.full((n * n,), m, dtype=torch.long)
+        index[rows * n + cols] = torch.arange(m)
+        padded = torch.cat([block, torch.zeros_like(block[..., :1])], -1)
+        return padded[..., index.to(raw.device)].reshape(block.shape[:-1] + (n, n))
+
+    def flatten(self, raw: Tensor, shape: tuple[int, ...]) -> Tensor:
+        n = self._n(shape)
+        rows, cols = torch.tril_indices(n, n)
+        return raw[..., rows, cols].flatten()
+
+    def forward(self, raw: Tensor, min_positive: float) -> Tensor:
+        n = raw.shape[-1]
+        eye = torch.eye(n, dtype=raw.dtype, device=raw.device)
+        lower = torch.tril(torch.ones(n, n, dtype=raw.dtype, device=raw.device), -1)
+        return raw * lower + eye * (F.softplus(raw) + min_positive)
+
+    def inverse(self, value: Tensor, min_positive: float) -> Tensor:
+        n = value.shape[-1]
+        upper = torch.triu(value, 1)
+        diag = torch.diagonal(value, dim1=-2, dim2=-1)
+        if bool((upper != 0).any()) or not bool((diag > min_positive).all()):
+            raise ValueError(
+                "constraint 'lower_cholesky' expects lower-triangular matrices with a diagonal "
+                f"> min_positive ({min_positive:g}); got an upper part or a diagonal minimum of "
+                f"{float(diag.min()):g}. Pass torch.linalg.cholesky(covariance)"
+            )
+        eye = torch.eye(n, dtype=value.dtype, device=value.device)
+        return torch.tril(value, -1) + eye * inverse_softplus(diag - min_positive)[..., None]
 
 
 class _Logits(Constraint):
@@ -265,6 +410,7 @@ _REGISTRY: dict[str, Constraint] = {
         _LogitsSigmoid(),
         _PositiveExp(),
         _UnitInterval(),
+        _LowerCholesky(),
     )
 }
 
@@ -327,6 +473,7 @@ def names() -> tuple[str, ...]:
     --------
     >>> import kleros
     >>> kleros.constraints.names()
-    ('real', 'positive', 'logits_softmax', 'logits_sigmoid', 'positive_exp', 'unit_interval')
+    ('real', 'positive', 'logits_softmax', 'logits_sigmoid', 'positive_exp', 'unit_interval',
+     'lower_cholesky')
     """
     return tuple(_REGISTRY)

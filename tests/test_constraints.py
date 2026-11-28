@@ -12,6 +12,7 @@ def test_names_and_get() -> None:
         "logits_sigmoid",
         "positive_exp",
         "unit_interval",
+        "lower_cholesky",
     )
     for name in kleros.constraints.names():
         assert kleros.constraints.get(name).name == name
@@ -19,7 +20,7 @@ def test_names_and_get() -> None:
         kleros.constraints.get("nope")
 
 
-@pytest.mark.parametrize("name", kleros.constraints.names())
+@pytest.mark.parametrize("name", [n for n in kleros.constraints.names() if n != "lower_cholesky"])
 def test_round_trip(name: str) -> None:
     c = kleros.constraints.get(name)
     raw = torch.linspace(-30, 30, 101, dtype=torch.float64)
@@ -84,3 +85,19 @@ def test_unit_interval_stays_inside() -> None:
     assert v[0] == pytest.approx(1e-6) and v[1] == pytest.approx(0.5) and v[2] < 1
     with pytest.raises(ValueError, match="clip"):
         c.inverse(torch.tensor([0.0]), min_positive=1e-6)
+
+
+def test_lower_cholesky_layout_and_round_trip() -> None:
+    c = kleros.constraints.get("lower_cholesky")
+    assert c.raw_size((3, 3)) == 6 and c.raw_size((2, 4, 4)) == 20
+    raw = torch.randn(5, 6, dtype=torch.float64)
+    m = c.unflatten(raw, (3, 3))
+    # Row by row in torch.tril_indices order: [L00, L10, L11, L20, L21, L22].
+    assert torch.equal(m[:, 1, 0], raw[:, 1]) and torch.equal(m[:, 2, 1], raw[:, 4])
+    assert torch.all(torch.triu(m, 1) == 0)
+    value = c.forward(m, min_positive=1e-6)
+    assert torch.all(torch.diagonal(value, dim1=-2, dim2=-1) > 1e-6)
+    back = torch.stack([c.flatten(c.inverse(v, 1e-6), (3, 3)) for v in value])
+    torch.testing.assert_close(back, raw)
+    with pytest.raises(ValueError, match="cholesky"):
+        c.inverse(torch.ones(3, 3), 1e-6)

@@ -144,8 +144,14 @@ Heads never override `input_size` or `params_size`. Constructors must stay cheap
 | `logits_sigmoid` | identity; consumers apply `sigmoid` / `logsigmoid` | `log(p) − log1p(−p)`; needs `0 < p < 1` |
 | `positive_exp` | `exp(min(x, 80)) + min_positive` (log link) | `log(v − min_positive)`; needs `v > min_positive` |
 | `unit_interval` | `m + (1 − 2m)·sigmoid(x)`, `m = min_positive` | `logit((v − m)/(1 − 2m))`; needs `m < v < 1 − m` |
+| `lower_cholesky` | lower triangle from the raw block; diagonal `softplus(x) + min_positive` | diagonal `inverse_softplus(v − min_positive)`; needs a lower-triangular matrix with diagonal `> min_positive` |
 
 A new constraint is added to this table together with its forward map, inverse and tests.
+
+- **Raw size**: a constraint gives the raw size of a shape (`Constraint.raw_size`); every
+  constraint but `lower_cholesky` uses `prod(shape)`. `lower_cholesky` stores the lower
+  triangle of shape `(..., n, n)` in `n(n + 1)/2` raw values per matrix, row by row in
+  `torch.tril_indices(n, n)` order: `[L00, L10, L11, L20, L21, L22, ...]`.
 
 - **`min_positive`** (default `1e-6`) is the floor of every positive value. For role `scale` it
   is relative to `target_scale`; otherwise it is absolute.

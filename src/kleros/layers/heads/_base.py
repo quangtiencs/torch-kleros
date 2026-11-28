@@ -217,7 +217,7 @@ class DistributionHead(nn.Module):
                     f"distribution parameter {name!r} has role {spec.role!r}, so its shape "
                     f"{spec.shape} must start with event_shape {self.event_shape}"
                 )
-            size = math.prod(spec.shape)
+            size = constraints.get(spec.constraint).raw_size(spec.shape)
             layout.append((name, spec, offset, size))
             offset += size
         self._layout = layout
@@ -601,13 +601,9 @@ class DistributionHead(nn.Module):
         stats = self._buffers_in(dtype, raw.device) if self._has_buffers else None
         params: Params = {}
         for name, spec, offset, size in self._layout:
-            chunk = raw[..., offset : offset + size]
-            chunk = (
-                chunk.squeeze(-1)
-                if spec.shape == ()
-                else chunk.reshape(chunk.shape[:-1] + spec.shape)
-            )
-            value = constraints.get(spec.constraint).forward(chunk, self.min_positive)
+            constraint = constraints.get(spec.constraint)
+            chunk = constraint.unflatten(raw[..., offset : offset + size], spec.shape)
+            value = constraint.forward(chunk, self.min_positive)
             if stats is not None and spec.role is not None:
                 loc, scale = (self._to_spec_shape(s, spec) for s in stats)
                 value = loc + scale * value if spec.role == "location" else scale * value
@@ -1447,7 +1443,8 @@ class DistributionHead(nn.Module):
 
         for target, raw in raws.items():
             _, offset, size = specs[target]
-            proj.bias[offset : offset + size] = raw.flatten().to(proj.bias.dtype)
+            flat = constraints.get(specs[target][0].constraint).flatten(raw, specs[target][0].shape)
+            proj.bias[offset : offset + size] = flat.to(proj.bias.dtype)
             if zero_weight:
                 proj.weight[offset : offset + size] = 0
 
