@@ -1,0 +1,75 @@
+# Changelog
+
+All notable changes to torch-kleros. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version may
+break the API; every break is listed under **Changed** with how to migrate.
+
+A change to a head's raw layout is always a breaking change, because it changes the meaning
+of the weights of the layer that feeds the head (`SPEC.md` §15). It is listed here with the
+affected heads.
+
+## [Unreleased]
+
+First release, not yet published.
+
+### Added
+
+- **Distribution heads** (32), each mapping raw network outputs to the distribution
+  parameters of one family, with `log_prob`, `nll`, `cdf`, `mean`, `stddev`, quantiles,
+  `sample`, `rsample` where the family allows it, and `to_torch`:
+  - real values: `IndependentNormal`, `IndependentStudentT`, `IndependentLaplace`,
+    `IndependentLogistic`, `IndependentCauchy`, `IndependentGumbel`,
+    `IndependentAsymmetricLaplace`, `IndependentJohnsonSU`;
+  - positive values: `IndependentLogNormal`, `IndependentGamma`, `IndependentWeibull`;
+  - bounded or censored: `IndependentTruncatedNormal`, `IndependentCensoredNormal`,
+    `IndependentBeta`;
+  - zeros and positive values: `IndependentHurdleGamma`, `IndependentHurdleLogNormal`;
+  - counts: `IndependentPoisson`, `IndependentNegativeBinomial`,
+    `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial`;
+  - labels: `IndependentBernoulli`, `IndependentCategorical`;
+  - angles: `IndependentVonMises`; compositions: `Dirichlet`;
+  - correlated vectors: `MultivariateNormalTriL`, `MultivariateNormalLowRank`,
+    `MixtureMultivariateNormalDiag`;
+  - mixtures: `IndependentMixtureNormal`, `IndependentMixtureLaplace`,
+    `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT`.
+- `DistributionHead`, `ParamSpec` and the constraint registry `kleros.constraints`, for
+  declaring new heads.
+- Standardisation inside the head: `estimate_target_stats_(y, mask=None, robust=False)`,
+  constructor statistics, and per-row statistics `head(raw, target_loc=, target_scale=)`
+  for exposures, series histories and group statistics.
+- `DistributionHead.kl_divergence` in closed form for 15 families, centred so that it stays
+  accurate for close distributions and large concentrations.
+- `init_bias_`, which sets the starting distribution parameters in original units.
+- `kleros.losses.NLLLoss` with masks (NaN targets allowed where masked), per-sample or
+  per-element weights, an eager support check, and a one-time warning when targets are far
+  from standardised units.
+- Serving: `kleros.serving.export_onnx`, `export_pt2` (optionally compiled by
+  AOTInductor), `load_pt2`, `ServedProgram` and `find_head`, with named summaries,
+  quantiles at exact levels, optional noise inputs and metadata.
+- ONNX-safe special functions in the exported graphs: `lgamma`, `ndtr`, `ndtri`,
+  `log_ndtr_safe`, `ndtri_log`, `gammainc`, `betainc`, von Mises cdf.
+- Quantile gradients by implicit differentiation for the heads whose quantiles bisect.
+- An evaluation of every head on numerical stability, convergence and serving cost
+  (`benchmarks/evaluate_heads.py`, user guide page "Evaluation of the heads").
+- An Agent Skill for coding agents (`skills/kleros`), tested against the library.
+
+### Changed
+
+- **Breaking**: `DistributionHead.fit_target_stats_` is now `estimate_target_stats_`.
+  Replace `head.fit_target_stats_(y)` with `head.estimate_target_stats_(y)`; no alias is
+  kept.
+
+### Fixed
+
+Numerical fixes made before the first release, for users of development versions:
+
+- Samples always lie in the support in float32 (beta draws rounded to 0 or 1; gamma,
+  Weibull, log-normal and Dirichlet draws to 0 or infinity).
+- The truncated normal keeps its quantiles, cdf and moments exact when the interval keeps a
+  vanishing share of the parent normal.
+- Finite log densities for subnormal gamma targets, Johnson SU targets near the float32
+  maximum and tiny Weibull targets; finite Dirichlet gradients for tiny shares; correct
+  float32 gradients of the truncated and censored heads.
+- `log_ndtr` keeps its relative accuracy in the upper tail.
+- The exported `gammainc` stays accurate for large shapes.
