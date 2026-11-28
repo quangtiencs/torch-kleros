@@ -67,10 +67,10 @@ class IndependentHurdleGamma(_ZeroHead):
     with :math:`f` the density of :class:`IndependentGamma`, whose distribution
     parameters follow ``gate_logits`` (``"logits_sigmoid"``, no role) in the raw layout.
     ``log_prob`` mixes a mass at 0 with a density above, the standard likelihood of
-    these models. Standardisation uses the positive targets only: ``fit_target_stats_``
-    sets ``target_scale`` to the mean of ``y`` over ``y > 0``. The mean is :math:`(1 -
-    \pi)\, E[Y_c]` and the variance is the centred :math:`(1 - \pi)
-    \operatorname{Var}[Y_c] + \pi (1 - \pi) E[Y_c]^2`.
+    these models. Standardisation uses the positive targets only:
+    ``estimate_target_stats_`` sets ``target_scale`` to the mean of ``y`` over
+    ``y > 0``. The mean is :math:`(1 - \pi)\, E[Y_c]` and the variance is the centred
+    :math:`(1 - \pi) \operatorname{Var}[Y_c] + \pi (1 - \pi) E[Y_c]^2`.
 
     The quantile is 0 for :math:`q \le \pi`, otherwise the base quantile at
     :math:`(q - \pi) / (1 - \pi)`, given with its complement :math:`(1 - q) / (1 -

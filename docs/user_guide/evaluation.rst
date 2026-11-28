@@ -51,12 +51,13 @@ Convergence
 
 A teacher network, a fixed random two-layer network whose raw outputs vary by about
 :math:`\pm 1.5` over the inputs :math:`x \sim U(-1, 1)^4`, defines the true distribution
-parameters of the same head; targets are drawn from it, 8000 for training and 4000 for testing (draws that float32 rounds
-out of the support, such as a Dirichlet share below :math:`10^{-45}`, are dropped and counted).
-A student MLP (two hidden layers of 64, SiLU) ending in the same head, with
-``fit_target_stats_`` where the head has statistics, trains with Adam (learning rate
-:math:`3 \cdot 10^{-3}`, batch 256) for 2000 steps. Every 25 steps the **excess test NLL**,
-the student's test NLL minus the teacher's per target element, is recorded, for three seeds.
+parameters of the same head; targets are drawn from it, 8000 for training and 4000 for
+testing (draws that float32 rounds out of the support, such as a Dirichlet share below
+:math:`10^{-45}`, are dropped and counted). A student MLP (two hidden layers of 64,
+SiLU) ending in the same head, with ``estimate_target_stats_`` where the head has
+statistics, trains with Adam (learning rate :math:`3 \cdot 10^{-3}`, batch 256) for 2000
+steps. Every 25 steps the **excess test NLL**, the student's test NLL minus the
+teacher's per target element, is recorded, for three seeds.
 
 The table gives the median number of steps until 90 % of the initial excess is gone, the
 initial excess and the excess left after 2000 steps. A relative criterion is used because the

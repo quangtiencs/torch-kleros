@@ -47,7 +47,7 @@ x_test, y_test = make_data(4000)
 # Three heads on the inverse problem
 # ----------------------------------
 def fit(head: kleros.layers.DistributionHead) -> nn.Module:
-    head.fit_target_stats_(y_train)
+    head.estimate_target_stats_(y_train)
     model = nn.Sequential(
         nn.Linear(2, 64),
         nn.Tanh(),

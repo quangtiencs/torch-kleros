@@ -18,7 +18,7 @@ pip install "torch-kleros[export]"  # adds onnx, onnxscript, onnxruntime for exp
 ## Workflow
 
 1. **Choose the head** from the target: see [choosing-a-head.md](references/choosing-a-head.md).
-2. **Fit the standardisation** on training targets: `head.fit_target_stats_(y_train)`.
+2. **Estimate the standardisation statistics** from training targets: `head.estimate_target_stats_(y_train)`.
 3. **Size the projection from the head**: `proj = nn.Linear(n, head.input_size)`, then put the
    head last: `nn.Sequential(..., proj, head)`. Optionally `head.init_bias_(proj, ...)`.
 4. **Train** with `kleros.losses.NLLLoss(head)`: see [training.md](references/training.md).
@@ -41,7 +41,7 @@ x = torch.randn(512, 3)
 y = 100 + 10 * (2 * x[:, :1] + 0.5 * torch.randn(512, 1))  # shape [N, 1]: event_shape=1
 
 head = kleros.layers.IndependentNormal(event_shape=1)
-head.fit_target_stats_(y)  # the head standardises internally; never scale y yourself
+head.estimate_target_stats_(y)  # the head standardises internally; never scale y yourself
 proj = nn.Linear(32, head.input_size)
 head.init_bias_(proj, loc=float(y.mean()), scale=float(y.std()))  # original units
 model = nn.Sequential(nn.Linear(3, 32), nn.SiLU(), proj, head)

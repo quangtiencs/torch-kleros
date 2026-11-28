@@ -25,7 +25,7 @@ def test_heads_without_roles_take_no_stats() -> None:
     with pytest.raises(TypeError, match="no target_loc or target_scale"):
         Logits(target_loc=1.0)
     with pytest.raises(TypeError, match="no target stats"):
-        head.fit_target_stats_(torch.ones(4))
+        head.estimate_target_stats_(torch.ones(4))
 
 
 def test_role_shapes_must_start_with_event_shape() -> None:
@@ -65,10 +65,10 @@ def test_scale_only_buffers_and_constructor() -> None:
 
 def test_scale_only_fit_uses_the_mean() -> None:
     y = torch.tensor([[0.0, 2.0], [4.0, 6.0], [float("nan"), 10.0]])
-    head = _Exponential(event_shape=2).fit_target_stats_(y)
+    head = _Exponential(event_shape=2).estimate_target_stats_(y)
     torch.testing.assert_close(head.target_scale, torch.tensor([2.0, 6.0]))
     with pytest.raises(ValueError, match="mean of y"):
-        _Exponential(event_shape=2).fit_target_stats_(torch.zeros(3, 2))
+        _Exponential(event_shape=2).estimate_target_stats_(torch.zeros(3, 2))
 
 
 def test_scale_only_forward_init_and_nll_offset() -> None:

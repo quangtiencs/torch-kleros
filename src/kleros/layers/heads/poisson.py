@@ -32,7 +32,7 @@ class IndependentPoisson(DistributionHead):
         Shape of one target. ``()`` means one scalar target per sample.
     target_scale : float or Tensor of shape event_shape, default=None
         Scale-only standardisation statistic. ``None`` means 1. See
-        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`, which sets it to the mean
+        :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`, which sets it to the mean
         count.
     min_positive : float, default=1e-6
         Floor of ``rate``, relative to ``target_scale``.
@@ -68,7 +68,7 @@ class IndependentPoisson(DistributionHead):
         P(y = k) = \frac{\lambda^k e^{-\lambda}}{k!}
 
     with :math:`\lambda` = ``rate`` (``"positive_exp"``, role ``"scale"``), the mean count.
-    Standardisation is scale-only on ``rate``: ``fit_target_stats_`` sets ``target_scale`` to
+    Standardisation is scale-only on ``rate``: ``estimate_target_stats_`` sets ``target_scale`` to
     the mean count, ``rate = target_scale * v``, and ``y`` is never transformed, so there is
     no NLL offset. ``log_prob`` uses the centred form
     :math:`-k\,\varphi(\lambda / k) - \tfrac12 \log(2 \pi k) - r(k)` with
@@ -91,7 +91,8 @@ class IndependentPoisson(DistributionHead):
     >>> import torch
     >>> import kleros
     >>> counts = torch.tensor([[0.0], [3.0], [6.0]])
-    >>> head = kleros.layers.IndependentPoisson(event_shape=1).fit_target_stats_(counts)
+    >>> head = kleros.layers.IndependentPoisson(event_shape=1)
+    >>> head = head.estimate_target_stats_(counts)
     >>> head.target_scale
     tensor([3.])
     >>> # raw is unconstrained; the head keeps rate > 0

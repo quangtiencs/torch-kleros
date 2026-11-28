@@ -188,7 +188,7 @@ class IndependentStudentT(DistributionHead):
         Degrees of freedom :math:`\nu > 0`. Fixed, not learned.
     target_loc, target_scale : float or Tensor of shape event_shape, default=None
         Standardisation statistics. ``None`` means 0 and 1. See
-        :meth:`fit_target_stats_`.
+        :meth:`estimate_target_stats_`.
     min_positive : float, default=1e-6
         Floor of ``scale``, relative to ``target_scale``.
 

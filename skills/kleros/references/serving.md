@@ -66,7 +66,7 @@ assert outputs["p50"].shape == (3, 1)
 - Several inputs need `input_names=(...)`; one input is named `"x"`.
 - Example inputs need a batch size of at least 2 (`torch.export` specialises size-1 dims).
 - The exporter switches the model to `eval()` under `torch.no_grad()` and restores it after.
-- Standardisation statistics are baked into the graph: call `fit_target_stats_` before export,
+- Standardisation statistics are baked into the graph: call `estimate_target_stats_` before export,
   and outputs are in original units.
 - Heads whose quantiles use bisection (mixtures, gamma, beta, counts, gated heads, von Mises,
   Dirichlet) unroll `bisection_steps` cdf evaluations per level into the graph. When the graph

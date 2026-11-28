@@ -38,7 +38,7 @@ x_train, x_test = make_data(N), make_data(N)
 # %%
 # Encoder, decoder and the negative ELBO
 # --------------------------------------
-# The latent head has no observed target, so it takes no ``fit_target_stats_``: the prior
+# The latent head has no observed target, so it takes no ``estimate_target_stats_``: the prior
 # fixes the scale of :math:`z`. The decoder's head models the observed :math:`x`.
 class FixedScaleDecoder(nn.Module):
     """The squared-error decoder: a normal whose scale is the standard deviation of x."""
@@ -56,7 +56,7 @@ class FixedScaleDecoder(nn.Module):
 def build(learned_scale: bool) -> tuple[nn.Module, nn.Module, kleros.layers.DistributionHead]:
     latent = kleros.layers.IndependentNormal(event_shape=LATENT)
     encoder = nn.Sequential(nn.Linear(D, 64), nn.SiLU(), nn.Linear(64, latent.input_size), latent)
-    data_head = kleros.layers.IndependentNormal(event_shape=D).fit_target_stats_(x_train)
+    data_head = kleros.layers.IndependentNormal(event_shape=D).estimate_target_stats_(x_train)
     if learned_scale:
         proj = nn.Linear(64, data_head.input_size)
         decoder = nn.Sequential(nn.Linear(LATENT, 64), nn.SiLU(), proj, data_head)

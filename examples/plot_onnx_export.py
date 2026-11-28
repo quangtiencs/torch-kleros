@@ -27,7 +27,7 @@ torch.manual_seed(0)
 x = torch.rand(2000, 1) * 4 - 2
 y = 3 * x + (0.2 + 0.5 * x.abs()) * torch.randn(2000, 1) + 100
 
-head = kleros.layers.IndependentNormal(event_shape=1).fit_target_stats_(y)
+head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y)
 proj = nn.Linear(32, head.input_size)
 model = nn.Sequential(nn.Linear(1, 32), nn.SiLU(), proj, head)
 loss_fn = kleros.losses.NLLLoss(head)

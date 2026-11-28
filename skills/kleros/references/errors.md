@@ -11,9 +11,9 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `mask must be a bool tensor (True = observed)` | Float or int mask. | `mask = ~torch.isnan(y)` or `mask.bool()`. |
 | `NLLLoss found observed targets outside the support of ...` | Targets out of range: negative for positive heads, not whole numbers for counts, 0 or 1 for Beta, shares not summing to 1. | Fix `y`, or mask those entries. |
 | `__init__() got an unexpected keyword argument 'target_loc'` | `target_loc=` given to a scale-only head (positive or count targets), or statistics given to a head without roles. | Remove the argument: see "Standardisation" in the catalog. |
-| `... has no location or scale role, so it has no target stats` | `fit_target_stats_` on Beta, Bernoulli, Categorical, Dirichlet or von Mises. | Do not call it. |
-| `fit_target_stats_ needs at least 2 observed values per element` | Too few training targets. | Pass `target_loc=` and `target_scale=` to the constructor. |
-| `fit_target_stats_ found an element with zero spread` | A constant target element. | Pass `target_scale=` to the constructor. |
+| `... has no location or scale role, so it has no target stats` | `estimate_target_stats_` on Beta, Bernoulli, Categorical, Dirichlet or von Mises. | Do not call it. |
+| `estimate_target_stats_ needs at least 2 observed values per element` | Too few training targets. | Pass `target_loc=` and `target_scale=` to the constructor. |
+| `estimate_target_stats_ found an element with zero spread` | A constant target element. | Pass `target_scale=` to the constructor. |
 | `... does not support the summary 'stddev'; supported: [...]` | The moment does not exist (Cauchy, Student-t with small `df`, von Mises, categorical). | Use quantiles, or a summary from the list. |
 | `... has no rsample` | The head is not reparameterisable (mixtures, counts, gated heads, von Mises). | Use `sample`, or a score-function estimator. |
 | `... is a joint head, so weight must be constant within a vector` | Per-element weights on a joint head. | One weight per sample or per vector. |
@@ -30,4 +30,4 @@ Every kleros error says what was expected, what was received and the fix. The co
 
 NaN losses are not an error message but have the same short list of causes: targets out of
 support with `validate=False`, a learning rate too high for the target scale (call
-`fit_target_stats_`), or float16 arithmetic in the head (use `torch.autocast`).
+`estimate_target_stats_`), or float16 arithmetic in the head (use `torch.autocast`).

@@ -42,7 +42,7 @@ x_test, y_test = make_data(6000)
 # Fit both heads
 # --------------
 def fit(head: kleros.layers.DistributionHead, x: torch.Tensor, y: torch.Tensor) -> nn.Module:
-    head.fit_target_stats_(y)
+    head.estimate_target_stats_(y)
     model = nn.Sequential(
         nn.Linear(1, 64),
         nn.SiLU(),

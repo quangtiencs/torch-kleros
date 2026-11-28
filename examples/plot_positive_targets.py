@@ -4,7 +4,7 @@ Positive targets: log-normal, gamma and Weibull heads
 
 Insurance-like amounts: positive, right-skewed, in the thousands, with a spread that grows
 with the level. Three heads for positive targets compete. The gamma and Weibull heads are
-scale-only: ``fit_target_stats_`` divides by the mean amount and never shifts ``y``, so the
+scale-only: ``estimate_target_stats_`` divides by the mean amount and never shifts ``y``, so the
 network works with numbers of order one while ``y`` stays positive.
 """
 
@@ -35,7 +35,7 @@ x_test, y_test = make_data(6000)
 # Fit three heads
 # ---------------
 def fit(head: kleros.layers.DistributionHead) -> nn.Module:
-    head.fit_target_stats_(y_train)
+    head.estimate_target_stats_(y_train)
     proj = nn.Linear(32, head.input_size)
     model = nn.Sequential(nn.Linear(2, 32), nn.SiLU(), nn.Linear(32, 32), nn.SiLU(), proj, head)
     loss_fn = kleros.losses.NLLLoss(head)

@@ -5,7 +5,7 @@ Overdispersed counts: Poisson against negative binomial
 Daily demand varies more than a Poisson model allows: its variance is several times its
 mean. A Poisson head fits the mean but its intervals are far too narrow. A negative
 binomial head learns the extra variance through its ``concentration``. Both heads are
-scale-only on ``rate``: ``fit_target_stats_`` divides by the mean count, while ``y`` stays
+scale-only on ``rate``: ``estimate_target_stats_`` divides by the mean count, while ``y`` stays
 an integer.
 """
 
@@ -37,7 +37,7 @@ x_test, y_test = make_data(6000)
 # Fit both heads
 # --------------
 def fit(head: kleros.layers.DistributionHead) -> nn.Module:
-    head.fit_target_stats_(y_train)
+    head.estimate_target_stats_(y_train)
     proj = nn.Linear(32, head.input_size)
     model = nn.Sequential(nn.Linear(2, 32), nn.SiLU(), nn.Linear(32, 32), nn.SiLU(), proj, head)
     loss_fn = kleros.losses.NLLLoss(head)

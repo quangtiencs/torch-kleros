@@ -11,7 +11,8 @@ standard deviations, quantiles and samples.
     import torch.nn as nn
     import kleros
 
-    head = kleros.layers.IndependentNormal(event_shape=1).fit_target_stats_(y_train)
+    head = kleros.layers.IndependentNormal(event_shape=1)
+    head.estimate_target_stats_(y_train)
     proj = nn.Linear(64, head.input_size)
     model = nn.Sequential(nn.Linear(4, 64), nn.SiLU(), proj, head)
 

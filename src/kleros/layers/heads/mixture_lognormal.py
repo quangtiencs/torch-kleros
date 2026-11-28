@@ -29,7 +29,7 @@ class IndependentMixtureLogNormal(_MixtureHead):
         Shape of one target. ``()`` means one scalar target per sample.
     target_loc, target_scale : float or Tensor of shape event_shape, default=None
         Standardisation statistics of ``log y``. ``None`` means 0 and 1. See
-        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`.
+        :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`.
     min_positive : float, default=1e-6
         Floor of ``scale``, relative to ``target_scale``.
     bisection_steps : int, default=30
@@ -70,7 +70,7 @@ class IndependentMixtureLogNormal(_MixtureHead):
     each of shape ``(*event_shape, K)``. It is a mixture per element, not over the whole
     target vector. The support is :math:`y > 0`, and ``loc`` and ``scale`` describe
     ``log y``: the head applies the log itself, includes its Jacobian in the NLL and
-    fits its statistics on ``log y``. Each component has mean :math:`\exp(\mu_k +
+    estimates its statistics on ``log y``. Each component has mean :math:`\exp(\mu_k +
     \sigma_k^2 / 2)`. The standard deviation uses the centred form :math:`\sqrt{\sum_k
     \pi_k (s_k^2 + (m_k - \text{mean})^2)}` with the component means :math:`m_k` and
     standard deviations :math:`s_k`.

@@ -1,7 +1,7 @@
 # Choosing a head
 
 Pick the family from what the target **is**, then check the column "Standardisation" to know
-what `fit_target_stats_` does. All heads live in `kleros.layers`. `E` is `event_shape`, the shape
+what `estimate_target_stats_` does. All heads live in `kleros.layers`. `E` is `event_shape`, the shape
 of one target; `()` means a scalar per sample.
 
 ## By target
@@ -49,7 +49,7 @@ heads of the same kind of target: a density and a mass are not comparable.
 
 Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log-normal heads: of
 `log y`); **scale-only** = `y / target_scale`, with `target_scale` the mean of `y`; **none** =
-`fit_target_stats_` raises `TypeError`, do not call it. Summaries are the names
+`estimate_target_stats_` raises `TypeError`, do not call it. Summaries are the names
 `export_onnx(summaries=...)` accepts; the default is `("mean",)` unless stated. KL: whether
 `head.kl_divergence(p, q)` has a closed form; a VAE latent needs it and `rsample`.
 

@@ -38,7 +38,7 @@ print(f"share of zero days: {(y_train == 0).float().mean():.2f}")
 # Fit both heads
 # --------------
 def fit(head: kleros.layers.DistributionHead, **init: float) -> nn.Module:
-    head.fit_target_stats_(y_train)
+    head.estimate_target_stats_(y_train)
     proj = nn.Linear(32, head.input_size)
     if init:
         head.init_bias_(proj, **init)

@@ -229,13 +229,13 @@ TRIGGERS = {
         kleros.layers.IndependentGamma(target_loc=1.0, target_scale=1.0)
     ),
     "... has no location or scale role, so it has no target stats": lambda t: (
-        kleros.layers.IndependentBeta(event_shape=1).fit_target_stats_(_y / 5)
+        kleros.layers.IndependentBeta(event_shape=1).estimate_target_stats_(_y / 5)
     ),
-    "fit_target_stats_ needs at least 2 observed values per element": lambda t: (
-        _normal().fit_target_stats_(_y[:1])
+    "estimate_target_stats_ needs at least 2 observed values per element": lambda t: (
+        _normal().estimate_target_stats_(_y[:1])
     ),
-    "fit_target_stats_ found an element with zero spread": lambda t: _normal().fit_target_stats_(
-        torch.ones(3, 1)
+    "estimate_target_stats_ found an element with zero spread": lambda t: (
+        _normal().estimate_target_stats_(torch.ones(3, 1))
     ),
     "... does not support the summary 'stddev'; supported: [...]": lambda t: (
         kleros.layers.IndependentCauchy().stddev({"loc": torch.zeros(2), "scale": torch.ones(2)})
@@ -251,7 +251,7 @@ TRIGGERS = {
         )
     ),
     "found target buffers of dtype torch.float16": lambda t: (
-        _normal().fit_target_stats_(_y).half()(torch.zeros(3, 2, dtype=torch.float16))
+        _normal().estimate_target_stats_(_y).half()(torch.zeros(3, 2, dtype=torch.float16))
     ),
     "export_onnx needs onnx and onnxscript; install the [export] extra": _no_export_extra,
     "with dynamic_batch=True every example input needs batch size >= 2": lambda t: _export(

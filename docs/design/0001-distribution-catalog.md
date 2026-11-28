@@ -100,7 +100,7 @@ Today every head with a `location` or `scale` distribution parameter owns both b
 breaks heads on `y > 0`, where shifting by `target_loc` leaves the support. The base class
 derives the kind from the roles in `param_specs()`:
 
-| Kind | When | Buffers | `fit_target_stats_(y)` |
+| Kind | When | Buffers | `estimate_target_stats_(y)` |
 |---|---|---|---|
 | affine | some distribution parameter has role `location` | `target_loc`, `target_scale` | population mean and std, as today |
 | scale-only | role `scale` but no `location` | `target_scale` | **mean of `y`** over observed entries; needs mean `> 0` (decision Q2) |
@@ -432,7 +432,7 @@ All nine are decided; §7 gives the evidence for each.
 | # | Question | Decision |
 |---|---|---|
 | Q1 | Beta parameterisation | **decided** (§7): `proportion` (`unit_interval`) + `concentration` (`positive_exp`) |
-| Q2 | Statistic for scale-only `fit_target_stats_` | **decided** (§7): arithmetic mean of observed `y` |
+| Q2 | Statistic for scale-only `estimate_target_stats_` | **decided** (§7): arithmetic mean of observed `y` |
 | Q3 | Tier "special" tolerance | **decided** (§7): `|F(Q(q)) − q| ≤ 1e-4` in float32 and float64 |
 | Q4 | `rsample` for Gamma, Beta, Dirichlet | **decided** (§7): yes, implicit reparameterisation in v1 |
 | Q5 | Fixed-level asymmetric Laplace (`quantile=τ`, like NumPyro's `AsymmetricLaplaceQuantile`) | **decided** (§7): not in v1 |
@@ -674,7 +674,7 @@ milestone lands; then each becomes a doctest or a gallery script (§9). `x`, `y`
 import torch.nn as nn
 import kleros
 
-head = kleros.layers.IndependentJohnsonSU(event_shape=1).fit_target_stats_(y_train)
+head = kleros.layers.IndependentJohnsonSU(event_shape=1).estimate_target_stats_(y_train)
 proj = nn.Linear(64, head.input_size)                  # 4 distribution parameters per element
 model = nn.Sequential(nn.Linear(4, 64), nn.SiLU(), proj, head)
 loss_fn = kleros.losses.NLLLoss(head)
@@ -696,7 +696,7 @@ head.mean(model(x))                                    # P(y = 1), [B, 1]
 **Group C: positive targets, scale-only standardisation**
 
 ```python
-head = kleros.layers.IndependentGamma(event_shape=1).fit_target_stats_(y_train)
+head = kleros.layers.IndependentGamma(event_shape=1).estimate_target_stats_(y_train)
 head.target_scale            # mean of y_train; there is no target_loc (D3)
 proj = nn.Linear(64, head.input_size)
 head.init_bias_(proj, concentration=2.0, scale=head.target_scale / 2)   # mean = target_scale
@@ -716,7 +716,7 @@ params = model(x)            # {"proportion": [B, 1], "concentration": [B, 1]}
 **Group C: counts**
 
 ```python
-head = kleros.layers.IndependentNegativeBinomial(event_shape=1).fit_target_stats_(counts)
+head = kleros.layers.IndependentNegativeBinomial(event_shape=1).estimate_target_stats_(counts)
 params = model(x)            # {"rate": [B, 1], "concentration": [B, 1]}, rate = mean count
 loss = kleros.losses.NLLLoss(head)(params, counts)     # integer counts, any dtype
 head.quantiles(params, (0.5, 0.9))                     # integer-valued, [B, 1, 2]
@@ -741,7 +741,7 @@ params = model(x)            # {"logits": [B, 3], "loc": [B, 2, 3], "scale": [B,
 head.log_prob(params, y)     # [B]: one joint density per vector (D5)
 head.quantile(params, 0.9)   # [B, 2]: per-margin quantiles
 
-head = kleros.layers.MultivariateNormalLowRank(event_shape=50, rank=4).fit_target_stats_(y_train)
+head = kleros.layers.MultivariateNormalLowRank(event_shape=50, rank=4).estimate_target_stats_(y_train)
 noise = head.base_noise(params, (100,))     # {"eps_factor": [100, B, 4], "eps_diag": [100, B, 50]}
 samples = head.transform_noise(params, noise)          # [100, B, 50]
 ```

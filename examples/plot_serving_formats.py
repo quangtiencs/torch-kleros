@@ -29,7 +29,7 @@ x = torch.rand(4000, 2) * 2 - 1
 mean = torch.exp(1 + x[:, :1])
 y = torch.distributions.Gamma(4.0, 4.0 / mean).sample()
 
-head = kleros.layers.IndependentGamma(event_shape=1).fit_target_stats_(y)
+head = kleros.layers.IndependentGamma(event_shape=1).estimate_target_stats_(y)
 model = nn.Sequential(nn.Linear(2, 32), nn.SiLU(), nn.Linear(32, head.input_size), head)
 loss_fn = kleros.losses.NLLLoss(head)
 optimizer = torch.optim.Adam(model.parameters(), lr=1e-2)

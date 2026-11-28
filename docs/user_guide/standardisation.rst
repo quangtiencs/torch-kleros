@@ -12,7 +12,7 @@ Each head with a ``location`` or ``scale`` distribution parameter owns float32 b
 shape ``event_shape``. The roles decide which:
 
 ======================================  ===================================  =================================
-Kind                                    Buffers                              ``fit_target_stats_(y)`` sets
+Kind                                    Buffers                              ``estimate_target_stats_(y)`` sets
 ======================================  ===================================  =================================
 affine (a ``location`` role)            ``target_loc``, ``target_scale``     mean and standard deviation
 scale-only (a ``scale`` role only)      ``target_scale``                     mean of ``y``
@@ -25,9 +25,9 @@ from training data:
 
 .. code-block:: python
 
-    head = kleros.layers.IndependentNormal(event_shape=3).fit_target_stats_(y_train, mask=mask)
+    head = kleros.layers.IndependentNormal(event_shape=3).estimate_target_stats_(y_train, mask=mask)
 
-:meth:`~kleros.layers.DistributionHead.fit_target_stats_` computes the population mean and
+:meth:`~kleros.layers.DistributionHead.estimate_target_stats_` computes the population mean and
 standard deviation per element in float64, ignoring masked entries and NaNs. Heads with their
 own target transform apply it first: the log-normal head computes the statistics of
 ``log y``. You can also pass ``target_loc=`` and ``target_scale=`` to the constructor.

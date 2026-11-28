@@ -29,7 +29,7 @@ class IndependentNegativeBinomial(DistributionHead):
         Shape of one target. ``()`` means one scalar target per sample.
     target_scale : float or Tensor of shape event_shape, default=None
         Scale-only standardisation statistic. ``None`` means 1. See
-        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`, which sets it to the mean
+        :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`, which sets it to the mean
         count.
     min_positive : float, default=1e-6
         Floor of ``rate`` (relative to ``target_scale``) and of ``concentration``.

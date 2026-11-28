@@ -130,7 +130,7 @@ class DistributionHead(nn.Module):
     target_loc, target_scale : float or Tensor of shape event_shape, default=None
         Standardisation statistics. ``None`` means 0 and 1. Only heads with a distribution
         parameter of role ``"location"`` or ``"scale"`` accept them; scale-only heads (a scale
-        role but no location) accept only ``target_scale``. See :meth:`fit_target_stats_`.
+        role but no location) accept only ``target_scale``. See :meth:`estimate_target_stats_`.
     min_positive : float, default=1e-6
         Floor of every positive distribution parameter, relative to ``target_scale`` for
         the role ``"scale"``.
@@ -438,7 +438,7 @@ class DistributionHead(nn.Module):
         return t.expand(self.event_shape).to(torch.float32).clone()
 
     def _stats_mask(self, y: Tensor) -> Tensor:
-        """Return the entries that ``fit_target_stats_`` uses (hurdle heads: ``y > 0`` only)."""
+        """Return the entries that ``estimate_target_stats_`` uses (hurdle heads: ``y > 0``)."""
         return torch.ones_like(y, dtype=torch.bool)
 
     def _target_transform(self, y: Tensor) -> Tensor:
@@ -446,7 +446,7 @@ class DistributionHead(nn.Module):
         return y
 
     @torch.no_grad()
-    def fit_target_stats_(self, y: Tensor, mask: Tensor | None = None) -> Self:
+    def estimate_target_stats_(self, y: Tensor, mask: Tensor | None = None) -> Self:
         """Set ``target_loc`` and ``target_scale`` from training targets.
 
         Computes the population mean and standard deviation (``ddof=0``) of every target
@@ -486,7 +486,8 @@ class DistributionHead(nn.Module):
         >>> import torch
         >>> import kleros
         >>> y = torch.tensor([[1.0], [3.0]])
-        >>> head = kleros.layers.IndependentNormal(event_shape=1).fit_target_stats_(y)
+        >>> head = kleros.layers.IndependentNormal(event_shape=1)
+        >>> head = head.estimate_target_stats_(y)
         >>> head.target_loc, head.target_scale
         (tensor([2.]), tensor([1.]))
         """
@@ -496,7 +497,7 @@ class DistributionHead(nn.Module):
         e = len(self.event_shape)
         if y.ndim <= e or tuple(y.shape[y.ndim - e :]) != self.event_shape:
             raise ValueError(
-                f"{name}.fit_target_stats_ expects y of shape [N..., *event_shape] with "
+                f"{name}.estimate_target_stats_ expects y of shape [N..., *event_shape] with "
                 f"event_shape {self.event_shape} and at least one sample dim, got "
                 f"{_shape_str(y.shape)}"
             )
@@ -508,7 +509,7 @@ class DistributionHead(nn.Module):
         in_support = self._in_support_observed(y64, observed)
         if bool((observed & ~in_support).any()):
             raise ValueError(
-                f"{name}.fit_target_stats_ found observed values out of support; check y, or "
+                f"{name}.estimate_target_stats_ found observed values out of support; check y, or "
                 "mask those entries"
             )
         observed = observed & self._stats_mask(y64)
@@ -520,7 +521,7 @@ class DistributionHead(nn.Module):
             # The mean, not the std: defined with zeros and for constant data (design Q2).
             if bool((n < 1).any()) or not bool((mean > 0).all()):
                 raise ValueError(
-                    f"{name}.fit_target_stats_ sets target_scale to the mean of y, which must "
+                    f"{name}.estimate_target_stats_ sets target_scale to the mean of y, which must "
                     f"be > 0 with at least one observed value per element; got a minimum of "
                     f"{float(mean.min()):g}. Pass target_scale= to the constructor instead"
                 )
@@ -530,12 +531,12 @@ class DistributionHead(nn.Module):
         std = var.sqrt()
         if bool((n < 2).any()):
             raise ValueError(
-                f"{name}.fit_target_stats_ needs at least 2 observed values per element, got "
+                f"{name}.estimate_target_stats_ needs at least 2 observed values per element, got "
                 f"{int(n.min())}; pass target_loc= and target_scale= to the constructor instead"
             )
         if bool((std == 0).any()):
             raise ValueError(
-                f"{name}.fit_target_stats_ found an element with zero spread; pass "
+                f"{name}.estimate_target_stats_ found an element with zero spread; pass "
                 "target_scale= to the constructor instead"
             )
         self.target_loc.copy_(mean.to(self.target_loc.dtype))
@@ -1436,7 +1437,7 @@ class DistributionHead(nn.Module):
 
         See Also
         --------
-        fit_target_stats_ : Set the standardisation first, so values map to sensible raws.
+        estimate_target_stats_ : Set the standardisation first, so values map to sensible raws.
 
         Examples
         --------

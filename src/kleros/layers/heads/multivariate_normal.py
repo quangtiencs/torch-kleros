@@ -39,7 +39,7 @@ class MultivariateNormalTriL(DistributionHead):
         Length ``E >= 2`` of the target vector.
     target_loc, target_scale : float or Tensor of shape (E,), default=None
         Standardisation statistics. ``None`` means 0 and 1. See
-        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`.
+        :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`.
     min_positive : float, default=1e-6
         Floor of the diagonal of ``scale_tril``, relative to ``target_scale``.
 

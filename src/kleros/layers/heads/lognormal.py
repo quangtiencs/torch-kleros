@@ -28,8 +28,8 @@ class IndependentLogNormal(_LocationScaleHead):
         Shape of one target. ``()`` means one scalar target per sample.
     target_loc, target_scale : float or Tensor of shape event_shape, default=None
         Standardisation statistics **of** ``log y``. ``None`` means 0 and 1. See
-        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`, which takes ``y`` and
-        applies the log itself.
+        :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`, which takes
+        ``y`` and applies the log itself.
     min_positive : float, default=1e-6
         Floor of ``scale``, relative to ``target_scale``.
 
@@ -73,7 +73,8 @@ class IndependentLogNormal(_LocationScaleHead):
     >>> import torch
     >>> import kleros
     >>> y = torch.tensor([[1.0], [10.0], [100.0]])
-    >>> head = kleros.layers.IndependentLogNormal(event_shape=1).fit_target_stats_(y)
+    >>> head = kleros.layers.IndependentLogNormal(event_shape=1)
+    >>> head = head.estimate_target_stats_(y)
     >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
     >>> params = head(torch.zeros(3, head.input_size))
     >>> head.quantile(params, 0.5)

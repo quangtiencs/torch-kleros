@@ -411,7 +411,7 @@ def test_heads_without_roles_reject_stats(case: Case) -> None:
     with pytest.raises(TypeError):  # the constructor does not even take them
         case.cls(**case.kwargs, target_loc=1.0)
     with pytest.raises(TypeError, match="no target stats"):
-        case.make().fit_target_stats_(torch.zeros((4,) + case.kwargs["event_shape"]))
+        case.make().estimate_target_stats_(torch.zeros((4,) + case.kwargs["event_shape"]))
 
 
 def test_standardisation_transforms_roles(case: Case) -> None:
@@ -450,7 +450,7 @@ def test_nll_offset(case: Case) -> None:
     _close(head1.nll(head1(raw), y), head0.nll(head0(raw), y_std) + offset)
 
 
-def test_fit_target_stats(case: Case) -> None:
+def test_estimate_target_stats(case: Case) -> None:
     if not _has_roles(case):
         pytest.skip("no location or scale role")
     e = case.kwargs["event_shape"]
@@ -464,7 +464,7 @@ def test_fit_target_stats(case: Case) -> None:
     y[0] = float("nan")
     mask = torch.ones(50, dtype=torch.bool)
     mask[1] = False
-    head = case.make().fit_target_stats_(y, mask=mask)
+    head = case.make().estimate_target_stats_(y, mask=mask)
     t = torch.log(y[2:]) if case.log_target else y[2:]
     if _scale_only(case):
         _close(head.target_scale, t.mean(0), rtol=1e-6)
@@ -475,7 +475,7 @@ def test_fit_target_stats(case: Case) -> None:
     assert head.target_loc.dtype == torch.float32
 
 
-def test_fit_target_stats_errors(case: Case) -> None:
+def test_estimate_target_stats_errors(case: Case) -> None:
     if not _has_roles(case):
         pytest.skip("no location or scale role")
     e = case.kwargs["event_shape"]
@@ -483,22 +483,22 @@ def test_fit_target_stats_errors(case: Case) -> None:
     if _scale_only(case):
         # zeros are out of support for positive heads; for counts their mean is not positive
         with pytest.raises(ValueError, match="mean of y|out of support"):
-            head.fit_target_stats_(torch.zeros((5,) + e))
+            head.estimate_target_stats_(torch.zeros((5,) + e))
         with pytest.raises(ValueError, match="out of support"):
-            head.fit_target_stats_(-torch.ones((5,) + e))
+            head.estimate_target_stats_(-torch.ones((5,) + e))
         return
     with pytest.raises(ValueError, match="at least 2"):
-        head.fit_target_stats_(torch.ones((1,) + e))
+        head.estimate_target_stats_(torch.ones((1,) + e))
     with pytest.raises(ValueError, match="zero spread"):
-        head.fit_target_stats_(torch.ones((5,) + e))
+        head.estimate_target_stats_(torch.ones((5,) + e))
     if e:
         with pytest.raises(ValueError, match="event_shape"):
-            head.fit_target_stats_(torch.ones(5, 7, 7, 7))
+            head.estimate_target_stats_(torch.ones(5, 7, 7, 7))
     with pytest.raises(TypeError, match="bool"):
-        head.fit_target_stats_(torch.ones((5,) + e), mask=torch.ones(5))
+        head.estimate_target_stats_(torch.ones((5,) + e), mask=torch.ones(5))
     if case.positive_support:
         with pytest.raises(ValueError, match="out of support"):
-            head.fit_target_stats_(-torch.ones((5,) + e))
+            head.estimate_target_stats_(-torch.ones((5,) + e))
 
 
 def test_constructor_stats_validated(case: Case) -> None:

@@ -29,7 +29,7 @@ class IndependentNormal(_LocationScaleHead):
         Shape of one target. ``()`` means one scalar target per sample.
     target_loc, target_scale : float or Tensor of shape event_shape, default=None
         Standardisation statistics. ``None`` means 0 and 1. See
-        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`.
+        :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`.
     min_positive : float, default=1e-6
         Floor of ``scale``, relative to ``target_scale``.
 

@@ -17,7 +17,8 @@ A head is the last layer of a network. The layer before it, ``proj``, produces t
     import torch.nn as nn
     import kleros
 
-    head = kleros.layers.IndependentNormal(event_shape=1).fit_target_stats_(y_train)
+    head = kleros.layers.IndependentNormal(event_shape=1)
+    head.estimate_target_stats_(y_train)
     proj = nn.Linear(64, head.input_size)
     model = nn.Sequential(nn.Linear(4, 64), nn.SiLU(), proj, head)
 
@@ -184,7 +185,7 @@ Weibull
 
 :class:`~kleros.layers.IndependentWeibull` models lifetimes and waiting times. Its shape
 ``concentration`` below 1 means early failures, above 1 wear-out, and 1 the exponential
-distribution. It is **scale-only** (see :ref:`standardisation`): ``fit_target_stats_`` sets
+distribution. It is **scale-only** (see :ref:`standardisation`): ``estimate_target_stats_`` sets
 ``target_scale`` to the mean of ``y``, and ``y`` is never shifted, so it stays positive.
 Quantiles are closed form; the mean and standard deviation use ``Gamma(1 + 1/k)`` and a
 series that avoids cancellation for large ``k``.
@@ -240,7 +241,7 @@ Poisson
 :class:`~kleros.layers.IndependentPoisson` is Poisson regression: it predicts the mean count
 ``rate``, with variance equal to the mean. Targets are counts in any real or integer dtype;
 other values have ``log_prob = -inf``. Standardisation is scale-only on ``rate``:
-``fit_target_stats_`` sets ``target_scale`` to the mean count and ``y`` is never transformed,
+``estimate_target_stats_`` sets ``target_scale`` to the mean count and ``y`` is never transformed,
 as in DeepAR's mean scaling. ``log_prob`` uses a centred form that stays accurate in float32
 for counts in the millions. Quantiles are integers, found by integer bisection on the
 ONNX-safe cdf.
@@ -446,7 +447,7 @@ of shape ``(E,)``; an exported graph with ``noise_input=True`` takes both.
 .. code-block:: python
 
     head = kleros.layers.MultivariateNormalTriL(event_shape=2)
-    head.fit_target_stats_(y_train)
+    head.estimate_target_stats_(y_train)
     proj = torch.nn.Linear(64, head.input_size)
 
 .. figure:: /auto_examples/images/sphx_glr_plot_multivariate_001.png

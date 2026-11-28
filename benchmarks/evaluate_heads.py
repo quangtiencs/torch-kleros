@@ -204,7 +204,7 @@ def convergence(name: str) -> dict[str, object]:
         true_nll = float(kleros.losses.NLLLoss(teacher_head)(p_test, y_test))
         head = make(name)
         if head._has_buffers:
-            head.fit_target_stats_(y_train)
+            head.estimate_target_stats_(y_train)
         model = nn.Sequential(
             nn.Linear(4, 64),
             nn.SiLU(),

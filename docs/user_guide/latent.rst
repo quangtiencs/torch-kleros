@@ -20,9 +20,9 @@ the data, so a decoder can model counts, proportions, heavy tails or noise that 
 
 .. code-block:: python
 
-    latent = kleros.layers.IndependentNormal(event_shape=2)           # no fit_target_stats_
+    latent = kleros.layers.IndependentNormal(event_shape=2)           # no estimate_target_stats_
     encoder = nn.Sequential(nn.Linear(8, 64), nn.SiLU(), nn.Linear(64, latent.input_size), latent)
-    data_head = kleros.layers.IndependentNormal(event_shape=8).fit_target_stats_(x_train)
+    data_head = kleros.layers.IndependentNormal(event_shape=8).estimate_target_stats_(x_train)
     decoder = nn.Sequential(nn.Linear(2, 64), nn.SiLU(), nn.Linear(64, data_head.input_size), data_head)
 
     q = encoder(x)
@@ -33,7 +33,7 @@ the data, so a decoder can model counts, proportions, heavy tails or noise that 
 Standardisation
 ---------------
 
-``fit_target_stats_`` belongs to heads of **observed** targets: call it on the decoder's head
+``estimate_target_stats_`` belongs to heads of **observed** targets: call it on the decoder's head
 with the training data. The encoder's head has no observed target; the prior fixes the scale
 of :math:`z`, so it keeps the identity statistics. For images whose border pixels are always 0,
 per-element statistics have zero spread: pass scalars instead

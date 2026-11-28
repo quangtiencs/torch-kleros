@@ -33,7 +33,7 @@ x_test, y_test = make_data(3000)
 # Fit both heads
 # --------------
 def fit(head: kleros.layers.DistributionHead) -> nn.Module:
-    head.fit_target_stats_(y_train)
+    head.estimate_target_stats_(y_train)
     proj = nn.Linear(32, head.input_size)
     model = nn.Sequential(nn.Linear(1, 32), nn.SiLU(), nn.Linear(32, 32), nn.SiLU(), proj, head)
     loss_fn = kleros.losses.NLLLoss(head)

@@ -58,7 +58,7 @@ These words have one meaning everywhere in the code and docs.
 import torch.nn as nn
 import kleros
 
-head = kleros.layers.IndependentNormal(event_shape=1).fit_target_stats_(y_train)
+head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y_train)
 proj = nn.Linear(64, head.input_size)            # or nn.LazyLinear(head.input_size)
 model = nn.Sequential(nn.Linear(4, 64), nn.SiLU(), proj, head)
 
@@ -203,7 +203,7 @@ per element, with the shapes above. Elementwise heads have `joint_ndims = 0`.
 The roles in `param_specs()` decide the kind of standardisation. Buffers are float32, of shape
 `event_shape`, defaulting to `0` and `1`:
 
-| Kind | When | Buffers | `fit_target_stats_(y)` |
+| Kind | When | Buffers | `estimate_target_stats_(y)` |
 |---|---|---|---|
 | affine | some distribution parameter has role `location` | `target_loc`, `target_scale` | population mean and std |
 | scale-only | role `scale` but no `location` (positive supports, counts) | `target_scale` | mean of `y` over observed entries; needs mean `> 0` |
@@ -217,7 +217,7 @@ Q2). Scale-only heads reject `target_loc=` and heads without a role reject both 
 **Setting them**
 
 - Constructor: `target_loc=` / `target_scale=`, each a scalar or exactly `event_shape`.
-- `head.fit_target_stats_(y, mask=None) -> head`:
+- `head.estimate_target_stats_(y, mask=None) -> head`:
   - `y` is `[N..., *event_shape]`; reduces over all dims except the trailing event dims;
   - ignores masked entries and NaNs; population statistics (`ddof=0`), accumulated in float64;
   - applies the head's own target transform first (for example `log y`, requiring `y > 0` on

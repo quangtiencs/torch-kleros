@@ -29,7 +29,7 @@ class IndependentWeibull(DistributionHead):
         Shape of one target. ``()`` means one scalar target per sample.
     target_scale : float or Tensor of shape event_shape, default=None
         Scale-only standardisation statistic. ``None`` means 1. See
-        :meth:`~kleros.layers.DistributionHead.fit_target_stats_`, which sets it to the mean
+        :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`, which sets it to the mean
         of ``y``.
     min_positive : float, default=1e-6
         Floor of ``scale`` (relative to ``target_scale``) and of ``concentration``.
@@ -78,7 +78,7 @@ class IndependentWeibull(DistributionHead):
     >>> import torch
     >>> import kleros
     >>> y = torch.tensor([[1.0], [2.0], [3.0]])
-    >>> head = kleros.layers.IndependentWeibull(event_shape=1).fit_target_stats_(y)
+    >>> head = kleros.layers.IndependentWeibull(event_shape=1).estimate_target_stats_(y)
     >>> head.target_scale
     tensor([2.])
     >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
