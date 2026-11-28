@@ -1,5 +1,6 @@
 """Johnson's SU distribution head."""
 
+import math
 from collections.abc import Sequence
 from statistics import NormalDist
 
@@ -11,6 +12,10 @@ from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 
 __all__ = ["IndependentJohnsonSU"]
+
+_LOG_2 = math.log(2.0)
+# Beyond |z| = 1e18, asinh z = log 2|z| and log(1 + z^2) = 2 log|z| hold to 1e-36.
+_FAR = 1e18
 
 
 def _log1p_square(z: Tensor) -> Tensor:
@@ -151,14 +156,17 @@ class IndependentJohnsonSU(DistributionHead):
 
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
         scale, gamma, delta = p["scale"], p["skewness"], p["tailweight"]
-        z = (y - p["loc"]) / scale
-        a = gamma + delta * torch.asinh(z)
+        d = y - p["loc"]
+        # Far out, z = d / scale overflows although asinh z ~ log 2|z| and log(1 + z^2) ~
+        # 2 log|z| are moderate: take them from log|d| - log scale there.
+        far = d.abs() > _FAR * scale
+        z = torch.where(far, torch.zeros_like(d), d) / scale  # no inf, even unselected
+        log_abs_z = torch.log(torch.where(far, d.abs(), scale)) - torch.log(scale)
+        asinh_z = torch.where(far, torch.sign(d) * (log_abs_z + _LOG_2), torch.asinh(z))
+        log1p_z2 = torch.where(far, 2 * log_abs_z, _log1p_square(z))
+        a = gamma + delta * asinh_z
         return (
-            torch.log(delta)
-            - torch.log(scale)
-            - _math.LOG_SQRT_2PI
-            - 0.5 * _log1p_square(z)
-            - 0.5 * a * a
+            torch.log(delta) - torch.log(scale) - _math.LOG_SQRT_2PI - 0.5 * log1p_z2 - 0.5 * a * a
         )
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
