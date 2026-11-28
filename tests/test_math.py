@@ -326,3 +326,21 @@ def test_onnx_gammainc_keeps_its_accuracy_for_large_shapes(tmp_path) -> None:
         x = _t(a + z * math.sqrt(a), F32)
         got = sess.run(None, {"a": np.full(z.size, a, dtype=np.float32), "x": x.numpy()})[0]
         np.testing.assert_allclose(got, special.gammainc(a, x.double().numpy()), atol=1e-5)
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-9), (F32, 2e-6)])
+def test_log_ndtr_values_and_gradients(dtype, rtol) -> None:
+    # torch's float32 gradient is 0.4 instead of 3e4 at x = -3e4; the reference gradient
+    # phi / Phi comes from mpmath.
+    x = np.concatenate([-np.logspace(6, -2, 300), np.linspace(-1, 8, 50)])
+    t = _t(x, dtype).requires_grad_()
+    value = _math.log_ndtr(t)
+    (grad,) = torch.autograd.grad(value.sum(), t)
+    x64 = t.detach().double().numpy()
+    want = special.log_ndtr(x64)
+    # atol: torch's own float32 log_ndtr in the upper tail (-2.6e-12 at x = 7, error 6e-18).
+    atol = 1e-15 if dtype == F32 else 1e-30
+    np.testing.assert_allclose(value.detach().double().numpy(), want, rtol=rtol, atol=atol)
+    mpmath.mp.dps = 40  # float64 exp(logpdf - log_ndtr) cancels near x = -1e6
+    want_grad = [float(mpmath.npdf(v) / mpmath.ncdf(v)) for v in x64]
+    np.testing.assert_allclose(grad.double().numpy(), want_grad, rtol=max(rtol, 1e-5))

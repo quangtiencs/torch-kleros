@@ -126,7 +126,7 @@ class IndependentTruncatedNormal(_LocationScaleHead):
         )
 
     def _log_mass(self, alpha: Tensor, beta: Tensor) -> Tensor:
-        log_ndtr: Callable[[Tensor], Tensor] = torch.special.log_ndtr
+        log_ndtr: Callable[[Tensor], Tensor] = _math.log_ndtr
         if self.low is None:
             return log_ndtr(beta)
         if self.high is None:

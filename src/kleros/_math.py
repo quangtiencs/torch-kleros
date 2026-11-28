@@ -42,6 +42,37 @@ def expm1(x: Tensor) -> Tensor:
     return torch.where(small, series, torch.exp(x) - 1)
 
 
+# Below these, log_ndtr uses its asymptotic series. In float32 its next term, 105 / x**8 <=
+# 1.1e-6, is smaller than the error of torch's float32 gradient (1e-5 at x = -16); float64,
+# whose torch gradient is accurate, switches where the next term is below 2e-11.
+LOG_NDTR_TAIL = {torch.float32: -10.0, torch.float64: -40.0}
+
+
+def log_ndtr(x: Tensor) -> Tensor:
+    """Return ``log Phi(x)`` with correct gradients in float32 (training path).
+
+    ``torch.special.log_ndtr`` has accurate values, but its float32 gradient loses its digits
+    below ``x = -1e3`` (6.5 times too large at ``-1e4``, 0.4 instead of 3e4 at ``-3e4``). Below
+    ``LOG_NDTR_TAIL[dtype]`` this uses the asymptotic series
+    ``-x**2 / 2 - log(-x) - log(2 pi) / 2 + log(1 - 1/x**2 + 3/x**4 - 15/x**6)``, whose
+    gradient autograd computes exactly; above, torch's function, given a harmless input in the
+    tail so that its gradient never enters the sum.
+    """
+    limit = LOG_NDTR_TAIL.get(x.dtype, LOG_NDTR_TAIL[torch.float32])
+    tail = x < limit
+    edge = torch.full_like(x, limit)
+    xt = torch.where(tail, x, edge)
+    inv2 = 1 / (xt * xt)
+    asymptotic = (
+        -0.5 * xt * xt
+        - torch.log(-xt)
+        - LOG_SQRT_2PI
+        + torch.log1p(-inv2 * (1 - inv2 * (3 - 15 * inv2)))
+    )
+    core = torch.special.log_ndtr(torch.where(tail, edge, x))
+    return torch.where(tail, asymptotic, core)
+
+
 def log1p(x: Tensor) -> Tensor:
     """Return ``log(1 + x)`` with relative accuracy near 0, from ONNX-safe operations.
 

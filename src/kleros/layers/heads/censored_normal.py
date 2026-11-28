@@ -126,7 +126,7 @@ class IndependentCensoredNormal(_LocationScaleHead):
         return torch.isfinite(y) & (y >= self._lo) & (y <= self._hi)
 
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
-        log_ndtr: Callable[[Tensor], Tensor] = torch.special.log_ndtr
+        log_ndtr: Callable[[Tensor], Tensor] = _math.log_ndtr
         alpha, beta = self._alpha_beta(p)
         z = (y - p["loc"]) / p["scale"]
         lp = _math.normal_log_pdf(z) - torch.log(p["scale"])

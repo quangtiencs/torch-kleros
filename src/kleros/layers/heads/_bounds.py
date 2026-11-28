@@ -57,7 +57,7 @@ def log_mass(alpha: Tensor, beta: Tensor) -> Tensor:
     The same three regions as :func:`mass`, with ``log_ndtr``; inputs of the branches that
     are not selected are replaced by harmless values, so their gradients stay finite.
     """
-    log_ndtr: Callable[[Tensor], Tensor] = torch.special.log_ndtr
+    log_ndtr: Callable[[Tensor], Tensor] = _math.log_ndtr
     lower, upper = beta <= 0, alpha >= 0
     al = torch.where(lower, alpha, torch.full_like(alpha, -1.0))
     bl = torch.where(lower, beta, torch.zeros_like(beta))
