@@ -34,6 +34,7 @@ class Case:
     log_target: bool = False  # the head standardises log y (log-normal)
     nominal: bool = False  # labels without order: no cdf, no quantiles
     bounded: bool = False  # low/high hyper-parameters in original units
+    hurdle: bool = False  # an atom at 0 from a gate: no NLL offset
     # Elements whose float32 results the head documents as accurate (default: all).
     float32_valid: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
     quantile_tol: float = 1e-5  # |F(Q(q)) - q|: the "erf" tier, or 1e-4 for "special"
@@ -203,6 +204,70 @@ class _ScipyMixture:
 
 def _tensors(p) -> Params:
     return {k: torch.as_tensor(v) for k, v in p.items()}
+
+
+class _GateReference:
+    """Gate pi = sigmoid(gate_logits) plus a scipy base: hurdle (continuous) or zero-inflated."""
+
+    def __init__(self, p: Params, base, continuous: bool) -> None:
+        q = _np(p)
+        self.pi = 1 / (1 + np.exp(-q.pop("gate_logits")))
+        self.base = base(q)
+        self.continuous = continuous
+
+    def _base_log(self, v: np.ndarray) -> np.ndarray:
+        return self.base.logpdf(v) if self.continuous else self.base.logpmf(v)
+
+    def log_prob(self, y: torch.Tensor) -> torch.Tensor:
+        v = y.detach().double().numpy()
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inside = self._base_log(np.where(v > 0, v, 1.0)) + np.log1p(-self.pi)
+            if self.continuous:
+                zero = np.log(self.pi)
+            else:
+                zero = np.logaddexp(np.log(self.pi), np.log1p(-self.pi) + self._base_log(0.0))
+        lp = np.where(v == 0, zero, np.where(v > 0, inside, -np.inf))
+        return torch.as_tensor(lp)
+
+    def cdf(self, y: np.ndarray) -> np.ndarray:
+        c = self.pi + (1 - self.pi) * self.base.cdf(np.maximum(y, 0.0))
+        return np.where(y < 0, 0.0, c)
+
+    def ppf(self, q: float) -> np.ndarray:  # counts only: min{k : F(k) >= q}
+        at_zero = self.pi + (1 - self.pi) * self.base.pmf(0)
+        level = np.clip((q - self.pi) / (1 - self.pi), 0.0, 1.0)
+        return np.where(q <= at_zero, 0.0, self.base.ppf(level))
+
+    def sample(self) -> torch.Tensor:
+        rng = np.random.default_rng(1)
+        gate = rng.random(self.pi.shape) < self.pi
+        return torch.as_tensor(np.where(gate, 0.0, self.base.rvs(random_state=rng)))
+
+    @property
+    def mean(self) -> torch.Tensor:
+        return torch.as_tensor((1 - self.pi) * self.base.mean())
+
+    @property
+    def stddev(self) -> torch.Tensor:
+        m, v = self.base.mean(), self.base.var()
+        return torch.as_tensor(np.sqrt((1 - self.pi) * (v + self.pi * m * m)))
+
+
+def _lognorm(q):
+    return stats.lognorm(q["scale"], scale=np.exp(q["loc"]))
+
+
+def _gamma(q):
+    return stats.gamma(q["concentration"], scale=q["scale"])
+
+
+def _poisson(q):
+    return stats.poisson(q["rate"])
+
+
+def _nbinom(q):
+    r, mu = q["concentration"], q["rate"]
+    return stats.nbinom(r, r / (r + mu))
 
 
 def _mixture_cdf(p: dict[str, np.ndarray], y: np.ndarray) -> np.ndarray:
@@ -464,6 +529,17 @@ def _cases() -> list[Case]:
                 None,
                 False,
                 quantile_tol=1e-4,
+            ),
+            Case(
+                kleros.layers.IndependentHurdleLogNormal,
+                {"event_shape": e},
+                lambda p: _GateReference(p, _lognorm, True),
+                lambda p, y: _GateReference(_tensors(p), _lognorm, True).cdf(y),
+                None,
+                False,
+                torch_equivalent=False,
+                log_target=True,
+                hurdle=True,
             ),
         ]
         for df in (4.0, 1.5, 0.8):

@@ -430,6 +430,10 @@ class DistributionHead(nn.Module):
             raise ValueError(f"target_scale must be > 0, got a minimum of {float(t.min()):g}")
         return t.expand(self.event_shape).to(torch.float32).clone()
 
+    def _stats_mask(self, y: Tensor) -> Tensor:
+        """Return the entries that ``fit_target_stats_`` uses (hurdle heads: ``y > 0`` only)."""
+        return torch.ones_like(y, dtype=torch.bool)
+
     def _target_transform(self, y: Tensor) -> Tensor:
         """Apply the head's own transform of ``y`` before standardisation (identity by default)."""
         return y
@@ -500,7 +504,8 @@ class DistributionHead(nn.Module):
                 f"{name}.fit_target_stats_ found observed values out of support; check y, or "
                 "mask those entries"
             )
-        y64 = self._target_transform(y64)
+        observed = observed & self._stats_mask(y64)
+        y64 = self._target_transform(torch.where(observed, y64, torch.ones_like(y64)))
         dims = tuple(range(y64.ndim - e))
         n = observed.sum(dims)
         mean = torch.where(observed, y64, 0).sum(dims) / n.clamp(min=1)

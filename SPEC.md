@@ -437,6 +437,7 @@ is `logits_softmax` with no role.
 | `IndependentTruncatedNormal(low=, high=)` | `loc`, `scale` (E) of the parent normal | closed form, `loc + scale·ndtri(Φ(α) + qZ, Φ(−β) + (1 − q)Z)` | `u ~ U(0,1)`; quantile. `sample` and `rsample` use `torch.special.ndtri` | yes |
 | `IndependentCensoredNormal(low=, high=)` | `loc`, `scale` (E) of the latent normal | closed form, `clamp(loc + scale·z_q, low, high)` | `ε ~ N(0,1)`; `clamp(loc + scale·ε, low, high)` | yes |
 | `IndependentMixtureLaplace(num_components=K)`, `…Logistic`, `…LogNormal`, `…StudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
+| `IndependentHurdleLogNormal` | `gate_logits` (E, `logits_sigmoid`), `loc`, `scale` (E) of `log y` for `y > 0` | `q ≤ π`: 0, else `exp(loc + scale·ndtri((q − π)/(1 − π), (1 − q)/(1 − π)))` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
 
 Notes:
 
@@ -522,6 +523,12 @@ Notes:
   tier). The log-normal mixture lives on `log y` (transform, Jacobian and statistics as for
   `IndependentLogNormal`). Moments exist when the components' do. `to_torch` builds a
   `MixtureSameFamily`.
+- **Hurdle and zero-inflated heads** share a private base (`layers/heads/_zero.py`): a gate
+  `π = sigmoid(gate_logits)` and a base head whose distribution parameters follow
+  `gate_logits` in the raw layout. `P(0) = π + (1 − π)·P_c(0)`, `P(y) = (1 − π)·P_c(y)`;
+  continuous bases have `P_c(0) = 0` (hurdle). Hurdle heads standardise over `y > 0` only.
+  Moments are centred: `var = (1 − π)·Var_c + π(1 − π)·E_c²`. `safe_value` is 0. `to_torch`
+  raises `NotImplementedError`. `init_bias_` accepts `gate_probs=`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

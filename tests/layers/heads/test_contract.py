@@ -412,6 +412,8 @@ def test_nll_offset(case: Case) -> None:
         pytest.skip("count heads scale the rate, not y, so there is no offset (SPEC §7)")
     if case.bounded:
         pytest.skip("the bounds are in original units, so the two heads differ in support")
+    if case.hurdle:
+        pytest.skip("the atom at 0 is a mass: the offset applies to positive targets only")
     e = case.kwargs["event_shape"]
     head0 = case.make()
     head1 = case.make(**_stats(case, -2.0, 5.0))

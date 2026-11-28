@@ -48,6 +48,7 @@ classes 0, ..., K - 1                   :class:`~kleros.layers.IndependentCatego
 bounded, smooth near the bounds         :class:`~kleros.layers.IndependentTruncatedNormal`
 readings clipped at a bound (censored)  :class:`~kleros.layers.IndependentCensoredNormal`
 positive, several regimes               :class:`~kleros.layers.IndependentMixtureLogNormal`
+positive with exact zeros (hurdle)      :class:`~kleros.layers.IndependentHurdleLogNormal`
 ======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -376,6 +377,28 @@ The same per-element mixture exists for other component families: Laplace
 quantile bracket and the noise of the normal mixture. Heavy-tailed components keep one
 outlier from creating a component of its own. The Student's t mixture bisects the incomplete
 beta function, so its quantiles meet the "special" tier and its graphs are larger.
+
+
+.. _heads-zeros:
+
+Zeros: hurdle and zero-inflated heads
+-------------------------------------
+
+Many targets are exactly 0 far more often than any continuous or count family predicts:
+rainfall, claims, spend, intermittent demand. These heads add a gate,
+``gate_logits``, with ``pi = sigmoid(gate_logits)``:
+
+* **Hurdle heads**, :class:`~kleros.layers.IndependentHurdleLogNormal` and
+  :class:`~kleros.layers.IndependentHurdleGamma`, give zeros the mass ``pi`` and positive
+  values the density ``(1 - pi) f(y)``. Their standardisation uses the positive targets
+  only.
+* **Zero-inflated heads**, :class:`~kleros.layers.IndependentZeroInflatedPoisson` and
+  :class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`, add structural zeros to
+  a count family, whose own zeros remain: ``P(0) = pi + (1 - pi) P_c(0)``.
+
+Quantiles are 0 up to ``P(y = 0)``. ``init_bias_(proj, gate_probs=...)`` starts the gate at the
+share of zeros in the training data. The moments use the centred form
+``(1 - pi) Var + pi (1 - pi) E**2``.
 
 References
 ----------

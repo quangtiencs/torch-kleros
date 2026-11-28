@@ -13,6 +13,7 @@ from kleros.layers.heads.cauchy import IndependentCauchy
 from kleros.layers.heads.censored_normal import IndependentCensoredNormal
 from kleros.layers.heads.gamma import IndependentGamma
 from kleros.layers.heads.gumbel import IndependentGumbel
+from kleros.layers.heads.hurdle_lognormal import IndependentHurdleLogNormal
 from kleros.layers.heads.johnson_su import IndependentJohnsonSU
 from kleros.layers.heads.laplace import IndependentLaplace
 from kleros.layers.heads.logistic import IndependentLogistic
@@ -39,6 +40,7 @@ __all__ = [
     "IndependentCensoredNormal",
     "IndependentGamma",
     "IndependentGumbel",
+    "IndependentHurdleLogNormal",
     "IndependentJohnsonSU",
     "IndependentLaplace",
     "IndependentLogNormal",
