@@ -205,6 +205,58 @@ def test_student_t_ppf(df) -> None:
 # ---------------------------------------------------------------- export
 
 
+# ---------------------------------------------------------------- von Mises
+
+KAPPAS = [1e-3, 0.1, 1, 5, 20, 49.9, 50, 60, 100, 1e3, 1e4, 1e5]
+
+
+@pytest.mark.parametrize(("dtype", "atol"), [(F64, 1e-12), (F32, 5e-7)])
+@pytest.mark.parametrize("kappa", [k for k in KAPPAS if k < _math.VONMISES_SWITCH])
+def test_vonmises_cdf_series(dtype, atol, kappa) -> None:
+    d = np.linspace(-math.pi, math.pi, 801)
+    got = _math.vonmises_cdf_at(_t(np.full(d.size, kappa), dtype))(_t(d, dtype))
+    np.testing.assert_allclose(got.double().numpy(), stats.vonmises.cdf(d, kappa), atol=atol)
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+@pytest.mark.parametrize("kappa", [k for k in KAPPAS if k >= _math.VONMISES_SWITCH])
+def test_vonmises_cdf_normal_approximation(dtype, kappa) -> None:
+    # Exact reference by quadrature: scipy itself uses the same approximation here.
+    mpmath.mp.dps = 30
+    norm = 2 * mpmath.pi * mpmath.besseli(0, kappa) * mpmath.exp(-kappa)
+    d = np.linspace(-6, 6, 41) / math.sqrt(kappa)
+    exact = [
+        float(0.5 + mpmath.quad(lambda t: mpmath.exp(kappa * (mpmath.cos(t) - 1)), [0, x]) / norm)
+        for x in d
+    ]
+    got = _math.vonmises_cdf_at(_t(np.full(d.size, kappa), dtype))(_t(d, dtype))
+    np.testing.assert_allclose(got.double().numpy(), exact, atol=3.5e-6)
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-8), (F32, 5e-6)])
+def test_log_bessel_ratio(dtype, rtol) -> None:
+    k = np.array(KAPPAS)
+    want = np.log(special.i1e(k) / special.i0e(k))
+    np.testing.assert_allclose(
+        _math.log_bessel_ratio(_t(k, dtype)).double().numpy(), want, rtol=rtol
+    )
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_log1p(dtype) -> None:
+    x = np.concatenate([-np.logspace(-12, -0.01, 100), [0.0], np.logspace(-12, 3, 100)])
+    got = _math.log1p(_t(x, dtype)).double().numpy()
+    want = np.log1p(_t(x, dtype).double().numpy())
+    np.testing.assert_allclose(got, want, rtol=4 * torch.finfo(dtype).eps)
+
+
+def test_wrap_angle() -> None:
+    x = torch.tensor([-math.pi, math.pi, 3 * math.pi, -7.0, 0.5], dtype=F64)
+    got = _math.wrap_angle(x)
+    assert torch.all((got >= -math.pi) & (got < math.pi))
+    torch.testing.assert_close(torch.cos(got), torch.cos(x))
+
+
 class _Functions(nn.Module):
     def forward(self, a: torch.Tensor, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         b = a * 0.5 + 0.7
@@ -215,6 +267,9 @@ class _Functions(nn.Module):
             _math.ndtri(x / (2 + 2 * x), (2 + x) / (2 + 2 * x)),
             _math.lgamma(a),
             *_math.weibull_moments(a),
+            _math.vonmises_cdf_at(a)(torch.sin(x)),
+            _math.log_bessel_ratio(a),
+            _math.log1p(x * 1e-6 - 0.5e-6),
         )
 
 

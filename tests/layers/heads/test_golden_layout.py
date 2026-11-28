@@ -163,3 +163,8 @@ def test_mixture_multivariate_normal_diag_layout() -> None:
 def test_dirichlet_layout() -> None:
     head = kleros.layers.Dirichlet(event_shape=3)
     assert _positions(head) == {"concentration": [0, 1, 2]}
+
+
+def test_vonmises_layout() -> None:
+    head = kleros.layers.IndependentVonMises(event_shape=2)
+    assert _positions(head) == {"loc": [0, 1], "concentration": [2, 3]}

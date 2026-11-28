@@ -42,6 +42,20 @@ def expm1(x: Tensor) -> Tensor:
     return torch.where(small, series, torch.exp(x) - 1)
 
 
+def log1p(x: Tensor) -> Tensor:
+    """Return ``log(1 + x)`` with relative accuracy near 0, from ONNX-safe operations.
+
+    ONNX has no ``Log1p``: the exporter writes ``log(1 + x)``, which loses the digits of
+    ``x`` below the rounding of ``1 + x``. With ``u = 1 + x``, ``log(u) * x / (u - 1)``
+    corrects that rounding exactly (Goldberg's method), and ``x`` itself where ``u == 1``.
+    """
+    u = 1 + x
+    d = u - 1
+    rounded = d == 0
+    safe = torch.where(rounded, torch.ones_like(d), d)  # the unselected branch stays finite
+    return torch.where(rounded, x, torch.log(u) * (x / safe))
+
+
 def bisect(
     cdf: Callable[[Tensor], Tensor], lo: Tensor, hi: Tensor, levels: Tensor, steps: int
 ) -> Tensor:
@@ -455,6 +469,86 @@ def weibull_moments(k: Tensor) -> tuple[Tensor, Tensor]:
 
 
 # ---------------------------------------------------------------------- Student's t (Python)
+
+
+# Von Mises (Hill 1977, ACM 518, as in scipy.stats.vonmises): a series below the switch,
+# a normal approximation in sin(x / 2) above. Measured against quadrature, the cdf error is
+# <= 3e-6 at the switch and falls with the concentration; 52 terms reach float64 below it.
+VONMISES_TERMS = 52
+VONMISES_SWITCH = 50.0
+# I0(k) e^-k (2 pi k)^1/2 = sum_m c_m (8k)^-m and I1/I0 = 1 - sum_m d_m k^-m, for large k.
+_I0E_ASYMPTOTIC = (1.0, 1.0, 9 / 2, 225 / 6, 11025 / 24, 893025 / 120)
+_BESSEL_RATIO_ASYMPTOTIC = (1 / 2, 1 / 8, 1 / 8, 25 / 128, 13 / 32)
+
+
+def wrap_angle(x: Tensor) -> Tensor:
+    """Return ``x`` wrapped to ``[-pi, pi)``, ONNX-safe (``floor``; ONNX has no ``atan2``)."""
+    return x - (2 * math.pi) * torch.floor((x + math.pi) / (2 * math.pi))
+
+
+def _vonmises_split(k: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+    """Mask of the series branch, and ``k`` made harmless for each branch."""
+    small = k < VONMISES_SWITCH
+    return (
+        small,
+        torch.where(small, k, torch.ones_like(k)),
+        torch.where(small, torch.full_like(k, VONMISES_SWITCH), k),
+    )
+
+
+def _bessel_ratios(k: Tensor) -> list[Tensor]:
+    """Return ``r_n = I_n(k) / I_{n-1}(k)`` for ``n = TERMS, ..., 1`` (backward recurrence)."""
+    r = torch.zeros_like(k)
+    out = []
+    for n in range(VONMISES_TERMS, 0, -1):
+        r = 1 / (2 * n / k + r)
+        out.append(r)
+    return out
+
+
+def vonmises_cdf_at(k: Tensor) -> Callable[[Tensor], Tensor]:
+    """Return ``d -> P(-pi < D <= d)`` for ``D ~ VonMises(0, k)`` and ``d`` in ``[-pi, pi]``.
+
+    The Bessel ratios depend only on ``k``, so they are computed once: bisection calls
+    the result once per step.
+    """
+    small, ks, kb = _vonmises_split(k)
+    ratios = _bessel_ratios(ks)
+    t = 1 / (8 * kb)
+    i0e_scaled = torch.zeros_like(kb)
+    for c in reversed(_I0E_ASYMPTOTIC):
+        i0e_scaled = c + t * i0e_scaled
+    # b = sqrt(2 / pi) / i0e(k), with i0e(k) = i0e_scaled / sqrt(2 pi k).
+    b = 2 * torch.sqrt(kb) / i0e_scaled
+
+    def evaluate(d: Tensor) -> Tensor:
+        v = torch.zeros_like(d)
+        for n, r in zip(range(VONMISES_TERMS, 0, -1), ratios, strict=True):
+            v = r * (torch.sin(n * d) / n + v)
+        series = 0.5 + d / (2 * math.pi) + v / math.pi
+        normal = ndtr(b * torch.sin(d / 2))
+        return torch.where(small, series, normal).clamp(0.0, 1.0)
+
+    return evaluate
+
+
+def log_bessel_ratio(k: Tensor) -> Tensor:
+    """Return ``log(I1(k) / I0(k))``, ONNX-safe and without cancellation for large ``k``."""
+    small, ks, kb = _vonmises_split(k)
+    # The recurrence on s_n = 1 - r_n gives log1p(-s_1), which keeps the relative accuracy
+    # that log(r_1) loses for r_1 near 1 (one rounding of r_1 is 6e-6 of log r_1 at k = 50).
+    gap = torch.ones_like(ks)
+    for n in range(VONMISES_TERMS, 0, -1):
+        c = 2 * n / ks
+        gap = (c - gap) / (c + 1 - gap)
+    t = 1 / kb
+    delta = torch.zeros_like(kb)
+    for d in reversed(_BESSEL_RATIO_ASYMPTOTIC):
+        delta = t * (d + delta)
+    ratio = _bessel_ratios(ks)[-1]
+    # Each form where it keeps relative accuracy: log r_1 for small r_1, log1p(-s_1) near 1.
+    series = torch.where(ratio < 0.5, torch.log(ratio), log1p(-gap))
+    return torch.where(small, series, log1p(-delta))
 
 
 def _stirling_rem_float(a: float) -> float:

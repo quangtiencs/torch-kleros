@@ -460,6 +460,7 @@ is `logits_softmax` with no role.
 | `MultivariateNormalLowRank(rank)` | `loc` (E), `cov_factor` (E, R, role `scale`), `scale_diag` (E, `positive`); `Σ = W Wᵀ + diag(d²)` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`; `loc + W ε₁ + d ⊙ ε₂` | yes |
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
 | `Dirichlet(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` bisection | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
+| `IndependentVonMises(bisection_steps=30)` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | bisection of the centred cdf on `(m − π, m + π]`, `m = wrap(loc)` | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
 
 Notes:
 
@@ -569,6 +570,13 @@ Notes:
   plus Stirling remainders, with `φ(r) = r − 1 − log r` (direct form for `r > 2`). With a mask,
   the observed shares and their remainder follow `Dirichlet(α_O, Σ_{i∉O} α_i)`. `safe_value`
   is the mean.
+- `IndependentVonMises`: `log_prob = −2κ sin²((y − μ)/2) − log(2π i0e(κ))` (centred, periodic:
+  every finite `y` is in the support). Summaries `mean` (`loc` wrapped to `[−π, π)` with
+  `floor`) and `circular_stddev` (`√(−2 log(I₁/I₀))`); `stddev` does not exist. cdf, quantiles
+  and samples cut the circle opposite `m = wrap(loc)` (as scipy): `cdf(y) = ½ + G(wrap(y − m))`.
+  The cdf is Hill's algorithm (ACM 518): 52-term series with backward Bessel ratios below
+  `κ = 50`, `ndtr(2√κ sin(d/2)/i0e·√(2πκ))` above; error ≤ 3e-6 ("erf" tier). `safe_value`
+  is `m`. `_math.log1p` replaces `log1p`, which ONNX lacks.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
@@ -594,7 +602,8 @@ kleros.serving.export_onnx(
 - **Mode**: the model is exported in `eval()` under `torch.no_grad()`, outside `mc_sample`.
   Previous modes are restored afterwards (`try`/`finally`).
 - **Summaries** are head methods that take `p`: `mean` and `stddev` for most heads, `probs` and
-  `mode` for categorical heads (`head.supported_summaries()` lists them).
+  `mode` for categorical heads, `mean` and `circular_stddev` for von Mises heads
+  (`head.supported_summaries()` lists them).
 - **Names**: `"mean"`, `"stddev"`, `"p50"`, `"params.loc"`, ... An unsupported summary raises
   `ValueError` listing the supported ones. Quantile names use plain decimals, without exponents:
 

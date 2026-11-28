@@ -50,6 +50,7 @@ Head                                                             Strategy       
 :class:`~kleros.layers.MultivariateNormalLowRank`                closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * ndtri(q)``
 :class:`~kleros.layers.MixtureMultivariateNormalDiag`            bisection          marginal, as :class:`~kleros.layers.IndependentMixtureNormal`
 :class:`~kleros.layers.Dirichlet`                                bisection          marginal ``Beta(a_i, a_0 - a_i)``; special tier
+:class:`~kleros.layers.IndependentVonMises`                      bisection          centred on the mean direction, in ``(m - pi, m + pi]``; erf tier
 ===============================================================  =================  ========================================================================================
 
 Accuracy

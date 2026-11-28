@@ -53,6 +53,7 @@ counts with excess zeros                :class:`~kleros.layers.IndependentZeroIn
 correlated real vector                  :class:`~kleros.layers.MultivariateNormalTriL`, :class:`~kleros.layers.MultivariateNormalLowRank`
 multimodal real vector                  :class:`~kleros.layers.MixtureMultivariateNormalDiag`
 composition (shares that sum to 1)      :class:`~kleros.layers.Dirichlet`
+angle (direction)                       :class:`~kleros.layers.IndependentVonMises`
 ======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -514,6 +515,44 @@ float format itself does.
 
    Land-use shares: independent beta heads put samples outside the simplex
    (:ref:`sphx_glr_auto_examples_plot_compositions.py`).
+
+
+.. _heads-vonmises:
+
+Von Mises
+---------
+
+Angles such as wind or wave directions, times of day or compass bearings wrap around:
+the end of the range meets its start. A normal head on the raw angle puts directions on
+either side of the cut far apart, so near the cut it predicts a mean in the opposite
+direction and an interval over almost the whole circle.
+:class:`~kleros.layers.IndependentVonMises` is the circular analogue of the normal, with
+a mean direction ``loc`` and a concentration, about ``1 / circular_stddev**2`` for large
+concentrations.
+
+Angles are in radians. ``log_prob`` is periodic, so targets may be given in any range,
+such as ``[-pi, pi)`` or ``[0, 2 pi)``. The summaries are circular: ``mean`` is the mean
+direction in ``[-pi, pi)`` and ``circular_stddev`` replaces ``stddev``, which does not
+exist for angles. The cdf, quantiles and samples cut the circle opposite the mean
+direction, as ``scipy.stats.vonmises`` does, so a central interval never wraps; its ends
+can lie beyond ``pi`` or below ``-pi``.
+
+The cdf follows Hill's algorithm, ONNX-safe and accurate to ``3e-6``: a 52-term series for
+concentrations below 50 and a normal approximation above. Each quantile bisection step
+evaluates the series once, so an exported graph holds ``52 * bisection_steps`` sines per
+quantile level; serve ``mean`` and ``circular_stddev`` when that is too large.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentVonMises(event_shape=1)
+    proj = torch.nn.Linear(32, head.input_size)
+
+.. figure:: /auto_examples/images/sphx_glr_plot_wind_direction_001.png
+   :target: ../auto_examples/plot_wind_direction.html
+   :align: center
+
+   Wind directions that cross the cut at ``pi``: the normal head on the raw angle jumps to
+   the opposite direction (:ref:`sphx_glr_auto_examples_plot_wind_direction.py`).
 
 References
 ----------

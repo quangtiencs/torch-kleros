@@ -34,6 +34,7 @@ Distribution heads
    Dirichlet
    IndependentLogNormal
    IndependentWeibull
+   IndependentVonMises
    IndependentGamma
    IndependentBeta
    IndependentPoisson
