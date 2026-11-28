@@ -49,6 +49,7 @@ bounded, smooth near the bounds         :class:`~kleros.layers.IndependentTrunca
 readings clipped at a bound (censored)  :class:`~kleros.layers.IndependentCensoredNormal`
 positive, several regimes               :class:`~kleros.layers.IndependentMixtureLogNormal`
 positive with exact zeros (hurdle)      :class:`~kleros.layers.IndependentHurdleLogNormal`
+counts with excess zeros                :class:`~kleros.layers.IndependentZeroInflatedPoisson`
 ======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``

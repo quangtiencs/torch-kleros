@@ -27,35 +27,36 @@ tensors. Pass ``generator=`` for reproducible draws:
 Heads whose samples are not differentiable in their distribution parameters raise
 ``NotImplementedError``.
 
-====================================================  ================================================================================  ==============
-Head                                                  Noise                                                                             ``rsample``
-====================================================  ================================================================================  ==============
-:class:`~kleros.layers.IndependentNormal`             standard normal                                                                   yes
-:class:`~kleros.layers.IndependentLaplace`            standard Laplace                                                                  yes
-:class:`~kleros.layers.IndependentLogNormal`          standard normal, then ``exp``                                                     yes
-:class:`~kleros.layers.IndependentStudentT`           standard Student's t                                                              yes
-:class:`~kleros.layers.IndependentMixtureNormal`      ``{"eps": normal, "u": uniform}``                                                 no
-:class:`~kleros.layers.IndependentLogistic`           standard logistic                                                                 yes
-:class:`~kleros.layers.IndependentGumbel`             standard Gumbel                                                                   yes
-:class:`~kleros.layers.IndependentCauchy`             standard Cauchy                                                                   yes
-:class:`~kleros.layers.IndependentAsymmetricLaplace`  ``{"neg": Exp(1), "pos": Exp(1)}``                                                yes
-:class:`~kleros.layers.IndependentJohnsonSU`          standard normal, then ``sinh``                                                    yes
-:class:`~kleros.layers.IndependentBernoulli`          ``U(0, 1)``                                                                       no
-:class:`~kleros.layers.IndependentWeibull`            standard exponential ``E``, then ``scale * E**(1 / k)``                           yes
-:class:`~kleros.layers.IndependentGamma`              ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly     yes (implicit)
-:class:`~kleros.layers.IndependentBeta`               ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly     yes (implicit)
-:class:`~kleros.layers.IndependentPoisson`            ``U(0, 1)`` for ``transform_noise``; ``sample`` uses ``torch.poisson``            no
-:class:`~kleros.layers.IndependentNegativeBinomial`   ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gamma, then Poisson         no
-:class:`~kleros.layers.IndependentCategorical`        ``U(0, 1)``, through the cumulative probabilities                                 no
-:class:`~kleros.layers.IndependentTruncatedNormal`    ``U(0, 1)``, inverse cdf; ``sample`` and ``rsample`` use ``torch.special.ndtri``  yes
-:class:`~kleros.layers.IndependentCensoredNormal`     standard normal, then ``clip``                                                    yes
-:class:`~kleros.layers.IndependentMixtureLaplace`     ``{"eps": Laplace, "u": uniform}``                                                no
-:class:`~kleros.layers.IndependentMixtureLogistic`    ``{"eps": logistic, "u": uniform}``                                               no
-:class:`~kleros.layers.IndependentMixtureLogNormal`   ``{"eps": normal, "u": uniform}``, then ``exp``                                   no
-:class:`~kleros.layers.IndependentMixtureStudentT`    ``{"eps": Student's t, "u": uniform}``                                            no
-:class:`~kleros.layers.IndependentHurdleLogNormal`    ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
-:class:`~kleros.layers.IndependentHurdleGamma`        ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
-====================================================  ================================================================================  ==============
+======================================================  ================================================================================  ==============
+Head                                                    Noise                                                                             ``rsample``
+======================================================  ================================================================================  ==============
+:class:`~kleros.layers.IndependentNormal`               standard normal                                                                   yes
+:class:`~kleros.layers.IndependentLaplace`              standard Laplace                                                                  yes
+:class:`~kleros.layers.IndependentLogNormal`            standard normal, then ``exp``                                                     yes
+:class:`~kleros.layers.IndependentStudentT`             standard Student's t                                                              yes
+:class:`~kleros.layers.IndependentMixtureNormal`        ``{"eps": normal, "u": uniform}``                                                 no
+:class:`~kleros.layers.IndependentLogistic`             standard logistic                                                                 yes
+:class:`~kleros.layers.IndependentGumbel`               standard Gumbel                                                                   yes
+:class:`~kleros.layers.IndependentCauchy`               standard Cauchy                                                                   yes
+:class:`~kleros.layers.IndependentAsymmetricLaplace`    ``{"neg": Exp(1), "pos": Exp(1)}``                                                yes
+:class:`~kleros.layers.IndependentJohnsonSU`            standard normal, then ``sinh``                                                    yes
+:class:`~kleros.layers.IndependentBernoulli`            ``U(0, 1)``                                                                       no
+:class:`~kleros.layers.IndependentWeibull`              standard exponential ``E``, then ``scale * E**(1 / k)``                           yes
+:class:`~kleros.layers.IndependentGamma`                ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly     yes (implicit)
+:class:`~kleros.layers.IndependentBeta`                 ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly     yes (implicit)
+:class:`~kleros.layers.IndependentPoisson`              ``U(0, 1)`` for ``transform_noise``; ``sample`` uses ``torch.poisson``            no
+:class:`~kleros.layers.IndependentNegativeBinomial`     ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gamma, then Poisson         no
+:class:`~kleros.layers.IndependentCategorical`          ``U(0, 1)``, through the cumulative probabilities                                 no
+:class:`~kleros.layers.IndependentTruncatedNormal`      ``U(0, 1)``, inverse cdf; ``sample`` and ``rsample`` use ``torch.special.ndtri``  yes
+:class:`~kleros.layers.IndependentCensoredNormal`       standard normal, then ``clip``                                                    yes
+:class:`~kleros.layers.IndependentMixtureLaplace`       ``{"eps": Laplace, "u": uniform}``                                                no
+:class:`~kleros.layers.IndependentMixtureLogistic`      ``{"eps": logistic, "u": uniform}``                                               no
+:class:`~kleros.layers.IndependentMixtureLogNormal`     ``{"eps": normal, "u": uniform}``, then ``exp``                                   no
+:class:`~kleros.layers.IndependentMixtureStudentT`      ``{"eps": Student's t, "u": uniform}``                                            no
+:class:`~kleros.layers.IndependentHurdleLogNormal`      ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
+:class:`~kleros.layers.IndependentHurdleGamma`          ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
+:class:`~kleros.layers.IndependentZeroInflatedPoisson`  ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
+======================================================  ================================================================================  ==============
 
 Bound distributions
 -------------------

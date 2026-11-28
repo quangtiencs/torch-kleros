@@ -552,6 +552,16 @@ def _cases() -> list[Case]:
                 hurdle=True,
                 quantile_tol=1e-4,
             ),
+            Case(
+                kleros.layers.IndependentZeroInflatedPoisson,
+                {"event_shape": e},
+                lambda p: _GateReference(p, _poisson, False),
+                lambda p, y: _GateReference(_tensors(p), _poisson, False).cdf(y),
+                lambda p, q: _GateReference(_tensors(p), _poisson, False).ppf(q),
+                True,
+                torch_equivalent=False,
+                discrete=True,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(

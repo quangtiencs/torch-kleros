@@ -26,6 +26,7 @@ Distribution heads
    IndependentCensoredNormal
    IndependentHurdleLogNormal
    IndependentHurdleGamma
+   IndependentZeroInflatedPoisson
    IndependentLogNormal
    IndependentWeibull
    IndependentGamma

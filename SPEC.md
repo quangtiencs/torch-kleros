@@ -439,6 +439,7 @@ is `logits_softmax` with no role.
 | `IndependentMixtureLaplace(num_components=K)`, `…Logistic`, `…LogNormal`, `…StudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
 | `IndependentHurdleLogNormal` | `gate_logits` (E, `logits_sigmoid`), `loc`, `scale` (E) of `log y` for `y > 0` | `q ≤ π`: 0, else `exp(loc + scale·ndtri((q − π)/(1 − π), (1 − q)/(1 − π)))` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
 | `IndependentHurdleGamma(bisection_steps=30)` | `gate_logits`, `concentration` (`positive_exp`), `scale` (E) | `q ≤ π`: 0, else the gamma quantile of `(q − π)/(1 − π)` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
+| `IndependentZeroInflatedPoisson(bisection_steps=30)` | `gate_logits`, `rate` (E, `positive_exp`, `scale`) | integer bisection on `π + (1 − π)F(k)` | `u ~ U(0,1)`; inverse cdf. `sample` draws the gate and the base | no |
 
 Notes:
 
