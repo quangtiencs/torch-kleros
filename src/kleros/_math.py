@@ -309,10 +309,19 @@ def log_sum_exp_series(log_terms: Tensor) -> Tensor:
     return m + torch.log(torch.exp(-m) + torch.exp(log_terms - m[..., None]).sum(-1))
 
 
+def _cbrt1p_minus_1(u: Tensor) -> Tensor:
+    """Return ``(1 + u)**(1/3) - 1`` with relative accuracy near 0, in exported graphs too.
+
+    ``torch.log1p`` and ``torch.expm1`` export as ``log(1 + u)`` and ``exp(v) - 1``, which
+    round ``1 + u`` first: Wilson-Hilferty then drifts by 8e-5 at ``a = 1e6`` in ONNX.
+    """
+    return expm1(log1p(u) / 3)
+
+
 def wilson_hilferty(a: Tensor, x: Tensor) -> Tensor:
     """Return the Wilson-Hilferty approximation of ``gammainc(a, x)``; error about 0.006 / a."""
     u = (x - a) / a
-    z = (torch.expm1(torch.log1p(u.clamp(min=-1.0)) / 3) + 1 / (9 * a)) * 3 * torch.sqrt(a)
+    z = (_cbrt1p_minus_1(u.clamp(min=-1.0)) + 1 / (9 * a)) * 3 * torch.sqrt(a)
     return normal_cdf(z)
 
 
@@ -341,7 +350,7 @@ def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
         truncated = (log_terms[..., -1] - log_sum) > math.log(1e-7)
         series = torch.where(truncated, torch.ones_like(series), series)
         u = ((x - a) / a).clamp(min=-1.0)
-        wh = normal_cdf((torch.expm1(torch.log1p(u) / 3) + wh_shift) * wh_scale)
+        wh = normal_cdf((_cbrt1p_minus_1(u) + wh_shift) * wh_scale)
         return torch.where(use_series, series, wh)
 
     return evaluate

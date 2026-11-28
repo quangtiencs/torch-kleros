@@ -295,3 +295,34 @@ def test_onnx_matches_eager(tmp_path) -> None:
         expected = _Functions()(a2, x2)
     for g, e in zip(got, expected, strict=True):
         np.testing.assert_allclose(g, e.numpy(), rtol=1e-4, atol=1e-6)
+
+
+class _Gammainc(nn.Module):
+    def forward(self, a: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+        return _math.gammainc(a, x)
+
+
+@pytest.mark.onnx
+def test_onnx_gammainc_keeps_its_accuracy_for_large_shapes(tmp_path) -> None:
+    # Wilson-Hilferty needs (1 + u)**(1/3) - 1 for small u: exported as log(1 + u) and
+    # exp(v) - 1 it drifted by 8e-5 at a = 1e6, while eager stays near 2e-7.
+    import onnxruntime as ort
+
+    z = np.linspace(-4, 4, 201)
+    path = tmp_path / "gammainc.onnx"
+    n = torch.export.Dim("n")
+    a0 = torch.full((z.size,), 1e4)
+    torch.onnx.export(
+        _Gammainc(),
+        (a0, a0 + 100 * _t(z, F32)),
+        path,
+        dynamo=True,
+        verbose=False,
+        input_names=["a", "x"],
+        dynamic_shapes=({0: n}, {0: n}),
+    )
+    sess = ort.InferenceSession(str(path))
+    for a in (1e3, 1e4, 1e5, 1e6):
+        x = _t(a + z * math.sqrt(a), F32)
+        got = sess.run(None, {"a": np.full(z.size, a, dtype=np.float32), "x": x.numpy()})[0]
+        np.testing.assert_allclose(got, special.gammainc(a, x.double().numpy()), atol=1e-5)

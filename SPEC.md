@@ -285,7 +285,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   only far above the mean. `tests/test_math.py` checks every bound against scipy.
 - **Exported precision**: ONNX has no `Log1p` or `Expm1`; the exporter writes `log(1 + x)` and
   `exp(x) − 1`, which lose relative accuracy for small `x`. Where that matters on the serving
-  path, use `_math.expm1`. onnxruntime's `Sigmoid` underflows to 0 below about −40 in float32;
+  path, use `_math.expm1` and `_math.log1p`. (`log1p(r − 1)` of a float `r` needs neither:
+  `1 + (r − 1)` gives back `r` exactly.) onnxruntime's `Sigmoid` underflows to 0 below about −40 in float32;
   use `exp(−softplus(−x))` for probabilities that must keep relative accuracy.
 
 ## 9. Head methods
