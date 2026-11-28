@@ -56,6 +56,7 @@ Bayesian modules
    BayesianLinear
    BayesianConv1d
    BayesianConv2d
+   BayesianEmbedding
 
 Base classes
 ------------

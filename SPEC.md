@@ -668,6 +668,7 @@ which serves `mean` only.
 |---|---|---|---|
 | `BayesianLinear(in_features=, out_features=, bias=True, prior_scale=None, init_scale=0.1)` | `nn.Linear` | `weight_loc`, `weight_rho` `[out, in]`; `bias_loc`, `bias_rho` `[out]` | local reparameterisation |
 | `BayesianConv1d`, `BayesianConv2d(in_channels=, out_channels=, kernel_size=, stride=1, padding=0, dilation=1, groups=1, bias=True, prior_scale=None, init_scale=0.1)` | `nn.Conv1d`, `nn.Conv2d` | `weight_*` `[out, in / groups, *kernel]`, `bias_*` `[out]`; `fan_in = in / groups · prod(kernel)` | local reparameterisation: `conv(x, μ)`, `conv(x², σ²)` |
+| `BayesianEmbedding(num_embeddings=, embedding_dim=, prior_scale=1.0, init_scale=0.1)` | `nn.Embedding` | `weight_loc`, `weight_rho` `[num, dim]`; means start from the prior | each looked-up row drawn, a new draw per index; KL over the whole table |
 
 ## 14. Serving
 

@@ -68,6 +68,8 @@ def test_non_goals_follow_spec() -> None:
 
 
 def test_not_yet_implemented_lists_nothing_that_exists() -> None:
+    if "**Not yet implemented:**" not in README:
+        return  # nothing is pending
     pending = _section("**Not yet implemented:**")
     if "Bayesian modules" in pending:
         assert not hasattr(kleros.layers, "BayesianModule"), (
