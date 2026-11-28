@@ -100,15 +100,38 @@ def bisect(
 ) -> Tensor:
     """Solve ``cdf(x) = levels`` by bisection between ``lo`` and ``hi``.
 
-    ``lo``, ``hi`` and the result have shape ``[..., S]``; ``levels`` has shape ``[S]``.
-    The loop is unrolled into ``steps`` iterations of ONNX-safe operations.
+    ``lo``, ``hi`` and the result have shape ``[..., S]``; ``levels`` broadcasts against
+    them. ``cdf`` is elementwise in ``x``. The loop is unrolled into ``steps`` iterations
+    of ONNX-safe operations.
+
+    Gradients follow the implicit function theorem: ``cdf(x; theta) = levels(theta)``
+    gives ``dx/dtheta = -(dcdf/dtheta - dlevels/dtheta) / cdf'(x)``. Autograd through the
+    loop would only see the brackets, because the comparisons have no derivative. When
+    gradients are recorded, the loop therefore runs without them and the result is
+    ``x - (r - r.detach()) / cdf'(x)`` with the residual ``r = cdf(x) - levels``: the
+    same value, and that gradient. ``cdf'`` comes from forward-mode differentiation and
+    is treated as a constant; where it is 0 the gradient is 0. Without gradients (serving,
+    export) nothing is added to the graph.
     """
-    for _ in range(steps):
-        mid = (lo + hi) / 2
-        below = cdf(mid) < levels
-        lo = torch.where(below, mid, lo)
-        hi = torch.where(below, hi, mid)
-    return (lo + hi) / 2
+    record = torch.is_grad_enabled()
+    with torch.no_grad():
+        for _ in range(steps):
+            mid = (lo + hi) / 2
+            below = cdf(mid) < levels
+            lo = torch.where(below, mid, lo)
+            hi = torch.where(below, hi, mid)
+        x = (lo + hi) / 2
+    if not record:
+        return x
+    residual = cdf(x) - levels
+    if not residual.requires_grad:
+        return x
+    with torch.no_grad():
+        slope = torch.func.jvp(cdf, (x,), (torch.ones_like(x),))[1]
+        positive = slope > 0
+        safe = torch.where(positive, slope, torch.ones_like(slope))
+    step = (residual - residual.detach()) / safe
+    return x - torch.where(positive, step, torch.zeros_like(step))
 
 
 def open_uniform(

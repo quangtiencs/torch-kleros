@@ -229,8 +229,8 @@ loss.backward()
 ```
 
 - The prior is a parameter set of the same head with the same shape as the posterior.
-- Quantiles of heads that bisect do not have correct gradients yet; feed only closed-form
-  quantiles (normal, Laplace, logistic, ...) into a loss.
+- Quantiles have correct gradients, also where they bisect (implicit differentiation), so a
+  pinball or interval loss on `head.quantiles(...)` trains; count quantiles have none.
 
 ## Checklist
 

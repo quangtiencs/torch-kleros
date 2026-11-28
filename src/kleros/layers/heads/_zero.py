@@ -134,6 +134,10 @@ class _ZeroHead(DistributionHead):
             info = torch.finfo(q.dtype)
             level = ((q - pi) / one_m).clamp(info.tiny, 1 - info.eps)
             upper = ((1 - q) / one_m).clamp(info.tiny, 1 - info.eps)
+            # Below the gate the result is 0: give the base a harmless level there, so
+            # that its quantile gradient at a level near 0 cannot reach the sum as NaN.
+            half = torch.full_like(level, 0.5)
+            level, upper = torch.where(above, level, half), torch.where(above, upper, half)
             yq = self._base_quantile_at(base, level, upper)
             return torch.where(above, yq, torch.zeros_like(yq))
         # Counts: integer bisection on the mixture cdf, bracketed by the base's upper bound.

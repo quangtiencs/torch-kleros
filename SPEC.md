@@ -343,6 +343,10 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 - `pdf = exp(log_prob)`. Every head implements `cdf` (needed for calibration), except nominal
   heads (categorical), whose labels have no order: their `cdf` and `quantiles` raise
   `NotImplementedError` (design 0001, D11).
+- **Quantile gradients**: quantiles that bisect (`_math.bisect`) get the implicit gradient
+  `−(∂F/∂θ − ∂q/∂θ) / F'(Q)` at the result, never the gradient of the brackets; the loop
+  runs without gradients. The extra cdf evaluation happens only while gradients are
+  recorded, so exported graphs are unchanged. Integer quantiles have no gradient.
 - **Samples lie in the support.** `sample`, `rsample` and `transform_noise` round a draw that
   float rounding puts on a bound or beyond the largest float to the nearest float inside
   (`_to_support`: `[tiny, 1 − eps/2]` on (0, 1), `[tiny, max]` on (0, ∞), `±max` on the

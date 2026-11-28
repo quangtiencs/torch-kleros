@@ -16,6 +16,19 @@ Bisection
    (default 30). Each step halves the bracket and adds one cdf evaluation to an exported
    graph, so the graph grows linearly with ``bisection_steps``.
 
+   Gradients do not pass through the loop, whose comparisons have no derivative. They
+   follow the implicit function theorem instead: :math:`F(Q(\theta); \theta) = q` gives
+
+   .. math::
+
+       \frac{\partial Q}{\partial \theta}
+       = -\frac{\partial F / \partial \theta}{f(Q)},
+
+   with :math:`f` the density, evaluated once at the result. So a loss on bisected
+   quantiles, such as a pinball loss or an interval width, trains as one on closed-form
+   quantiles does. The extra cdf evaluation runs only while gradients are recorded;
+   exported graphs do not contain it.
+
 ===============================================================  =================  ========================================================================================
 Head                                                             Strategy           Notes
 ===============================================================  =================  ========================================================================================

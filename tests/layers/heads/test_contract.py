@@ -313,6 +313,33 @@ def test_rsample(case: Case) -> None:
             head.rsample(p, (4,))
 
 
+def test_quantile_gradients_match_finite_differences(case: Case) -> None:
+    """Quantiles that bisect have implicit gradients, as closed forms have exact ones."""
+    if case.nominal or case.discrete:
+        pytest.skip("whole-number quantiles are piecewise constant")
+    head = case.make()
+    g = torch.Generator().manual_seed(0)
+    raw0 = torch.randn((3, head.input_size), generator=g, dtype=torch.float64) * 0.7
+    for name, _, offset, size in head._layout:
+        if name == "gate_logits":  # keep the atom below the levels: the quantile jumps there
+            raw0[:, offset : offset + size] = -3.0
+    levels = (0.1, 0.5, 0.9)
+    raw = raw0.clone().requires_grad_(True)
+    q = head.quantiles(head(raw), levels)
+    (grad,) = torch.autograd.grad(q.sum(), raw)
+    # eps = 1e-2: beta-type bisections resolve logit y to about 2e-7, so smaller steps
+    # measure their rounding rather than the derivative.
+    eps, fd = 1e-2, torch.zeros_like(raw0)
+    with torch.no_grad():
+        for j in range(head.input_size):
+            d = torch.zeros_like(raw0)
+            d[:, j] = eps
+            diff = head.quantiles(head(raw0 + d), levels) - head.quantiles(head(raw0 - d), levels)
+            fd[:, j] = diff.reshape(3, -1).sum(-1) / (2 * eps)
+    assert torch.isfinite(grad).all()
+    torch.testing.assert_close(grad, fd, rtol=0, atol=2e-3 * float(fd.abs().max()) + 1e-9)
+
+
 def test_samples_stay_in_the_support(case: Case) -> None:
     """Float32 draws never round onto a bound or to infinity: log_prob of a sample is finite."""
     head = case.make()
