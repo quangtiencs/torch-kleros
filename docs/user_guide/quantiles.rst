@@ -39,6 +39,7 @@ Head                                                  Strategy           Notes
 :class:`~kleros.layers.IndependentTruncatedNormal`    closed form        ``loc + scale * ndtri(Phi(alpha) + q Z)``, ONNX-safe ``ndtri``
 :class:`~kleros.layers.IndependentCensoredNormal`     closed form        ``clip(loc + scale * z, low, high)``
 :class:`~kleros.layers.IndependentMixtureLaplace`     bisection          bracket: smallest and largest component quantile
+:class:`~kleros.layers.IndependentMixtureLogistic`    bisection          bracket: smallest and largest component quantile
 ====================================================  =================  ========================================================================================
 
 Accuracy

@@ -50,6 +50,7 @@ Head                                                  Noise                     
 :class:`~kleros.layers.IndependentTruncatedNormal`    ``U(0, 1)``, inverse cdf; ``sample`` and ``rsample`` use ``torch.special.ndtri``  yes
 :class:`~kleros.layers.IndependentCensoredNormal`     standard normal, then ``clip``                                                    yes
 :class:`~kleros.layers.IndependentMixtureLaplace`     ``{"eps": Laplace, "u": uniform}``                                                no
+:class:`~kleros.layers.IndependentMixtureLogistic`    ``{"eps": logistic, "u": uniform}``                                               no
 ====================================================  ================================================================================  ==============
 
 Bound distributions
