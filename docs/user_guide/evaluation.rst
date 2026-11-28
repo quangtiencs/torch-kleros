@@ -96,10 +96,6 @@ Reading the results
   float64 holds such values. For :class:`~kleros.layers.MultivariateNormalTriL`, a diagonal
   of ``scale_tril`` at ``min_positive`` next to off-diagonal entries of order 1 makes the
   gradient overflow, and ``inf - inf`` gives ``NaN``.
-* **limited: float32 quantiles** (:class:`~kleros.layers.IndependentTruncatedNormal`): when
-  the interval keeps a vanishing share of the parent normal (:math:`\Phi(-15) \approx 10^{-51}`
-  at typical distribution parameters with ``low=0``), that share underflows in float32 and the
-  quantiles fail, as the head's Notes state. Use float64 inputs there.
 * **slow** convergence has two causes. Mixtures have to separate their components first, which
   takes 1000 to 2000 steps. The Johnson SU and Weibull teachers reach shapes (``tailweight``
   0.14, ``concentration`` 0.05) whose targets span tens of orders of magnitude: the
@@ -108,14 +104,17 @@ Reading the results
   Pass ``target_loc`` and ``target_scale`` from robust statistics (median and interquartile
   range) in such cases.
 * **Serving cost** follows the quantile method. Closed-form heads serve 1024 rows in under
-  half a millisecond in every format (the truncated normal in about 2 ms), and onnxruntime is
-  often the fastest. Heads whose quantiles bisect evaluate the cdf at every step: mixtures take
-  5 to 12 ms, the gamma, beta, Poisson and von Mises heads 15 to 140 ms, and the negative
-  binomial and zero-inflated count heads 180 to 370 ms, with ONNX graphs of 15 000 to 32 000
-  nodes. For them onnxruntime is about twice as slow as eager PyTorch; AOTInductor is 3 to 10
-  times faster than eager for mixtures and the hurdle gamma head, about as fast for the count
-  heads, and slower for the Dirichlet head. Serve fewer levels, lower ``bisection_steps``, or
-  serve ``mean`` and ``stddev`` only when latency matters.
+  half a millisecond in every format, and onnxruntime is often the fastest; the truncated
+  normal, whose quantiles work in log space so that a vanishing interval mass cannot
+  underflow, takes about 3 ms eager and 6 ms in onnxruntime. Heads whose quantiles bisect
+  evaluate the cdf at every step: most mixtures take 2 to 6 ms (the Student-t mixture, whose
+  cdf is an incomplete beta function, 140 ms), the gamma, hurdle gamma, beta, von Mises and
+  Poisson heads 8 to 50 ms, and the negative binomial, zero-inflated and Dirichlet heads 40
+  to 310 ms, with ONNX graphs of up to 32 000 nodes. For them onnxruntime is 1.2 to 3.7
+  times slower than eager PyTorch, and AOTInductor is faster than eager for every one: 1.6 to
+  5 times for mixtures, 2.3 times for the Dirichlet head, 1.3 to 1.9 times for the count
+  heads. Serve fewer levels, lower ``bisection_steps``, or serve ``mean`` and ``stddev`` only
+  when latency matters.
 * A negative excess NLL at the end (beta) is sampling noise of the 4000 test targets, about
   0.02 nats.
 
