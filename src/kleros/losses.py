@@ -1,5 +1,7 @@
 """Training losses."""
 
+import os
+import sys
 import warnings
 from typing import Literal
 
@@ -19,6 +21,21 @@ _SPREAD_BOUNDS = (1e-3, 1e3)
 _MAX_CENTRE = 1e3
 # Fewer observed values per element give a batch std too noisy to judge (affine heads).
 _MIN_VALUES = 8
+_LIBRARY_DIRS = tuple(
+    os.path.dirname(m.__file__) + os.sep for m in (torch, sys.modules["kleros"]) if m.__file__
+)
+
+
+def _user_stacklevel() -> int:
+    """Return the ``stacklevel`` of the first caller outside torch and kleros.
+
+    A loss is called through ``nn.Module.__call__``, so a fixed ``stacklevel`` would point
+    at torch's dispatch code rather than at the line of the training loop.
+    """
+    level, frame = 1, sys._getframe(1)
+    while frame.f_code.co_filename.startswith(_LIBRARY_DIRS) and frame.f_back is not None:
+        frame, level = frame.f_back, level + 1
+    return level
 
 
 def _target_scale_message(head: DistributionHead, y: Tensor, observed: Tensor) -> str | None:
@@ -255,7 +272,7 @@ default=None
                 self._scale_checked = True
                 message = _target_scale_message(head, y, observed)
                 if message is not None:
-                    warnings.warn(message, UserWarning, stacklevel=2)
+                    warnings.warn(message, UserWarning, stacklevel=_user_stacklevel())
         safe = head.safe_value(params).to(y.dtype)
         y_safe = torch.where(observed, y, safe)
         joint = head.joint_ndims

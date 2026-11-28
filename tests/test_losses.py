@@ -188,3 +188,11 @@ def test_scale_check_skips_under_torch_compile(monkeypatch) -> None:
     monkeypatch.setattr(torch.compiler, "is_compiling", lambda: True)
     y = 1e9 * torch.randn(64, dtype=torch.float64)
     assert _scale_warnings(kleros.layers.IndependentNormal(), y) == []
+
+
+def test_scale_warning_names_the_calling_line() -> None:
+    head = kleros.layers.IndependentNormal()
+    loss_fn = kleros.losses.NLLLoss(head)
+    with pytest.warns(UserWarning, match="standardised units") as caught:
+        loss_fn(head(torch.zeros(64, 2)), 1e6 * torch.randn(64, dtype=torch.float64))
+    assert caught[0].filename == __file__  # not torch's nn.Module dispatch
