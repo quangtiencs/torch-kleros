@@ -30,6 +30,8 @@ class IndependentZeroInflatedPoisson(_ZeroHead):
     min_positive : float, default=1e-6
         Floor of the positive distribution parameters (scales relative to
         ``target_scale``).
+    bisection_steps : int, default=30
+        Integer bisection iterations of the quantiles and of ``transform_noise``.
 
     Attributes
     ----------
