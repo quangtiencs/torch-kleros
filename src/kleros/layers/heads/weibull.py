@@ -127,17 +127,30 @@ class IndependentWeibull(DistributionHead):
     def _in_support(self, y: Tensor) -> Tensor:
         return torch.isfinite(y) & (y > 0)
 
+    @staticmethod
+    def _log_ratio(y: Tensor, scale: Tensor) -> Tensor:
+        """Return ``log(y / scale)``, also where ``y / scale`` under- or overflows.
+
+        The ratio is more accurate near 1; ``log y - log scale`` takes over where float32
+        rounds the ratio to 0 or infinity (``2e-43 / 4e7`` would give ``-inf``).
+        """
+        ratio = y / scale
+        info = torch.finfo(ratio.dtype)
+        representable = (ratio > info.tiny) & (ratio < info.max)
+        safe = torch.where(representable, ratio, torch.ones_like(ratio))
+        return torch.where(representable, torch.log(safe), torch.log(y) - torch.log(scale))
+
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
         scale, k = p["scale"], p["concentration"]
         positive = y > 0
-        log_z = torch.log(torch.where(positive, y, scale) / scale)
+        log_z = self._log_ratio(torch.where(positive, y, scale), scale)
         lp = torch.log(k) - torch.log(scale) + (k - 1) * log_z - torch.exp(k * log_z)
         return torch.where(positive, lp, torch.full_like(lp, -torch.inf))
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         scale, k = p["scale"], p["concentration"]
         positive = y > 0
-        log_z = torch.log(torch.where(positive, y, scale) / scale)
+        log_z = self._log_ratio(torch.where(positive, y, scale), scale)
         c = -_math.expm1(-torch.exp(k * log_z))
         return torch.where(positive, c, torch.zeros_like(c))
 
