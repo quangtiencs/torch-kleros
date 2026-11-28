@@ -9,14 +9,22 @@ def _params(head: kleros.layers.DistributionHead, batch: int = 6) -> dict[str, t
     return head(torch.randn(batch, head.input_size, generator=g, dtype=torch.float64))
 
 
-def test_masked_loss_is_the_marginal_of_the_observed_elements() -> None:
-    head = kleros.layers.MultivariateNormalTriL(event_shape=3)
+_JOINT = [
+    kleros.layers.MultivariateNormalTriL(event_shape=3),
+    kleros.layers.MultivariateNormalLowRank(event_shape=3, rank=2),
+]
+
+
+@pytest.mark.parametrize("head", _JOINT, ids=repr)
+def test_masked_loss_is_the_marginal_of_the_observed_elements(
+    head: kleros.layers.DistributionHead,
+) -> None:
     p = _params(head)
     y = torch.randn(6, 3, dtype=torch.float64)
     y[:, 1] = float("nan")
     mask = ~torch.isnan(y)
     loss = kleros.losses.NLLLoss(head, reduction="none")(p, y, mask=mask)
-    cov = p["scale_tril"] @ p["scale_tril"].transpose(-1, -2)
+    cov = head.to_torch(p).covariance_matrix
     keep = [0, 2]
     marginal = torch.distributions.MultivariateNormal(
         p["loc"][:, keep], covariance_matrix=cov[:, keep][:, :, keep]
@@ -74,14 +82,41 @@ def test_init_bias_from_a_covariance() -> None:
     )
 
 
-def test_extreme_parameters_stay_finite_in_float32() -> None:
-    # raw * 30: scale diagonals at min_positive next to large off-diagonal entries.
-    head = kleros.layers.MultivariateNormalTriL(event_shape=3)
+def test_lowrank_rank_must_be_positive() -> None:
+    for bad in (0, 1.5, True):
+        with pytest.raises(ValueError, match="rank >= 1"):
+            kleros.layers.MultivariateNormalLowRank(event_shape=3, rank=bad)
+
+
+def test_lowrank_sample_covariance() -> None:
+    head = kleros.layers.MultivariateNormalLowRank(event_shape=3, rank=1)
+    p = _params(head, batch=1)
+    n = 200_000
+    s = head.sample(p, (n,), generator=torch.Generator().manual_seed(1))[:, 0]
+    cov = head.to_torch(p).covariance_matrix[0]
+    # the standard error of a sample covariance is at most sqrt(2 / n) * max variance
+    tol = 5 * (2 / n) ** 0.5 * float(cov.diagonal().max())
+    assert (torch.cov(s.T) - cov).abs().max() < tol
+
+
+def test_lowrank_noise_parts_have_their_own_shapes() -> None:
+    head = kleros.layers.MultivariateNormalLowRank(event_shape=4, rank=2)
+    p = _params(head, batch=3)
+    noise = head.base_noise(p, (5,))
+    assert noise["factor"].shape == (5, 3, 2) and noise["diag"].shape == (5, 3, 4)
+    with pytest.raises(ValueError, match=r"noise\['factor'\]"):
+        head.transform_noise(p, {"factor": noise["diag"], "diag": noise["diag"]})
+
+
+@pytest.mark.parametrize("head", _JOINT, ids=repr)
+def test_extreme_parameters_stay_finite_in_float32(head: kleros.layers.DistributionHead) -> None:
+    # raw * 30: scale diagonals at min_positive next to large factors.
     g = torch.Generator().manual_seed(3)
     raw = (torch.randn(64, head.input_size, generator=g) * 30).requires_grad_()
     y = head.sample(head(raw), generator=g)
     mask = torch.rand(64, 3, generator=g) > 0.3
     for m in (None, mask):
-        loss = kleros.losses.NLLLoss(head)(head(raw), y, mask=m)
+        p = head(raw)
+        loss = kleros.losses.NLLLoss(head)(p, y, mask=m)
         (grad,) = torch.autograd.grad(loss, raw)
         assert torch.isfinite(loss) and torch.isfinite(grad).all()

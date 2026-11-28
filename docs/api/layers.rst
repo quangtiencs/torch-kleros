@@ -29,6 +29,7 @@ Distribution heads
    IndependentZeroInflatedPoisson
    IndependentZeroInflatedNegativeBinomial
    MultivariateNormalTriL
+   MultivariateNormalLowRank
    IndependentLogNormal
    IndependentWeibull
    IndependentGamma

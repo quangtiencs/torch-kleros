@@ -456,6 +456,7 @@ is `logits_softmax` with no role.
 | `IndependentZeroInflatedPoisson(bisection_steps=30)` | `gate_logits`, `rate` (E, `positive_exp`, `scale`) | integer bisection on `π + (1 − π)F(k)` | `u ~ U(0,1)`; inverse cdf. `sample` draws the gate and the base | no |
 | `IndependentZeroInflatedNegativeBinomial(bisection_steps=30)` | `gate_logits`, `rate` (`positive_exp`, `scale`), `concentration` (`positive_exp`) | integer bisection on `π + (1 − π)F(k)` | as the zero-inflated Poisson head | no |
 | `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, role `scale`: row `i` times `target_scale[i]`) | marginal closed form, `σ_i = ‖L_i·‖` | `ε ~ N(0, I)`; `loc + L ε` | yes |
+| `MultivariateNormalLowRank(rank)` | `loc` (E), `cov_factor` (E, R, role `scale`), `scale_diag` (E, `positive`); `Σ = W Wᵀ + diag(d²)` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`; `loc + W ε₁ + d ⊙ ε₂` | yes |
 
 Notes:
 
@@ -552,6 +553,10 @@ Notes:
   the loss uses the masked covariance `M Σ M + (I − M)`, the exact marginal of the observed
   elements, through the QR decomposition of `[M L, I − M]ᵀ` (never `L Lᵀ`, whose condition number
   is squared). `to_torch` returns `MultivariateNormal`.
+- `MultivariateNormalLowRank` evaluates `log_prob` with the Woodbury identity in `O(E R²)`:
+  the capacitance factor comes from the QR decomposition of `[I; D⁻¹W]`, and the quadratic form
+  is the sum of squares `‖r̃ − W̃z‖² + ‖z‖²`, never a difference. With a mask, unobserved
+  elements get `W = 0`, `d = 1` and residual 0, which gives the exact marginal.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

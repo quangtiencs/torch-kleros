@@ -595,11 +595,28 @@ def _cases() -> list[Case]:
                 True,
             )
         )
+    for size, rank in ((3, 1), (4, 2)):
+        out.append(
+            Case(
+                kleros.layers.MultivariateNormalLowRank,
+                {"event_shape": (size,), "rank": rank},
+                lambda p: td.LowRankMultivariateNormal(
+                    p["loc"], p["cov_factor"], p["scale_diag"] ** 2
+                ),
+                lambda p, y: stats.norm.cdf(y, p["loc"], _lowrank_sigma(p)),
+                lambda p, q: stats.norm.ppf(q, p["loc"], _lowrank_sigma(p)),
+                True,
+            )
+        )
     return out
 
 
 def _row_norm(m: np.ndarray) -> np.ndarray:
     return np.sqrt((m * m).sum(-1))
+
+
+def _lowrank_sigma(p: dict[str, np.ndarray]) -> np.ndarray:
+    return np.sqrt((p["cov_factor"] ** 2).sum(-1) + p["scale_diag"] ** 2)
 
 
 CASES = _cases()

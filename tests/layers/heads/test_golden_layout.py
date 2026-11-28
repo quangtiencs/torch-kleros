@@ -132,3 +132,16 @@ def test_multivariate_normal_tril_layout() -> None:
     lower = head(raw)["scale_tril"][0]
     assert lower[1, 0] == 4 and lower[2, 0] == 6 and lower[2, 1] == 7
     assert lower[0, 1] == 0 and lower[0, 2] == 0 and lower[1, 2] == 0
+
+
+def test_multivariate_normal_lowrank_layout() -> None:
+    # loc, then cov_factor row by row (E rows of R), then scale_diag.
+    head = kleros.layers.MultivariateNormalLowRank(event_shape=3, rank=2)
+    assert list(head.param_specs()) == ["loc", "cov_factor", "scale_diag"]
+    assert _positions(head) == {
+        "loc": [0, 1, 2],
+        "cov_factor": [3, 4, 5, 6, 7, 8],
+        "scale_diag": [9, 10, 11],
+    }
+    p = head(torch.arange(12, dtype=torch.float64)[None])
+    assert p["cov_factor"][0].tolist() == [[3.0, 4.0], [5.0, 6.0], [7.0, 8.0]]

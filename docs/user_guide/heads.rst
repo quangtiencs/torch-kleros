@@ -50,7 +50,7 @@ readings clipped at a bound (censored)  :class:`~kleros.layers.IndependentCensor
 positive, several regimes               :class:`~kleros.layers.IndependentMixtureLogNormal`
 positive with exact zeros (hurdle)      :class:`~kleros.layers.IndependentHurdleLogNormal`
 counts with excess zeros                :class:`~kleros.layers.IndependentZeroInflatedPoisson`
-correlated real vector                  :class:`~kleros.layers.MultivariateNormalTriL`
+correlated real vector                  :class:`~kleros.layers.MultivariateNormalTriL`, :class:`~kleros.layers.MultivariateNormalLowRank`
 ======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -433,6 +433,13 @@ The raw layout holds ``loc`` and then the lower triangle of ``scale_tril`` row b
 ``min_positive``. The raw size grows as ``E**2`` and the log density solves a triangular
 system, ``O(E**2)`` per sample after the factor; it suits vectors up to a few dozen elements.
 
+For longer vectors, :class:`~kleros.layers.MultivariateNormalLowRank` models the covariance
+as ``W W^T + diag(scale_diag**2)`` with a factor ``W`` of shape ``(E, R)``. A few shared
+factors, such as a level shift of a whole daily profile, often explain most of the
+correlation. Its raw size is ``E (R + 2)`` and ``log_prob`` costs ``O(E R**2)`` through the
+Woodbury identity. It draws two noise parts, ``"factor"`` of shape ``(R,)`` and ``"diag"``
+of shape ``(E,)``; an exported graph with ``noise_input=True`` takes both.
+
 .. code-block:: python
 
     head = kleros.layers.MultivariateNormalTriL(event_shape=2)
@@ -445,6 +452,12 @@ system, ``O(E**2)`` per sample after the factor; it suits vectors up to a few do
 
    Two correlated readings: only the multivariate head gets the interval of their
    difference right (:ref:`sphx_glr_auto_examples_plot_multivariate.py`).
+
+.. figure:: /auto_examples/images/sphx_glr_plot_multivariate_002.png
+   :target: ../auto_examples/plot_multivariate.html
+   :align: center
+
+   A rank-2 head recovers the correlation between the hours of a daily profile.
 
 References
 ----------

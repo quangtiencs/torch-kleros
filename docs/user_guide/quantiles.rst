@@ -47,6 +47,7 @@ Head                                                             Strategy       
 :class:`~kleros.layers.IndependentZeroInflatedPoisson`           integer bisection  on ``pi + (1 - pi) F_c(k)``
 :class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`  integer bisection  on ``pi + (1 - pi) F_c(k)``
 :class:`~kleros.layers.MultivariateNormalTriL`                   closed form        marginal, ``loc + norm(L_i) * ndtri(q)``
+:class:`~kleros.layers.MultivariateNormalLowRank`                closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * ndtri(q)``
 ===============================================================  =================  ========================================================================================
 
 Accuracy
