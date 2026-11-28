@@ -541,6 +541,17 @@ def _cases() -> list[Case]:
                 log_target=True,
                 hurdle=True,
             ),
+            Case(
+                kleros.layers.IndependentHurdleGamma,
+                {"event_shape": e},
+                lambda p: _GateReference(p, _gamma, True),
+                lambda p, y: _GateReference(_tensors(p), _gamma, True).cdf(y),
+                None,
+                False,
+                torch_equivalent=False,
+                hurdle=True,
+                quantile_tol=1e-4,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(

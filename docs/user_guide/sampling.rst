@@ -54,6 +54,7 @@ Head                                                  Noise                     
 :class:`~kleros.layers.IndependentMixtureLogNormal`   ``{"eps": normal, "u": uniform}``, then ``exp``                                   no
 :class:`~kleros.layers.IndependentMixtureStudentT`    ``{"eps": Student's t, "u": uniform}``                                            no
 :class:`~kleros.layers.IndependentHurdleLogNormal`    ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
+:class:`~kleros.layers.IndependentHurdleGamma`        ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
 ====================================================  ================================================================================  ==============
 
 Bound distributions

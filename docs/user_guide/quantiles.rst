@@ -43,6 +43,7 @@ Head                                                  Strategy           Notes
 :class:`~kleros.layers.IndependentMixtureLogNormal`   bisection          in ``log y``; bracket from the component quantiles
 :class:`~kleros.layers.IndependentMixtureStudentT`    bisection          on ``betainc``; special tier
 :class:`~kleros.layers.IndependentHurdleLogNormal`    closed form        0 below ``P(y = 0)``, else the log-normal ``ndtri`` form
+:class:`~kleros.layers.IndependentHurdleGamma`        bisection          0 below ``P(y = 0)``, else the gamma bisection; special tier
 ====================================================  =================  ========================================================================================
 
 Accuracy

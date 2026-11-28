@@ -25,6 +25,7 @@ Distribution heads
    IndependentTruncatedNormal
    IndependentCensoredNormal
    IndependentHurdleLogNormal
+   IndependentHurdleGamma
    IndependentLogNormal
    IndependentWeibull
    IndependentGamma
