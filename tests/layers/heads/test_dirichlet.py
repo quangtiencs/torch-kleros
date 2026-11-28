@@ -99,3 +99,17 @@ def test_event_shape_must_end_in_two_shares() -> None:
     for bad in (1, (3, 1), ()):
         with pytest.raises(ValueError, match="E >= 2 shares"):
             kleros.layers.Dirichlet(event_shape=bad)
+
+
+def test_gradient_stays_finite_for_subnormal_shares() -> None:
+    # A share of 2e-44 is in the support (float32 keeps subnormals); the derivative
+    # 1 / (y * total) of the centred term used to overflow to -inf.
+    head = kleros.layers.Dirichlet(event_shape=3)
+    raw = torch.tensor([[1.0, -3.8, -0.4]], requires_grad=True)
+    y = torch.tensor([[0.8823, 1.8217e-44, 0.1177]])
+    loss = kleros.losses.NLLLoss(head)(head(raw), y)
+    (grad,) = torch.autograd.grad(loss, raw)
+    assert torch.isfinite(loss) and torch.isfinite(grad).all()
+    p64 = {"concentration": head(raw.double())["concentration"].detach()}
+    want = torch.distributions.Dirichlet(p64["concentration"]).log_prob(y.double())
+    torch.testing.assert_close(head.log_prob(p64, y.double()), want)

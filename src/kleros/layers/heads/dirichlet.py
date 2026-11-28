@@ -189,10 +189,12 @@ class Dirichlet(DistributionHead):
         ``r = y / m`` with ``m = a / total``, and ``phi(r) = r - 1 - log r``.
         """
         log_r = torch.log(y) + torch.log(total) - torch.log(alpha)
-        # Far from the mean nothing cancels, and r itself can overflow (m is subnormal next
-        # to a huge total): a phi(r) = y total - a - a log r. Near it, phi_ratio is centred;
-        # its input is made harmless elsewhere so that the gradient stays finite.
-        far = log_r > math.log(2.0)
+        # Far from the mean, r > 2 or r < 1/2, nothing cancels, and the direct form
+        # a phi(r) = y total - a - a log r avoids both an overflowing r (m subnormal next to
+        # a huge total) and the derivative 1 / (y total) of phi_ratio, which overflows for a
+        # subnormal share y. Near it, phi_ratio is centred; its input is made harmless
+        # elsewhere so that the gradient stays finite.
+        far = log_r.abs() > math.log(2.0)
         # r = (y total) / a: a >= min_positive is never subnormal, while m = a / total can
         # be, and 1 / m**2 would overflow the gradient. Same rounding as y / m.
         one = torch.ones_like(log_r)
