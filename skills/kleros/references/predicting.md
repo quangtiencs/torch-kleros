@@ -1,0 +1,70 @@
+# Predicting
+
+Call the model to get `params`, a plain dict of tensors, then pass `params` to head methods. Wrap
+inference in `model.eval()` and `torch.no_grad()`.
+
+| Method | Returns | Shape |
+|---|---|---|
+| `head.mean(params)`, `head.stddev(params)` | moments | `[B..., *E]` |
+| `head.quantile(params, 0.9)` | one quantile | `[B..., *E]` |
+| `head.quantiles(params, (0.05, 0.5, 0.95))` | several, levels last | `[B..., *E, S]` |
+| `head.cdf(params, y)` | `P(Y <= y)` | `[B..., *E]` |
+| `head.log_prob(params, y)`, `head.pdf(params, y)` | density or mass | `[B..., *E]` (joint heads: `[B..., *E[:-1]]`) |
+| `head.nll(params, y)` | NLL per sample | `[B...]` |
+| `head.sample(params, (n,))` | draws, no gradient | `[n, B..., *E]` |
+| `head.rsample(params, (n,))` | draws with gradient | `[n, B..., *E]` |
+| `head.to_torch(params)` | a `torch.distributions` object | |
+| `head.bind(params)` | an object with all of the above, without `params` | |
+
+```python
+import torch
+
+import kleros
+
+head = kleros.layers.IndependentGamma(event_shape=1)
+params = head(torch.randn(4, head.input_size))
+q = head.quantiles(params, (0.05, 0.5, 0.95))  # [4, 1, 3]
+lower, median, upper = q.unbind(-1)
+inside = head.cdf(params, median)  # about 0.5
+d = head.bind(params)
+assert torch.allclose(d.quantile(0.5), median)
+```
+
+## What exists for which head
+
+- `head.supported_summaries()` lists the summaries; others raise `ValueError`. The Cauchy head has
+  no mean or standard deviation; Student-t has a mean only for `df > 1` and a standard deviation
+  only for `df > 2`.
+- Categorical heads have `head.probs(params)` and `head.mode(params)` instead of moments, and no
+  cdf or quantiles (classes have no order).
+- `IndependentVonMises` has `mean` (the mean direction) and `head.circular_stddev(params)`.
+- `head.rsample` exists only when `head.has_rsample` is `True` (see the catalog); mixtures,
+  counts and gated heads raise `NotImplementedError`. Use `sample` for them.
+- **Joint heads**: `log_prob` is joint; `cdf`, moments and quantiles are marginal. For a
+  quantity that combines elements (a sum, a difference), draw joint samples and compute it on
+  the samples:
+
+```python
+import torch
+
+import kleros
+
+head = kleros.layers.MultivariateNormalTriL(event_shape=2)
+params = head(torch.randn(3, head.input_size))
+draws = head.sample(params, (1000,))  # [1000, 3, 2], joint
+total = draws.sum(-1)  # the distribution of y0 + y1
+low, high = torch.quantile(total, torch.tensor([0.05, 0.95]), dim=0)
+```
+
+## Accuracy of quantiles
+
+Quantiles are closed form where the family allows it, otherwise a bisection on an ONNX-safe cdf
+with `bisection_steps` steps. The head's docstring (Notes) states the method and its accuracy.
+Levels must be distinct and strictly inside (0, 1). For counts, quantiles are whole numbers.
+
+## Noise and the serving path
+
+`head.transform_noise(params, noise)` maps standard noise to samples deterministically, and
+`head.base_noise(params, (n,))` draws that noise. This is what an exported graph uses with
+`noise_input=True` (see [serving.md](serving.md)). Some heads draw `sample` directly with a
+faster sampler; the two agree in distribution, not draw by draw.

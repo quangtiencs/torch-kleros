@@ -1,0 +1,101 @@
+# Choosing a head
+
+Pick the family from what the target **is**, then check the column "Standardisation" to know
+what `fit_target_stats_` does. All heads live in `kleros.layers`. `E` is `event_shape`, the shape
+of one target; `()` means a scalar per sample.
+
+## By target
+
+| Target | Start with | Alternatives |
+|---|---|---|
+| real, roughly symmetric | `IndependentNormal` | `IndependentLogistic` |
+| real, with outliers or heavy tails | `IndependentStudentT` | `IndependentLaplace`, `IndependentCauchy` |
+| real, skewed | `IndependentJohnsonSU` | `IndependentAsymmetricLaplace`, `IndependentGumbel` (maxima) |
+| real, several modes per element | `IndependentMixtureNormal` | `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureStudentT` |
+| positive, multiplicative errors | `IndependentLogNormal` | `IndependentGamma`, `IndependentMixtureLogNormal` (regimes) |
+| positive, lifetimes or waiting times | `IndependentWeibull` | `IndependentGamma` |
+| positive with exact zeros | `IndependentHurdleLogNormal` | `IndependentHurdleGamma` |
+| counts 0, 1, 2, ... | `IndependentNegativeBinomial` | `IndependentPoisson` (no overdispersion) |
+| counts with excess zeros | `IndependentZeroInflatedNegativeBinomial` | `IndependentZeroInflatedPoisson` |
+| binary 0 or 1 | `IndependentBernoulli` | |
+| classes 0, ..., K - 1 | `IndependentCategorical` | |
+| proportion in (0, 1) | `IndependentBeta` | |
+| shares that sum to 1 | `Dirichlet` | |
+| bounded in `[low, high]`, smooth near the bounds | `IndependentTruncatedNormal` | |
+| readings clipped at a bound (censored) | `IndependentCensoredNormal` | |
+| angle or direction (radians) | `IndependentVonMises` | |
+| real vector, correlated elements | `MultivariateNormalTriL` (E up to about 30) | `MultivariateNormalLowRank` (long vectors) |
+| real vector, several distinct solutions | `MixtureMultivariateNormalDiag` | |
+
+How to decide between close candidates:
+
+- **Normal vs Student-t**: if a few residuals are many standard deviations out, Student-t
+  (`df=4` is a robust default) keeps them from inflating `scale` everywhere.
+- **Poisson vs negative binomial**: if the variance of the counts exceeds their mean, use the
+  negative binomial. Counts are almost always overdispersed.
+- **Hurdle vs zero-inflated**: hurdle heads are continuous (zeros come only from the gate);
+  zero-inflated heads are counts (zeros come from the gate or the count family).
+- **Independent vs joint**: when a prediction combines elements (a sum, a difference, a joint
+  event), independent heads get its uncertainty wrong; use a joint head.
+- **Per-element mixture vs `MixtureMultivariateNormalDiag`**: the per-element mixture has the right
+  marginals but pairs the modes of different elements at random.
+- **Normal on an angle**: wrong near the cut (179 and -179 degrees are close); use
+  `IndependentVonMises`.
+
+Compare candidates by **test NLL** (`kleros.losses.NLLLoss(head)` on held-out data) only between
+heads of the same kind of target: a density and a mass are not comparable.
+
+## Catalog
+
+Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log-normal heads: of
+`log y`); **scale-only** = `y / target_scale`, with `target_scale` the mean of `y`; **none** =
+`fit_target_stats_` raises `TypeError`, do not call it. Summaries are the names
+`export_onnx(summaries=...)` accepts; the default is `("mean",)` unless stated.
+
+| Head | Required arguments | Distribution parameters | Standardisation | Summaries | `rsample` |
+|---|---|---|---|---|---|
+| `IndependentNormal` | | `loc`, `scale` | affine | mean, stddev | yes |
+| `IndependentLaplace` | | `loc`, `scale` | affine | mean, stddev | yes |
+| `IndependentLogistic` | | `loc`, `scale` | affine | mean, stddev | yes |
+| `IndependentGumbel` | | `loc`, `scale` | affine | mean, stddev | yes |
+| `IndependentStudentT` | `df` (fixed) | `loc`, `scale` | affine | mean (df > 1), stddev (df > 2) | yes |
+| `IndependentCauchy` | | `loc`, `scale` | affine | none: quantiles only | yes |
+| `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev | yes |
+| `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes |
+| `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev | yes |
+| `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev | yes |
+| `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev | yes |
+| `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes |
+| `IndependentBernoulli` | | `logits` | none | mean, stddev | no |
+| `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode | no |
+| `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no |
+| `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no |
+| `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev | yes |
+| `IndependentCensoredNormal` | `low` and/or `high` | `loc`, `scale` (latent normal) | affine | mean, stddev | yes |
+| `IndependentMixtureNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no |
+| `IndependentMixtureLaplace` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no |
+| `IndependentMixtureLogistic` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no |
+| `IndependentMixtureStudentT` | `num_components`, `df` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no |
+| `IndependentMixtureLogNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine on `log y` | mean, stddev | no |
+| `IndependentHurdleLogNormal` | | `gate_logits`, `loc`, `scale` | affine on `log y`, `y > 0` only | mean, stddev | no |
+| `IndependentHurdleGamma` | | `gate_logits`, `concentration`, `scale` | scale-only, `y > 0` only | mean, stddev | no |
+| `IndependentZeroInflatedPoisson` | | `gate_logits`, `rate` | scale-only | mean, stddev | no |
+| `IndependentZeroInflatedNegativeBinomial` | | `gate_logits`, `rate`, `concentration` | scale-only | mean, stddev | no |
+| `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev | no |
+| `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default) | yes |
+| `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default) | yes |
+| `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no |
+| `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes |
+
+Notes that change how a head is used:
+
+- `gate_logits` gives `P(y = 0) = sigmoid(gate_logits)`; `init_bias_(proj, gate_probs=...)` starts
+  it at the share of zeros.
+- `IndependentBeta` targets must lie strictly in (0, 1); `Dirichlet` targets must be positive and
+  sum to 1 within `1e-6 * E`. Clip or renormalise before training.
+- Count heads need non-negative whole numbers (int or float dtype); Bernoulli needs 0 or 1;
+  Categorical needs class indices `0, ..., K - 1`.
+- `IndependentVonMises` works in radians; quantiles and samples lie in `(m - pi, m + pi]` around
+  the mean direction `m`, so wrap them if you need `[-pi, pi)`.
+- `bisection_steps` (default 30) sets the accuracy and the exported graph size of heads whose
+  quantiles have no closed form (mixtures, gamma, beta, counts, gates, von Mises, Dirichlet).

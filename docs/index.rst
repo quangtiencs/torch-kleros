@@ -18,6 +18,19 @@ standard deviations, quantiles and samples.
     loss = kleros.losses.NLLLoss(head)(model(x), y)
     kleros.serving.export_onnx(model, x[:8], "model.onnx", quantiles=(0.1, 0.5, 0.9))
 
+Coding agents
+-------------
+
+The repository ships an `Agent Skill <https://agentskills.io>`_ in ``skills/kleros``: a
+short workflow, the head catalog, and the fixes of common errors, written for Claude Code
+and other agents that read the format. Copy it from the same version as the installed
+library, into ``~/.claude/skills/`` for every project or ``.claude/skills/`` for one:
+
+.. code-block:: bash
+
+    git clone --depth 1 https://github.com/quangtiencs/torch-kleros.git
+    cp -r torch-kleros/skills/kleros ~/.claude/skills/
+
 .. toctree::
    :maxdepth: 2
 

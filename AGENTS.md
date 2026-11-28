@@ -56,9 +56,14 @@ docs/
   user_guide/              # one page per topic or family (heads, standardisation, Bayesian, serving)
   api/                     # autosummary pages, one per namespace
 examples/                  # sphinx-gallery scripts, plot_<topic>.py (each must always run)
+skills/kleros/             # Agent Skill for users of the library: SKILL.md + references/
 ```
 
 - A module becomes a package (`losses.py` → `losses/`) only when it grows; the import path stays.
+- `skills/kleros` documents the public API for agents that use the library. A change to a
+  public name, argument, behaviour or error message updates it in the same commit.
+  `tests/test_skill.py` keeps it honest: it runs every code block, compares each column of
+  the head catalog with the code, and raises every error that `errors.md` lists.
 - Mark slow ONNX round-trips with `@pytest.mark.onnx`.
 
 ```bash
@@ -103,6 +108,8 @@ One change contains all of:
    cover it), plus `test_<family>.py` for formulas specific to it and its restrictions.
 4. A full docstring, its entry in `docs/api/`, and a section in `docs/user_guide/`
    ("Documentation" below).
+5. For heads: a row in the catalog and in the target table of
+   `skills/kleros/references/choosing-a-head.md` (`tests/test_skill.py` checks both).
 
 ## Documentation
 
@@ -272,6 +279,7 @@ English:
 | `spec` | `SPEC.md` |
 | `agents` | `AGENTS.md` |
 | `user-guide`, `api`, `gallery` | `docs/user_guide/`, `docs/api/`, `examples/` |
+| `skills` | `skills/` |
 
 **Subject**: imperative mood, lower case, no final period, at most 72 characters with the
 prefix. Name the object with its public path or family: `feat(heads): add IndependentStudentT`,

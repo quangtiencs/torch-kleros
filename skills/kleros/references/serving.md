@@ -1,0 +1,66 @@
+# Serving with ONNX
+
+`kleros.serving.export_onnx` exports a model that ends in a head as a **deterministic** ONNX
+graph computing summaries and quantiles straight from the model inputs. It needs the extra:
+`pip install "torch-kleros[export]"`.
+
+```python
+import os
+import tempfile
+
+import numpy as np
+import onnxruntime as ort
+import torch
+import torch.nn as nn
+
+import kleros
+
+head = kleros.layers.IndependentNormal(event_shape=1)
+model = nn.Sequential(nn.Linear(4, 16), nn.SiLU(), nn.Linear(16, head.input_size), head)
+path = os.path.join(tempfile.mkdtemp(), "model.onnx")
+kleros.serving.export_onnx(
+    model,
+    torch.randn(8, 4),  # example input; batch size >= 2, the batch dim stays dynamic
+    path,
+    summaries=("mean", "stddev"),
+    quantiles=(0.05, 0.5, 0.95),
+)
+
+session = ort.InferenceSession(path)
+names = [o.name for o in session.get_outputs()]
+outputs = dict(zip(names, session.run(None, {"x": np.random.randn(3, 4).astype(np.float32)})))
+assert names == ["mean", "stddev", "p5", "p50", "p95"]
+assert outputs["p50"].shape == (3, 1)
+```
+
+## Outputs
+
+- One output per summary, named as the summary (`"mean"`, `"stddev"`, `"probs"`, ...).
+  `summaries=None` serves `head.default_summaries()`; it must be a subset of
+  `head.supported_summaries()`.
+- One output per quantile level: `"p"` plus the level in percent, `_` as decimal point
+  (`0.5` gives `"p50"`, `0.025` gives `"p2_5"`). `quantiles=None` serves
+  `head.default_quantiles()`.
+- `include_params=True` adds `"params.<name>"` for every distribution parameter.
+- `noise_input=True` adds the input `"noise"` (multi-part noise: `"noise.<part>"`, for example
+  `"noise.eps"` and `"noise.u"` for mixtures) and the output `"sample"`. The caller draws the
+  noise, shape `(S, batch, *event_shape)`; in Python, `head.base_noise(params, (S,))` draws it
+  with the right parts and shapes.
+- The metadata key `"kleros"` holds JSON with the head's class and constructor arguments, the
+  input and output names and shapes, the exact quantile levels and the library versions.
+
+## Requirements and pitfalls
+
+- The head must be the **last module** and the model must return its params dict. If the head
+  is not found automatically, pass `head=`.
+- Several inputs need `input_names=(...)`; one input is named `"x"`.
+- Example inputs need a batch size of at least 2 (`torch.export` specialises size-1 dims).
+- The exporter switches the model to `eval()` under `torch.no_grad()` and restores it after.
+- Standardisation statistics are baked into the graph: call `fit_target_stats_` before export,
+  and outputs are in original units.
+- Heads whose quantiles use bisection (mixtures, gamma, beta, counts, gated heads, von Mises,
+  Dirichlet) unroll `bisection_steps` cdf evaluations per level into the graph. When the graph
+  is too large or slow, serve fewer levels, serve `mean`/`stddev` only, or build the head with a
+  smaller `bisection_steps` (fewer steps mean less accurate quantiles).
+- Validate a new export once: run the session on held-out inputs and compare with the eager
+  `head.mean(model(x))` and `head.quantiles(...)` (tolerances about `rtol=1e-4`).
