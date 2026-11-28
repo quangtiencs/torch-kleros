@@ -562,6 +562,16 @@ def _cases() -> list[Case]:
                 torch_equivalent=False,
                 discrete=True,
             ),
+            Case(
+                kleros.layers.IndependentZeroInflatedNegativeBinomial,
+                {"event_shape": e},
+                lambda p: _GateReference(p, _nbinom, False),
+                lambda p, y: _GateReference(_tensors(p), _nbinom, False).cdf(y),
+                lambda p, q: _GateReference(_tensors(p), _nbinom, False).ppf(q),
+                True,
+                torch_equivalent=False,
+                discrete=True,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(

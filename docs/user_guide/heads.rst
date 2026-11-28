@@ -401,6 +401,13 @@ Quantiles are 0 up to ``P(y = 0)``. ``init_bias_(proj, gate_probs=...)`` starts 
 share of zeros in the training data. The moments use the centred form
 ``(1 - pi) Var + pi (1 - pi) E**2``.
 
+.. figure:: /auto_examples/images/sphx_glr_plot_zero_inflated_001.png
+   :target: ../auto_examples/plot_zero_inflated.html
+   :align: center
+
+   Intermittent demand: the zero-inflated head predicts the share of zero days
+   (:ref:`sphx_glr_auto_examples_plot_zero_inflated.py`).
+
 References
 ----------
 
