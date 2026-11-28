@@ -332,7 +332,8 @@ def test_onnx_gammainc_keeps_its_accuracy_for_large_shapes(tmp_path) -> None:
 def test_log_ndtr_values_and_gradients(dtype, rtol) -> None:
     # torch's float32 gradient is 0.4 instead of 3e4 at x = -3e4; the reference gradient
     # phi / Phi comes from mpmath.
-    x = np.concatenate([-np.logspace(6, -2, 300), np.linspace(-1, 8, 50)])
+    # Up to x = 37: log Phi(x) is a tiny negative number there (-5.7e-300 at 37 in float64).
+    x = np.concatenate([-np.logspace(6, -2, 300), np.linspace(-1, 8, 50), np.linspace(8, 37, 30)])
     t = _t(x, dtype).requires_grad_()
     value = _math.log_ndtr(t)
     (grad,) = torch.autograd.grad(value.sum(), t)
@@ -343,4 +344,8 @@ def test_log_ndtr_values_and_gradients(dtype, rtol) -> None:
     np.testing.assert_allclose(value.detach().double().numpy(), want, rtol=rtol, atol=atol)
     mpmath.mp.dps = 40  # float64 exp(logpdf - log_ndtr) cancels near x = -1e6
     want_grad = [float(mpmath.npdf(v) / mpmath.ncdf(v)) for v in x64]
-    np.testing.assert_allclose(grad.double().numpy(), want_grad, rtol=max(rtol, 1e-5))
+    # atol: gradients below the smallest normal float32 (5.5e-50 at x = 15) round to 0.
+    grad_atol = torch.finfo(dtype).tiny if dtype == F32 else 0.0
+    np.testing.assert_allclose(
+        grad.double().numpy(), want_grad, rtol=max(rtol, 1e-5), atol=grad_atol
+    )

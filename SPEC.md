@@ -310,7 +310,7 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   | `betainc(a, b, x, 1 − x)` | centred prefactor and a 512-term series (swap at `x > ½`) for `ab/(a + b) ≤ 1000`, Paulson's approximation above | 3e-5 (float32, `min(a, b) < 1e5`), 2e-6 (float64) |
   | `weibull_moments(k)` | `lgamma`, and a zeta series for `k ≥ 4` | relative 3e-6 (float32) |
   | `student_t_ppf(q, df)` | pure Python, bisection on the float64 cdf | relative 1e-10 |
-  | `log_ndtr(x)` (training path) | `torch.special.log_ndtr` above `x = -10` (float32) or `-40` (float64), the asymptotic series below, so that float32 gradients stay correct (torch's are 0 at `x = -1e6`) | relative 2e-6 (float32) for values and gradients |
+  | `log_ndtr(x)` (training path) | the asymptotic series below `x = -10` (float32) or `-40` (float64), so that float32 gradients stay correct (torch's are 0 at `x = -1e6`); `log1p(-ndtr(-x))` above `x = 5`, where torch's value loses its relative accuracy (8 % at `x = 15` in float64); `torch.special.log_ndtr` in between | relative 2e-6 (float32) for values and gradients |
 
   Truncated series return 1 when their terms peak beyond the series length, which happens
   only far above the mean. `tests/test_math.py` checks every bound against scipy.

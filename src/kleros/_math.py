@@ -46,6 +46,8 @@ def expm1(x: Tensor) -> Tensor:
 # 1.1e-6, is smaller than the error of torch's float32 gradient (1e-5 at x = -16); float64,
 # whose torch gradient is accurate, switches where the next term is below 2e-11.
 LOG_NDTR_TAIL = {torch.float32: -10.0, torch.float64: -40.0}
+# Above this, log Phi(x) = log1p(-Phi(-x)) with an accurate lower-tail Phi(-x).
+LOG_NDTR_UPPER = 5.0
 
 
 def log_ndtr(x: Tensor) -> Tensor:
@@ -55,11 +57,15 @@ def log_ndtr(x: Tensor) -> Tensor:
     below ``x = -1e3`` (6.5 times too large at ``-1e4``, 0.4 instead of 3e4 at ``-3e4``). Below
     ``LOG_NDTR_TAIL[dtype]`` this uses the asymptotic series
     ``-x**2 / 2 - log(-x) - log(2 pi) / 2 + log(1 - 1/x**2 + 3/x**4 - 15/x**6)``, whose
-    gradient autograd computes exactly; above, torch's function, given a harmless input in the
-    tail so that its gradient never enters the sum.
+    gradient autograd computes exactly. Above ``LOG_NDTR_UPPER``, where ``log Phi(x)`` is a
+    tiny negative number, ``log1p(-Phi(-x))`` keeps its relative accuracy, which torch's
+    function loses (8 % at ``x = 15`` in float64, and no digit at ``x = 20``). In between,
+    torch's function. Each branch gets a harmless input elsewhere, so that its gradient never
+    enters the sum.
     """
     limit = LOG_NDTR_TAIL.get(x.dtype, LOG_NDTR_TAIL[torch.float32])
     tail = x < limit
+    upper = x > LOG_NDTR_UPPER
     edge = torch.full_like(x, limit)
     xt = torch.where(tail, x, edge)
     inv2 = 1 / (xt * xt)
@@ -69,8 +75,10 @@ def log_ndtr(x: Tensor) -> Tensor:
         - LOG_SQRT_2PI
         + torch.log1p(-inv2 * (1 - inv2 * (3 - 15 * inv2)))
     )
-    core = torch.special.log_ndtr(torch.where(tail, edge, x))
-    return torch.where(tail, asymptotic, core)
+    xu = torch.where(upper, x, torch.full_like(x, LOG_NDTR_UPPER))
+    survival = torch.log1p(-ndtr(-xu))  # the lower-tail Phi(-x) of ndtr keeps its digits
+    core = torch.special.log_ndtr(torch.where(tail | upper, torch.zeros_like(x), x))
+    return torch.where(tail, asymptotic, torch.where(upper, survival, core))
 
 
 def log1p(x: Tensor) -> Tensor:
