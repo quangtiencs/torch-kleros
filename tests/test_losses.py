@@ -1,4 +1,5 @@
 import math
+import warnings
 
 import pytest
 import torch
@@ -96,3 +97,94 @@ def test_loss_has_no_state_and_does_not_own_the_head() -> None:
     loss_fn.to(torch.float64)
     assert head.target_loc.dtype == torch.float32
     assert "IndependentNormal(event_shape=2)" in repr(loss_fn)
+
+
+def _scale_warnings(head, y, mask=None, **kwargs) -> list[str]:
+    loss_fn = kleros.losses.NLLLoss(head, **kwargs)
+    params = head(torch.zeros(y.shape[0], head.input_size, dtype=torch.float64))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        loss_fn(params, y, mask=mask)
+        loss_fn(params, y, mask=mask)  # the check runs once per loss
+    return [str(w.message) for w in caught if "standardised units" in str(w.message)]
+
+
+_G = torch.Generator().manual_seed(0)  # fixed targets for the parametrised cases
+
+
+@pytest.mark.parametrize(
+    ("head", "y", "phrase"),
+    [
+        (
+            kleros.layers.IndependentNormal(event_shape=1),
+            2e6 + 3e5 * torch.randn(256, 1, dtype=torch.float64, generator=_G),
+            "training is slow",
+        ),
+        (
+            kleros.layers.IndependentNormal(event_shape=1),
+            5e4 + torch.randn(256, 1, dtype=torch.float64, generator=_G),
+            "a mean of 5e+04",
+        ),
+        (
+            kleros.layers.IndependentNormal(event_shape=2),
+            torch.stack(
+                [torch.randn(256, generator=_G), 1e-8 * torch.randn(256, generator=_G)], -1
+            ).double(),
+            "(element 1)",
+        ),
+        (
+            kleros.layers.IndependentGamma(event_shape=1),
+            1e-7 + 1e-6 * torch.rand(256, 1, dtype=torch.float64, generator=_G),
+            "coarser than the targets",
+        ),
+    ],
+)
+def test_warns_once_for_targets_far_from_standardised_units(head, y, phrase) -> None:
+    messages = _scale_warnings(head, y)
+    assert len(messages) == 1
+    assert phrase in messages[0] and "estimate_target_stats_(y_train)" in messages[0]
+    if head._scale_only:
+        assert "pass target_scale to" in messages[0]
+
+
+def test_no_scale_warning_when_the_targets_are_standardised() -> None:
+    torch.manual_seed(0)
+    y = 2e6 + 3e5 * torch.randn(256, 1, dtype=torch.float64)
+    head = kleros.layers.IndependentNormal(event_shape=1)
+    assert _scale_warnings(head.estimate_target_stats_(y), y) == []
+    # Targets near unit scale need no statistics.
+    assert _scale_warnings(kleros.layers.IndependentNormal(event_shape=1), 3 * y / y.std()) == []
+    # Heads without statistics, constant batches and validate=False are never checked.
+    assert _scale_warnings(kleros.layers.IndependentBernoulli(), torch.ones(64)) == []
+    assert _scale_warnings(kleros.layers.IndependentPoisson(), torch.zeros(64)) == []
+    assert _scale_warnings(kleros.layers.IndependentNormal(), torch.full((64,), 1e9)) == []
+    assert _scale_warnings(kleros.layers.IndependentNormal(), 1e9 * y[:, 0], validate=False) == []
+    # Too few observed values per element for a batch std.
+    assert _scale_warnings(kleros.layers.IndependentNormal(), 1e9 * y[:4, 0]) == []
+
+
+def test_scale_check_ignores_masked_and_nan_targets() -> None:
+    torch.manual_seed(0)
+    y = torch.randn(64, 1, dtype=torch.float64)
+    y[:8] = 1e12
+    y[8:16] = float("nan")
+    mask = torch.ones(64, dtype=torch.bool)
+    mask[:16] = False
+    head = kleros.layers.IndependentNormal(event_shape=1)
+    assert _scale_warnings(head, y, mask=mask) == []
+    assert len(_scale_warnings(head, y.nan_to_num(0.0))) == 1
+
+
+def test_scale_check_uses_the_target_transform() -> None:
+    torch.manual_seed(0)
+    y = torch.exp(torch.randn(256, 1, dtype=torch.float64)) * 1e6  # log y is about 14 +- 1
+    assert _scale_warnings(kleros.layers.IndependentLogNormal(event_shape=1), y) == []
+    hurdle = kleros.layers.IndependentHurdleGamma(event_shape=1)
+    zeros_and_tiny = torch.where(torch.rand(256, 1) < 0.5, 0.0, 1e-7).double()
+    assert len(_scale_warnings(hurdle, zeros_and_tiny * (1 + torch.rand(256, 1)))) == 1
+
+
+def test_scale_check_skips_under_torch_compile(monkeypatch) -> None:
+    monkeypatch.setattr(torch.compiler, "is_compiling", lambda: True)
+    y = 1e9 * torch.randn(64, dtype=torch.float64)
+    assert _scale_warnings(kleros.layers.IndependentNormal(), y) == []

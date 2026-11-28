@@ -26,10 +26,20 @@ gradients see a NaN. ``weight`` takes the same two shapes.
 so the loss scale does not depend on how many targets are observed. This differs from the
 weighted mean of :class:`torch.nn.CrossEntropyLoss`.
 
-With ``validate=True`` (the default) the loss checks eagerly that observed targets lie in
-the head's support and names the bad positions. Pass ``validate=False`` under
-:func:`torch.compile`; the head methods themselves contain no Python branch on tensor
-values, so ``torch.compile(fullgraph=True)`` works.
+With ``validate=True`` (the default) the loss checks eagerly that observed targets lie
+in the head's support and names the bad positions. On its first call it also warns when
+the targets are far from order one in standardised units, usually because
+:meth:`~kleros.layers.DistributionHead.estimate_target_stats_` was not called (see
+:ref:`standardisation-skipped`).
+
+These two checks are the only training code that reads tensor values on the host. Such a
+read waits for the device to finish (a sync), and it breaks
+``torch.compile(fullgraph=True)``, so head methods never do it. The checks are a
+deliberate exception, because a wrong target is cheaper to report where it enters than
+to debug as a ``NaN`` later: the support check costs one sync per call and the scale
+check one sync per loss. Pass ``validate=False`` under :func:`torch.compile` or when
+every millisecond counts; the head methods then contain no Python branch on tensor
+values.
 
 Initialising the head
 ---------------------

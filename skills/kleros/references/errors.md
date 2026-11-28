@@ -28,6 +28,13 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `the program takes the inputs ['x'], got ['y']` | Wrong input names for a `ServedProgram`. | Use the names in `program.input_names`. |
 | `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
 
+## Warnings
+
+| Message starts with | Cause | Fix |
+|---|---|---|
+| `NLLLoss: the targets of ... in standardised units, expected about 0 and 1` | Targets far from order one for the head's statistics: `estimate_target_stats_` was not called, or was called on other units. | `head.estimate_target_stats_(y_train)` before training, or pass `target_loc=` and `target_scale=`. |
+| `NLLLoss: the targets of ... in standardised units, expected about 1` | The same for a scale-only head (positive or count targets). | `head.estimate_target_stats_(y_train)`, or pass `target_scale=`. |
+
 NaN losses are not an error message but have the same short list of causes: targets out of
 support with `validate=False`, a learning rate too high for the target scale (call
 `estimate_target_stats_`), or float16 arithmetic in the head (use `torch.autocast`).

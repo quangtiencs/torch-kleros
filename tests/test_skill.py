@@ -277,13 +277,52 @@ TRIGGERS = {
 }
 
 
-def _error_rows() -> list[str]:
+# One trigger per row of the "Warnings" section of errors.md.
+_GEN = torch.Generator().manual_seed(0)
+WARNING_TRIGGERS = {
+    "NLLLoss: the targets of ... in standardised units, expected about 0 and 1": lambda: (
+        kleros.losses.NLLLoss(_normal())(
+            _normal()(torch.zeros(64, 2)), 1e6 * torch.randn(64, 1, generator=_GEN)
+        )
+    ),
+    "NLLLoss: the targets of ... in standardised units, expected about 1": lambda: (
+        kleros.losses.NLLLoss(kleros.layers.IndependentGamma(event_shape=1))(
+            kleros.layers.IndependentGamma(event_shape=1)(torch.zeros(64, 2)),
+            torch.full((64, 1), 1e-9),
+        )
+    ),
+}
+
+
+def _sections() -> tuple[str, str]:
     text = (SKILL / "references" / "errors.md").read_text()
-    return re.findall(r"^\| `([^`]+)`", text, re.M)
+    errors, _, warns = text.partition("## Warnings")
+    return errors, warns
+
+
+def _error_rows() -> list[str]:
+    return re.findall(r"^\| `([^`]+)`", _sections()[0], re.M)
+
+
+def _warning_rows() -> list[str]:
+    return re.findall(r"^\| `([^`]+)`", _sections()[1], re.M)
 
 
 def test_every_error_row_has_a_trigger() -> None:
     assert sorted(_error_rows()) == sorted(TRIGGERS)
+
+
+def test_every_warning_row_has_a_trigger() -> None:
+    assert sorted(_warning_rows()) == sorted(WARNING_TRIGGERS)
+
+
+@pytest.mark.parametrize("message", sorted(WARNING_TRIGGERS))
+def test_warning_rows_match_the_real_messages(message: str) -> None:
+    with pytest.warns(UserWarning) as caught:
+        WARNING_TRIGGERS[message]()
+    got = " ".join(str(w.message) for w in caught)
+    for fragment in (f.strip() for f in message.split("...")):
+        assert fragment in got, (fragment, got)
 
 
 @pytest.mark.parametrize("message", sorted(TRIGGERS))

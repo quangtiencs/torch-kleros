@@ -512,11 +512,7 @@ class DistributionHead(nn.Module):
                 f"{name}.estimate_target_stats_ found observed values out of support; check y, or "
                 "mask those entries"
             )
-        observed = observed & self._stats_mask(y64)
-        y64 = self._target_transform(torch.where(observed, y64, torch.ones_like(y64)))
-        dims = tuple(range(y64.ndim - e))
-        n = observed.sum(dims)
-        mean = torch.where(observed, y64, 0).sum(dims) / n.clamp(min=1)
+        n, mean, std = self._target_moments(y64, observed)
         if self._scale_only:
             # The mean, not the std: defined with zeros and for constant data (design Q2).
             if bool((n < 1).any()) or not bool((mean > 0).all()):
@@ -527,8 +523,6 @@ class DistributionHead(nn.Module):
                 )
             self.target_scale.copy_(mean.to(self.target_scale.dtype))
             return self
-        var = torch.where(observed, (y64 - mean) ** 2, 0).sum(dims) / n.clamp(min=1)
-        std = var.sqrt()
         if bool((n < 2).any()):
             raise ValueError(
                 f"{name}.estimate_target_stats_ needs at least 2 observed values per element, got "
@@ -542,6 +536,44 @@ class DistributionHead(nn.Module):
         self.target_loc.copy_(mean.to(self.target_loc.dtype))
         self.target_scale.copy_(std.to(self.target_scale.dtype))
         return self
+
+    def _target_moments(self, y64: Tensor, observed: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """Return the count, mean and std per element of the transformed targets.
+
+        ``y64`` is float64 and in support where ``observed``. The statistics use the
+        head's stats mask and target transform, as :meth:`estimate_target_stats_` does.
+        """
+        observed = observed & self._stats_mask(y64)
+        t = self._target_transform(torch.where(observed, y64, torch.ones_like(y64)))
+        dims = tuple(range(t.ndim - len(self.event_shape)))
+        n = observed.sum(dims)
+        mean = torch.where(observed, t, 0).sum(dims) / n.clamp(min=1)
+        var = torch.where(observed, (t - mean) ** 2, 0).sum(dims) / n.clamp(min=1)
+        return n, mean, var.sqrt()
+
+    def _standardised_moments(
+        self, y: Tensor, observed: Tensor
+    ) -> tuple[Tensor, Tensor, Tensor] | None:
+        """Return the moments of observed targets in standardised units.
+
+        Returns ``(n, centre, spread)`` per element, or ``None`` for heads without
+        statistics, with ``n`` the number of observed values used. Affine heads: the
+        mean and std of ``(t - target_loc) / target_scale``. Scale-only heads: the mean
+        of ``t / target_scale`` as both centre and spread. Correctly standardised
+        targets give a centre near 0 (affine) or 1 (scale-only) and a spread near 1.
+        """
+        if not self._has_buffers:
+            return None
+        y64 = y.detach().to(torch.float64)
+        observed = observed & ~torch.isnan(y64)
+        y64 = torch.where(observed, y64, torch.ones_like(y64))
+        observed = observed & self._in_support_observed(y64, observed)
+        n, mean, std = self._target_moments(y64, observed)
+        loc, scale = self._buffers_in(torch.float64, y64.device)
+        if self._scale_only:
+            centre = mean / scale
+            return n, centre, centre
+        return n, (mean - loc) / scale, std / scale
 
     def _buffers_in(self, dtype: torch.dtype, device: torch.device) -> tuple[Tensor, Tensor]:
         scale = self.target_scale

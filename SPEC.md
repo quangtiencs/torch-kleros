@@ -262,6 +262,13 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 - **Training path** (`log_prob`, `nll`, `train_nll`, `safe_value`, `rsample`, `kl`): any
   differentiable op. No `.item()` and no Python `if` on tensor values, so
   `torch.compile(fullgraph=True)` works.
+- **Exception: the eager checks of `NLLLoss(validate=True)`** (§10). They read tensor values on
+  the host, which syncs the device, so that a wrong input fails or warns where it happens: the
+  support check on every call, and the target-scale check once, on the first call of each
+  loss. Both are off with `validate=False`, which `torch.compile(fullgraph=True)` needs, and
+  the scale check is also skipped while `torch.compiler.is_compiling()`. No head method and
+  nothing on the serving path takes part, so exported graphs are unaffected. Any new eager
+  check belongs under `validate` and must be listed here.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
   quantiles use it): ONNX-safe ops only: arithmetic, `sqrt`, `pow`, `atan`, `sinh`, `cosh`,
   `asinh`, `floor`, `exp`, `log`, `log1p`,
@@ -387,6 +394,14 @@ loss = loss_fn(params, y, weight=None, mask=None)
 - `validate=True` checks the support of observed `y` eagerly (for a joint head, of the observed
   part of each vector) and raises `ValueError` naming the
   positions. Use `validate=False` under `torch.compile`.
+- `validate=True` also checks the target scale **once**, on the first call of each loss: it
+  standardises the observed `y` of that batch with the head's statistics (after the head's
+  target transform and stats mask) and issues a `UserWarning` if, for some element, the
+  spread is outside `[1e-3, 1e3]` or an affine head's mean exceeds `1e3` in absolute value.
+  The spread is the std for affine heads (judged with at least 8 observed values) and the
+  mean for scale-only heads; zero spreads are not judged. The message names the element and
+  the statistics, and says to call `estimate_target_stats_` or pass the statistics. Heads
+  without statistics are not checked.
 - If `params` is not a dict with the head's names, raise `TypeError` explaining that heads
   return params and that `head.to_torch(params)` gives a distribution.
 

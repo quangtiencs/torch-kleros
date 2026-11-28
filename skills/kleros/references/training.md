@@ -67,7 +67,11 @@ loss = loss_fn(params, y, weight=weight, mask=mask)
   the weights). `"sum"` and `"none"` (per sample, `[B...]`) are available.
 - Masked targets may be NaN; they never produce NaN gradients.
 - `validate=True` checks eagerly that observed targets are in the support and names the bad
-  positions. Pass `validate=False` under `torch.compile(fullgraph=True)`.
+  positions. On the first call it also warns if the targets are far from order one in
+  standardised units (spread outside `[1e-3, 1e3]`): almost always a missing
+  `head.estimate_target_stats_(y_train)`. Without statistics a head uses 0 and 1, which is
+  right only for targets of order one and for latent heads. Pass `validate=False` under
+  `torch.compile(fullgraph=True)`; it turns off both checks.
 - `head.nll(params, y)` is the unmasked, unweighted NLL per sample, for evaluation.
 - **Joint heads**: one term per vector. A per-element mask gives the exact marginal of the
   observed elements; weights must be constant within a vector.

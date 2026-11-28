@@ -1,5 +1,6 @@
 """Training losses."""
 
+import warnings
 from typing import Literal
 
 import torch
@@ -11,6 +12,65 @@ from kleros.layers.heads._base import DistributionHead, _expand_per_element, _sh
 __all__ = ["NLLLoss"]
 
 _REDUCTIONS = ("mean", "sum", "none")
+
+# Targets in standardised units should have a spread near 1. Outside these bounds training
+# is slow (large raw outputs) or limited by the scale floor min_positive (tiny spreads).
+_SPREAD_BOUNDS = (1e-3, 1e3)
+_MAX_CENTRE = 1e3
+# Fewer observed values per element give a batch std too noisy to judge (affine heads).
+_MIN_VALUES = 8
+
+
+def _target_scale_message(head: DistributionHead, y: Tensor, observed: Tensor) -> str | None:
+    """Describe targets whose standardised scale is far from 1, or return ``None``."""
+    moments = head._standardised_moments(y, observed)
+    if moments is None:
+        return None
+    n, centre, spread = moments
+    # A zero spread (constant targets, or only zeros for a count head) says nothing about
+    # the scale; estimate_target_stats_ rejects it separately.
+    valid = (n >= (1 if head._scale_only else _MIN_VALUES)) & (spread > 0)
+    lo, hi = _SPREAD_BOUNDS
+    off = valid & ((spread < lo) | (spread > hi))
+    if not head._scale_only:
+        off = off | (valid & (centre.abs() > _MAX_CENTRE))
+    if not bool(off.any()):
+        return None
+    # Report the element furthest from a spread of 1 and a centre of 0.
+    badness = torch.where(off, spread.log().abs() + centre.abs().log1p(), -1.0)
+    i = int(badness.flatten().argmax())
+    c, s = float(centre.flatten()[i]), float(spread.flatten()[i])
+    loc, scale = (t.flatten()[i] for t in head._buffers_in(torch.float64, y.device))
+    stats = (
+        f"target_scale={float(scale):.3g}"
+        if head._scale_only
+        else f"target_loc={float(loc):.3g}, target_scale={float(scale):.3g}"
+    )
+    if head.event_shape:
+        index = tuple(int(k) for k in torch.unravel_index(torch.tensor(i), head.event_shape))
+        where = f" (element {index[0] if len(index) == 1 else index})"
+    else:
+        where = ""
+    found = (
+        f"a mean of {s:.3g}"
+        if head._scale_only
+        else f"a mean of {c:.3g} and a standard deviation of {s:.3g}"
+    )
+    expected = "about 1" if head._scale_only else "about 0 and 1"
+    if s < lo:
+        effect = (
+            f"so the scale floor min_positive={head.min_positive:g}, in standardised units, "
+            "is coarser than the targets"
+        )
+    else:
+        effect = "so the network must output large values and training is slow"
+    fix = "target_scale" if head._scale_only else "target_loc and target_scale"
+    return (
+        f"NLLLoss: the targets of {head._call_repr()}{where} have {found} in standardised "
+        f"units, expected {expected}, with {stats}, {effect}. Call "
+        f"head.estimate_target_stats_(y_train) before training, or pass {fix} to the "
+        "constructor. NLLLoss(validate=False) skips this check"
+    )
 
 
 class NLLLoss(nn.Module):
@@ -33,8 +93,10 @@ class NLLLoss(nn.Module):
         (unlike torch's weighted mean). ``"sum"`` returns the total and ``"none"`` the loss
         per sample.
     validate : bool, default=True
-        Check eagerly that observed targets lie in the head's support and raise otherwise.
-        Pass ``False`` under ``torch.compile``.
+        Check eagerly that observed targets lie in the head's support and raise
+        otherwise, and, on the first call only, that they are of order one in
+        standardised units. Both checks sync the device. Pass ``False`` under
+        ``torch.compile``.
 
     Attributes
     ----------
@@ -54,6 +116,16 @@ class NLLLoss(nn.Module):
 
     Notes
     -----
+    The checks of ``validate=True`` are the one place where training code reads tensor
+    values on the host (SPEC §8). The support check runs on every call. The scale check
+    runs once per loss, on its first call: it standardises the observed targets of that
+    batch with the head's statistics, after the head's own target transform, and warns
+    when an element has a spread outside :math:`[10^{-3}, 10^{3}]` (the standard
+    deviation for affine heads, from 8 or more values; the mean for scale-only heads) or
+    an affine head's mean exceeds :math:`10^{3}` in absolute value. Large values make
+    training slow; tiny ones fall below the scale floor ``min_positive``. Zero spreads
+    and heads without statistics are not judged.
+
     Masked targets may be NaN: they are replaced by ``head.safe_value(params)`` before the
     loss, and their terms are removed with ``torch.where``, never by multiplying (because
     ``NaN * 0 = NaN``). With :math:`m` the mask, :math:`w` the weight and :math:`N` the
@@ -96,6 +168,7 @@ class NLLLoss(nn.Module):
         object.__setattr__(self, "head", head)
         self.reduction = reduction
         self.validate = bool(validate)
+        self._scale_checked = False
 
     def forward(
         self,
@@ -134,6 +207,14 @@ default=None
             If a shape does not match, or (with ``validate=True``) an observed target is
             out of support.
 
+        Warns
+        -----
+        UserWarning
+            With ``validate=True``, on the first call only, if the observed targets are
+            far from order one in standardised units, which usually means that
+            :meth:`~kleros.layers.DistributionHead.estimate_target_stats_` was not
+            called.
+
         See Also
         --------
         kleros.layers.DistributionHead.train_nll : The per-element loss.
@@ -168,6 +249,12 @@ default=None
                     f"{' (first 5)' if int(bad.sum()) > 5 else ''}; fix y, or set those "
                     "entries to False in mask"
                 )
+            if not self._scale_checked and not torch.compiler.is_compiling():
+                # One eager check on the first call (SPEC §8, §10): it costs one sync.
+                self._scale_checked = True
+                message = _target_scale_message(head, y, observed)
+                if message is not None:
+                    warnings.warn(message, UserWarning, stacklevel=2)
         safe = head.safe_value(params).to(y.dtype)
         y_safe = torch.where(observed, y, safe)
         joint = head.joint_ndims
