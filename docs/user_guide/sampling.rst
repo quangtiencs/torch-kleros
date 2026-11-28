@@ -51,6 +51,7 @@ Head                                                  Noise                     
 :class:`~kleros.layers.IndependentCensoredNormal`     standard normal, then ``clip``                                                    yes
 :class:`~kleros.layers.IndependentMixtureLaplace`     ``{"eps": Laplace, "u": uniform}``                                                no
 :class:`~kleros.layers.IndependentMixtureLogistic`    ``{"eps": logistic, "u": uniform}``                                               no
+:class:`~kleros.layers.IndependentMixtureLogNormal`   ``{"eps": normal, "u": uniform}``, then ``exp``                                   no
 ====================================================  ================================================================================  ==============
 
 Bound distributions

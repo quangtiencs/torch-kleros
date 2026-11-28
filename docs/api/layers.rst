@@ -34,6 +34,7 @@ Distribution heads
    IndependentMixtureNormal
    IndependentMixtureLaplace
    IndependentMixtureLogistic
+   IndependentMixtureLogNormal
 
 Base classes
 ------------

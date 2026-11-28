@@ -444,6 +444,18 @@ def _cases() -> list[Case]:
                 None,
                 False,
             ),
+            Case(
+                kleros.layers.IndependentMixtureLogNormal,
+                {"event_shape": e, "num_components": 3},
+                lambda p: _ScipyMixture(p, lambda m, s: stats.lognorm(s, scale=np.exp(m))),
+                lambda p, y: _ScipyMixture(
+                    _tensors(p), lambda m, s: stats.lognorm(s, scale=np.exp(m))
+                ).cdf(y),
+                None,
+                False,
+                positive_support=True,
+                log_target=True,
+            ),
         ]
         for df in (4.0, 1.5, 0.8):
             out.append(

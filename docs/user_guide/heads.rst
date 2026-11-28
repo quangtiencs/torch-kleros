@@ -47,6 +47,7 @@ counts                                  :class:`~kleros.layers.IndependentPoisso
 classes 0, ..., K - 1                   :class:`~kleros.layers.IndependentCategorical`
 bounded, smooth near the bounds         :class:`~kleros.layers.IndependentTruncatedNormal`
 readings clipped at a bound (censored)  :class:`~kleros.layers.IndependentCensoredNormal`
+positive, several regimes               :class:`~kleros.layers.IndependentMixtureLogNormal`
 ======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
