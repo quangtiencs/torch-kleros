@@ -66,6 +66,9 @@ class IndependentCauchy(_LocationScaleHead):
     relative accuracy. Quantiles are closed form, ``loc + scale * tan(pi * (q - 1/2))``
     computed in Python, and need no extra. ``rsample`` is available.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -78,6 +81,8 @@ class IndependentCauchy(_LocationScaleHead):
     >>> head.quantiles(params, (0.25, 0.5, 0.75)).shape
     torch.Size([8, 1, 3])
     """
+
+    has_kl = True
 
     def __init__(
         self,
@@ -167,3 +172,9 @@ class IndependentCauchy(_LocationScaleHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Cauchy(p["loc"], p["scale"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # log(((s1 + s2)^2 + d^2) / (4 s1 s2)) = log1p(((s1 - s2)^2 + d^2) / (4 s1 s2)).
+        s1, s2 = p["scale"], q["scale"]
+        ds, d = (s1 - s2) / s1, (p["loc"] - q["loc"]) / s1
+        return torch.log1p((ds * ds + d * d) * s1 / (4 * s2))

@@ -10,5 +10,6 @@ User guide
    training
    quantiles
    sampling
+   latent
    serving
    evaluation

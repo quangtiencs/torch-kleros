@@ -326,6 +326,30 @@ def test_bad_noise_shape(case: Case) -> None:
         head.transform_noise(p, bad)
 
 
+def test_kl_divergence(case: Case) -> None:
+    head = case.make()
+    p, q = random_params(head, seed=0), random_params(head, seed=1)
+    if not head.has_kl:
+        assert type(head)._kl is kleros.layers.DistributionHead._kl
+        with pytest.raises(NotImplementedError, match="no closed-form KL divergence"):
+            head.kl_divergence(p, q)
+        return
+    kl = head.kl_divergence(p, q)
+    y = ref_target(case, p)
+    assert kl.shape == head.log_prob(p, y).shape
+    assert torch.all(kl >= -1e-12)
+    _close(head.kl_divergence(p, p), torch.zeros_like(kl), atol=1e-12)
+    total = kl.sum(tuple(range(1, kl.ndim))) if kl.ndim > 1 else kl
+    try:
+        ref = torch.distributions.kl_divergence(head.to_torch(p), head.to_torch(q))
+    except NotImplementedError:
+        pass  # no torch formula (Weibull, von Mises): test_kl.py integrates numerically
+    else:
+        _close(total, ref, atol=1e-10)
+    with pytest.raises(ValueError, match="same batch shape"):
+        head.kl_divergence(p, random_params(head, batch=(3,)))
+
+
 def test_bind(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(4,))

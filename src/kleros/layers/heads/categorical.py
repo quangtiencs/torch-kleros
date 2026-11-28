@@ -57,6 +57,9 @@ class IndependentCategorical(DistributionHead):
     probabilities, in the compute dtype. ``rsample`` does not exist. ``init_bias_``
     accepts ``probs=`` for ``logits``, e.g. the class frequencies of the training data.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -72,6 +75,8 @@ class IndependentCategorical(DistributionHead):
     >>> head.mode(params)
     tensor([2, 2])
     """
+
+    has_kl = True
 
     def __init__(self, *, num_categories: int, event_shape: int | Sequence[int] = ()) -> None:
         if (
@@ -283,3 +288,8 @@ class IndependentCategorical(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Categorical(logits=p["logits"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        log_p = torch.log_softmax(p["logits"], -1)
+        log_q = torch.log_softmax(q["logits"], -1)
+        return (torch.exp(log_p) * (log_p - log_q)).sum(-1)

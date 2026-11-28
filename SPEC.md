@@ -308,12 +308,23 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 | `rsample(p, sample_shape=(), generator=None)` | samples, differentiable w.r.t. `p` | training |
 | `bind(p)` | a bound distribution | research, training; never returned by `forward` or exported |
 | `to_torch(p)` | a `torch.distributions.Distribution` whose `log_prob(y)` equals `-nll` | research only, never exported |
+| `kl_divergence(p, q)` | `KL(p ‖ q)` between two parameter sets of the head, shape of `log_prob`; heads with `has_kl` only, otherwise `NotImplementedError` | training |
 
 - `pdf = exp(log_prob)`. Every head implements `cdf` (needed for calibration), except nominal
   heads (categorical), whose labels have no order: their `cdf` and `quantiles` raise
   `NotImplementedError` (design 0001, D11).
 - `train_nll` is overridden only when a head trains with a different objective than its
   predictive NLL; §13 documents every override.
+- **KL divergence** (`has_kl`): closed forms within a family, for the encoder of a variational
+  autoencoder against its prior. `p` and `q` must have the same batch shape (no broadcasting,
+  §6). The formulas are centred, so they keep their accuracy when `p` is close to `q` and at large
+  concentrations: sums of non-negative terms such as `φ(r) = r − 1 − log r`, `e^x − 1 − x`, and the
+  Bregman divergence of `lgamma` written with Stirling's formula (`_math.lgamma_bregman`), never
+  differences of large `lgamma` terms. Heads: Normal, LogNormal, Laplace, Cauchy, Gumbel, Weibull,
+  Gamma, Beta, Dirichlet, `MultivariateNormalTriL` (with `M = L₂⁻¹L₁`:
+  `(Σᵢ φ(Mᵢᵢ²) + Σᵢ>ⱼ Mᵢⱼ² + ‖L₂⁻¹Δ‖²)/2`), `MultivariateNormalLowRank` (Woodbury with the QR
+  capacitance factors), Bernoulli, Categorical, Poisson and von Mises. Other families have no
+  closed form; the error message gives the Monte Carlo estimate with `rsample`.
 
 **Bound distribution**: `d = head.bind(p)` stores `head` and `p` and nothing else. Every head
 method that takes `p` is available on `d` without it: `d.log_prob(y)`, `d.cdf(y)`, `d.quantile(q)`,

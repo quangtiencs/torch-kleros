@@ -83,6 +83,9 @@ class IndependentPoisson(DistributionHead):
     :math:`2^{24}`. ``sample`` draws with ``torch.poisson``; ``transform_noise`` is the
     ONNX-safe inverse cdf of ``U(0, 1)`` noise. ``rsample`` does not exist.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -96,6 +99,8 @@ class IndependentPoisson(DistributionHead):
     >>> head.quantiles(params, (0.5, 0.9))[0]
     tensor([[3., 5.]])
     """
+
+    has_kl = True
 
     def __init__(
         self,
@@ -207,3 +212,7 @@ class IndependentPoisson(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Poisson(p["rate"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # l1 log(l1 / l2) - l1 + l2 = l1 phi(l2 / l1), non-negative and centred.
+        return p["rate"] * _math.phi_ratio(q["rate"], p["rate"])

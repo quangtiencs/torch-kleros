@@ -66,6 +66,9 @@ class IndependentNormal(_LocationScaleHead):
     deviations); the upper tail ``1 - cdf`` is accurate in absolute terms only.
     ``rsample`` is available.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -78,6 +81,8 @@ class IndependentNormal(_LocationScaleHead):
     >>> head.log_prob(params, torch.zeros(8, 1)).shape
     torch.Size([8, 1])
     """
+
+    has_kl = True
 
     def __init__(
         self,
@@ -117,3 +122,9 @@ class IndependentNormal(_LocationScaleHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Normal(p["loc"], p["scale"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # phi(s1 / s2) + ((s1 - s2)^2 + (m1 - m2)^2) / (2 s2^2): non-negative terms only.
+        s1, s2 = p["scale"], q["scale"]
+        u, d = (s1 - s2) / s2, (p["loc"] - q["loc"]) / s2
+        return _math.phi_ratio(s1, s2) + 0.5 * (u * u + d * d)

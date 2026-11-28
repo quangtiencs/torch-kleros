@@ -83,6 +83,9 @@ class IndependentGamma(DistributionHead):
     draw directly; ``transform_noise`` is the ONNX-safe inverse cdf of ``U(0, 1)`` noise
     and agrees with them in distribution, not draw by draw.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -96,6 +99,8 @@ class IndependentGamma(DistributionHead):
     >>> head.quantiles(params, (0.1, 0.9)).shape
     torch.Size([3, 1, 2])
     """
+
+    has_kl = True
 
     has_rsample = True
 
@@ -214,3 +219,11 @@ class IndependentGamma(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Gamma(p["concentration"], 1 / p["scale"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # B(a2, a1) + a1 phi(t1 / t2) + (a1 - a2) log(t1 / t2), with B the centred Bregman
+        # divergence of lgamma: no difference of large lgamma terms.
+        a1, a2 = p["concentration"], q["concentration"]
+        t1, t2 = p["scale"], q["scale"]
+        log_r = torch.log(t1) - torch.log(t2)
+        return _math.lgamma_bregman(a2, a1) + a1 * _math.phi_ratio(t1, t2) + (a1 - a2) * log_r

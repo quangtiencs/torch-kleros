@@ -26,6 +26,7 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `inductor_configs only applies with aoti=True` | `inductor_configs=` passed to a plain `.pt2` export. | Add `aoti=True`, or drop `inductor_configs`. |
 | `... has no kleros metadata; write it with kleros.serving.export_pt2` | `load_pt2` on a `.pt2` saved by `torch.export.save` directly. | Export with `kleros.serving.export_pt2`. |
 | `the program takes the inputs ['x'], got ['y']` | Wrong input names for a `ServedProgram`. | Use the names in `program.input_names`. |
+| `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
 
 NaN losses are not an error message but have the same short list of causes: targets out of
 support with `validate=False`, a learning rate too high for the target scale (call

@@ -50,42 +50,43 @@ heads of the same kind of target: a density and a mass are not comparable.
 Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log-normal heads: of
 `log y`); **scale-only** = `y / target_scale`, with `target_scale` the mean of `y`; **none** =
 `fit_target_stats_` raises `TypeError`, do not call it. Summaries are the names
-`export_onnx(summaries=...)` accepts; the default is `("mean",)` unless stated.
+`export_onnx(summaries=...)` accepts; the default is `("mean",)` unless stated. KL: whether
+`head.kl_divergence(p, q)` has a closed form; a VAE latent needs it and `rsample`.
 
-| Head | Required arguments | Distribution parameters | Standardisation | Summaries | `rsample` |
-|---|---|---|---|---|---|
-| `IndependentNormal` | | `loc`, `scale` | affine | mean, stddev | yes |
-| `IndependentLaplace` | | `loc`, `scale` | affine | mean, stddev | yes |
-| `IndependentLogistic` | | `loc`, `scale` | affine | mean, stddev | yes |
-| `IndependentGumbel` | | `loc`, `scale` | affine | mean, stddev | yes |
-| `IndependentStudentT` | `df` (fixed) | `loc`, `scale` | affine | mean (df > 1), stddev (df > 2) | yes |
-| `IndependentCauchy` | | `loc`, `scale` | affine | none: quantiles only | yes |
-| `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev | yes |
-| `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes |
-| `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev | yes |
-| `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev | yes |
-| `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev | yes |
-| `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes |
-| `IndependentBernoulli` | | `logits` | none | mean, stddev | no |
-| `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode | no |
-| `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no |
-| `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no |
-| `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev | yes |
-| `IndependentCensoredNormal` | `low` and/or `high` | `loc`, `scale` (latent normal) | affine | mean, stddev | yes |
-| `IndependentMixtureNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no |
-| `IndependentMixtureLaplace` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no |
-| `IndependentMixtureLogistic` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no |
-| `IndependentMixtureStudentT` | `num_components`, `df` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no |
-| `IndependentMixtureLogNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine on `log y` | mean, stddev | no |
-| `IndependentHurdleLogNormal` | | `gate_logits`, `loc`, `scale` | affine on `log y`, `y > 0` only | mean, stddev | no |
-| `IndependentHurdleGamma` | | `gate_logits`, `concentration`, `scale` | scale-only, `y > 0` only | mean, stddev | no |
-| `IndependentZeroInflatedPoisson` | | `gate_logits`, `rate` | scale-only | mean, stddev | no |
-| `IndependentZeroInflatedNegativeBinomial` | | `gate_logits`, `rate`, `concentration` | scale-only | mean, stddev | no |
-| `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev | no |
-| `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default) | yes |
-| `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default) | yes |
-| `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no |
-| `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes |
+| Head | Required arguments | Distribution parameters | Standardisation | Summaries | `rsample` | KL |
+|---|---|---|---|---|---|---|
+| `IndependentNormal` | | `loc`, `scale` | affine | mean, stddev | yes | yes |
+| `IndependentLaplace` | | `loc`, `scale` | affine | mean, stddev | yes | yes |
+| `IndependentLogistic` | | `loc`, `scale` | affine | mean, stddev | yes | no |
+| `IndependentGumbel` | | `loc`, `scale` | affine | mean, stddev | yes | yes |
+| `IndependentStudentT` | `df` (fixed) | `loc`, `scale` | affine | mean (df > 1), stddev (df > 2) | yes | no |
+| `IndependentCauchy` | | `loc`, `scale` | affine | none: quantiles only | yes | yes |
+| `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev | yes | no |
+| `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes | no |
+| `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev | yes | yes |
+| `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev | yes | yes |
+| `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev | yes | yes |
+| `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes | yes |
+| `IndependentBernoulli` | | `logits` | none | mean, stddev | no | yes |
+| `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode | no | yes |
+| `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no | yes |
+| `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no | no |
+| `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev | yes | no |
+| `IndependentCensoredNormal` | `low` and/or `high` | `loc`, `scale` (latent normal) | affine | mean, stddev | yes | no |
+| `IndependentMixtureNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no |
+| `IndependentMixtureLaplace` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no |
+| `IndependentMixtureLogistic` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no |
+| `IndependentMixtureStudentT` | `num_components`, `df` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no |
+| `IndependentMixtureLogNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine on `log y` | mean, stddev | no | no |
+| `IndependentHurdleLogNormal` | | `gate_logits`, `loc`, `scale` | affine on `log y`, `y > 0` only | mean, stddev | no | no |
+| `IndependentHurdleGamma` | | `gate_logits`, `concentration`, `scale` | scale-only, `y > 0` only | mean, stddev | no | no |
+| `IndependentZeroInflatedPoisson` | | `gate_logits`, `rate` | scale-only | mean, stddev | no | no |
+| `IndependentZeroInflatedNegativeBinomial` | | `gate_logits`, `rate`, `concentration` | scale-only | mean, stddev | no | no |
+| `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev | no | yes |
+| `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default) | yes | yes |
+| `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default) | yes | yes |
+| `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no |
+| `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes | yes |
 
 Notes that change how a head is used:
 

@@ -104,6 +104,9 @@ class IndependentBeta(DistributionHead):
     for small concentrations nor loses gradients; ``transform_noise`` is the ONNX-safe
     inverse cdf of ``U(0, 1)`` noise and agrees with them in distribution.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     References
     ----------
     .. [1] Ferrari, S. and Cribari-Neto, F. (2004). Beta regression for modelling rates
@@ -123,6 +126,8 @@ class IndependentBeta(DistributionHead):
     tensor([[0.3000],
             [0.3000]])
     """
+
+    has_kl = True
 
     has_rsample = True
 
@@ -253,3 +258,14 @@ class IndependentBeta(DistributionHead):
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         a, b = self._shapes(p)
         return torch.distributions.Beta(a, b)
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # The Dirichlet divergence of (a, b): sum_i B(b_i, a_i) - B(b_0, a_0), with B the
+        # centred Bregman divergence of lgamma.
+        a1, b1 = self._shapes(p)
+        a2, b2 = self._shapes(q)
+        return (
+            _math.lgamma_bregman(a2, a1)
+            + _math.lgamma_bregman(b2, b1)
+            - _math.lgamma_bregman(q["concentration"], p["concentration"])
+        )

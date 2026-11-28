@@ -65,6 +65,9 @@ class IndependentLogNormal(_LocationScaleHead):
     Quantiles are closed form, ``exp(loc + scale * z)``, and need no extra. Out-of-support
     targets (``y <= 0``) have ``log_prob = -inf``. ``rsample`` is available.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -78,6 +81,8 @@ class IndependentLogNormal(_LocationScaleHead):
             [10.0000],
             [10.0000]])
     """
+
+    has_kl = True
 
     def __init__(
         self,
@@ -145,3 +150,10 @@ class IndependentLogNormal(_LocationScaleHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.LogNormal(p["loc"], p["scale"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # The divergence of the normals of log y: phi(s1 / s2) + ((s1 - s2)^2 + (m1 - m2)^2)
+        # / (2 s2^2), non-negative terms only.
+        s1, s2 = p["scale"], q["scale"]
+        u, d = (s1 - s2) / s2, (p["loc"] - q["loc"]) / s2
+        return _math.phi_ratio(s1, s2) + 0.5 * (u * u + d * d)

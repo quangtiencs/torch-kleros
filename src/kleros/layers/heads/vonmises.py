@@ -83,6 +83,9 @@ class IndependentVonMises(DistributionHead):
     when it is given a ``generator``, which that sampler does not take. ``rsample``
     does not exist.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     References
     ----------
     .. [1] Hill, G. W. (1977). Algorithm 518: Incomplete Bessel function I0. The von
@@ -110,6 +113,8 @@ class IndependentVonMises(DistributionHead):
     >>> round(float(head.circular_stddev(params)), 4)
     0.1421
     """
+
+    has_kl = True
 
     def __init__(
         self,
@@ -276,3 +281,16 @@ class IndependentVonMises(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.VonMises(p["loc"], p["concentration"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # log I0(k2) - log I0(k1) - A(k1) (k2 - k1) + 2 A(k1) k2 sin^2(d / 2), A = I1 / I0:
+        # the Bregman divergence of log I0 (with i0e, so no overflow) plus a centred cosine.
+        k1, k2 = p["concentration"], q["concentration"]
+        log_a = _math.log_bessel_ratio(k1)
+        bregman = (
+            (k2 - k1) * -torch.expm1(log_a)
+            + torch.log(torch.special.i0e(k2))
+            - torch.log(torch.special.i0e(k1))
+        )
+        half = torch.sin((p["loc"] - q["loc"]) / 2)
+        return bregman + 2 * torch.exp(log_a) * k2 * half * half

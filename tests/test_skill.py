@@ -126,7 +126,7 @@ def _build(name: str) -> kleros.layers.DistributionHead:
 
 @pytest.mark.parametrize("name", sorted(_heads()))
 def test_catalog_row_matches_the_head(name: str) -> None:
-    required, specs, standardisation, summaries, rsample = _catalog()[name]
+    required, specs, standardisation, summaries, rsample, kl = _catalog()[name]
     head = _build(name)
     cls = type(head)
     # Required arguments: every argument without a default is named, and nothing else is invented.
@@ -149,6 +149,7 @@ def test_catalog_row_matches_the_head(name: str) -> None:
     elif head.supported_summaries():
         assert head.default_summaries() == ("mean",), name
     assert rsample == ("yes" if head.has_rsample else "no"), name
+    assert kl == ("yes" if head.has_kl else "no"), name
 
 
 def test_every_head_has_a_row_in_the_target_table() -> None:
@@ -270,6 +271,9 @@ TRIGGERS = {
     ),
     "... has no kleros metadata; write it with kleros.serving.export_pt2": _plain_pt2,
     "the program takes the inputs ['x'], got ['y']": _wrong_input_name,
+    "... has no closed-form KL divergence": lambda t: kleros.layers.IndependentStudentT(
+        df=4.0
+    ).kl_divergence(*[{"loc": torch.zeros(2), "scale": torch.ones(2)}] * 2),
 }
 
 

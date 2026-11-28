@@ -6,6 +6,7 @@ from collections.abc import Sequence
 import torch
 from torch import Tensor
 
+from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._location_scale import _LocationScaleHead
 
@@ -64,6 +65,9 @@ class IndependentLaplace(_LocationScaleHead):
     \log(1 - 2 |q - \tfrac12|)`, and need no extra. The cdf is exact in float32 except
     for rounding. ``rsample`` is available.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -74,6 +78,8 @@ class IndependentLaplace(_LocationScaleHead):
     >>> head.quantiles(params, (0.25, 0.75)).shape
     torch.Size([8, 1, 2])
     """
+
+    has_kl = True
 
     def __init__(
         self,
@@ -116,3 +122,10 @@ class IndependentLaplace(_LocationScaleHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Laplace(p["loc"], p["scale"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # log(b2/b1) + |d|/b2 + (b1/b2) exp(-|d|/b1) - 1 = phi(r) + r (exp(-a) - 1 + a),
+        # with r = b1 / b2 and a = |d| / b1: both terms are non-negative.
+        b1, b2 = p["scale"], q["scale"]
+        a = (p["loc"] - q["loc"]).abs() / b1
+        return _math.phi_ratio(b1, b2) + (b1 / b2) * _math.expm1_minus(-a)

@@ -89,6 +89,9 @@ class Dirichlet(DistributionHead):
     (implicit reparameterisation), so small concentrations do not underflow.
     No standardisation applies. ``safe_value`` is the mean.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -104,6 +107,8 @@ class Dirichlet(DistributionHead):
     >>> torch.allclose(samples.sum(-1), torch.ones(10, 4))
     True
     """
+
+    has_kl = True
 
     joint_ndims = 1
     has_rsample = True
@@ -333,3 +338,9 @@ class Dirichlet(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Dirichlet(p["concentration"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # sum_i B(b_i, a_i) - B(b_0, a_0), with B the centred Bregman divergence of lgamma.
+        a, b = p["concentration"], q["concentration"]
+        parts = _math.lgamma_bregman(b, a).sum(-1)
+        return parts - _math.lgamma_bregman(b.sum(-1), a.sum(-1))

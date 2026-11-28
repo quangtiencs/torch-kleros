@@ -82,6 +82,9 @@ class MultivariateNormalTriL(DistributionHead):
     is available. The raw size grows as :math:`E^2`; for large ``E`` prefer
     :class:`MultivariateNormalLowRank`.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -96,6 +99,8 @@ class MultivariateNormalTriL(DistributionHead):
     >>> head.log_prob(params, torch.zeros(4, 3)).shape
     torch.Size([4])
     """
+
+    has_kl = True
 
     joint_ndims = 1
     has_rsample = True
@@ -223,3 +228,17 @@ class MultivariateNormalTriL(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.MultivariateNormal(p["loc"], scale_tril=p["scale_tril"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # With M = L2^-1 L1 (lower triangular, diag M = diag L1 / diag L2):
+        # (sum_i phi(M_ii^2) + sum_{i>j} M_ij^2 + |L2^-1 (m1 - m2)|^2) / 2, all non-negative.
+        l1, l2 = p["scale_tril"], q["scale_tril"]
+        m: Tensor = torch.linalg.solve_triangular(l2, l1, upper=False)
+        d1 = torch.diagonal(l1, dim1=-2, dim2=-1)
+        d2 = torch.diagonal(l2, dim1=-2, dim2=-1)
+        off = torch.tril(m, -1)
+        z: Tensor = torch.linalg.solve_triangular(
+            l2, (p["loc"] - q["loc"])[..., None], upper=False
+        )[..., 0]
+        diag = _math.phi_ratio(d1 * d1, d2 * d2).sum(-1)
+        return 0.5 * (diag + (off * off).sum((-2, -1)) + (z * z).sum(-1))

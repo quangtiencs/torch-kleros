@@ -143,6 +143,8 @@ class DistributionHead(nn.Module):
         Number of raw features the head expects.
     has_rsample : bool
         Whether :meth:`rsample` exists for this head.
+    has_kl : bool
+        Whether :meth:`kl_divergence` has a closed form for this head.
     target_loc, target_scale : Tensor of shape event_shape
         Standardisation buffers, float32 by default. Only on heads with a role; scale-only
         heads have ``target_scale`` only.
@@ -181,6 +183,8 @@ class DistributionHead(nn.Module):
 
     # Whether rsample exists for this head (documented under Attributes).
     has_rsample: ClassVar[bool] = False
+    # Whether kl_divergence has a closed form for this head.
+    has_kl: ClassVar[bool] = False
     # Trailing event dims that form one random vector (joint heads: 1). log_prob, nll and
     # train_nll are per vector; cdf, mean, stddev and quantiles stay marginal (design D5).
     joint_ndims: ClassVar[int] = 0
@@ -1266,6 +1270,67 @@ class DistributionHead(nn.Module):
             return direct
         return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
 
+    @_no_autocast
+    def kl_divergence(self, p: Params, q: Params) -> Tensor:
+        r"""Compute the KL divergence :math:`\mathrm{KL}(p \,\|\, q)` in closed form.
+
+        Both distributions belong to this head's family: ``p`` and ``q`` are distribution
+        parameters of this head with the same shapes. The formulas are centred, so that the
+        divergence keeps its accuracy when ``p`` is close to ``q`` and at large
+        concentrations. A variational autoencoder uses it for the divergence between the
+        encoder's posterior and the prior; the :ref:`User Guide <latent>` shows how.
+
+        Parameters
+        ----------
+        p, q : dict of str to Tensor
+            Distribution parameters of this head, with the same shapes.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            The divergence per element, or per vector for joint heads (shape
+            ``(*batch_shape, *event_shape[:-1])``). Sum over event dims for the divergence
+            of the whole target.
+
+        Raises
+        ------
+        NotImplementedError
+            If the family has no closed-form divergence (``has_kl`` is ``False``).
+        ValueError
+            If ``p`` and ``q`` have different batch shapes.
+
+        See Also
+        --------
+        rsample : Samples for a Monte Carlo estimate where no closed form exists.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal(event_shape=2)
+        >>> p = {"loc": torch.tensor([[0.0, 1.0]]), "scale": torch.tensor([[1.0, 2.0]])}
+        >>> prior = {"loc": torch.zeros(1, 2), "scale": torch.ones(1, 2)}
+        >>> head.kl_divergence(p, prior)
+        tensor([[0.0000, 1.3069]])
+        """
+        if not self.has_kl:
+            raise NotImplementedError(
+                f"{type(self).__name__} has no closed-form KL divergence. Estimate it by "
+                "Monte Carlo: z = head.rsample(p, (n,)); "
+                "(head.log_prob(p, z) - head.log_prob(q, z)).mean(0), where rsample exists"
+            )
+        p, batch = self._check_params(p)
+        q, batch_q = self._check_params(q)
+        if batch != batch_q:
+            raise ValueError(
+                f"kl_divergence needs p and q with the same batch shape, got {_shape_str(batch)} "
+                f"and {_shape_str(batch_q)}; expand the prior with torch.zeros_like or expand"
+            )
+        dtype = _compute_dtype(*(t.dtype for t in (*p.values(), *q.values())))
+        return self._kl(
+            {k: v.to(dtype) for k, v in p.items()}, {k: v.to(dtype) for k, v in q.items()}
+        )
+
     def bind(self, p: Params) -> "BoundDistribution":
         """Pair the head with distribution parameters.
 
@@ -1506,6 +1571,10 @@ class DistributionHead(nn.Module):
         device: torch.device,
         generator: torch.Generator | None,
     ) -> Noise:
+        raise NotImplementedError
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        """Return ``KL(p || q)``; heads with ``has_kl`` override it."""
         raise NotImplementedError
 
     def _noise_tail(self, part: str) -> tuple[int, ...]:

@@ -85,6 +85,9 @@ class MultivariateNormalLowRank(DistributionHead):
     parts, ``"factor"`` of shape ``(R,)`` and ``"diag"`` of shape ``(E,)``, so
     ``rsample`` is available.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -101,6 +104,8 @@ class MultivariateNormalLowRank(DistributionHead):
     >>> sorted(head.base_noise(params, (10,)))
     ['diag', 'factor']
     """
+
+    has_kl = True
 
     joint_ndims = 1
     has_rsample = True
@@ -256,3 +261,40 @@ class MultivariateNormalLowRank(DistributionHead):
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         d = p["scale_diag"]
         return torch.distributions.LowRankMultivariateNormal(p["loc"], p["cov_factor"], d * d)
+
+    def _capacitance(self, w: Tensor, d: Tensor) -> tuple[Tensor, Tensor]:
+        """Return ``D^-1 W`` and the upper factor ``R`` of ``I + W' D^-2 W = R' R`` (QR)."""
+        wt = w / d[..., None]
+        eye = torch.eye(self.rank, dtype=w.dtype, device=w.device).expand(wt.shape[:-2] + (-1, -1))
+        _, rfac = torch.linalg.qr(torch.cat([eye, wt], -2))
+        return wt, rfac
+
+    @staticmethod
+    def _quad(x: Tensor, d: Tensor, wt: Tensor, rfac: Tensor) -> Tensor:
+        """Return ``sum_k x_k' Sigma^-1 x_k`` over the columns of ``x``, as sums of squares."""
+        xt = x / d[..., None]
+        b = wt.transpose(-1, -2) @ xt
+        u = torch.linalg.solve_triangular(rfac.transpose(-1, -2), b, upper=False)
+        z: Tensor = torch.linalg.solve_triangular(rfac, u, upper=True)
+        res = xt - wt @ z
+        return (res * res).sum((-2, -1)) + (z * z).sum((-2, -1))
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # (tr(S2^-1 S1) - E - log det(S2^-1 S1) + |m1 - m2|^2_{S2^-1}) / 2 with Woodbury and
+        # the QR capacitance factors; the diagonal part is centred as phi((d1 / d2)^2).
+        w1, d1 = p["cov_factor"], p["scale_diag"]
+        w2, d2 = q["cov_factor"], q["scale_diag"]
+        wt1, r1 = self._capacitance(w1, d1)
+        wt2, r2 = self._capacitance(w2, d2)
+        ratio2 = (d1 / d2) ** 2
+        # tr(S2^-1 D1^2) = sum_i ratio2_i (1 - h_i), h_i = |R2^-T (D2^-1 W2)_i|^2.
+        rows: Tensor = torch.linalg.solve_triangular(
+            r2.transpose(-1, -2), wt2.transpose(-1, -2), upper=False
+        )
+        h = (rows * rows).sum(-2)
+        trace_w = self._quad(w1, d2, wt2, r2)
+        maha = self._quad((p["loc"] - q["loc"])[..., None], d2, wt2, r2)
+        log_r1 = torch.log(torch.diagonal(r1, dim1=-2, dim2=-1).abs()).sum(-1)
+        log_r2 = torch.log(torch.diagonal(r2, dim1=-2, dim2=-1).abs()).sum(-1)
+        diag = _math.phi_ratio(ratio2, torch.ones_like(ratio2)).sum(-1) - (ratio2 * h).sum(-1)
+        return 0.5 * (diag + trace_w + maha) - (log_r1 - log_r2)

@@ -72,6 +72,38 @@ loss = loss_fn(params, y, weight=weight, mask=mask)
 - **Joint heads**: one term per vector. A per-element mask gives the exact marginal of the
   observed elements; weights must be constant within a vector.
 
+## Latent variables (VAE)
+
+The encoder of a VAE ends in a head for the code `z`; the decoder ends in a head for the data.
+The latent head takes **no** `fit_target_stats_` (no observed target: the prior fixes its
+scale); the decoder's head does. `head.kl_divergence(p, q)` is closed form for the heads whose
+catalog row says KL yes; with `rsample` they can be latents (normal, both multivariate normals,
+Dirichlet, gamma, beta, ...).
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+x = torch.randn(256, 8) * 3 + 10
+latent = kleros.layers.IndependentNormal(event_shape=2)
+encoder = nn.Sequential(nn.Linear(8, 32), nn.SiLU(), nn.Linear(32, latent.input_size), latent)
+data_head = kleros.layers.IndependentNormal(event_shape=8).fit_target_stats_(x)
+decoder = nn.Sequential(nn.Linear(2, 32), nn.SiLU(), nn.Linear(32, data_head.input_size), data_head)
+
+q = encoder(x)
+prior = {"loc": torch.zeros_like(q["loc"]), "scale": torch.ones_like(q["scale"])}
+z = latent.rsample(q)  # reparameterised
+kl = latent.kl_divergence(q, prior).sum(-1).mean()  # per element, then per sample
+loss = kleros.losses.NLLLoss(data_head)(decoder(z), x) + kl  # negative ELBO
+loss.backward()
+```
+
+- The prior is a parameter set of the same head with the same shape as the posterior.
+- Quantiles of heads that bisect do not have correct gradients yet; feed only closed-form
+  quantiles (normal, Laplace, logistic, ...) into a loss.
+
 ## Checklist
 
 - [ ] `y` has shape `[N, *event_shape]` and lies in the head's support (positive, in (0, 1),

@@ -65,6 +65,9 @@ class IndependentBernoulli(DistributionHead):
     ``rsample`` does not exist, because the outcome is discrete. ``init_bias_`` accepts
     ``probs=`` for ``logits``.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -79,6 +82,8 @@ class IndependentBernoulli(DistributionHead):
             [0.2000],
             [0.2000]])
     """
+
+    has_kl = True
 
     def __init__(self, *, event_shape: int | Sequence[int] = ()) -> None:
         super().__init__(event_shape=event_shape)
@@ -179,3 +184,8 @@ class IndependentBernoulli(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Bernoulli(logits=p["logits"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        lp1, lq1 = F.logsigmoid(p["logits"]), F.logsigmoid(q["logits"])
+        lp0, lq0 = F.logsigmoid(-p["logits"]), F.logsigmoid(-q["logits"])
+        return torch.exp(lp1) * (lp1 - lq1) + torch.exp(lp0) * (lp0 - lq0)

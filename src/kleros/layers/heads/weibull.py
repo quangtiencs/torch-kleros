@@ -70,6 +70,9 @@ class IndependentWeibull(DistributionHead):
     :math:`\lambda E^{1/k}` with a standard exponential :math:`E`, so ``rsample`` is
     available.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -83,6 +86,8 @@ class IndependentWeibull(DistributionHead):
     >>> head.quantiles(params, (0.5, 0.9)).shape
     torch.Size([3, 1, 2])
     """
+
+    has_kl = True
 
     has_rsample = True
 
@@ -185,3 +190,12 @@ class IndependentWeibull(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Weibull(p["scale"], p["concentration"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # With s = k2 / k1 and x = k2 log(l1 / l2) + lgamma(1 + s) (Bauckhage, 2013):
+        # (exp(x) - 1 - x) + lgamma(1 + s) - log s - gamma (1 - s), zero at p = q.
+        k1, k2 = p["concentration"], q["concentration"]
+        s = k2 / k1
+        lg = torch.lgamma(1 + s)
+        x = k2 * self._log_ratio(p["scale"], q["scale"]) + lg
+        return _math.expm1_minus(x) + lg - torch.log(s) - _math.EULER_GAMMA * (1 - s)

@@ -66,6 +66,9 @@ class IndependentGumbel(_LocationScaleHead):
     :math:`\exp(-e^{-z})`. Quantiles are closed form,
     ``loc - scale * log(-log(q))``, and need no extra. ``rsample`` is available.
 
+    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
+    parameter sets of this head, centred so that it stays accurate when they are close.
+
     Examples
     --------
     >>> import torch
@@ -76,6 +79,8 @@ class IndependentGumbel(_LocationScaleHead):
     >>> head.quantiles(params, (0.5, 0.9)).shape
     torch.Size([8, 1, 2])
     """
+
+    has_kl = True
 
     def __init__(
         self,
@@ -119,3 +124,11 @@ class IndependentGumbel(_LocationScaleHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Gumbel(p["loc"], p["scale"])
+
+    def _kl(self, p: Params, q: Params) -> Tensor:
+        # -log r + d + gamma (r - 1) + exp(L - d) - 1, with r = b1/b2, d = (m1 - m2)/b2 and
+        # L = lgamma(1 + r); written as -log r + gamma (r - 1) + L + (exp(x) - 1 - x).
+        r = p["scale"] / q["scale"]
+        d = (p["loc"] - q["loc"]) / q["scale"]
+        big_l = torch.lgamma(1 + r)
+        return -torch.log(r) + _math.EULER_GAMMA * (r - 1) + big_l + _math.expm1_minus(big_l - d)

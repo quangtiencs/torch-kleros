@@ -334,6 +334,46 @@ def phi_ratio(num: Tensor, den: Tensor) -> Tensor:
     return torch.where(u.abs() < 0.01, series, out)
 
 
+EULER_GAMMA = 0.5772156649015329
+
+
+def expm1_minus(x: Tensor) -> Tensor:
+    """Return ``exp(x) - 1 - x >= 0`` without cancellation near 0 (training path).
+
+    Below ``|x| = 0.1`` this uses the Taylor series to ``x**7`` (relative error below 3e-10).
+    """
+    small = x.abs() < 0.1
+    t = torch.where(small, x, torch.zeros_like(x))
+    series = 0.5 * t * t * (1 + t / 3 * (1 + t / 4 * (1 + t / 5 * (1 + t / 6 * (1 + t / 7)))))
+    big = torch.where(small, torch.ones_like(x), x)
+    return torch.where(small, series, torch.expm1(big) - big)
+
+
+def _stirling_rem_derivative(a: Tensor) -> Tensor:
+    """Return the derivative of :func:`stirling_rem`, ``digamma(a) - log(a) + 1/(2a)``."""
+    big = a.clamp(min=10.0)
+    inv2 = 1 / (big * big)
+    series = -inv2 * (1 / 12 - inv2 * (1 / 120 - inv2 * (1 / 252 - inv2 / 240)))
+    small = a.clamp(max=10.0)
+    direct = torch.digamma(small) - torch.log(small) + 0.5 / small
+    return torch.where(a >= 10.0, series, direct)
+
+
+def lgamma_bregman(b: Tensor, a: Tensor) -> Tensor:
+    """Return ``lgamma(b) - lgamma(a) - digamma(a) (b - a) >= 0``, centred (training path).
+
+    The Bregman divergence of ``lgamma``, the core of the Gamma, Beta and Dirichlet KL
+    divergences. Written with Stirling's formula as
+    ``b phi(a / b) + phi(b / a) / 2 + rem(b) - rem(a) - (b - a) rem'(a)``, with
+    ``phi(r) = r - 1 - log r``, so that the large ``lgamma`` terms never cancel.
+    """
+    return (
+        b * phi_ratio(a, b)
+        + 0.5 * phi_ratio(b, a)
+        + (stirling_rem(b) - stirling_rem(a) - (b - a) * _stirling_rem_derivative(a))
+    )
+
+
 def log_sum_exp_series(log_terms: Tensor) -> Tensor:
     """Return ``log(1 + sum(exp(log_terms), -1))``, stable when the terms grow before they decay."""
     m = log_terms.max(-1).values.clamp(min=0.0)
