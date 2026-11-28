@@ -57,6 +57,7 @@ docs/
   api/                     # autosummary pages, one per namespace
 examples/                  # sphinx-gallery scripts, plot_<topic>.py (each must always run)
 skills/kleros/             # Agent Skill for users of the library: SKILL.md + references/
+README.md                  # goal, what is implemented, principles, non-goals
 benchmarks/
   evaluate_heads.py        # stability, convergence and inference of every head
   results/head_evaluation.json
@@ -67,6 +68,15 @@ benchmarks/
   public name, argument, behaviour or error message updates it in the same commit.
   `tests/test_skill.py` keeps it honest: it runs every code block, compares each column of
   the head catalog with the code, and raises every error that `errors.md` lists.
+- `README.md` summarises the library: its goal, what is implemented and what is not yet,
+  its principles and its non-goals. A major change rewrites the parts of it that it affects,
+  in the same commit: a head or public name added or removed, a feature implemented
+  (strike it from "Not yet implemented"), a new namespace or format, or a change to the
+  goal, a principle or a non-goal (`SPEC.md` §1). Rewrite the section so that it reads as
+  one text, rather than appending a line. `tests/test_readme.py` keeps it honest: it runs
+  the example, compares the head table and the counts with the code, checks the version,
+  every `kleros.*` path and the non-goals of `SPEC.md` §1, and fails while "Not yet
+  implemented" lists something that exists.
 - Mark slow ONNX round-trips with `@pytest.mark.onnx`, `.pt2` round-trips with `@pytest.mark.pt2`
   and AOTInductor compilations with `@pytest.mark.aoti`.
 
@@ -113,7 +123,8 @@ One change contains all of:
 4. A full docstring, its entry in `docs/api/`, and a section in `docs/user_guide/`
    ("Documentation" below).
 5. For heads: a row in the catalog and in the target table of
-   `skills/kleros/references/choosing-a-head.md` (`tests/test_skill.py` checks both).
+   `skills/kleros/references/choosing-a-head.md` (`tests/test_skill.py` checks both), and
+   in the head table of `README.md`, with its count (`tests/test_readme.py`).
 6. For heads: its evaluation, from `python benchmarks/evaluate_heads.py --only <Head>`, which
    updates `benchmarks/results/head_evaluation.json` and the table of
    `docs/user_guide/evaluation.rst` (`tests/test_evaluation.py` checks both). A verdict other
