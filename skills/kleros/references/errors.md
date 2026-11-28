@@ -12,6 +12,7 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `NLLLoss found observed targets outside the support of ...` | Targets out of range: negative for positive heads, not whole numbers for counts, 0 or 1 for Beta, shares not summing to 1. | Fix `y`, or mask those entries. |
 | `__init__() got an unexpected keyword argument 'target_loc'` | `target_loc=` given to a scale-only head (positive or count targets), or statistics given to a head without roles. | Remove the argument: see "Standardisation" in the catalog. |
 | `... has no location or scale role, so it has no target stats` | `estimate_target_stats_` on Beta, Bernoulli, Categorical, Dirichlet or von Mises. | Do not call it. |
+| `... is scale-only, so its target_scale is the mean of y, which keeps the standardised mean at 1; robust=True applies to heads with a location role` | `robust=True` on a count or positive head. | Remove `robust=True`, or pass `target_scale=`. |
 | `estimate_target_stats_ needs at least 2 observed values per element` | Too few training targets. | Pass `target_loc=` and `target_scale=` to the constructor. |
 | `estimate_target_stats_ found an element with zero spread` | A constant target element. | Pass `target_scale=` to the constructor. |
 | `... is scale-only (...), so forward takes target_scale but no target_loc` | A per-row `target_loc` on a count or positive head. | Pass `target_scale` only; fold an offset into it. |

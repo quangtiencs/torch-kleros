@@ -1,5 +1,6 @@
 import math
 
+import numpy as np
 import pytest
 import torch
 
@@ -83,3 +84,28 @@ def test_scale_only_forward_init_and_nll_offset() -> None:
     torch.testing.assert_close(
         head(proj(torch.randn(2, 3)))["scale"].detach(), torch.full((2, 2), 7.0)
     )
+
+
+def test_robust_target_stats_match_numpy_quantiles() -> None:
+    torch.manual_seed(0)
+    y = torch.distributions.StudentT(1.0).sample((1001, 2))  # Cauchy: extreme values
+    y[0, 0] = float("nan")
+    mask = torch.ones(1001, 2, dtype=torch.bool)
+    mask[1:5, 1] = False
+    head = kleros.layers.IndependentNormal(event_shape=2)
+    head.estimate_target_stats_(y, mask=mask, robust=True)
+    for j in range(2):
+        v = y[:, j][mask[:, j] & ~torch.isnan(y[:, j])].double().numpy()
+        q25, q50, q75 = np.quantile(v, [0.25, 0.5, 0.75])
+        assert head.target_loc[j].item() == pytest.approx(q50, rel=1e-6)
+        assert head.target_scale[j].item() == pytest.approx((q75 - q25) / 1.3489795, rel=1e-6)
+    # Transformed heads take the statistics of log y; scale-only heads refuse.
+    y_pos = torch.exp(torch.randn(500, generator=torch.Generator().manual_seed(1)) * 2 + 3)
+    log_head = kleros.layers.IndependentLogNormal().estimate_target_stats_(y_pos, robust=True)
+    assert log_head.target_loc.item() == pytest.approx(float(np.median(np.log(y_pos.numpy()))))
+    with pytest.raises(TypeError, match="robust=True applies to heads with a location role"):
+        kleros.layers.IndependentGamma().estimate_target_stats_(y_pos, robust=True)
+    with pytest.raises(ValueError, match="zero spread.*robust=False"):
+        kleros.layers.IndependentNormal().estimate_target_stats_(
+            torch.tensor([0.0, 1.0, 1.0, 1.0, 1.0, 2.0]), robust=True
+        )

@@ -79,6 +79,10 @@ def _as_event_shape(event_shape: int | Sequence[int]) -> tuple[int, ...]:
     return shape
 
 
+# The interquartile range of a standard normal, 2 * ndtri(0.75).
+_IQR_PER_STD = 1.3489795003921634
+
+
 def _shape_str(shape: Iterable[int]) -> str:
     return "[" + ", ".join(str(int(s)) for s in shape) + "]"
 
@@ -446,7 +450,9 @@ class DistributionHead(nn.Module):
         return y
 
     @torch.no_grad()
-    def estimate_target_stats_(self, y: Tensor, mask: Tensor | None = None) -> Self:
+    def estimate_target_stats_(
+        self, y: Tensor, mask: Tensor | None = None, *, robust: bool = False
+    ) -> Self:
         """Set ``target_loc`` and ``target_scale`` from training targets.
 
         Computes the population mean and standard deviation (``ddof=0``) of every target
@@ -456,12 +462,21 @@ class DistributionHead(nn.Module):
         but no location, for positive targets and counts) set ``target_scale`` to the mean of
         ``y`` instead and have no ``target_loc``.
 
+        Read more in the :ref:`User Guide <standardisation>`.
+
         Parameters
         ----------
         y : Tensor of shape (*N, *event_shape)
             Training targets in original units.
         mask : Tensor of shape (*N,) or (*N, *event_shape), dtype=bool, default=None
             ``True`` marks observed entries. ``None`` means all observed.
+        robust : bool, default=False
+            Use the median and the interquartile range divided by 1.349 (the standard
+            deviation of a normal sample) instead of the mean and standard deviation. A
+            few extreme targets then cannot set the scale for the bulk of the data, as
+            they do for heavy-tailed or very skewed targets. Affine heads only: scale-only
+            heads divide by a scale and never shift ``y``, and the mean is the scale that
+            keeps their standardised mean at 1.
 
         Returns
         -------
@@ -471,11 +486,13 @@ class DistributionHead(nn.Module):
         Raises
         ------
         TypeError
-            If the head has no distribution parameter with a role, or ``mask`` is not bool.
+            If the head has no distribution parameter with a role, ``mask`` is not bool, or
+            ``robust=True`` is passed to a scale-only head.
         ValueError
             If the shapes do not match, an observed value is out of support or infinite, or
-            an element has fewer than 2 observed values or zero spread (scale-only heads:
-            no observed value, or a mean that is not positive).
+            an element has fewer than 2 observed values or zero spread (with ``robust=True``,
+            a zero interquartile range; scale-only heads: no observed value, or a mean that
+            is not positive).
 
         See Also
         --------
@@ -494,6 +511,12 @@ class DistributionHead(nn.Module):
         name = type(self).__name__
         if not self._has_buffers:
             raise TypeError(f"{name} has no location or scale role, so it has no target stats")
+        if robust and self._scale_only:
+            raise TypeError(
+                f"{name} is scale-only, so its target_scale is the mean of y, which keeps the "
+                "standardised mean at 1; robust=True applies to heads with a location role. "
+                "Remove robust=True, or pass target_scale= to the constructor"
+            )
         e = len(self.event_shape)
         if y.ndim <= e or tuple(y.shape[y.ndim - e :]) != self.event_shape:
             raise ValueError(
@@ -528,14 +551,39 @@ class DistributionHead(nn.Module):
                 f"{name}.estimate_target_stats_ needs at least 2 observed values per element, got "
                 f"{int(n.min())}; pass target_loc= and target_scale= to the constructor instead"
             )
+        if robust:
+            mean, std = self._robust_moments(y64, observed)
         if bool((std == 0).any()):
+            extra = ", or use robust=False" if robust else ""
             raise ValueError(
                 f"{name}.estimate_target_stats_ found an element with zero spread; pass "
-                "target_scale= to the constructor instead"
+                f"target_scale= to the constructor instead{extra}"
             )
         self.target_loc.copy_(mean.to(self.target_loc.dtype))
         self.target_scale.copy_(std.to(self.target_scale.dtype))
         return self
+
+    def _robust_moments(self, y64: Tensor, observed: Tensor) -> tuple[Tensor, Tensor]:
+        """Return the median and ``IQR / 1.349`` per element of the transformed targets.
+
+        Sorts each element's values (unobserved ones last, as ``inf``) and interpolates
+        linearly between order statistics, as :func:`numpy.quantile` does, at any size.
+        """
+        observed = observed & self._stats_mask(y64)
+        t = self._target_transform(torch.where(observed, y64, torch.ones_like(y64)))
+        flat = torch.where(observed, t, torch.inf).reshape((-1,) + self.event_shape)
+        n = observed.reshape((-1,) + self.event_shape).sum(0)
+        ordered = flat.sort(0).values
+
+        def quantile(q: float) -> Tensor:
+            pos = q * (n - 1).to(ordered.dtype)
+            lo = pos.floor().long()
+            hi = torch.minimum(lo + 1, n - 1)
+            v_lo = ordered.gather(0, lo[None]).squeeze(0)
+            v_hi = ordered.gather(0, hi[None]).squeeze(0)
+            return v_lo + (pos - lo.to(pos.dtype)) * (v_hi - v_lo)
+
+        return quantile(0.5), (quantile(0.75) - quantile(0.25)) / _IQR_PER_STD
 
     def _target_moments(self, y64: Tensor, observed: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         """Return the count, mean and std per element of the transformed targets.

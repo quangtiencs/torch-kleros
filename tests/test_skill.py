@@ -237,6 +237,10 @@ TRIGGERS = {
     "estimate_target_stats_ found an element with zero spread": lambda t: (
         _normal().estimate_target_stats_(torch.ones(3, 1))
     ),
+    "... is scale-only, so its target_scale is the mean of y, which keeps the standardised mean "
+    "at 1; robust=True applies to heads with a location role": lambda t: (
+        kleros.layers.IndependentPoisson().estimate_target_stats_(torch.ones(4), robust=True)
+    ),
     "... is scale-only (...), so forward takes target_scale but no target_loc": lambda t: (
         kleros.layers.IndependentPoisson()(torch.zeros(3, 1), target_loc=torch.zeros(3))
     ),

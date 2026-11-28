@@ -101,8 +101,11 @@ Reading the results
   0.14, ``concentration`` 0.05) whose targets span tens of orders of magnitude: the
   standardisation by the mean or standard deviation of ``y`` is then dominated by a few
   extreme targets, the bulk sits at a tiny scale in standardised units, and training stalls.
-  Pass ``target_loc`` and ``target_scale`` from robust statistics (median and interquartile
-  range) in such cases.
+  For the Johnson SU head, ``estimate_target_stats_(y, robust=True)`` removes the stall: 90 %
+  of the excess goes in 25 to 50 steps, and 0.04 to 0.07 nats remain instead of 8 to 26 (see
+  :ref:`standardisation`). The Weibull head is scale-only and takes no robust statistics;
+  dividing by the median instead of the mean made its training worse in this benchmark, so
+  its slow convergence remains.
 * **Serving cost** follows the quantile method. Closed-form heads serve 1024 rows in under
   half a millisecond in every format, and onnxruntime is often the fastest; the truncated
   normal, whose quantiles work in log space so that a vanishing interval mass cannot

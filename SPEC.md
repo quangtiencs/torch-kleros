@@ -219,13 +219,16 @@ Q2). Scale-only heads reject `target_loc=` and heads without a role reject both 
 **Setting them**
 
 - Constructor: `target_loc=` / `target_scale=`, each a scalar or exactly `event_shape`.
-- `head.estimate_target_stats_(y, mask=None) -> head`:
+- `head.estimate_target_stats_(y, mask=None, *, robust=False) -> head`:
   - `y` is `[N..., *event_shape]`; reduces over all dims except the trailing event dims;
   - ignores masked entries and NaNs; population statistics (`ddof=0`), accumulated in float64;
   - applies the head's own target transform first (for example `log y`, requiring `y > 0` on
     observed entries);
   - raises `ValueError` if an element has fewer than 2 observed values or zero spread, and
-    suggests passing `target_scale=`.
+    suggests passing `target_scale=`;
+  - `robust=True` (affine heads only; `TypeError` for scale-only heads) uses the median and
+    `IQR / 1.349`, linear interpolation between order statistics as `numpy.quantile`, so
+    that a few extreme targets cannot set the scale of the bulk.
 - Both paths require finite values and `target_scale > 0`.
 
 **Transforms by role** (the network predicts standardised `v`; `forward` returns original units)

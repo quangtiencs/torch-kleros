@@ -23,6 +23,9 @@ assert head.target_loc.shape == (2,)  # one statistic per target element
   set `target_scale` to the mean of `y` and have no `target_loc`.
 - **Heads without roles** (Beta, Bernoulli, Categorical, Dirichlet, von Mises) have no statistics;
   `estimate_target_stats_` raises `TypeError`. Skip it.
+- **Extreme targets** (heavy tails, a Johnson SU or skewed family spanning orders of magnitude):
+  `estimate_target_stats_(y, robust=True)` uses the median and `IQR / 1.349`, so a few extreme
+  values cannot set the scale. Affine heads only; scale-only heads raise `TypeError`.
 - To set statistics by hand, pass `target_loc=` / `target_scale=` to the constructor instead.
 
 ## Initialisation: `init_bias_`
