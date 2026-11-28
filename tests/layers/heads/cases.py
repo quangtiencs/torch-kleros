@@ -162,6 +162,49 @@ def _censored_ppf(p: dict[str, np.ndarray], q: float, low: float, high: float):
     return np.clip(stats.norm.ppf(q, p["loc"], p["scale"]), low, high)
 
 
+class _ScipyMixture:
+    """Per-element mixture of scipy components, ``family(loc, scale)``, weights softmax."""
+
+    def __init__(self, p: Params, family) -> None:
+        q = _np(p)
+        logits = q["logits"]
+        self.w = np.exp(logits - logits.max(-1, keepdims=True))
+        self.w /= self.w.sum(-1, keepdims=True)
+        self.comp = family(q["loc"], q["scale"])
+
+    def log_prob(self, y: torch.Tensor) -> torch.Tensor:
+        v = y.detach().double().numpy()[..., None]
+        with np.errstate(divide="ignore"):
+            terms = np.log(self.w) + self.comp.logpdf(v)
+        m = terms.max(-1, keepdims=True)
+        m = np.where(np.isfinite(m), m, 0.0)
+        return torch.as_tensor((m + np.log(np.exp(terms - m).sum(-1, keepdims=True)))[..., 0])
+
+    def cdf(self, y: np.ndarray) -> np.ndarray:
+        return (self.w * self.comp.cdf(y[..., None])).sum(-1)
+
+    def sample(self) -> torch.Tensor:
+        rng = np.random.default_rng(1)
+        u = rng.random(self.w.shape[:-1])[..., None]
+        k = np.minimum((np.cumsum(self.w, -1) < u).sum(-1), self.w.shape[-1] - 1)
+        draws = self.comp.rvs(random_state=rng)
+        return torch.as_tensor(np.take_along_axis(draws, k[..., None], -1)[..., 0])
+
+    @property
+    def mean(self) -> torch.Tensor:
+        return torch.as_tensor((self.w * self.comp.mean()).sum(-1))
+
+    @property
+    def stddev(self) -> torch.Tensor:
+        m_k, v_k = self.comp.mean(), self.comp.var()
+        m = (self.w * m_k).sum(-1, keepdims=True)
+        return torch.as_tensor(np.sqrt((self.w * (v_k + (m_k - m) ** 2)).sum(-1)))
+
+
+def _tensors(p) -> Params:
+    return {k: torch.as_tensor(v) for k, v in p.items()}
+
+
 def _mixture_cdf(p: dict[str, np.ndarray], y: np.ndarray) -> np.ndarray:
     logits = p["logits"]
     w = np.exp(logits - logits.max(-1, keepdims=True))
@@ -384,6 +427,14 @@ def _cases() -> list[Case]:
                 True,
                 torch_equivalent=False,
                 bounded=True,
+            ),
+            Case(
+                kleros.layers.IndependentMixtureLaplace,
+                {"event_shape": e, "num_components": 3},
+                lambda p: _ScipyMixture(p, stats.laplace),
+                lambda p, y: _ScipyMixture(_tensors(p), stats.laplace).cdf(y),
+                None,
+                False,
             ),
         ]
         for df in (4.0, 1.5, 0.8):

@@ -32,6 +32,7 @@ Distribution heads
    IndependentNegativeBinomial
    IndependentStudentT
    IndependentMixtureNormal
+   IndependentMixtureLaplace
 
 Base classes
 ------------

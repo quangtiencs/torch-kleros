@@ -436,6 +436,7 @@ is `logits_softmax` with no role.
 | `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
 | `IndependentTruncatedNormal(low=, high=)` | `loc`, `scale` (E) of the parent normal | closed form, `loc + scale·ndtri(Φ(α) + qZ, Φ(−β) + (1 − q)Z)` | `u ~ U(0,1)`; quantile. `sample` and `rsample` use `torch.special.ndtri` | yes |
 | `IndependentCensoredNormal(low=, high=)` | `loc`, `scale` (E) of the latent normal | closed form, `clamp(loc + scale·z_q, low, high)` | `ε ~ N(0,1)`; `clamp(loc + scale·ε, low, high)` | yes |
+| `IndependentMixtureLaplace(num_components=K)`, `…Logistic`, `…LogNormal`, `…StudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
 
 Notes:
 
@@ -515,6 +516,12 @@ Notes:
   centred integral of the clipped variable, in which the `1/Z` terms cancel; narrow intervals
   use quadrature. `safe_value` is `clamp(loc, low, high)`. `to_torch` raises
   `NotImplementedError`.
+- **Mixtures of other families** share a private base with `IndependentMixtureNormal`
+  (`layers/heads/_mixture.py`). Component cdfs are ONNX-safe: Laplace and logistic in closed
+  form, log-normal via `ndtr` of `log y`, Student's t via `betainc(ν/2, ½, ·, ·)` (special
+  tier). The log-normal mixture lives on `log y` (transform, Jacobian and statistics as for
+  `IndependentLogNormal`). Moments exist when the components' do. `to_torch` builds a
+  `MixtureSameFamily`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

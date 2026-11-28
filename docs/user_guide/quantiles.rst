@@ -38,6 +38,7 @@ Head                                                  Strategy           Notes
 :class:`~kleros.layers.IndependentCategorical`        none               labels have no order: ``NotImplementedError``
 :class:`~kleros.layers.IndependentTruncatedNormal`    closed form        ``loc + scale * ndtri(Phi(alpha) + q Z)``, ONNX-safe ``ndtri``
 :class:`~kleros.layers.IndependentCensoredNormal`     closed form        ``clip(loc + scale * z, low, high)``
+:class:`~kleros.layers.IndependentMixtureLaplace`     bisection          bracket: smallest and largest component quantile
 ====================================================  =================  ========================================================================================
 
 Accuracy

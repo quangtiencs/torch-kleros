@@ -37,7 +37,7 @@ Target                                  Head
 real, light tails                       :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
 real, with outliers                     :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`, :class:`~kleros.layers.IndependentCauchy`
 positive, multiplicative errors         :class:`~kleros.layers.IndependentLogNormal`
-several modes per element               :class:`~kleros.layers.IndependentMixtureNormal`
+several modes per element               :class:`~kleros.layers.IndependentMixtureNormal`, :class:`~kleros.layers.IndependentMixtureLaplace`
 real, skewed to the right (maxima)      :class:`~kleros.layers.IndependentGumbel`
 real, skewed                            :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
 binary, 0 or 1                          :class:`~kleros.layers.IndependentBernoulli`
@@ -360,6 +360,21 @@ not exist, because the choice of component is discrete.
 
    A two-component mixture reproduces both branches of the data; a normal head fills the
    gap between them (:ref:`sphx_glr_auto_examples_plot_mixture_normal.py`).
+
+
+.. _heads-mixtures:
+
+Mixtures of other families
+--------------------------
+
+The same per-element mixture exists for other component families: Laplace
+(:class:`~kleros.layers.IndependentMixtureLaplace`), logistic
+(:class:`~kleros.layers.IndependentMixtureLogistic`), log-normal for positive targets
+(:class:`~kleros.layers.IndependentMixtureLogNormal`) and Student's t with a fixed ``df``
+(:class:`~kleros.layers.IndependentMixtureStudentT`). They share the layout, the exact
+quantile bracket and the noise of the normal mixture. Heavy-tailed components keep one
+outlier from creating a component of its own. The Student's t mixture bisects the incomplete
+beta function, so its quantiles meet the "special" tier and its graphs are larger.
 
 References
 ----------
