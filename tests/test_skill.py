@@ -182,6 +182,17 @@ def _ending_model() -> tuple[torch.nn.Module, kleros.layers.DistributionHead]:
     return torch.nn.Sequential(torch.nn.Linear(4, head.input_size), head), head
 
 
+def _plain_pt2(tmp_path) -> None:
+    program = torch.export.export(torch.nn.Linear(3, 2), (torch.randn(4, 3),))
+    torch.export.save(program, tmp_path / "plain.pt2")
+    kleros.serving.load_pt2(tmp_path / "plain.pt2")
+
+
+def _wrong_input_name(tmp_path) -> None:
+    kleros.serving.export_pt2(_ending_model()[0], torch.randn(4, 4), tmp_path / "m.pt2")
+    kleros.serving.load_pt2(tmp_path / "m.pt2")({"y": torch.randn(2, 4)})
+
+
 class _TwoInputs(torch.nn.Module):
     def __init__(self) -> None:
         super().__init__()
@@ -254,6 +265,11 @@ TRIGGERS = {
     "the model takes 2 inputs, so pass input_names=(...)": lambda t: _export(
         _TwoInputs(), (torch.randn(4, 4), torch.randn(4, 4)), t
     ),
+    "inductor_configs only applies with aoti=True": lambda t: kleros.serving.export_pt2(
+        _ending_model()[0], torch.randn(4, 4), t / "m.pt2", inductor_configs={}
+    ),
+    "... has no kleros metadata; write it with kleros.serving.export_pt2": _plain_pt2,
+    "the program takes the inputs ['x'], got ['y']": _wrong_input_name,
 }
 
 

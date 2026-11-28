@@ -1,4 +1,14 @@
-# Serving with ONNX
+# Serving
+
+Three formats compute the same named outputs from the model inputs:
+
+| Format | Function | Runs on | Choose it when |
+|---|---|---|---|
+| ONNX | `kleros.serving.export_onnx` | any ONNX runtime | the server is not PyTorch (C#, Java, JS, TensorRT) |
+| `.pt2` program | `kleros.serving.export_pt2` | PyTorch | the server runs PyTorch; results equal eager exactly |
+| AOTInductor | `kleros.serving.export_pt2(..., aoti=True)` | PyTorch or C++ libtorch | latency matters, or C++ without Python |
+
+## ONNX
 
 `kleros.serving.export_onnx` exports a model that ends in a head as a **deterministic** ONNX
 graph computing summaries and quantiles straight from the model inputs. It needs the extra:
@@ -64,3 +74,38 @@ assert outputs["p50"].shape == (3, 1)
   smaller `bisection_steps` (fewer steps mean less accurate quantiles).
 - Validate a new export once: run the session on held-out inputs and compare with the eager
   `head.mean(model(x))` and `head.quantiles(...)` (tolerances about `rtol=1e-4`).
+
+## PyTorch programs
+
+`kleros.serving.export_pt2` takes every argument of `export_onnx` (same output names, noise
+inputs and metadata) and needs no extra. `kleros.serving.load_pt2` returns a
+`kleros.serving.ServedProgram` that takes tensors by input name and returns a dict by output
+name.
+
+```python
+import os
+import tempfile
+
+import torch
+import torch.nn as nn
+
+import kleros
+
+head = kleros.layers.IndependentNormal(event_shape=1)
+model = nn.Sequential(nn.Linear(4, 16), nn.SiLU(), nn.Linear(16, head.input_size), head)
+path = os.path.join(tempfile.mkdtemp(), "model.pt2")
+kleros.serving.export_pt2(model, torch.randn(8, 4), path, quantiles=(0.05, 0.5, 0.95))
+
+program = kleros.serving.load_pt2(path)  # either format, detected from the file
+out = program(torch.randn(3, 4))  # one input: a tensor; several: {"name": tensor}
+assert program.output_names == ("mean", "p5", "p50", "p95")
+assert program.metadata["format"] == "exported_program"
+```
+
+- `aoti=True` compiles with AOTInductor: the fastest format, also loadable from C++ through
+  `AOTIModelPackageLoader` (metadata JSON under the key `"kleros"` of `get_metadata()`). It
+  needs a C++ compiler at export, takes seconds to a minute, may differ from eager in the last
+  digits, and runs only on the same kind of machine (CPU architecture or CUDA device).
+- Compile for the serving device: example inputs on CUDA give a CUDA package.
+- Both formats are tied to the torch version that exported them: export again after upgrading
+  torch. Keep ONNX for runtimes outside PyTorch.

@@ -1,6 +1,6 @@
 ---
 name: kleros
-description: Build, train and serve PyTorch models that predict a full probability distribution instead of a point value, with the torch-kleros library (import kleros). Use when a model needs predictive uncertainty, prediction intervals or quantiles, a likelihood (NLL) loss, heavy tails, counts, proportions, zeros, angles, correlated or multimodal targets, or an ONNX export of those predictions; or when code imports kleros or mentions distribution heads.
+description: Build, train and serve PyTorch models that predict a full probability distribution instead of a point value, with the torch-kleros library (import kleros). Use when a model needs predictive uncertainty, prediction intervals or quantiles, a likelihood (NLL) loss, heavy tails, counts, proportions, zeros, angles, correlated or multimodal targets, or an export of those predictions for serving (ONNX, torch.export .pt2, AOTInductor); or when code imports kleros or mentions distribution heads.
 ---
 
 # kleros: distribution heads for PyTorch
@@ -23,7 +23,9 @@ pip install "torch-kleros[export]"  # adds onnx, onnxscript, onnxruntime for exp
    head last: `nn.Sequential(..., proj, head)`. Optionally `head.init_bias_(proj, ...)`.
 4. **Train** with `kleros.losses.NLLLoss(head)`: see [training.md](references/training.md).
 5. **Predict** with head methods on the params: see [predicting.md](references/predicting.md).
-6. **Serve** with `kleros.serving.export_onnx`: see [serving.md](references/serving.md).
+6. **Serve** with `kleros.serving.export_onnx` (any ONNX runtime) or
+   `kleros.serving.export_pt2` (PyTorch, optionally compiled by AOTInductor): see
+   [serving.md](references/serving.md).
 
 When an error appears, look it up in [errors.md](references/errors.md): every message says what
 was expected and the fix.

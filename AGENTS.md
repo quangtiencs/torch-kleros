@@ -64,7 +64,8 @@ skills/kleros/             # Agent Skill for users of the library: SKILL.md + re
   public name, argument, behaviour or error message updates it in the same commit.
   `tests/test_skill.py` keeps it honest: it runs every code block, compares each column of
   the head catalog with the code, and raises every error that `errors.md` lists.
-- Mark slow ONNX round-trips with `@pytest.mark.onnx`.
+- Mark slow ONNX round-trips with `@pytest.mark.onnx`, `.pt2` round-trips with `@pytest.mark.pt2`
+  and AOTInductor compilations with `@pytest.mark.aoti`.
 
 ```bash
 pip install -e ".[dev]"                 # all extras + pytest, ruff, mypy, sphinx tools

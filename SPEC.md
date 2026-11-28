@@ -631,6 +631,24 @@ kleros.serving.export_onnx(
   `opset_version`, the head's class name and constructor arguments (without `target_loc` / `target_scale`), input names and shapes, and
   output names and shapes with each quantile's exact float level.
 
+**PyTorch programs**: `kleros.serving.export_pt2(model, example_inputs, path, *, ...,
+aoti=False, inductor_configs=None, **export_kwargs)` takes every argument of `export_onnx`
+with the same rules (mode, summaries, names, inputs, noise, wiring check), and exports the same
+served module with `torch.export.export` (`export_kwargs` go there).
+
+- `aoti=False` writes a `torch.export` archive (`torch.export.save`) with the metadata JSON in
+  its extra file `kleros.json`. Results equal eager exactly.
+- `aoti=True` compiles it with `torch._inductor.aoti_compile_and_package`; the metadata JSON is
+  under the key `"kleros"` of the package metadata (`aot_inductor.metadata`, which user
+  `inductor_configs` may extend). `inductor_configs` without `aoti=True` is a `ValueError`.
+- The metadata is that of `export_onnx` without `opset_version`, plus `"format"`:
+  `"exported_program"` or `"aoti"`.
+- `kleros.serving.load_pt2(path)` loads either format (an AOTInductor package holds
+  `data/aotinductor/`) and returns a `ServedProgram`: `metadata`, `input_names`,
+  `output_names`, `format`, and `__call__(inputs)` taking a tensor (one input) or a mapping by
+  input name and returning a dict by output name, under `torch.no_grad()`. A file that is not a
+  `.pt2` archive or has no kleros metadata is a `ValueError`; so are wrong input names.
+
 ## 15. Persistence
 
 - Save weights with `state_dict` (safetensors, or `torch.save` loaded with `weights_only=True`).

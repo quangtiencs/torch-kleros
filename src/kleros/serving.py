@@ -1,10 +1,11 @@
-"""Export models that end in a distribution head to deterministic ONNX graphs."""
+"""Export models that end in a distribution head to ONNX graphs and PyTorch programs."""
 
 import json
 import logging
 import os
 import warnings
-from collections.abc import Iterator, Sequence
+import zipfile
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
@@ -16,7 +17,7 @@ from torch import Tensor, nn
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, _levels
 
-__all__ = ["export_onnx", "find_head"]
+__all__ = ["ServedProgram", "export_onnx", "export_pt2", "find_head", "load_pt2"]
 
 
 def find_head(model: nn.Module) -> DistributionHead:
@@ -446,3 +447,308 @@ def _metadata(
         ],
         "outputs": out_meta,
     }
+
+
+_METADATA_FILE = "kleros.json"  # extra file of an ExportedProgram archive
+_AOTI_DIR = "data/aotinductor/"  # present in AOTInductor packages only
+
+
+def export_pt2(
+    model: nn.Module,
+    example_inputs: Tensor | tuple[Tensor, ...],
+    path: str | os.PathLike[str],
+    *,
+    summaries: Sequence[str] | None = None,
+    quantiles: Sequence[float] | None = None,
+    include_params: bool = False,
+    input_names: Sequence[str] | None = None,
+    head: DistributionHead | None = None,
+    dynamic_batch: bool = True,
+    noise_input: bool = False,
+    aoti: bool = False,
+    inductor_configs: dict[str, object] | None = None,
+    **export_kwargs: object,
+) -> None:
+    """Export a model that ends in a head to a PyTorch ``.pt2`` program.
+
+    The program computes the same outputs as :func:`export_onnx`, with the same names,
+    from the model's inputs, and runs in PyTorch without ONNX. With ``aoti=False`` it is
+    a :func:`torch.export` program; with ``aoti=True`` AOTInductor compiles it ahead of
+    time into native kernels for this machine, faster and loadable from C++ without
+    Python. :func:`load_pt2` loads either. The model is exported in ``eval()`` mode under
+    ``torch.no_grad()``; previous modes are restored afterwards.
+
+    Read more in the :ref:`User Guide <serving-pt2>`.
+
+    Parameters
+    ----------
+    model : torch.nn.Module
+        The model. Called as ``model(*example_inputs)``, it must return the head's
+        distribution parameters.
+    example_inputs : Tensor or tuple of Tensor
+        Positional inputs of ``model.forward``, on the device the program will run on.
+        With ``dynamic_batch=True`` each needs a batch size of at least 2, because
+        ``torch.export`` specialises size-1 dims.
+    path : str or os.PathLike
+        Output file, by convention with the suffix ``.pt2``.
+    summaries : sequence of str, default=None
+        Names among ``head.supported_summaries()``. ``None`` means
+        ``head.default_summaries()``.
+    quantiles : sequence of float, default=None
+        Distinct levels in ``(0, 1)``, served as ``"p50"``, ``"p2_5"``, ... as in
+        :func:`export_onnx`. ``None`` means ``head.default_quantiles()``.
+    include_params : bool, default=False
+        Also serve the distribution parameters as ``"params.<name>"``.
+    input_names : sequence of str, default=None
+        Names of the inputs. ``None`` means ``("x",)``; required with several inputs.
+    head : DistributionHead, default=None
+        The head. ``None`` means :func:`find_head` of ``model``.
+    dynamic_batch : bool, default=True
+        Make dim 0 of every input dynamic.
+    noise_input : bool, default=False
+        Add the input ``"noise"`` (``"noise.<name>"`` for multi-part noise) and the
+        output ``"sample"``, as in :func:`export_onnx`.
+    aoti : bool, default=False
+        Compile with AOTInductor. Needs a C++ compiler, takes seconds to a minute, and
+        the package only runs on the same kind of machine (CPU architecture, or CUDA
+        device) with the same torch version.
+    inductor_configs : dict of str to object, default=None
+        Passed to :func:`torch._inductor.aoti_compile_and_package` when ``aoti=True``.
+    **export_kwargs
+        Passed to :func:`torch.export.export`, for example ``strict`` or
+        ``dynamic_shapes``.
+
+    Raises
+    ------
+    ValueError
+        If a summary is unsupported, a level is invalid, nothing would be exported, the
+        input names or batch sizes are wrong, the model does not end in the head, or
+        ``inductor_configs`` is given without ``aoti=True``.
+
+    See Also
+    --------
+    load_pt2 : Load the program and call it with named inputs.
+    export_onnx : The same outputs as an ONNX graph, for runtimes outside PyTorch.
+
+    Notes
+    -----
+    The metadata of :func:`export_onnx` (without ``opset_version``) is stored as JSON,
+    with ``"format"`` set to ``"exported_program"`` or ``"aoti"``: in the archive file
+    ``kleros.json``, or in the AOTInductor package metadata under the key ``"kleros"``,
+    which ``AOTIModelPackageLoader::get_metadata`` also reads from C++. A
+    ``torch.export`` program reproduces eager results exactly; AOTInductor fuses
+    operations, so its results can differ in the last digits. Programs are tied to the
+    torch version that exported them; export again after upgrading torch.
+
+    Examples
+    --------
+    >>> import tempfile, os
+    >>> import torch
+    >>> import torch.nn as nn
+    >>> import kleros
+    >>> head = kleros.layers.IndependentNormal(event_shape=1)
+    >>> model = nn.Sequential(nn.Linear(4, head.input_size), head)
+    >>> path = os.path.join(tempfile.mkdtemp(), "model.pt2")
+    >>> kleros.serving.export_pt2(model, torch.randn(8, 4), path, quantiles=(0.1, 0.9))
+    >>> program = kleros.serving.load_pt2(path)
+    >>> program.output_names
+    ('mean', 'p10', 'p90')
+    >>> program(torch.randn(3, 4))["p90"].shape
+    torch.Size([3, 1])
+    """
+    if inductor_configs is not None and not aoti:
+        raise ValueError("inductor_configs only applies with aoti=True; pass aoti=True or drop it")
+    with _eval_mode(model):
+        plan = _prepare(
+            model,
+            example_inputs,
+            summaries=summaries,
+            quantiles=quantiles,
+            include_params=include_params,
+            input_names=input_names,
+            head=head,
+            dynamic_batch=dynamic_batch,
+            noise_input=noise_input,
+            dynamic_shapes=export_kwargs.pop("dynamic_shapes", None),
+        )
+        kwargs: dict[str, Any] = dict(export_kwargs)
+        if plan.dynamic_shapes is not None:
+            kwargs["dynamic_shapes"] = plan.dynamic_shapes
+        with warnings.catch_warnings():
+            # Every input shares the one "batch" dim on purpose; torch.export warns.
+            warnings.filterwarnings("ignore", message=".*shares the same shape constraints.*")
+            program = torch.export.export(plan.served, plan.args, **kwargs)
+        outputs = plan.served(*plan.args)
+        meta = _metadata(plan, outputs, {"format": "aoti" if aoti else "exported_program"})
+        text = json.dumps(meta)
+        if aoti:
+            configs: dict[str, Any] = dict(inductor_configs or {})
+            custom = dict(configs.get("aot_inductor.metadata") or {})
+            configs["aot_inductor.metadata"] = {**custom, "kleros": text}
+            torch._inductor.aoti_compile_and_package(
+                program, package_path=os.fspath(path), inductor_configs=configs
+            )
+        else:
+            torch.export.save(program, os.fspath(path), extra_files={_METADATA_FILE: text})
+
+
+class ServedProgram:
+    """A program exported by :func:`export_pt2`, loaded for inference.
+
+    Calling it runs the program under ``torch.no_grad()`` and returns its outputs by
+    name, like an ONNX session: summaries, quantiles ``"pNN"``, ``"params.<name>"`` and
+    ``"sample"``, as exported. Build it with :func:`load_pt2`.
+
+    Read more in the :ref:`User Guide <serving-pt2>`.
+
+    Parameters
+    ----------
+    run : callable
+        The loaded program, called with the inputs in order.
+    metadata : dict of str to object
+        The ``"kleros"`` metadata written by :func:`export_pt2`.
+
+    Attributes
+    ----------
+    metadata : dict of str to object
+        Head class and constructor arguments, input and output names and shapes,
+        quantile levels, ``"format"`` and the versions of kleros and torch.
+    input_names, output_names : tuple of str
+        Names of the inputs (model inputs, then noise parts) and of the outputs.
+    format : {"exported_program", "aoti"}
+        How the program was exported.
+
+    See Also
+    --------
+    load_pt2 : Build it from a file.
+
+    Examples
+    --------
+    >>> import tempfile, os
+    >>> import torch
+    >>> import torch.nn as nn
+    >>> import kleros
+    >>> head = kleros.layers.IndependentNormal(event_shape=1)
+    >>> model = nn.Sequential(nn.Linear(4, head.input_size), head)
+    >>> path = os.path.join(tempfile.mkdtemp(), "model.pt2")
+    >>> kleros.serving.export_pt2(model, torch.randn(8, 4), path, noise_input=True)
+    >>> program = kleros.serving.load_pt2(path)
+    >>> program.input_names
+    ('x', 'noise')
+    >>> out = program({"x": torch.randn(3, 4), "noise": torch.randn(5, 3, 1)})
+    >>> out["sample"].shape
+    torch.Size([5, 3, 1])
+    """
+
+    def __init__(self, run: Callable[..., Sequence[Tensor]], metadata: dict[str, object]) -> None:
+        self._run = run
+        self.metadata = metadata
+        inputs = metadata["inputs"]
+        outputs = metadata["outputs"]
+        assert isinstance(inputs, list) and isinstance(outputs, list)
+        self.input_names: tuple[str, ...] = tuple(str(e["name"]) for e in inputs)
+        self.output_names: tuple[str, ...] = tuple(str(e["name"]) for e in outputs)
+        self.format = str(metadata["format"])
+
+    def __call__(self, inputs: Tensor | Mapping[str, Tensor]) -> dict[str, Tensor]:
+        """Run the program and return its outputs by name.
+
+        Parameters
+        ----------
+        inputs : Tensor or mapping of str to Tensor
+            The inputs by name, as in :attr:`input_names`; a single tensor when the
+            program has one input. Shapes and dtypes follow the example inputs of the
+            export, with any batch size when the batch dim is dynamic.
+
+        Returns
+        -------
+        dict of str to Tensor
+            The outputs, keyed by :attr:`output_names`.
+
+        Raises
+        ------
+        ValueError
+            If the input names differ from :attr:`input_names`.
+        """
+        feeds = {self.input_names[0]: inputs} if isinstance(inputs, Tensor) else dict(inputs)
+        if sorted(feeds) != sorted(self.input_names):
+            raise ValueError(
+                f"the program takes the inputs {list(self.input_names)}, got {sorted(feeds)}; "
+                "pass a dict with exactly these names"
+            )
+        with torch.no_grad():
+            outputs = self._run(*(feeds[n] for n in self.input_names))
+        return dict(zip(self.output_names, outputs, strict=True))
+
+    def __repr__(self) -> str:
+        """Return the format and the names of the inputs and outputs."""
+        head = self.metadata.get("head")
+        cls = head.get("class") if isinstance(head, dict) else None
+        return (
+            f"ServedProgram({cls}, format={self.format!r}, inputs={list(self.input_names)}, "
+            f"outputs={list(self.output_names)})"
+        )
+
+
+def load_pt2(path: str | os.PathLike[str]) -> ServedProgram:
+    """Load a program written by :func:`export_pt2`, either format.
+
+    Read more in the :ref:`User Guide <serving-pt2>`.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        A file written by :func:`export_pt2`, with or without ``aoti=True``.
+
+    Returns
+    -------
+    ServedProgram
+        The program, called with named inputs, returning named outputs.
+
+    Raises
+    ------
+    ValueError
+        If the file was not written by :func:`export_pt2`.
+
+    See Also
+    --------
+    export_pt2 : Write the file.
+
+    Examples
+    --------
+    >>> import tempfile, os
+    >>> import torch
+    >>> import torch.nn as nn
+    >>> import kleros
+    >>> head = kleros.layers.IndependentGamma(event_shape=1)
+    >>> model = nn.Sequential(nn.Linear(4, head.input_size), head)
+    >>> path = os.path.join(tempfile.mkdtemp(), "model.pt2")
+    >>> kleros.serving.export_pt2(model, torch.randn(8, 4), path)
+    >>> program = kleros.serving.load_pt2(path)
+    >>> program.metadata["head"]["class"], program.format
+    ('IndependentGamma', 'exported_program')
+    """
+    fspath = os.fspath(path)
+    try:
+        with zipfile.ZipFile(fspath) as archive:
+            is_aoti = any(_AOTI_DIR in name for name in archive.namelist())
+    except zipfile.BadZipFile as err:
+        raise ValueError(f"{fspath} is not a .pt2 archive written by export_pt2") from err
+    text: object
+    run: Callable[..., Sequence[Tensor]]
+    if is_aoti:
+        compiled = torch._inductor.aoti_load_package(fspath)
+        text = compiled.get_metadata().get("kleros")
+        run = compiled
+    else:
+        extra: dict[str, Any] = {_METADATA_FILE: ""}
+        program = torch.export.load(fspath, extra_files=extra)
+        text = extra[_METADATA_FILE] or None
+        run = program.module()
+    if not isinstance(text, str):
+        raise ValueError(
+            f"{fspath} has no kleros metadata; write it with kleros.serving.export_pt2"
+        )
+    metadata = json.loads(text)
+    assert isinstance(metadata, dict)
+    return ServedProgram(run, metadata)

@@ -65,7 +65,11 @@ ignore_missing_imports = true
 testpaths = ["src/kleros", "tests"]
 addopts = "--doctest-modules -p no:cacheprovider"
 doctest_optionflags = ["NORMALIZE_WHITESPACE", "NUMBER"]
-markers = ["onnx: slow ONNX round-trips through onnxruntime"]
+markers = [
+    "onnx: slow ONNX round-trips through onnxruntime",
+    "pt2: slow torch.export round-trips through export_pt2",
+    "aoti: AOTInductor compilations through export_pt2 (needs a C++ compiler)",
+]
 filterwarnings = [
     # The dynamo ONNX exporter warns about optional torchvision ops it cannot find.
     "ignore:.*torchvision.*:UserWarning",

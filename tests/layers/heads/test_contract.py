@@ -644,3 +644,49 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
             )
             got, want = got[mask], want[mask]
         np.testing.assert_allclose(got, want, rtol=1e-4, atol=tol, err_msg=key)
+
+
+@pytest.mark.pt2
+def test_pt2_round_trip(case: Case, tmp_path) -> None:
+    torch.manual_seed(0)
+    tl, ts = (1.0, 2.0) if case.log_target else (50.0, 20.0)
+    fast = {"bisection_steps": 6} if "bisection_steps" in _constructor_args(case) else {}
+    head = case.make(**_stats(case, tl, ts), **fast)
+    ts = ts if _has_roles(case) else 1.0
+    model = nn.Sequential(nn.Linear(4, head.input_size), head)
+    path = tmp_path / "head.pt2"
+    levels = () if case.nominal else (0.05, 0.5, 0.95)
+    summaries = head.supported_summaries()
+    kleros.serving.export_pt2(
+        model,
+        torch.randn(8, 4),
+        path,
+        summaries=summaries,
+        quantiles=levels,
+        include_params=True,
+        noise_input=True,
+    )
+    program = kleros.serving.load_pt2(path)
+    # A different batch size, and raw outputs far from zero in both directions.
+    x = torch.cat([torch.randn(11, 4), torch.full((2, 4), 40.0), torch.full((2, 4), -40.0)])
+    with torch.no_grad():
+        p = model(x)
+        noise = head.base_noise(p, (3,), generator=torch.Generator().manual_seed(0))
+        expected = {s: getattr(head, s)(p) for s in summaries}
+        if levels:
+            qs = head.quantiles(p, levels)
+            expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
+        expected.update({f"params.{k}": v for k, v in p.items()})
+        expected["sample"] = head.transform_noise(p, noise)
+    feeds = {"x": x}
+    if isinstance(noise, dict):
+        feeds.update({f"noise.{k}": v for k, v in noise.items()})
+    else:
+        feeds["noise"] = noise
+    out = program(feeds)
+    assert sorted(out) == sorted(expected)
+    for key, value in expected.items():
+        assert out[key].dtype == value.dtype, key
+        torch.testing.assert_close(
+            out[key], value, rtol=1e-4, atol=1e-5 * max(1.0, ts), equal_nan=True, msg=key
+        )

@@ -23,6 +23,9 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `the model must end in the head and return its distribution parameters` | A module after the head, or a model returning something else. | Make the head the last module. |
 | `find_head found ... in the model; pass head= explicitly` | No head, or several outermost heads. | `export_onnx(..., head=head)`. |
 | `the model takes 2 inputs, so pass input_names=(...)` | Several model inputs. | `input_names=("a", "b")`. |
+| `inductor_configs only applies with aoti=True` | `inductor_configs=` passed to a plain `.pt2` export. | Add `aoti=True`, or drop `inductor_configs`. |
+| `... has no kleros metadata; write it with kleros.serving.export_pt2` | `load_pt2` on a `.pt2` saved by `torch.export.save` directly. | Export with `kleros.serving.export_pt2`. |
+| `the program takes the inputs ['x'], got ['y']` | Wrong input names for a `ServedProgram`. | Use the names in `program.input_names`. |
 
 NaN losses are not an error message but have the same short list of causes: targets out of
 support with `validate=False`, a learning rate too high for the target scale (call
