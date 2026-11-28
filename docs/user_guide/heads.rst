@@ -50,6 +50,7 @@ readings clipped at a bound (censored)  :class:`~kleros.layers.IndependentCensor
 positive, several regimes               :class:`~kleros.layers.IndependentMixtureLogNormal`
 positive with exact zeros (hurdle)      :class:`~kleros.layers.IndependentHurdleLogNormal`
 counts with excess zeros                :class:`~kleros.layers.IndependentZeroInflatedPoisson`
+correlated real vector                  :class:`~kleros.layers.MultivariateNormalTriL`
 ======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -407,6 +408,43 @@ share of zeros in the training data. The moments use the centred form
 
    Intermittent demand: the zero-inflated head predicts the share of zero days
    (:ref:`sphx_glr_auto_examples_plot_zero_inflated.py`).
+
+
+.. _heads-multivariate:
+
+Multivariate normal
+-------------------
+
+The ``Independent`` heads treat the elements of a target vector as independent given the
+input. That is enough for the marginal of each element, but not for quantities that combine
+elements, such as a sum, a difference or a joint event, whose uncertainty depends on the
+correlation. :class:`~kleros.layers.MultivariateNormalTriL` learns the mean vector and the
+Cholesky factor ``scale_tril`` of the covariance, ``Sigma = L L^T``.
+
+It is a **joint** head (``joint_ndims = 1``): ``log_prob`` is the joint density, of shape
+``batch_shape``, while ``cdf``, ``mean``, ``stddev`` and quantiles are marginal, per element.
+Samples are joint, so the distribution of any function of the vector follows from
+:meth:`~kleros.layers.DistributionHead.sample`. With a per-element ``mask`` the loss uses
+the exact marginal density of the observed elements; ``weight`` must be the same for all
+elements of a vector.
+
+The raw layout holds ``loc`` and then the lower triangle of ``scale_tril`` row by row, so
+``input_size = E + E (E + 1) / 2``. The diagonal goes through ``softplus`` plus
+``min_positive``. The raw size grows as ``E**2`` and the log density solves a triangular
+system, ``O(E**2)`` per sample after the factor; it suits vectors up to a few dozen elements.
+
+.. code-block:: python
+
+    head = kleros.layers.MultivariateNormalTriL(event_shape=2)
+    head.fit_target_stats_(y_train)
+    proj = torch.nn.Linear(64, head.input_size)
+
+.. figure:: /auto_examples/images/sphx_glr_plot_multivariate_001.png
+   :target: ../auto_examples/plot_multivariate.html
+   :align: center
+
+   Two correlated readings: only the multivariate head gets the interval of their
+   difference right (:ref:`sphx_glr_auto_examples_plot_multivariate.py`).
 
 References
 ----------

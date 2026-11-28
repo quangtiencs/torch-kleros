@@ -46,6 +46,7 @@ Head                                                             Strategy       
 :class:`~kleros.layers.IndependentHurdleGamma`                   bisection          0 below ``P(y = 0)``, else the gamma bisection; special tier
 :class:`~kleros.layers.IndependentZeroInflatedPoisson`           integer bisection  on ``pi + (1 - pi) F_c(k)``
 :class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`  integer bisection  on ``pi + (1 - pi) F_c(k)``
+:class:`~kleros.layers.MultivariateNormalTriL`                   closed form        marginal, ``loc + norm(L_i) * ndtri(q)``
 ===============================================================  =================  ========================================================================================
 
 Accuracy

@@ -57,6 +57,7 @@ Head                                                             Noise          
 :class:`~kleros.layers.IndependentHurdleGamma`                   ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
 :class:`~kleros.layers.IndependentZeroInflatedPoisson`           ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
 :class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`  ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
+:class:`~kleros.layers.MultivariateNormalTriL`                   standard normal ``(E,)``; ``loc + L @ eps``                                       yes
 ===============================================================  ================================================================================  ==============
 
 Bound distributions

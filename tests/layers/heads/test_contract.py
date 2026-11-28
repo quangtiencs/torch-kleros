@@ -64,7 +64,9 @@ def test_keyword_only_constructor(case: Case) -> None:
 
 def test_sizes(case: Case) -> None:
     head = case.make()
-    expected = sum(math.prod(s.shape) for s in head.param_specs().values())
+    expected = sum(
+        kleros.constraints.get(s.constraint).raw_size(s.shape) for s in head.param_specs().values()
+    )
     assert head.input_size == expected == case.cls.params_size(**case.kwargs)
 
 
@@ -111,7 +113,7 @@ def test_nll_and_to_torch(case: Case) -> None:
     y = ref_target(case, p)
     nll = head.nll(p, y)
     assert nll.shape == (64,)
-    e = tuple(range(1, 1 + len(head.event_shape)))
+    e = tuple(range(1, 1 + len(head.event_shape) - head.joint_ndims))
     _close(nll, -head.log_prob(p, y).sum(e) if e else -head.log_prob(p, y))
     if case.torch_equivalent:
         _close(head.to_torch(p).log_prob(y), -nll)
@@ -504,6 +506,9 @@ def _init_values(head: kleros.layers.DistributionHead) -> dict[str, object]:
             values[name.replace("logits", "probs")] = base / 2.5  # inside (0, 1)
         elif spec.constraint == "unit_interval":
             values[name] = base / 2.5
+        elif spec.constraint == "lower_cholesky":
+            n = spec.shape[-1]
+            values[name] = torch.diag(torch.linspace(0.5, 2.0, n, dtype=torch.float64)) * 4
         elif spec.role == "location":
             values[name] = base * 10 - 3
         else:

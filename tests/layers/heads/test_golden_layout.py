@@ -121,3 +121,14 @@ def test_truncated_normal_layout() -> None:
 def test_censored_normal_layout() -> None:
     head = kleros.layers.IndependentCensoredNormal(event_shape=2, low=0.0)
     assert _positions(head) == {"loc": [0, 1], "scale": [2, 3]}
+
+
+def test_multivariate_normal_tril_layout() -> None:
+    # loc, then the lower triangle of scale_tril row by row: [L00, L10, L11, L20, L21, L22].
+    head = kleros.layers.MultivariateNormalTriL(event_shape=3)
+    assert list(head.param_specs()) == ["loc", "scale_tril"]
+    assert _positions(head) == {"loc": [0, 1, 2], "scale_tril": [3, 4, 5, 6, 7, 8]}
+    raw = torch.arange(9, dtype=torch.float64)[None]
+    lower = head(raw)["scale_tril"][0]
+    assert lower[1, 0] == 4 and lower[2, 0] == 6 and lower[2, 1] == 7
+    assert lower[0, 1] == 0 and lower[0, 2] == 0 and lower[1, 2] == 0

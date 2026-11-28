@@ -181,6 +181,11 @@ A new constraint is added to this table together with its forward map, inverse a
 | `quantiles` with `S` levels | `[B..., *event_shape, S]` |
 | noise, `sample`, `rsample`, `transform_noise` output | `[*sample_shape, B..., *event_shape]` |
 
+**Joint heads** (`head.joint_ndims = 1`, the `Multivariate*` heads) model the last event dim as
+one random vector. `log_prob` and `pdf` are joint, of shape `[B..., *event_shape[:-1]]`, and `nll`
+sums the remaining event dims to `[B...]`. `cdf`, `mean`, `stddev` and quantiles stay marginal,
+per element, with the shapes above. Elementwise heads have `joint_ndims = 0`.
+
 **No implicit right-aligned broadcasting.** It silently pairs the wrong axes (`y: [B]` against
 `loc: [B, 1]` gives `[B, B]`). Therefore:
 
@@ -363,6 +368,9 @@ loss = loss_fn(params, y, weight=None, mask=None)
   - `"mean"` divides by the number of samples, even with `weight` (unlike torch's weighted mean;
     the docstring says so);
   - `"sum"` returns the total; `"none"` returns `[B...]`.
+- **Joint heads** give one term per vector. With a per-element `mask` the term is the exact
+  marginal density of the observed elements of the vector; a vector with no observed element
+  contributes nothing. `weight` must be constant within a vector, otherwise `ValueError`.
 - `validate=True` checks the support of observed `y` eagerly and raises `ValueError` naming the
   positions. Use `validate=False` under `torch.compile`.
 - If `params` is not a dict with the head's names, raise `TypeError` explaining that heads
@@ -447,6 +455,7 @@ is `logits_softmax` with no role.
 | `IndependentHurdleGamma(bisection_steps=30)` | `gate_logits`, `concentration` (`positive_exp`), `scale` (E) | `q ≤ π`: 0, else the gamma quantile of `(q − π)/(1 − π)` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
 | `IndependentZeroInflatedPoisson(bisection_steps=30)` | `gate_logits`, `rate` (E, `positive_exp`, `scale`) | integer bisection on `π + (1 − π)F(k)` | `u ~ U(0,1)`; inverse cdf. `sample` draws the gate and the base | no |
 | `IndependentZeroInflatedNegativeBinomial(bisection_steps=30)` | `gate_logits`, `rate` (`positive_exp`, `scale`), `concentration` (`positive_exp`) | integer bisection on `π + (1 − π)F(k)` | as the zero-inflated Poisson head | no |
+| `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, role `scale`: row `i` times `target_scale[i]`) | marginal closed form, `σ_i = ‖L_i·‖` | `ε ~ N(0, I)`; `loc + L ε` | yes |
 
 Notes:
 
@@ -538,6 +547,10 @@ Notes:
   continuous bases have `P_c(0) = 0` (hurdle). Hurdle heads standardise over `y > 0` only.
   Moments are centred: `var = (1 − π)·Var_c + π(1 − π)·E_c²`. `safe_value` is 0. `to_torch`
   raises `NotImplementedError`. `init_bias_` accepts `gate_probs=`.
+- **Joint heads** (`joint_ndims = 1`, §6): `MultivariateNormalTriL` takes `event_shape = E ≥ 2`
+  only. `log_prob` uses `solve_triangular` and the log of the diagonal; with a per-element mask
+  the loss uses the masked covariance `M Σ M + (I − M)` and its Cholesky factor, which is the
+  exact marginal of the observed elements. `to_torch` returns `MultivariateNormal`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when

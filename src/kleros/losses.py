@@ -170,12 +170,37 @@ default=None
                 )
         safe = head.safe_value(params).to(y.dtype)
         y_safe = torch.where(observed, y, safe)
-        term = head.train_nll(params, y_safe)
-        if weight is not None:
-            w = _expand_per_element(weight, full, e, "weight").to(term.dtype)
-            term = term * w
-        term = torch.where(observed, term, torch.zeros_like(term))
-        per_sample = term.sum(tuple(range(term.ndim - e, term.ndim))) if e else term
+        joint = head.joint_ndims
+        if joint:
+            # Joint heads: one term per vector. With a mask the head returns the exact
+            # marginal of the observed elements; weights must be constant within a vector.
+            per_element_mask = mask is not None and not bool(observed.all())
+            if per_element_mask:
+                term = -head._log_prob_observed(params, y_safe, observed)
+            else:
+                term = head.train_nll(params, y_safe)
+            any_observed = observed
+            for _ in range(joint):
+                any_observed = any_observed.any(-1)
+            if weight is not None:
+                w = _expand_per_element(weight, full, e, "weight")
+                w_vec = w[(...,) + (0,) * joint]
+                if not bool((w == w_vec[(...,) + (None,) * joint]).all()):
+                    raise ValueError(
+                        f"{head._call_repr()} is a joint head, so weight must be constant within "
+                        "a vector: pass one weight per sample or per vector"
+                    )
+                term = term * w_vec.to(term.dtype)
+            term = torch.where(any_observed, term, torch.zeros_like(term))
+            rest = e - joint
+        else:
+            term = head.train_nll(params, y_safe)
+            if weight is not None:
+                w = _expand_per_element(weight, full, e, "weight").to(term.dtype)
+                term = term * w
+            term = torch.where(observed, term, torch.zeros_like(term))
+            rest = e
+        per_sample = term.sum(tuple(range(term.ndim - rest, term.ndim))) if rest else term
         if self.reduction == "none":
             return per_sample
         total = per_sample.sum()

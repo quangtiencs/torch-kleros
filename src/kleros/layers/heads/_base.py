@@ -181,6 +181,9 @@ class DistributionHead(nn.Module):
 
     # Whether rsample exists for this head (documented under Attributes).
     has_rsample: ClassVar[bool] = False
+    # Trailing event dims that form one random vector (joint heads: 1). log_prob, nll and
+    # train_nll are per vector; cdf, mean, stddev and quantiles stay marginal (design D5).
+    joint_ndims: ClassVar[int] = 0
     # Names of the parts of multi-part noise, or None for one noise tensor.
     _noise_names: ClassVar[tuple[str, ...] | None] = None
 
@@ -721,7 +724,10 @@ class DistributionHead(nn.Module):
         y = self._check_y(y, batch, _dtype_of(p), "log_prob")
         lp = self._log_prob(p, y)
         # Infinite targets are out of support for every head: -inf, never inf - inf = NaN.
-        return torch.where(torch.isinf(y), torch.full_like(lp, -torch.inf), lp)
+        infinite = torch.isinf(y)
+        for _ in range(self.joint_ndims):
+            infinite = infinite.any(-1)
+        return torch.where(infinite, torch.full_like(lp, -torch.inf), lp)
 
     def pdf(self, p: Params, y: Tensor) -> Tensor:
         """Compute the density (or mass) of ``y`` per element, ``exp(log_prob)``.
@@ -786,7 +792,7 @@ class DistributionHead(nn.Module):
         torch.Size([5])
         """
         lp = self.log_prob(p, y)
-        e = len(self.event_shape)
+        e = len(self.event_shape) - self.joint_ndims
         return -(lp.sum(tuple(range(lp.ndim - e, lp.ndim))) if e else lp)
 
     def train_nll(self, p: Params, y: Tensor) -> Tensor:
@@ -1133,7 +1139,6 @@ class DistributionHead(nn.Module):
         """
         p, batch = self._check_params(p)
         dtype = _dtype_of(p)
-        tail = batch + self.event_shape
         parts = noise if isinstance(noise, dict) else {"": noise}
         expected = self._noise_names or ("",)
         if sorted(parts) != sorted(expected) or (self._noise_names is None) != (
@@ -1145,6 +1150,7 @@ class DistributionHead(nn.Module):
             )
         checked: dict[str, Tensor] = {}
         for key, t in parts.items():
+            tail = batch + self._noise_tail(key)
             if t.ndim < len(tail) or tuple(t.shape[t.ndim - len(tail) :]) != tail:
                 label = f"noise[{key!r}]" if key else "noise"
                 raise ValueError(
@@ -1320,8 +1326,9 @@ class DistributionHead(nn.Module):
         """
         p, _ = self._check_params(p)
         d = self._to_torch(p)
-        if self.event_shape:
-            return torch.distributions.Independent(d, len(self.event_shape))
+        independent = len(self.event_shape) - self.joint_ndims
+        if independent:
+            return torch.distributions.Independent(d, independent)
         return d
 
     # ------------------------------------------------------------------ initialisation
@@ -1492,6 +1499,18 @@ class DistributionHead(nn.Module):
         generator: torch.Generator | None,
     ) -> Noise:
         raise NotImplementedError
+
+    def _noise_tail(self, part: str) -> tuple[int, ...]:
+        """Return the trailing shape of a noise part after the batch dims (``event_shape``)."""
+        return self.event_shape
+
+    def _log_prob_observed(self, p: Params, y: Tensor, observed: Tensor) -> Tensor:
+        """Return ``log_prob`` of the observed elements only, per joint vector.
+
+        Joint heads override this with the exact marginal of the observed elements;
+        ``observed`` has the shape of ``y``. Not called for elementwise heads.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support element masks")
 
     def _sample_direct(
         self, p: Params, sample_shape: Sequence[int], generator: torch.Generator | None
