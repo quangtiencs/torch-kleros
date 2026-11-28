@@ -49,6 +49,7 @@ Head                                                             Strategy       
 :class:`~kleros.layers.MultivariateNormalTriL`                   closed form        marginal, ``loc + norm(L_i) * ndtri(q)``
 :class:`~kleros.layers.MultivariateNormalLowRank`                closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * ndtri(q)``
 :class:`~kleros.layers.MixtureMultivariateNormalDiag`            bisection          marginal, as :class:`~kleros.layers.IndependentMixtureNormal`
+:class:`~kleros.layers.Dirichlet`                                bisection          marginal ``Beta(a_i, a_0 - a_i)``; special tier
 ===============================================================  =================  ========================================================================================
 
 Accuracy

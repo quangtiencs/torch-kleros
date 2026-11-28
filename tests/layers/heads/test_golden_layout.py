@@ -158,3 +158,8 @@ def test_mixture_multivariate_normal_diag_layout() -> None:
     }
     p = head(torch.arange(15, dtype=torch.float64)[None])
     assert p["loc"][0].tolist() == [[3.0, 4.0, 5.0], [6.0, 7.0, 8.0]]
+
+
+def test_dirichlet_layout() -> None:
+    head = kleros.layers.Dirichlet(event_shape=3)
+    assert _positions(head) == {"concentration": [0, 1, 2]}

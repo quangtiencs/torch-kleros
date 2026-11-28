@@ -52,6 +52,7 @@ positive with exact zeros (hurdle)      :class:`~kleros.layers.IndependentHurdle
 counts with excess zeros                :class:`~kleros.layers.IndependentZeroInflatedPoisson`
 correlated real vector                  :class:`~kleros.layers.MultivariateNormalTriL`, :class:`~kleros.layers.MultivariateNormalLowRank`
 multimodal real vector                  :class:`~kleros.layers.MixtureMultivariateNormalDiag`
+composition (shares that sum to 1)      :class:`~kleros.layers.Dirichlet`
 ======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -474,6 +475,45 @@ quantiles use bisection, with the costs of the per-element mixtures.
 
    Inverse kinematics of a two-link arm: only the joint mixture samples both solutions
    with paired angles (:ref:`sphx_glr_auto_examples_plot_mixture_density_network.py`).
+
+
+.. _heads-dirichlet:
+
+Dirichlet
+---------
+
+Compositions are vectors of positive shares that sum to 1: land use, a budget split, vote
+shares, the mix of an energy supply. The shares compete, so they are negatively
+correlated, and independent heads per share miss that: their samples do not sum to 1, and
+intervals of a difference or a sum of shares are too narrow.
+:class:`~kleros.layers.Dirichlet` maps the network output to one concentration per share;
+their sum sets how tightly the compositions cluster around the mean
+``concentration / sum(concentration)``.
+
+It is a joint head: ``log_prob`` is the density on the simplex, of shape ``batch_shape``.
+Targets must have positive shares that sum to 1 within ``1e-6 * E``; normalise them before
+training. Each share alone follows a beta distribution, which gives the marginal ``cdf``,
+moments and quantiles. With a per-element ``mask`` the loss uses the aggregation property:
+the observed shares and their remainder follow a Dirichlet distribution, so a vector with
+a missing share still counts exactly. No standardisation applies.
+
+The log density uses a centred form, so concentrations of ``1e5`` and more keep float32
+accuracy. ``transform_noise`` breaks the stick with ``E - 1`` beta quantiles, each a
+bisection: an exported graph grows with ``E * bisection_steps``. ``sample`` and ``rsample``
+draw gamma variables in log space, so small concentrations do not underflow before the
+float format itself does.
+
+.. code-block:: python
+
+    head = kleros.layers.Dirichlet(event_shape=3)
+    proj = torch.nn.Linear(32, head.input_size)
+
+.. figure:: /auto_examples/images/sphx_glr_plot_compositions_001.png
+   :target: ../auto_examples/plot_compositions.html
+   :align: center
+
+   Land-use shares: independent beta heads put samples outside the simplex
+   (:ref:`sphx_glr_auto_examples_plot_compositions.py`).
 
 References
 ----------

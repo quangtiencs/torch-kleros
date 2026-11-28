@@ -60,6 +60,7 @@ Head                                                             Noise          
 :class:`~kleros.layers.MultivariateNormalTriL`                   standard normal ``(E,)``; ``loc + L @ eps``                                       yes
 :class:`~kleros.layers.MultivariateNormalLowRank`                two parts, ``factor`` ``(R,)`` and ``diag`` ``(E,)``; ``loc + W e1 + d * e2``     yes
 :class:`~kleros.layers.MixtureMultivariateNormalDiag`            two parts, ``u`` ``()`` per vector and ``eps`` ``(E,)``                           no
+:class:`~kleros.layers.Dirichlet`                                ``U(0, 1)`` of shape ``(E - 1,)``; stick-breaking beta quantiles                  yes (implicit)
 ===============================================================  ================================================================================  ==============
 
 Bound distributions

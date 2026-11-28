@@ -624,7 +624,25 @@ def _cases() -> list[Case]:
                 False,
             )
         )
+    for shape in ((2,), (4,), (2, 3)):
+        out.append(
+            Case(
+                kleros.layers.Dirichlet,
+                {"event_shape": shape},
+                lambda p: td.Dirichlet(p["concentration"]),
+                lambda p, y: stats.beta.cdf(y, *_dirichlet_marginal(p)),
+                lambda p, q: stats.beta.ppf(q, *_dirichlet_marginal(p)),
+                False,
+                positive_support=True,
+                quantile_tol=1e-4,
+            )
+        )
     return out
+
+
+def _dirichlet_marginal(p: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    a = p["concentration"]
+    return a, a.sum(-1, keepdims=True) - a
 
 
 def _row_norm(m: np.ndarray) -> np.ndarray:

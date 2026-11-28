@@ -31,6 +31,7 @@ Distribution heads
    MultivariateNormalTriL
    MultivariateNormalLowRank
    MixtureMultivariateNormalDiag
+   Dirichlet
    IndependentLogNormal
    IndependentWeibull
    IndependentGamma

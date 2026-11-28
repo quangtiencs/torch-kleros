@@ -501,7 +501,7 @@ class DistributionHead(nn.Module):
         if mask is not None:
             observed = observed & _expand_per_element(mask, tuple(y.shape), e, "mask")
         y64 = torch.where(observed, y64, torch.ones_like(y64))
-        in_support = self._in_support(y64)
+        in_support = self._in_support_observed(y64, observed)
         if bool((observed & ~in_support).any()):
             raise ValueError(
                 f"{name}.fit_target_stats_ found observed values out of support; check y, or "
@@ -671,6 +671,14 @@ class DistributionHead(nn.Module):
     def _in_support(self, y: Tensor) -> Tensor:
         """Elementwise support check used by ``NLLLoss(validate=True)``."""
         return torch.isfinite(y)
+
+    def _in_support_observed(self, y: Tensor, observed: Tensor) -> Tensor:
+        """Support check of the observed entries, which ``observed`` marks.
+
+        Joint heads with a constraint across the vector (Dirichlet: the shares sum to 1)
+        override it; elementwise heads ignore ``observed``.
+        """
+        return self._in_support(y)
 
     def _check_summary(self, name: str) -> None:
         if name not in self.supported_summaries():

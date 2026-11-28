@@ -14,6 +14,29 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 __all__ = ["IndependentBeta"]
 
 
+def beta_quantile(a: Tensor, b: Tensor, q: Tensor, steps: int) -> tuple[Tensor, Tensor]:
+    """Return the beta quantile ``y`` at levels ``q`` and its complement ``1 - y``.
+
+    Bisects the cdf in ``logit y``; ``a``, ``b`` and ``q`` have the same shape. Both
+    outputs keep their relative accuracy, also where ``y`` rounds to 0 or 1.
+    """
+    betainc = _math.betainc_at(a, b)  # hoisted out of the loop
+
+    def cdf(t: Tensor) -> Tensor:
+        return betainc(torch.exp(-F.softplus(-t)), torch.exp(-F.softplus(t)))
+
+    # Bracket in logit(y) down to the smallest subnormal of the dtype; the cdf receives
+    # y and 1 - y separately, so it stays exact where y itself rounds to 0 or 1.
+    info = torch.finfo(a.dtype)
+    lo = torch.full_like(a, math.log(info.tiny * info.eps) - 2)  # below the least subnormal
+    t = _math.bisect(cdf, lo, -lo, q, steps)
+    # 1 - exp(-softplus(t)) rounds correctly near 1, where sigmoid can be one ulp off and
+    # one float32 ulp can move the cdf of a concentrated beta by more than 1e-3.
+    upper, lower = torch.exp(-F.softplus(t)), torch.exp(-F.softplus(-t))
+    y = torch.where(t > 0, 1 - upper, lower)
+    return y, torch.where(t > 0, upper, 1 - lower)
+
+
 class IndependentBeta(DistributionHead):
     r"""Beta distribution head for proportions in ``(0, 1)``.
 
@@ -183,19 +206,7 @@ class IndependentBeta(DistributionHead):
         """Bisect the cdf in ``logit y`` at levels ``q`` that broadcast against ``p[..., None]``."""
         zero = torch.zeros_like(q)
         a, b = (t[..., None] + zero for t in self._shapes(p))  # the shape of the levels
-        betainc = _math.betainc_at(a, b)  # hoisted out of the loop
-
-        def cdf(t: Tensor) -> Tensor:
-            return betainc(torch.exp(-F.softplus(-t)), torch.exp(-F.softplus(t)))
-
-        # Bracket in logit(y) down to the smallest subnormal of the dtype; the cdf receives
-        # y and 1 - y separately, so it stays exact where y itself rounds to 0 or 1.
-        info = torch.finfo(a.dtype)
-        lo = torch.full_like(a, math.log(info.tiny * info.eps) - 2)  # below the least subnormal
-        t = _math.bisect(cdf, lo, -lo, q, self.bisection_steps)
-        # 1 - exp(-softplus(t)) rounds correctly near 1, where sigmoid can be one ulp off and
-        # one float32 ulp can move the cdf of a concentrated beta by more than 1e-3.
-        return torch.where(t > 0, 1 - torch.exp(-F.softplus(t)), torch.exp(-F.softplus(-t)))
+        return beta_quantile(a, b, q, self.bisection_steps)[0]
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["proportion"]

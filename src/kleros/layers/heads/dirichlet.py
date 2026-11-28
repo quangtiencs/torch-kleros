@@ -1,0 +1,333 @@
+"""Dirichlet distribution head for compositions."""
+
+import math
+from collections.abc import Sequence
+
+import torch
+from torch import Tensor
+
+from kleros import _math
+from kleros._typing import Noise, Params
+from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.beta import IndependentBeta, beta_quantile
+
+__all__ = ["Dirichlet"]
+
+# Largest |sum(y) - 1| of a target in the support, per element of the vector.
+SUM_TOLERANCE = 1e-6
+
+
+class Dirichlet(DistributionHead):
+    r"""Dirichlet distribution head for compositions: positive shares that sum to 1.
+
+    Maps the network output to the concentrations of a Dirichlet distribution over the
+    target vector. It suits proportions of a whole, such as the land-use shares of a
+    region, a budget split, or the vote shares of the parties in an election, where the
+    shares are positive, sum to 1 and compete with each other.
+
+    Read more in the :ref:`User Guide <heads-dirichlet>`.
+
+    Parameters
+    ----------
+    event_shape : int or tuple of int
+        Shape of one target. The last dim holds the ``E >= 2`` shares of a composition;
+        leading dims, if any, index independent compositions.
+    min_positive : float, default=1e-6
+        Floor of ``concentration``.
+    bisection_steps : int, default=30
+        Bisection iterations of each marginal quantile and of each of the ``E - 1`` steps of
+        ``transform_noise``, unrolled in exported graphs.
+
+    Attributes
+    ----------
+    bisection_steps : int
+        Bisection iterations of the quantiles.
+    joint_ndims : int
+        1: ``log_prob`` is the joint density of the composition.
+    input_size : int
+        Number of raw features the head expects, ``prod(event_shape)``.
+
+    Raises
+    ------
+    ValueError
+        If the last dim of ``event_shape`` is not at least 2, ``bisection_steps < 1``, or
+        another argument is invalid.
+
+    See Also
+    --------
+    IndependentBeta : One share and its complement (``E = 2``), or shares that need not sum
+        to 1.
+    IndependentCategorical : One category per sample instead of a share of each.
+
+    Notes
+    -----
+    With :math:`\alpha` = ``concentration`` (shape ``(E,)``, ``"positive_exp"``, no role)
+    and :math:`\alpha_0 = \sum_i \alpha_i`, the density on the simplex is
+
+    .. math::
+
+        p(y) = \frac{\Gamma(\alpha_0)}{\prod_i \Gamma(\alpha_i)}
+               \prod_{i=1}^{E} y_i^{\alpha_i - 1}.
+
+    It is evaluated in a centred form, with :math:`m_i = \alpha_i / \alpha_0` and the
+    Stirling remainders of the gamma functions, so that the large terms of
+    :math:`\log\Gamma` do not cancel for large concentrations. A target is in the support
+    when every share is in :math:`(0, 1]` and the shares sum to 1 within ``1e-6 * E``; a
+    share of 1 occurs in float32, where it rounds next to tiny positive shares.
+    ``log_prob`` is joint, of shape ``batch_shape``. With a per-element mask the loss uses
+    the exact marginal of the observed shares: by the aggregation property, the observed
+    shares and their remainder :math:`1 - \sum_{i \in O} y_i` follow a Dirichlet
+    distribution with concentrations :math:`\alpha_O` and the sum of the others.
+
+    Share ``i`` alone follows :math:`\mathrm{Beta}(\alpha_i, \alpha_0 - \alpha_i)`:
+    ``mean`` is :math:`m_i`, ``stddev`` is
+    :math:`\sqrt{m_i (1 - m_i) / (1 + \alpha_0)}`, and ``cdf`` and quantiles are those of
+    :class:`IndependentBeta` ("special" tier). ``transform_noise`` breaks the stick: it
+    maps ``E - 1`` uniforms through the beta quantiles of
+    :math:`\mathrm{Beta}(\alpha_i, \sum_{j > i} \alpha_j)`, so an exported graph holds
+    ``E - 1`` bisections. ``sample`` and ``rsample`` normalise gamma draws in log space
+    (implicit reparameterisation), so small concentrations do not underflow.
+    No standardisation applies. ``safe_value`` is the mean.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.Dirichlet(event_shape=3)
+    >>> head.input_size
+    3
+    >>> # raw is unconstrained; the head keeps the concentrations positive
+    >>> params = head(torch.zeros(4, head.input_size))
+    >>> head.mean(params)[0]
+    tensor([0.3333, 0.3333, 0.3333])
+    >>> samples = head.sample(params, (10,))
+    >>> torch.allclose(samples.sum(-1), torch.ones(10, 4))
+    True
+    """
+
+    joint_ndims = 1
+    has_rsample = True
+
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int],
+        min_positive: float = 1e-6,
+        bisection_steps: int = 30,
+    ) -> None:
+        shape = (event_shape,) if isinstance(event_shape, int) else tuple(event_shape)
+        if not shape or not isinstance(shape[-1], int) or shape[-1] < 2:
+            raise ValueError(
+                "Dirichlet models compositions along the last dim: event_shape must end in "
+                f"E >= 2 shares, got {event_shape!r}"
+            )
+        if (
+            isinstance(bisection_steps, bool)
+            or not isinstance(bisection_steps, int)
+            or bisection_steps < 1
+        ):
+            raise ValueError(f"bisection_steps must be an int >= 1, got {bisection_steps!r}")
+        self.bisection_steps = bisection_steps
+        super().__init__(event_shape=event_shape, min_positive=min_positive)
+
+    def _constructor_kwargs(self) -> dict[str, object]:
+        return {**super()._constructor_kwargs(), "bisection_steps": self.bisection_steps}
+
+    def param_specs(self) -> dict[str, ParamSpec]:
+        """Declare ``concentration`` of shape ``(E,)``, with the ``"positive_exp"`` constraint.
+
+        It has no role, so no standardisation applies: shares are already on a fixed scale.
+
+        Returns
+        -------
+        dict of str to ParamSpec
+            The distribution parameter.
+
+        See Also
+        --------
+        DistributionHead.param_specs : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.Dirichlet(event_shape=3).param_specs()
+        {'concentration': ParamSpec(shape=(3,), constraint='positive_exp', role=None)}
+        """
+        return {"concentration": ParamSpec(self.event_shape, "positive_exp")}
+
+    # ------------------------------------------------------------------ helpers
+
+    @staticmethod
+    def _total(alpha: Tensor) -> Tensor:
+        return alpha.sum(-1, keepdim=True)
+
+    @staticmethod
+    def _others(alpha: Tensor) -> Tensor:
+        """``alpha_0 - alpha_i`` as a sum of positive terms: no cancellation."""
+        e = alpha.shape[-1]
+        off = 1 - torch.eye(e, dtype=alpha.dtype, device=alpha.device)
+        return (alpha[..., None, :] * off).sum(-1)
+
+    def _in_support(self, y: Tensor) -> Tensor:
+        return self._in_support_observed(y, torch.ones_like(y, dtype=torch.bool))
+
+    def _in_support_observed(self, y: Tensor, observed: Tensor) -> Tensor:
+        # y_i = 1 is allowed: in float32 a dominant share rounds to 1 next to tiny ones.
+        inside = torch.isfinite(y) & (y > 0) & (y <= 1)
+        tol = SUM_TOLERANCE * y.shape[-1]
+        total = torch.where(observed, y, torch.zeros_like(y)).sum(-1, keepdim=True)
+        # Every share observed: they sum to 1. Otherwise the observed ones leave a remainder.
+        sums = torch.where(
+            observed.all(-1, keepdim=True), (total - 1).abs() <= tol, total <= 1 + tol
+        )
+        return inside & sums
+
+    @staticmethod
+    def _centred_terms(alpha: Tensor, y: Tensor, total: Tensor) -> Tensor:
+        """Per-share terms of ``log p``: ``-a phi(r) + log(a) / 2 - rem(a) - c - log y``.
+
+        ``r = y / m`` with ``m = a / total``, and ``phi(r) = r - 1 - log r``.
+        """
+        log_r = torch.log(y) + torch.log(total) - torch.log(alpha)
+        # Far from the mean nothing cancels, and r itself can overflow (m is subnormal next
+        # to a huge total): a phi(r) = y total - a - a log r. Near it, phi_ratio is centred;
+        # its input is made harmless elsewhere so that the gradient stays finite.
+        far = log_r > math.log(2.0)
+        # r = (y total) / a: a >= min_positive is never subnormal, while m = a / total can
+        # be, and 1 / m**2 would overflow the gradient. Same rounding as y / m.
+        one = torch.ones_like(log_r)
+        num = torch.where(far, one, y * total)
+        near = alpha * _math.phi_ratio(num, torch.where(far, one, alpha))
+        a_phi = torch.where(far, y * total - alpha - alpha * log_r, near)
+        return (
+            -a_phi
+            + 0.5 * torch.log(alpha)
+            - _math.stirling_rem(alpha)
+            - _math.LOG_SQRT_2PI
+            - torch.log(y)
+        )
+
+    @staticmethod
+    def _total_terms(total: Tensor) -> Tensor:
+        """Terms of ``log p`` from ``Gamma(alpha_0)``."""
+        return -0.5 * torch.log(total) + _math.stirling_rem(total) + _math.LOG_SQRT_2PI
+
+    # ------------------------------------------------------------------ hooks
+
+    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
+        alpha = p["concentration"]
+        total = self._total(alpha)
+        mean = alpha / total
+        inside = self._in_support(y).all(-1)
+        y_safe = torch.where(inside[..., None], y, mean)
+        # sum_i a_i phi(y_i / m_i) = -sum_i a_i log(y_i / m_i) + a_0 (sum_i y_i - 1)
+        lp = (
+            self._centred_terms(alpha, y_safe, total).sum(-1)
+            + self._total_terms(total[..., 0])
+            + total[..., 0] * (y_safe.sum(-1) - 1)
+        )
+        return torch.where(inside, lp, torch.full_like(lp, -torch.inf))
+
+    def _log_prob_observed(self, p: Params, y: Tensor, observed: Tensor) -> Tensor:
+        # Aggregation: (y_O, 1 - sum y_O) ~ Dirichlet(alpha_O, sum of the other alphas).
+        alpha = p["concentration"]
+        total = self._total(alpha)[..., 0]
+        mean = alpha / total[..., None]
+        inside = (y > 0) & (y <= 1)
+        y_obs = torch.where(observed & inside, y, mean)
+        zero, one_e = torch.zeros_like(y), torch.ones_like(y)
+        # Unobserved shares get harmless inputs, so that their gradient is 0, not NaN.
+        harmless = self._centred_terms(
+            torch.where(observed, alpha, one_e),
+            torch.where(observed, y_obs, one_e),
+            torch.where(observed, total[..., None], one_e),
+        )
+        terms = torch.where(observed, harmless, zero)
+        rest_alpha = torch.where(observed, zero, alpha).sum(-1)
+        rest_mean = torch.where(observed, zero, mean).sum(-1)
+        rest_y = 1 - torch.where(observed, y_obs, zero).sum(-1)
+        has_rest = rest_alpha > 0
+        valid = has_rest & (rest_y > 0)
+        one = torch.ones_like(rest_alpha)
+        rest = self._centred_terms(
+            torch.where(has_rest, rest_alpha, one),
+            torch.where(valid, rest_y, torch.where(has_rest, rest_mean, one)),
+            torch.where(has_rest, total, one),
+        )
+        full = self._log_prob(p, y_obs)  # every share observed
+        lp = terms.sum(-1) + rest + self._total_terms(total)
+        lp = torch.where(has_rest, lp, full)
+        ok = (observed <= inside).all(-1) & (valid | ~has_rest)
+        return torch.where(ok, lp, torch.full_like(lp, -torch.inf))
+
+    def _cdf(self, p: Params, y: Tensor) -> Tensor:
+        alpha = p["concentration"]
+        x = y.clamp(0.0, 1.0)
+        return _math.betainc(alpha, self._others(alpha), x, 1 - x)
+
+    def _mean(self, p: Params) -> Tensor:
+        alpha = p["concentration"]
+        return alpha / self._total(alpha)
+
+    def _stddev(self, p: Params) -> Tensor:
+        alpha = p["concentration"]
+        total = self._total(alpha)
+        m, rest = alpha / total, self._others(alpha) / total
+        # Two square roots, as for IndependentBeta: the product underflows float32.
+        return torch.sqrt(m * rest) * torch.rsqrt(1 + total)
+
+    def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
+        alpha = p["concentration"]
+        zero = torch.zeros_like(q)
+        a, b = alpha[..., None] + zero, self._others(alpha)[..., None] + zero
+        return beta_quantile(a, b, q, self.bisection_steps)[0]
+
+    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
+        ref = p["concentration"]
+        return self._quantile_at(p, torch.tensor(levels, dtype=ref.dtype, device=ref.device))
+
+    def _safe_value(self, p: Params) -> Tensor:
+        mean = self._mean(p)
+        return mean.clamp(min=torch.finfo(mean.dtype).tiny)  # a tiny share can underflow
+
+    def _noise_tail(self, part: str) -> tuple[int, ...]:
+        return self.event_shape[:-1] + (self.event_shape[-1] - 1,)
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        return _math.open_uniform(shape[:-1] + (shape[-1] - 1,), dtype, device, generator)
+
+    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        assert isinstance(noise, Tensor)
+        alpha = p["concentration"]
+        e = alpha.shape[-1]
+        # Suffix sums sum_{j > i} alpha_j, each a sum of positive terms.
+        upper = torch.triu(torch.ones(e, e, dtype=alpha.dtype, device=alpha.device), 1)
+        after = (alpha[..., None, :] * upper).sum(-1)
+        shape = noise.shape[:-1] + (e,)
+        alpha, after = alpha.expand(shape), after.expand(shape)
+        rest = torch.ones_like(noise[..., 0])
+        shares = []
+        for i in range(e - 1):
+            v, v_rest = beta_quantile(
+                alpha[..., i], after[..., i], noise[..., i], self.bisection_steps
+            )
+            shares.append(rest * v)
+            rest = rest * v_rest
+        shares.append(rest)
+        return torch.stack(shares, -1)
+
+    def _sample_direct(
+        self, p: Params, sample_shape: Sequence[int], generator: torch.Generator | None
+    ) -> Tensor | None:
+        p, _ = self._check_params(p)
+        log_g = IndependentBeta._log_gamma(p["concentration"], sample_shape, generator)
+        return torch.softmax(log_g, -1)
+
+    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
+        return torch.distributions.Dirichlet(p["concentration"])

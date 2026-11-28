@@ -371,7 +371,8 @@ loss = loss_fn(params, y, weight=None, mask=None)
 - **Joint heads** give one term per vector. With a per-element `mask` the term is the exact
   marginal density of the observed elements of the vector; a vector with no observed element
   contributes nothing. `weight` must be constant within a vector, otherwise `ValueError`.
-- `validate=True` checks the support of observed `y` eagerly and raises `ValueError` naming the
+- `validate=True` checks the support of observed `y` eagerly (for a joint head, of the observed
+  part of each vector) and raises `ValueError` naming the
   positions. Use `validate=False` under `torch.compile`.
 - If `params` is not a dict with the head's names, raise `TypeError` explaining that heads
   return params and that `head.to_torch(params)` gives a distribution.
@@ -458,6 +459,7 @@ is `logits_softmax` with no role.
 | `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, role `scale`: row `i` times `target_scale[i]`) | marginal closed form, `σ_i = ‖L_i·‖` | `ε ~ N(0, I)`; `loc + L ε` | yes |
 | `MultivariateNormalLowRank(rank)` | `loc` (E), `cov_factor` (E, R, role `scale`), `scale_diag` (E, `positive`); `Σ = W Wᵀ + diag(d²)` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`; `loc + W ε₁ + d ⊙ ε₂` | yes |
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
+| `Dirichlet(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` bisection | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
 
 Notes:
 
@@ -561,6 +563,12 @@ Notes:
 - `MixtureMultivariateNormalDiag` shares the weights across the vector: `log_prob` is
   `logsumexp_k(log π_k + Σ_i log N(y_i | μ_ik, σ_ik))`; a mask drops unobserved elements from the
   sum (exact marginal). Marginal methods use the per-element mixture with the same weights.
+- `Dirichlet` is joint (`joint_ndims = 1`) over the last dim of `event_shape = (..., E)`, `E ≥ 2`. Its support is shares in `(0, 1]` that sum to 1
+  within `1e-6·E`; for a partially observed vector, the observed shares sum to at most 1
+  (`_in_support_observed`). `log_prob` is centred: `−Σ α_i φ(y_i α₀/α_i) + ½(Σ log α_i − log α₀)`
+  plus Stirling remainders, with `φ(r) = r − 1 − log r` (direct form for `r > 2`). With a mask,
+  the observed shares and their remainder follow `Dirichlet(α_O, Σ_{i∉O} α_i)`. `safe_value`
+  is the mean.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
