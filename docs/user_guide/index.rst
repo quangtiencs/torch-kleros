@@ -11,3 +11,4 @@ User guide
    quantiles
    sampling
    serving
+   evaluation

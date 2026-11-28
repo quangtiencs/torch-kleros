@@ -57,6 +57,9 @@ docs/
   api/                     # autosummary pages, one per namespace
 examples/                  # sphinx-gallery scripts, plot_<topic>.py (each must always run)
 skills/kleros/             # Agent Skill for users of the library: SKILL.md + references/
+benchmarks/
+  evaluate_heads.py        # stability, convergence and inference of every head
+  results/head_evaluation.json
 ```
 
 - A module becomes a package (`losses.py` → `losses/`) only when it grows; the import path stays.
@@ -111,6 +114,11 @@ One change contains all of:
    ("Documentation" below).
 5. For heads: a row in the catalog and in the target table of
    `skills/kleros/references/choosing-a-head.md` (`tests/test_skill.py` checks both).
+6. For heads: its evaluation, from `python benchmarks/evaluate_heads.py --only <Head>`, which
+   updates `benchmarks/results/head_evaluation.json` and the table of
+   `docs/user_guide/evaluation.rst` (`tests/test_evaluation.py` checks both). A verdict other
+   than "stable" is explained in the head's Notes. Rerun the heads that a change to shared code
+   (`_math.py`, a base class, a constraint) affects.
 
 ## Documentation
 

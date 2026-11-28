@@ -1,0 +1,131 @@
+.. _evaluation:
+
+Evaluation of the heads
+=======================
+
+Every head is measured on three criteria, with the same script and the same settings, so
+that heads can be compared and a new head is held to the same standard:
+
+* **Numerical stability**: does the loss stay finite, with finite gradients, when the
+  network outputs extreme values, and how close are float32 results to float64?
+* **Convergence**: how quickly does training approach the true conditional distribution?
+* **Inference support**: which quantities a trained head serves, how they are computed, and
+  what they cost when exported.
+
+The numbers come from ``benchmarks/evaluate_heads.py``; :ref:`evaluation-results` lists them.
+They describe one machine and one synthetic task, so read them as a comparison between heads,
+not as absolute guarantees.
+
+How each criterion is measured
+------------------------------
+
+Numerical stability
+~~~~~~~~~~~~~~~~~~~
+
+*Extreme outputs.* Targets are drawn from the head at typical distribution parameters. The
+loss and its gradient with respect to the raw outputs are then evaluated in float32 at raw
+outputs drawn from :math:`\mathcal{N}(0, 10^2)` and :math:`\mathcal{N}(0, 30^2)`, far beyond
+what a trained network produces. The table reports the share of samples whose gradient is
+finite at ``x30``.
+
+*float32 accuracy.* At raw outputs from :math:`\mathcal{N}(0, 1)` ("typical") and
+:math:`\mathcal{N}(0, 3^2)` ("wide"), ``log_prob`` and the quantiles at levels
+:math:`10^{-3}, \dots, 1 - 10^{-3}` are computed in float32 and compared with float64 at the
+same float32-rounded distribution parameters and targets: the ``log_prob`` error relative to
+:math:`1 + |\log p|`, and the quantile error :math:`|F(Q_{32}(q)) - q|` with the float64 cdf
+:math:`F`. As in the contract tests, levels whose exact quantile float32 cannot represent (it
+under- or overflows, or rounding it alone misses the tolerance) are left out. For count heads
+the quantiles are whole numbers, and the table gives the share that equals float64, or is
+one off where the cdf jumps within :math:`10^{-4}` of the level.
+
+Verdicts:
+
+* **stable**: finite loss and gradients at ``x10`` and ``x30``, a typical ``log_prob`` error
+  at most :math:`10^{-4}`, and typical quantiles within :math:`10^{-4}` (exact for counts);
+* **stable to raw x10**: the same, except that some gradients overflow at ``x30``;
+* **limited**: a criterion fails at ``x10``, at typical distribution parameters, or the
+  convergence runs produce ``NaN``; the verdict names it.
+
+Convergence
+~~~~~~~~~~~
+
+A teacher network, a fixed random two-layer network whose raw outputs vary by about
+:math:`\pm 1.5` over the inputs :math:`x \sim U(-1, 1)^4`, defines the true distribution
+parameters of the same head; targets are drawn from it, 8000 for training and 4000 for testing (draws that float32 rounds
+out of the support, such as a Dirichlet share below :math:`10^{-45}`, are dropped and counted).
+A student MLP (two hidden layers of 64, SiLU) ending in the same head, with
+``fit_target_stats_`` where the head has statistics, trains with Adam (learning rate
+:math:`3 \cdot 10^{-3}`, batch 256) for 2000 steps. Every 25 steps the **excess test NLL**,
+the student's test NLL minus the teacher's per target element, is recorded, for three seeds.
+
+The table gives the median number of steps until 90 % of the initial excess is gone, the
+initial excess and the excess left after 2000 steps. A relative criterion is used because the
+families differ in how much one sample says about the parameters; the excess left at the end
+is limited by the 8000 training samples, the same for every head. Verdicts: **fast** within
+500 steps, **moderate** within 2000, **slow** otherwise (some seed did not get there).
+
+Inference support
+~~~~~~~~~~~~~~~~~
+
+From the code: whether the cdf exists, how quantiles are computed (closed form, bisection, or
+integer bisection for counts) and whether ``rsample`` exists. Measured on a small model with a
+batch of 1024 rows, serving the head's default summaries and quantiles: the median latency of
+the eager model, of the ONNX graph in onnxruntime (and its number of nodes), of the ``.pt2``
+program and of the AOTInductor package. Every head exports to all three formats; the
+latencies are those of CPU inference, on the machine recorded in the JSON file.
+
+.. _evaluation-results:
+
+Results
+-------
+
+.. include:: evaluation_table.inc
+
+Reading the results
+-------------------
+
+* **stable to raw x10** (asymmetric Laplace, beta, gamma, hurdle gamma, negative binomial,
+  zero-inflated negative binomial): at ``x30`` a ``positive_exp`` distribution parameter
+  reaches its cap :math:`e^{80}` next to a scale at ``min_positive``, and the true gradient,
+  about their ratio, exceeds the float32 range. The loss stays finite. A trained network does
+  not produce such outputs, and gradient clipping removes the overflow.
+* **limited: non-finite at raw x10** has two causes. For the Gumbel and Weibull heads the
+  negative log likelihood itself exceeds float32, through :math:`e^{-z}` and
+  :math:`(y / \text{scale})^k` (for example :math:`e^{5838}`), so the loss is ``inf``; only
+  float64 holds such values. For :class:`~kleros.layers.MultivariateNormalTriL`, a diagonal
+  of ``scale_tril`` at ``min_positive`` next to off-diagonal entries of order 1 makes the
+  gradient overflow, and ``inf - inf`` gives ``NaN``.
+* **limited: float32 quantiles** (:class:`~kleros.layers.IndependentTruncatedNormal`): when
+  the interval keeps a vanishing share of the parent normal (:math:`\Phi(-15) \approx 10^{-51}`
+  at typical distribution parameters with ``low=0``), that share underflows in float32 and the
+  quantiles fail, as the head's Notes state. Use float64 inputs there.
+* **slow** convergence has two causes. Mixtures have to separate their components first, which
+  takes 1000 to 2000 steps. The Johnson SU and Weibull teachers reach shapes (``tailweight``
+  0.14, ``concentration`` 0.05) whose targets span tens of orders of magnitude: the
+  standardisation by the mean or standard deviation of ``y`` is then dominated by a few
+  extreme targets, the bulk sits at a tiny scale in standardised units, and training stalls.
+  Pass ``target_loc`` and ``target_scale`` from robust statistics (median and interquartile
+  range) in such cases.
+* **Serving cost** follows the quantile method. Closed-form heads serve 1024 rows in under
+  half a millisecond in every format (the truncated normal in about 2 ms), and onnxruntime is
+  often the fastest. Heads whose quantiles bisect evaluate the cdf at every step: mixtures take
+  5 to 12 ms, the gamma, beta, Poisson and von Mises heads 15 to 140 ms, and the negative
+  binomial and zero-inflated count heads 180 to 370 ms, with ONNX graphs of 15 000 to 32 000
+  nodes. For them onnxruntime is about twice as slow as eager PyTorch; AOTInductor is 3 to 10
+  times faster than eager for mixtures and the hurdle gamma head, about as fast for the count
+  heads, and slower for the Dirichlet head. Serve fewer levels, lower ``bisection_steps``, or
+  serve ``mean`` and ``stddev`` only when latency matters.
+* A negative excess NLL at the end (beta) is sampling noise of the 4000 test targets, about
+  0.02 nats.
+
+Reproducing the numbers
+-----------------------
+
+From the repository root::
+
+    python benchmarks/evaluate_heads.py                          # every head
+    python benchmarks/evaluate_heads.py --only IndependentGamma  # one head
+    python benchmarks/evaluate_heads.py --table-only             # the table from the JSON
+
+The raw results, with the convergence curves of every seed and the machine they come from,
+are in ``benchmarks/results/head_evaluation.json``.
