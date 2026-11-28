@@ -149,6 +149,10 @@ class IndependentLogNormal(_LocationScaleHead):
         assert isinstance(noise, Tensor)
         return torch.exp(p["loc"] + p["scale"] * noise)
 
+    def _to_support(self, y: Tensor) -> Tensor:
+        # A positive support: draws that round to 0 or overflow stay inside.
+        return _math.clamp_positive(y)
+
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.LogNormal(p["loc"], p["scale"])
 

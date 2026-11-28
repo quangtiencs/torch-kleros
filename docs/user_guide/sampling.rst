@@ -64,6 +64,17 @@ Head                                                             Noise          
 :class:`~kleros.layers.IndependentVonMises`                      ``U(0, 1)``; inverse cdf. ``sample``: torch's rejection sampler                   no
 ===============================================================  ================================================================================  ==============
 
+Samples always lie in the support, also in float32. A draw of the exact distribution can
+lie beyond the largest float, or nearer to a bound than the smallest one: a beta draw
+within :math:`3 \cdot 10^{-8}` of 1 rounds to 1 in float32, and a gamma draw at a concentration of
+0.001 often rounds to 0. Every sample, from ``sample``, ``rsample`` and
+``transform_noise``, is therefore rounded to the nearest float inside the support: into
+``[tiny, 1 - eps / 2]`` on :math:`(0, 1)`, into ``[tiny, max]`` on :math:`(0, \infty)`,
+and to ``±max`` on the real line, with ``tiny``, ``eps`` and ``max`` those of
+:class:`torch.finfo`. So ``log_prob`` of a sample is finite, which a Monte Carlo ELBO
+or an importance weight needs. The rounding moves a value by at most one float and leaves
+``rsample`` gradients unchanged elsewhere.
+
 Bound distributions
 -------------------
 

@@ -115,6 +115,26 @@ def open_uniform(
     return u.clamp(min=info.tiny, max=1 - info.eps)
 
 
+def clamp_finite(x: Tensor) -> Tensor:
+    """Round infinite samples to the largest finite value of the dtype (NaN stays NaN)."""
+    if not x.is_floating_point():
+        return x
+    info = torch.finfo(x.dtype)
+    return x.clamp(-info.max, info.max)
+
+
+def clamp_positive(x: Tensor) -> Tensor:
+    """Keep samples of a positive support in ``[tiny, max]``: 0 and infinity round inside."""
+    info = torch.finfo(x.dtype)
+    return x.clamp(info.tiny, info.max)
+
+
+def clamp_open_unit(x: Tensor) -> Tensor:
+    """Keep samples of ``(0, 1)`` in ``[tiny, 1 - eps / 2]``, the floats nearest 0 and 1."""
+    info = torch.finfo(x.dtype)
+    return x.clamp(info.tiny, 1 - info.eps / 2)
+
+
 # ---------------------------------------------------------------------- normal distribution
 
 # Cephes ndtr.c rational approximations of erfc(x) = exp(-x^2) P(x) / Q(x): one for

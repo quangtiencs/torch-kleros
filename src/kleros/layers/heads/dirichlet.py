@@ -336,6 +336,10 @@ class Dirichlet(DistributionHead):
         log_g = IndependentBeta._log_gamma(p["concentration"], sample_shape, generator)
         return torch.softmax(log_g, -1)
 
+    def _to_support(self, y: Tensor) -> Tensor:
+        # Shares that round to 0 stay positive; their sum moves by at most k * tiny.
+        return _math.clamp_positive(y)
+
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Dirichlet(p["concentration"])
 

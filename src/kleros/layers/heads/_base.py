@@ -9,7 +9,7 @@ from typing import Any, ClassVar, Self, TypeVar, cast
 import torch
 from torch import Tensor, nn
 
-from kleros import constraints
+from kleros import _math, constraints
 from kleros._typing import Noise, Params
 
 __all__ = ["BoundDistribution", "DistributionHead", "ParamSpec"]
@@ -1276,7 +1276,7 @@ default=None
                     f"{_shape_str(tail)}, got {_shape_str(t.shape)}"
                 )
             checked[key] = t.to(dtype)
-        return self._transform_noise(p, checked[""] if "" in checked else checked)
+        return self._to_support(self._transform_noise(p, checked[""] if "" in checked else checked))
 
     def sample(
         self,
@@ -1320,7 +1320,7 @@ default=None
         with torch.no_grad():
             direct = self._sample_direct(p, sample_shape, generator)
             if direct is not None:
-                return direct
+                return self._to_support(direct)
             return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
 
     def rsample(
@@ -1373,7 +1373,7 @@ default=None
             )
         direct = self._sample_direct(p, sample_shape, generator)
         if direct is not None:
-            return direct
+            return self._to_support(direct)
         return self.transform_noise(p, self.base_noise(p, sample_shape, generator))
 
     @_no_autocast
@@ -1707,6 +1707,17 @@ default=None
 
     def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
         raise NotImplementedError
+
+    def _to_support(self, y: Tensor) -> Tensor:
+        """Round samples that float rounding put outside the support back inside.
+
+        Applied to every sample, from ``transform_noise`` and from ``_sample_direct``. A
+        draw of the exact distribution can lie beyond the largest float, or nearer to a
+        bound than the smallest one; such a draw rounds to the nearest float inside, so
+        that ``log_prob`` of a sample stays finite. Heads with a bounded support override
+        it; the default only rounds infinities to the largest finite value.
+        """
+        return _math.clamp_finite(y)
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         raise NotImplementedError(

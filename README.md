@@ -106,7 +106,6 @@ blocks and error table are tested against the library.
   `SPEC.md` §12.
 - Fixes for known limitations:
   - quantile gradients through bisection;
-  - samples of some bounded families that round onto the boundary in float32;
   - float32 underflow of the truncated normal when it keeps a vanishing share of mass.
 
 ## Principles

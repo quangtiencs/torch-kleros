@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from torch import Tensor
 
+from kleros import _math
 from kleros.layers.heads._location_scale import _LocationScaleHead
 from kleros.layers.heads._mixture import _MixtureHead
 from kleros.layers.heads.lognormal import IndependentLogNormal
@@ -117,3 +118,7 @@ class IndependentMixtureLogNormal(_MixtureHead):
 
     def _make_component(self) -> tuple[_LocationScaleHead, _LocationScaleHead]:
         return IndependentNormal(), IndependentLogNormal()
+
+    def _to_support(self, y: Tensor) -> Tensor:
+        # A positive support: draws that round to 0 or overflow stay inside.
+        return _math.clamp_positive(y)

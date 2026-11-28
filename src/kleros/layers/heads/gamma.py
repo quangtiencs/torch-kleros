@@ -219,6 +219,10 @@ class IndependentGamma(DistributionHead):
         gamma = torch.distributions.Gamma(p["concentration"], 1 / p["scale"])
         return gamma.rsample(torch.Size(sample_shape), generator=generator)
 
+    def _to_support(self, y: Tensor) -> Tensor:
+        # A positive support: draws that round to 0 or overflow stay inside.
+        return _math.clamp_positive(y)
+
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Gamma(p["concentration"], 1 / p["scale"])
 

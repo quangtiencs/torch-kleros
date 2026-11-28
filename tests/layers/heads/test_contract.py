@@ -313,6 +313,23 @@ def test_rsample(case: Case) -> None:
             head.rsample(p, (4,))
 
 
+def test_samples_stay_in_the_support(case: Case) -> None:
+    """Float32 draws never round onto a bound or to infinity: log_prob of a sample is finite."""
+    head = case.make()
+    for spread in (1.0, 3.0):
+        g = torch.Generator().manual_seed(0)
+        p = head(torch.randn((256, head.input_size), generator=g) * spread)
+        wide = {k: v.expand((16,) + v.shape) for k, v in p.items()}
+        noise = head.base_noise(p, (16,), generator=torch.Generator().manual_seed(1))
+        draws = {
+            "sample": head.sample(p, (16,), generator=torch.Generator().manual_seed(1)),
+            "transform_noise": head.transform_noise(p, noise),
+        }
+        for path, x in draws.items():
+            lp = head.log_prob(wide, x)
+            assert torch.isfinite(lp).all(), (path, spread, x[~torch.isfinite(lp)][:4])
+
+
 def test_bad_noise_shape(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(3,))

@@ -255,6 +255,10 @@ class IndependentBeta(DistributionHead):
         )
         return torch.sigmoid(diff)
 
+    def _to_support(self, y: Tensor) -> Tensor:
+        # (0, 1): draws that round to 0 or 1 stay inside.
+        return _math.clamp_open_unit(y)
+
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         a, b = self._shapes(p)
         return torch.distributions.Beta(a, b)

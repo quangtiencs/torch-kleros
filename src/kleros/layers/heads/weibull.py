@@ -188,6 +188,10 @@ class IndependentWeibull(DistributionHead):
         assert isinstance(noise, Tensor)
         return p["scale"] * torch.exp(torch.log(noise) / p["concentration"])
 
+    def _to_support(self, y: Tensor) -> Tensor:
+        # A positive support: draws that round to 0 or overflow stay inside.
+        return _math.clamp_positive(y)
+
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Weibull(p["scale"], p["concentration"])
 
