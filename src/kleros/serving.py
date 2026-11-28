@@ -15,6 +15,7 @@ import torch
 from torch import Tensor, nn
 
 from kleros._typing import Noise, Params
+from kleros.layers.bayesian._base import BayesianModule
 from kleros.layers.heads._base import DistributionHead, _levels
 
 __all__ = ["ServedProgram", "export_onnx", "export_pt2", "find_head", "load_pt2"]
@@ -125,14 +126,21 @@ class _Served(nn.Module):
 
 @contextmanager
 def _eval_mode(model: nn.Module) -> Iterator[None]:
+    # Bayesian modules export their posterior mean, also inside kleros.infer.mc_sample, so
+    # that exported graphs stay deterministic (SPEC §12).
     modes = [(m, m.training) for m in model.modules()]
+    samplers = [(m, m._mc_sample) for m in model.modules() if isinstance(m, BayesianModule)]
     try:
         model.eval()
+        for m, _ in samplers:
+            m._mc_sample = False
         with torch.no_grad():
             yield
     finally:
-        for m, mode in modes:
-            m.training = mode
+        for module, mode in modes:
+            module.training = mode
+        for m, flag in samplers:
+            m._mc_sample = flag
 
 
 def _require_export() -> None:

@@ -9,5 +9,6 @@ only these namespaces and ``__version__``.
 
    layers
    losses
+   infer
    serving
    constraints

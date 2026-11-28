@@ -482,8 +482,22 @@ Every Bayesian module subclasses `kleros.layers.BayesianModule` and follows thes
 - `kleros.infer.mc_predict(model, *inputs, num_samples=)` runs the model `num_samples` times inside
   `mc_sample` and stacks the params on a new leading dim `[num_samples, B..., ...]`. Full
   predictive samples: `head.sample(kleros.infer.mc_predict(...), (n,))`.
-- `kleros.infer.kl_divergence(model)` sums `kl()` over all Bayesian modules in `model`.
+- `kleros.infer.kl_divergence(model)` sums `kl()` over all Bayesian modules in `model`; 0 for a
+  model without one. `mc_predict` raises `ValueError` for such a model (every pass would agree).
 - Randomness uses the torch global generator. Tests fix the seed.
+- **Posterior and prior**: mean-field Gaussian `N(μ, σ²)` per weight with
+  `σ = softplus(ρ) + 1e-6·σ_p`, and a fixed prior `N(0, σ_p²)`; `prior_scale=None` means
+  `σ_p = 1/√fan_in`. Means start as in the plain layer, `σ = init_scale·σ_p` (default 0.1).
+- **KL** is closed form and centred, `½ Σ (φ(σ²/σ_p²) + μ²/σ_p²)` with `φ(r) = r − 1 − log r`
+  (`_math.phi_ratio`), computed in at least float32 (§8).
+- **Sampling** uses the local reparameterisation trick for linear and convolutional layers:
+  the pre-activation is drawn from `N(x·μ, x²·σ²)` with its variance in at least float32, also
+  under autocast, plus the smallest normal float before the square root, so a zero input keeps
+  a finite gradient.
+- **Export**: `export_onnx` and `export_pt2` turn sampling off in every Bayesian module for the
+  export, also inside `mc_sample`, and restore it: exported graphs are the posterior mean.
+- `ELBOLoss` raises `ValueError` for a model without a Bayesian module (use `NLLLoss`), a
+  `num_train` that is not a positive int, or a negative or non-finite `kl_weight`.
 
 ## 13. Layer catalog
 
@@ -647,6 +661,12 @@ Notes:
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
 `df <= 2`, `IndependentCauchy`, which serves `p50` and `p90` only, and `IndependentBernoulli`,
 which serves `mean` only.
+
+**Bayesian modules**
+
+| Module | Replaces | Parameters | Sampling |
+|---|---|---|---|
+| `BayesianLinear(in_features=, out_features=, bias=True, prior_scale=None, init_scale=0.1)` | `nn.Linear` | `weight_loc`, `weight_rho` `[out, in]`; `bias_loc`, `bias_rho` `[out]` | local reparameterisation |
 
 ## 14. Serving
 

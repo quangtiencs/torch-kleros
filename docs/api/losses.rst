@@ -11,3 +11,4 @@
    :nosignatures:
 
    NLLLoss
+   ELBOLoss

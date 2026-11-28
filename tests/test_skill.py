@@ -252,6 +252,12 @@ TRIGGERS = {
     "row, got [3]": lambda t: _normal()(torch.zeros(3, 2), target_scale=torch.ones(3)),
     "IndependentNormal.forward takes target_scale as a Tensor of shape [B..., *event_shape], "
     "got float": lambda t: _normal()(torch.zeros(3, 2), target_scale=2.0),
+    "ELBOLoss found no Bayesian module in ...; use kleros.losses.NLLLoss": lambda t: (
+        kleros.losses.ELBOLoss(_normal(), torch.nn.Linear(2, 2), num_train=10)
+    ),
+    "mc_predict found no Bayesian module in ...": lambda t: kleros.infer.mc_predict(
+        torch.nn.Linear(2, 2), torch.zeros(1, 2), num_samples=2
+    ),
     "... does not support the summary 'stddev'; supported: [...]": lambda t: (
         kleros.layers.IndependentCauchy().stddev({"loc": torch.zeros(2), "scale": torch.ones(2)})
     ),

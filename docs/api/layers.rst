@@ -46,6 +46,15 @@ Distribution heads
    IndependentMixtureLogNormal
    IndependentMixtureStudentT
 
+Bayesian modules
+----------------
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   BayesianLinear
+
 Base classes
 ------------
 
@@ -55,3 +64,4 @@ Base classes
 
    DistributionHead
    ParamSpec
+   BayesianModule

@@ -52,6 +52,10 @@ First release, not yet published.
 - Quantile gradients by implicit differentiation for the heads whose quantiles bisect.
 - An evaluation of every head on numerical stability, convergence and serving cost
   (`benchmarks/evaluate_heads.py`, user guide page "Evaluation of the heads").
+- Bayesian modules: `BayesianModule` and `BayesianLinear` (mean-field Gaussian posterior,
+  local reparameterisation trick, centred closed-form KL), `kleros.losses.ELBOLoss`, and
+  `kleros.infer` with `mc_sample`, `mc_predict` and `kl_divergence`. Exports use the
+  posterior mean.
 - An Agent Skill for coding agents (`skills/kleros`), tested against the library.
 
 ### Changed

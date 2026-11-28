@@ -203,6 +203,42 @@ assert torch.equal(table_loc[G], loc0)  # the fallback row holds the global stat
   check and `init_bias_` use them, never the per-row statistics.
 - Export with `input_names=("x", "exposure")` (or `"past"`, `"group"`, ...).
 
+## Bayesian layers: epistemic uncertainty
+
+A head models the noise of the data (aleatoric). A Bayesian layer keeps a posterior over its
+weights, so predictions averaged over weight samples spread out where the data is scarce
+(epistemic). The cheapest form is a **Bayesian last layer**: replace only `proj`.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x, y = torch.randn(256, 4), torch.randn(256, 1)
+head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y)
+proj = kleros.layers.BayesianLinear(in_features=32, out_features=head.input_size)
+model = nn.Sequential(nn.Linear(4, 32), nn.SiLU(), proj, head)
+
+loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y))  # NLL + KL / num_train
+loss = loss_fn(model(x), y)  # training mode: sampled pre-activations
+loss.backward()
+
+model.eval()  # posterior mean: deterministic, exports as a plain network
+params = kleros.infer.mc_predict(model, x[:5], num_samples=50)  # {"loc": [50, 5, 1], ...}
+draws = head.sample(params, (10,))  # [10, 50, 5, 1]: the predictive distribution
+epistemic = params["loc"].std(0)  # spread across weight samples
+assert draws.shape == (10, 50, 5, 1) and epistemic.shape == (5, 1)
+```
+
+- `num_train` is the training-set size, not the batch size. `kl_weight` below 1 for the first
+  epochs (KL warm-up) helps the fit; it rises to 1.
+- Use `kleros.infer.mc_sample(model)` as a context to sample in `eval` mode.
+- Every layer Bayesian with little data underfits (the prior dominates): prefer the last
+  layer, fewer units, or KL warm-up. Mean-field posteriors understate the uncertainty
+  between clusters of data; treat the spread as a lower bound.
+
 ## Latent variables (VAE)
 
 The encoder of a VAE ends in a head for the code `z`; the decoder ends in a head for the data.

@@ -12,5 +12,6 @@ User guide
    quantiles
    sampling
    latent
+   bayesian
    serving
    evaluation

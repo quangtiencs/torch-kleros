@@ -1,5 +1,6 @@
 """Training losses."""
 
+import math
 import os
 import sys
 import warnings
@@ -9,9 +10,10 @@ import torch
 from torch import Tensor, nn
 
 from kleros._typing import Params
+from kleros.infer import _bayesian_modules, kl_divergence
 from kleros.layers.heads._base import DistributionHead, _expand_per_element, _shape_str
 
-__all__ = ["NLLLoss"]
+__all__ = ["ELBOLoss", "NLLLoss"]
 
 _REDUCTIONS = ("mean", "sum", "none")
 
@@ -320,4 +322,167 @@ default=None
         """Return the head, reduction and validation flag shown by ``repr``."""
         return (
             f"head={self.head._call_repr()}, reduction={self.reduction!r}, validate={self.validate}"
+        )
+
+
+class ELBOLoss(nn.Module):
+    r"""Negative evidence lower bound of a model with Bayesian modules.
+
+    The negative log likelihood of :class:`NLLLoss` plus the KL divergence of every weight
+    posterior in ``model`` to its prior, divided by the number of training samples, so
+    that one epoch of mini-batches adds up to the negative ELBO of the whole training set.
+    Minimising it trains the weight posteriors of the Bayesian modules (variational Bayes
+    by backpropagation).
+
+    Read more in the :ref:`User Guide <bayesian>`.
+
+    Parameters
+    ----------
+    head : DistributionHead
+        The head whose distribution parameters the loss receives. Stored, not registered.
+    model : nn.Module
+        The model whose Bayesian modules' :meth:`~kleros.layers.BayesianModule.kl` is
+        added. Stored, not registered, so the loss has no state.
+    num_train : int
+        Number of samples in the training set :math:`N`, which scales the KL term.
+    kl_weight : float, default=1.0
+        Factor :math:`\beta` of the KL term; values below 1 during the first epochs (KL
+        warm-up) let the network fit the data before the prior pulls the posterior in.
+    validate : bool, default=True
+        As in :class:`NLLLoss`.
+
+    Attributes
+    ----------
+    head : DistributionHead
+        The head.
+    model : nn.Module
+        The model.
+
+    Raises
+    ------
+    TypeError
+        If ``head`` is not a :class:`~kleros.layers.DistributionHead` or ``model`` is not an
+        :class:`torch.nn.Module`.
+    ValueError
+        If ``num_train`` is not a positive int, ``kl_weight`` is negative or not finite, or
+        ``model`` has no Bayesian module.
+
+    See Also
+    --------
+    NLLLoss : The loss for models without Bayesian modules.
+    kleros.infer.kl_divergence : The KL term alone.
+
+    Notes
+    -----
+    With the per-sample mean NLL of :class:`NLLLoss`,
+
+    .. math::
+
+        L = \frac{1}{B} \sum_{n \in \text{batch}} -\log p(y_n \mid x_n, w)
+            + \beta \, \frac{\mathrm{KL}(q(w) \,\|\, p(w))}{N},
+
+    an unbiased estimate of the negative ELBO divided by :math:`N`, with :math:`w` drawn
+    from the posterior by the Bayesian modules in training mode.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import torch.nn as nn
+    >>> import kleros
+    >>> head = kleros.layers.IndependentNormal(event_shape=1)
+    >>> model = nn.Sequential(kleros.layers.BayesianLinear(in_features=3, out_features=2), head)
+    >>> loss_fn = kleros.losses.ELBOLoss(head, model, num_train=1000)
+    >>> loss = loss_fn(model(torch.randn(8, 3)), torch.randn(8, 1))
+    >>> loss.shape
+    torch.Size([])
+    """
+
+    head: DistributionHead
+    model: nn.Module
+    _nll: NLLLoss
+
+    def __init__(
+        self,
+        head: DistributionHead,
+        model: nn.Module,
+        *,
+        num_train: int,
+        kl_weight: float = 1.0,
+        validate: bool = True,
+    ) -> None:
+        super().__init__()
+        if not isinstance(head, DistributionHead):
+            raise TypeError(
+                f"ELBOLoss takes the head object, e.g. ELBOLoss(head, model, num_train=N), got "
+                f"{type(head).__name__}"
+            )
+        if isinstance(num_train, bool) or not isinstance(num_train, int) or num_train < 1:
+            raise ValueError(f"ELBOLoss needs an int num_train >= 1, got {num_train!r}")
+        if not (isinstance(kl_weight, int | float) and math.isfinite(kl_weight) and kl_weight >= 0):
+            raise ValueError(f"ELBOLoss needs a finite kl_weight >= 0, got {kl_weight!r}")
+        if not _bayesian_modules(model):
+            raise ValueError(
+                f"ELBOLoss found no Bayesian module in {type(model).__name__}; use "
+                "kleros.losses.NLLLoss for a model without one"
+            )
+        object.__setattr__(self, "head", head)
+        object.__setattr__(self, "model", model)
+        object.__setattr__(self, "_nll", NLLLoss(head, "mean", validate))
+        self.num_train = num_train
+        self.kl_weight = float(kl_weight)
+
+    def forward(
+        self,
+        params: Params,
+        y: Tensor,
+        weight: Tensor | None = None,
+        mask: Tensor | None = None,
+    ) -> Tensor:
+        """Compute the loss.
+
+        The mean negative log likelihood of :class:`NLLLoss` over the batch, plus
+        ``kl_weight * kl_divergence(model) / num_train``.
+
+        Parameters
+        ----------
+        params : dict of str to Tensor
+            Distribution parameters returned by the head.
+        y : Tensor of shape (*batch_shape, *event_shape)
+            Targets in original units. Masked entries may be NaN.
+        weight, mask : Tensor, default=None
+            As in :meth:`NLLLoss.forward`.
+
+        Returns
+        -------
+        Tensor
+            A scalar.
+
+        Raises
+        ------
+        TypeError, ValueError
+            As :meth:`NLLLoss.forward`.
+
+        See Also
+        --------
+        NLLLoss.forward : The likelihood term.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import torch.nn as nn
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> model = nn.Sequential(kleros.layers.BayesianLinear(in_features=2, out_features=2), head)
+        >>> loss_fn = kleros.losses.ELBOLoss(head, model, num_train=100, kl_weight=0.1)
+        >>> loss_fn(model(torch.randn(4, 2)), torch.zeros(4)).shape
+        torch.Size([])
+        """
+        nll: Tensor = self._nll(params, y, weight=weight, mask=mask)
+        kl = kl_divergence(self.model).to(nll.device)
+        return nll + (self.kl_weight / self.num_train) * kl.to(nll.dtype)
+
+    def extra_repr(self) -> str:
+        """Return the head, the training set size and the KL weight shown by ``repr``."""
+        return (
+            f"head={self.head._call_repr()}, num_train={self.num_train}, kl_weight={self.kl_weight}"
         )
