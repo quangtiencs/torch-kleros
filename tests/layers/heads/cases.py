@@ -36,6 +36,8 @@ class Case:
     nominal: bool = False  # labels without order: no cdf, no quantiles
     bounded: bool = False  # low/high hyper-parameters in original units
     hurdle: bool = False  # an atom at 0 from a gate: no NLL offset
+    # Owns its last layer (design 0002): raw is the features and there is no raw layout.
+    last_layer: bool = False
     # Elements whose float32 results the head documents as accurate (default: all).
     float32_valid: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
     quantile_tol: float = 1e-5  # |F(Q(q)) - q|: the "erf" tier, or 1e-4 for "special"
@@ -46,7 +48,14 @@ class Case:
         args = ",".join(f"{k}={v}" for k, v in self.kwargs.items())
         return f"{self.cls.__name__}({args})"
 
+    @property
+    def event_shape(self) -> tuple[int, ...]:
+        e = self.kwargs.get("event_shape", ())
+        return (e,) if isinstance(e, int) else tuple(e)  # type: ignore[arg-type]
+
     def make(self, **overrides: object) -> kleros.layers.DistributionHead:
+        if self.last_layer:
+            torch.manual_seed(0)  # the head's own weights: the same head on every make()
         return self.cls(**{**self.kwargs, **overrides})
 
 
@@ -649,7 +658,79 @@ def _cases() -> list[Case]:
                 False,
             )
         )
+    for kwargs in (
+        {"in_features": 5, "event_shape": ()},
+        {"in_features": 4, "event_shape": (3,), "shared_covariance": False},
+        {"in_features": 4, "event_shape": (2,), "covariance": "diagonal"},
+    ):
+        out.append(
+            Case(
+                kleros.layers.VariationalRegressionNormal,
+                kwargs,
+                lambda p: td.Normal(p["loc"], _predictive_scale(p)),
+                lambda p, y: stats.norm.cdf(y, p["loc"], _predictive_scale(p)),
+                lambda p, q: stats.norm.ppf(q, p["loc"], _predictive_scale(p)),
+                True,
+                last_layer=True,
+            )
+        )
+    # df = 2 a0 + num_train / kl_weight = 2 + 8 = 10.
+    out.append(
+        Case(
+            kleros.layers.VariationalRegressionStudentT,
+            {"in_features": 5, "num_train": 8, "event_shape": (2,)},
+            lambda p: td.StudentT(10.0, p["loc"], _predictive_scale(p)),
+            lambda p, y: stats.t.cdf(y, 10.0, p["loc"], _predictive_scale(p)),
+            lambda p, q: stats.t.ppf(q, 10.0, p["loc"], _predictive_scale(p)),
+            True,
+            last_layer=True,
+        )
+    )
+    for kwargs in (
+        {"in_features": 5, "num_categories": 3, "event_shape": ()},
+        {"in_features": 4, "num_categories": 4, "event_shape": (2,), "covariance": "diagonal"},
+    ):
+        out.append(
+            Case(
+                kleros.layers.VariationalDiscriminativeClassificationCategorical,
+                kwargs,
+                lambda p: td.Categorical(logits=_mean_field_logits(p)),
+                None,
+                None,
+                False,
+                discrete=True,
+                nominal=True,
+                last_layer=True,
+            )
+        )
+    out.append(
+        Case(
+            kleros.layers.VariationalGenerativeClassificationCategorical,
+            {"in_features": 5, "num_categories": 3},
+            lambda p: td.Categorical(logits=p["logits"]),
+            None,
+            None,
+            False,
+            discrete=True,
+            nominal=True,
+            last_layer=True,
+        )
+    )
     return out
+
+
+def _predictive_scale(p):
+    """sqrt(noise^2 + epistemic^2), for tensors or numpy arrays."""
+    if isinstance(p["noise_scale"], torch.Tensor):
+        return torch.sqrt(p["noise_scale"] ** 2 + p["epistemic_scale"] ** 2)
+    return np.sqrt(p["noise_scale"] ** 2 + p["epistemic_scale"] ** 2)
+
+
+def _mean_field_logits(p: Params) -> torch.Tensor:
+    """The mean-field logits of design 0002: logits / sqrt(1 + (pi/8) K/(K-1) v)."""
+    k = p["logits"].shape[-1]
+    v = p["epistemic_scale"] ** 2
+    return p["logits"] / torch.sqrt(1 + math.pi / 8 * k / (k - 1) * v)[..., None]
 
 
 class _VonMisesReference:
@@ -702,7 +783,8 @@ def random_params(
 ) -> Params:
     g = torch.Generator().manual_seed(seed)
     raw = torch.randn(batch + (head.input_size,), generator=g, dtype=dtype) * spread
-    return head(raw)
+    with torch.no_grad():  # last-layer heads have weights; the references need plain values
+        return head(raw)
 
 
 def ref_target(case: Case, params: Params, seed: int = 1) -> torch.Tensor:

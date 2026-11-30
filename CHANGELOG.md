@@ -11,6 +11,27 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- **Last-layer heads** (design 0002), heads that own the network's last linear layer and a
+  Gaussian posterior over its weights, train with a deterministic bound through
+  `ELBOLoss`, and integrate over the posterior in closed form, so exported graphs serve the
+  epistemic uncertainty without sampling:
+  - `VariationalRegressionNormal`, with the summaries `noise_stddev` and `epistemic_stddev`;
+  - `VariationalRegressionStudentT`, which also integrates over the noise level;
+  - `VariationalDiscriminativeClassificationCategorical`, with mean-field probabilities and
+    exact served draws;
+  - `VariationalGenerativeClassificationCategorical`, with exact probabilities and
+    `estimate_feature_density_`, which enables the summary `feature_log_density`.
+- One-time warnings of the loss for last-layer heads (prior scale, class imbalance) and of
+  the exporters (mean-field accuracy, few features), listed in `SPEC.md` §8.
+
+### Changed
+
+- `NLLLoss` raises `TypeError` for a head that is a Bayesian module; train it with
+  `ELBOLoss`. `mc_predict` raises `ValueError` when every Bayesian module of the model is a
+  last-layer head. Nothing changes for existing heads and Bayesian modules.
+
 ## [0.1.0] - 2026-11-30
 
 First release.

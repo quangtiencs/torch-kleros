@@ -1,6 +1,7 @@
 """BayesianModule: the base class of layers with a posterior over their weights."""
 
 import math
+from typing import ClassVar
 
 import torch
 import torch.nn.functional as F
@@ -50,6 +51,10 @@ class BayesianModule(nn.Module):
     >>> [type(m).__name__ for m in model.modules() if isinstance(m, kleros.layers.BayesianModule)]
     ['BayesianLinear']
     """
+
+    # Whether the module samples its weights in training and inside mc_sample. Last-layer
+    # heads integrate over their posterior instead (design 0002, D6).
+    _samples_weights: ClassVar[bool] = True
 
     def __init__(self) -> None:
         super().__init__()

@@ -1,0 +1,195 @@
+.. _last-layer:
+
+Variational last layers
+=======================
+
+A :ref:`Bayesian layer <bayesian>` gives epistemic uncertainty by sampling its weights:
+predictions of several forward passes disagree where the data does not constrain the
+weights. A **last-layer head** keeps a posterior over the weights of the last layer
+only, and integrates over it in closed form. One forward pass returns the predictive
+distribution, training needs no weight samples, and an exported graph serves the
+epistemic uncertainty deterministically.
+
+.. code-block:: python
+
+    head = kleros.layers.VariationalRegressionNormal(in_features=64, event_shape=1)
+    head.estimate_target_stats_(y_train)
+    body = nn.Sequential(nn.Linear(4, 64), nn.SiLU(), nn.Linear(64, 64), nn.SiLU())
+    model = nn.Sequential(body, head)
+
+    loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y_train))
+    loss = loss_fn(model(x), y)                   # deterministic: no weight samples
+
+    params = model(x_new)                         # loc, noise_scale, epistemic_scale
+    head.quantiles(params, (0.05, 0.95))          # the predictive interval
+    head.epistemic_stddev(params)                 # grows away from the training data
+
+The heads replace both the projection and the head: their input is the features of the
+layer below (``in_features``), and they own the last linear layer.
+
+When to use them
+----------------
+
+Use a last-layer head when the uncertainty about the model matters at prediction time
+and must be cheap or exported: out-of-distribution flags, active learning, decisions
+that abstain. Compared with :class:`~kleros.layers.BayesianLinear`, it costs one pass
+instead of one per weight sample and has no sampling noise. Compared with a plain head,
+it adds a quadratic cost in the number of features and the KL term of
+:class:`~kleros.losses.ELBOLoss`.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 55 45
+
+   * - Head
+     - Use for
+   * - :class:`~kleros.layers.VariationalRegressionNormal`
+     - regression; noise and epistemic scales served
+   * - :class:`~kleros.layers.VariationalRegressionStudentT`
+     - regression with few samples: the noise level is uncertain too
+   * - :class:`~kleros.layers.VariationalDiscriminativeClassificationCategorical`
+     - classification, logits with a posterior
+   * - :class:`~kleros.layers.VariationalGenerativeClassificationCategorical`
+     - classification by class-conditional Gaussians, exact predictive and a fitted
+       feature density
+
+The model
+---------
+
+In standardised units, with features :math:`\phi` and :math:`\tilde\phi = (\phi, 1)`, a
+weight row has the prior :math:`N(0, D_s^2)`, :math:`D_s = \operatorname{diag}(s)`, with
+``prior_scale`` for the weights and ``bias_prior_scale`` for the bias, and the posterior
+
+.. math::
+
+    q(w) = N(m, D_s \tilde L \tilde L^\top D_s),
+
+where :math:`\tilde L` is lower triangular (``covariance="dense"``) or diagonal. It is
+unit-free: :math:`\tilde L = I` is the prior. The KL divergence is then a sum of
+non-negative terms, :math:`\tfrac12 [\sum_i \varphi(\tilde d_i^2) + \sum_{i>k} \tilde
+L_{ik}^2 + \|m \oslash s\|^2]` with :math:`\varphi(r) = r - 1 - \log r`, accurate in
+float32 near the prior, and the epistemic variance of an output is the sum of squares
+:math:`\|\tilde L^\top (s \odot \tilde\phi)\|^2`.
+
+For regression, the expected log likelihood under the posterior is exact,
+
+.. math::
+
+    E_q \log N(y \mid w^\top\tilde\phi, \sigma^2) = \log N(y \mid \mu, \sigma^2)
+    - \tfrac12 e^2 / \sigma^2,
+
+so ``train_nll`` is a deterministic bound, and the predictive distribution is
+:math:`N(\mu, \sqrt{\sigma^2 + e^2})`. With several outputs, ``shared_covariance=True``
+shares :math:`\tilde L` and learns one scale per output; it is as accurate as one
+covariance per output and costs :math:`E` times less. At the optimum of the bound, the
+posterior is the exact Bayesian linear regression posterior of the features, which the
+tests check.
+
+:class:`~kleros.layers.VariationalRegressionStudentT` adds a Gamma posterior over the
+noise precision. Its shape has a closed-form optimum, :math:`a_0 + n / (2 w)` for
+``num_train`` :math:`n` and ``kl_weight`` :math:`w`, so the predictive is a Student-t
+with :math:`2 a_0 + n/w` degrees of freedom: wide tails with few samples, a normal one
+with many. It is not a model for heavy-tailed noise; use
+:class:`~kleros.layers.IndependentStudentT` for that.
+
+For classification,
+:class:`~kleros.layers.VariationalDiscriminativeClassificationCategorical` shares one
+covariance among the logits, trains with the Jensen bound :math:`-\bar z_y +
+\operatorname{logsumexp}(\bar z) + \tfrac12 v`, and serves the mean-field probabilities
+[2]_ :math:`\operatorname{softmax}(\bar z/\sqrt{1 + \lambda_K v})`, :math:`\lambda_K =
+\tfrac{\pi}{8}\tfrac{K}{K - 1}`, the probit approximation for two classes.
+:class:`~kleros.layers.VariationalGenerativeClassificationCategorical` models
+:math:`\phi \mid y = k \sim N(\mu_k, \Sigma)` with a posterior over the means, and its
+probabilities are exact under the posterior.
+
+Choosing ``prior_scale``
+------------------------
+
+``prior_scale=None`` means :math:`1/\sqrt{D}`, which assumes features of order 1 per
+dimension, so that the prior spread of the output is about one target spread. Features
+of another scale need their own: random Fourier features
+:math:`\sqrt{2/R}\,a\cos(\cdot)` need :math:`1/a`, as a Gaussian process of amplitude 1.
+On the regression example of [1]_ with such features, the default underfits (test NLL
+0.46) and ``prior_scale=1`` fits best (−1.41), with an epistemic spread that grows in a
+gap of the data. The first call of the loss warns when the prior spread on the batch is
+outside :math:`[0.1, 10]` and suggests a value.
+
+.. _last-layer-density:
+
+Out-of-distribution scores
+--------------------------
+
+.. figure:: ../auto_examples/images/sphx_glr_plot_variational_classification_001.png
+   :target: ../auto_examples/plot_variational_classification.html
+   :align: center
+
+Each classification head has scores that rank out-of-distribution inputs below the data,
+where the maximum probability of a plain softmax fails (in
+:ref:`sphx_glr_auto_examples_plot_variational_classification.py`, its AUROC is 0.11 for
+points outside the data):
+
+* the discriminative head's ``epistemic_stddev``, the distance from one ellipsoid around
+  the training features. It needs enough features: with 16 features it missed points
+  between the classes, and the export warns below 64.
+* the generative head's ``feature_log_density``, a mixture with one Gaussian per class,
+  fitted after training by maximum likelihood, as deep deterministic uncertainty [3]_:
+
+  .. code-block:: python
+
+      with torch.no_grad():
+          head.estimate_feature_density_((backbone(x), y) for x, y in train_loader)
+      kleros.serving.export_onnx(
+          model, x[:2], "clf.onnx", summaries=("probs", "feature_log_density")
+      )
+
+  On MNIST against FashionMNIST its AUROC is 0.97–0.98, the best score measured in
+  design 0002. The density is fitted after training because conditional training does
+  not fit it: the trained ``logsumexp`` of the logits ranked FashionMNIST above MNIST
+  (AUROC 0.31). Fit it again whenever the layers below change. Without it, ``probs`` and
+  ``mode`` work as usual.
+
+Regression
+----------
+
+.. figure:: ../auto_examples/images/sphx_glr_plot_variational_last_layer_001.png
+   :target: ../auto_examples/plot_variational_last_layer.html
+   :align: center
+
+In :ref:`sphx_glr_auto_examples_plot_variational_last_layer.py`, the variational head
+and a :class:`~kleros.layers.BayesianLinear` last layer agree with a plain head near the
+data and widen beyond it (90 % widths 0.88 and 0.74 against 0.08); the variational head
+does it in one pass.
+
+Costs and limits
+----------------
+
+* A dense covariance has :math:`D(D + 1)/2` weights, :math:`O(D^2)` work per sample, and
+  one matmul against the factors side by side, so no :math:`B \times D \times D` tensor
+  is formed. With ``shared_covariance=False`` each output has its own: :math:`E\,D^2/2`
+  weights, two billion for :math:`D = 2048` and :math:`E = 1000`. Use the shared or the
+  diagonal covariance for wide outputs.
+* The generative head computes :math:`\phi - m_k` for every class, :math:`B K D` floats,
+  and its fitted density stores :math:`K D^2`.
+* Every last-layer method measures how far the features are from the training features.
+  Where the features interpolate linearly, in a gap between clusters of data, the
+  epistemic spread grows little; distance-aware features (spectral normalisation, random
+  Fourier features) fix this.
+* The discriminative probabilities are an approximation: mean KL to Monte Carlo of 3e-4
+  to 3e-3 for up to 10 classes, up to 0.1 for 100 classes with logit variances above 1,
+  where the export warns. Its served draws (``noise_input=True``) are exact.
+* One covariance shared by the classes gives every class the same epistemic width, so
+  rare classes look more certain than they are; the first loss call warns when a batch
+  is very imbalanced. The generative head has one covariance per class.
+* :class:`~kleros.losses.NLLLoss` refuses these heads: without the KL divergence their
+  covariance collapses. :func:`kleros.infer.mc_predict` refuses a model whose only
+  Bayesian modules are last-layer heads, because every pass agrees.
+
+References
+----------
+
+.. [1] J. Harrison, J. Willes and J. Snoek, "Variational Bayesian last layers", ICLR
+   2024. :arxiv:`2404.11599`
+.. [2] Z. Lu, E. Ie and F. Sha, "Mean-field approximation to Gaussian-softmax integral
+   with application to uncertainty estimation", 2020. :arxiv:`2006.07584`
+.. [3] J. Mukhoti, A. Kirsch, J. van Amersfoort, P. H. S. Torr and Y. Gal, "Deep
+   deterministic uncertainty: a new simple baseline", CVPR 2023. :arxiv:`2102.11582`

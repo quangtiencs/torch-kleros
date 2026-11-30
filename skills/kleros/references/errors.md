@@ -33,6 +33,11 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `the program takes the inputs ['x'], got ['y']` | Wrong input names for a `ServedProgram`. | Use the names in `program.input_names`. |
 | `ELBOLoss found no Bayesian module in ...; use kleros.losses.NLLLoss` | `ELBOLoss` on a model without Bayesian layers. | Use `NLLLoss`, or replace `proj` by `kleros.layers.BayesianLinear`. |
 | `mc_predict found no Bayesian module in ...` | `mc_predict` on a deterministic model. | Add a Bayesian layer, or call the model once. |
+| `... is a Bayesian module: train it with kleros.losses.ELBOLoss(head, model, num_train=N)` | `NLLLoss` on a last-layer head (`Variational*`). | `kleros.losses.ELBOLoss(head, model, num_train=len(y_train))`. |
+| `mc_predict found only last-layer heads (...)` | `mc_predict` on a model whose only Bayesian module is a last-layer head. | Call the model once: the head integrates over its posterior. |
+| `... owns its last layer, so there is no proj to initialise` | `init_bias_` on a last-layer head. | `head.estimate_target_stats_(y_train)`, or pass `target_loc=` and `target_scale=`. |
+| `... fixes its noise shape from num_train=... and kl_weight=..., but ELBOLoss got` | `VariationalRegressionStudentT` built for another training size than its `ELBOLoss`. | Pass the same `num_train` and `kl_weight` to both. |
+| `... does not support the summary 'feature_log_density'; ...; call head.estimate_feature_density_` | The generative head's density before it is fitted. | `head.estimate_feature_density_([(backbone(x_train), y_train)])` under `torch.no_grad()`, then predict in `eval` mode. |
 | `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
 
 ## Warnings
@@ -41,6 +46,10 @@ Every kleros error says what was expected, what was received and the fix. The co
 |---|---|---|
 | `NLLLoss: the targets of ... in standardised units, expected about 0 and 1` | Targets far from order one for the head's statistics: `estimate_target_stats_` was not called, or was called on other units. | `head.estimate_target_stats_(y_train)` before training, or pass `target_loc=` and `target_scale=`. |
 | `NLLLoss: the targets of ... in standardised units, expected about 1` | The same for a scale-only head (positive or count targets). | `head.estimate_target_stats_(y_train)`, or pass `target_scale=`. |
+| `...: prior_scale=... gives a prior predictive spread of ... Pass prior_scale≈` | A last-layer head whose features are far from order 1 per dimension (random Fourier features, unnormalised activations). | Pass the suggested `prior_scale=`, or rescale the features. |
+| `... the shared covariance gives every class the same epistemic width` | Very imbalanced classes for `VariationalDiscriminativeClassificationCategorical`. | `VariationalGenerativeClassificationCategorical`, or rebalance the batches. |
+| `... the mean-field probs are approximate` | Export of a discriminative last-layer head with 100+ classes and large logit variance. | `export_onnx(..., noise_input=True)` and average the one-hot draws. |
+| `... the epistemic score can miss out-of-distribution inputs` | Export of `epistemic_stddev` with fewer than 64 features. | Serve the maximum of `probs`, or use more features. |
 
 NaN losses are not an error message but have the same short list of causes: targets out of
 support with `validate=False`, a learning rate too high for the target scale (call

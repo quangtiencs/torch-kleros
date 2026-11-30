@@ -43,6 +43,14 @@ from kleros.layers.heads.zero_inflated_negative_binomial import (
     IndependentZeroInflatedNegativeBinomial,
 )
 from kleros.layers.heads.zero_inflated_poisson import IndependentZeroInflatedPoisson
+from kleros.layers.last_layer.classification import (
+    VariationalDiscriminativeClassificationCategorical,
+    VariationalGenerativeClassificationCategorical,
+)
+from kleros.layers.last_layer.regression import (
+    VariationalRegressionNormal,
+    VariationalRegressionStudentT,
+)
 
 __all__ = [
     "BayesianConv1d",
@@ -84,4 +92,8 @@ __all__ = [
     "IndependentZeroInflatedNegativeBinomial",
     "IndependentZeroInflatedPoisson",
     "ParamSpec",
+    "VariationalDiscriminativeClassificationCategorical",
+    "VariationalGenerativeClassificationCategorical",
+    "VariationalRegressionNormal",
+    "VariationalRegressionStudentT",
 ]

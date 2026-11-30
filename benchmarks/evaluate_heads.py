@@ -49,6 +49,12 @@ SETTINGS: dict[str, dict[str, object]] = {
     "MultivariateNormalLowRank": {"event_shape": 3, "rank": 1},
     "MixtureMultivariateNormalDiag": {"event_shape": 3, "num_components": 2},
     "Dirichlet": {"event_shape": 3},
+    # Last-layer heads take the 32 features of the layer below; StudentT's num_train is the
+    # training set size of the convergence task.
+    "VariationalRegressionNormal": {"in_features": 32},
+    "VariationalRegressionStudentT": {"in_features": 32, "num_train": 8000},
+    "VariationalDiscriminativeClassificationCategorical": {"in_features": 32, "num_categories": 3},
+    "VariationalGenerativeClassificationCategorical": {"in_features": 32, "num_categories": 3},
 }
 DISCRETE = {
     "IndependentBernoulli",
@@ -57,8 +63,14 @@ DISCRETE = {
     "IndependentNegativeBinomial",
     "IndependentZeroInflatedPoisson",
     "IndependentZeroInflatedNegativeBinomial",
+    "VariationalDiscriminativeClassificationCategorical",
+    "VariationalGenerativeClassificationCategorical",
 }
-NOMINAL = {"IndependentCategorical"}
+NOMINAL = {
+    "IndependentCategorical",
+    "VariationalDiscriminativeClassificationCategorical",
+    "VariationalGenerativeClassificationCategorical",
+}
 
 # Verdict thresholds (documented in docs/user_guide/evaluation.rst).
 STABLE_LOGPROB = 1e-4  # float32 log_prob error, relative to 1 + |log_prob|
@@ -81,9 +93,34 @@ def public_heads() -> list[str]:
     )
 
 
+def settings(name: str) -> dict[str, object]:
+    """Return the constructor arguments of the evaluation: event_shape=1 where it exists."""
+    params = inspect.signature(getattr(kleros.layers, name).__init__).parameters
+    base: dict[str, object] = {"event_shape": 1} if "event_shape" in params else {}
+    return {**base, **SETTINGS.get(name, {})}
+
+
 def make(name: str) -> kleros.layers.DistributionHead:
     """Build a head with the evaluation settings."""
-    return getattr(kleros.layers, name)(**{"event_shape": 1, **SETTINGS.get(name, {})})
+    return getattr(kleros.layers, name)(**settings(name))
+
+
+def bayesian(head: kleros.layers.DistributionHead) -> bool:
+    """Whether the head owns a Bayesian last layer: it trains with ELBOLoss (design 0002)."""
+    return isinstance(head, kleros.layers.BayesianModule)
+
+
+def per_sample_loss(head: kleros.layers.DistributionHead):
+    """Return the per-sample training loss: NLLLoss, or the bound of a last-layer head."""
+    if not bayesian(head):
+        return kleros.losses.NLLLoss(head, reduction="none", validate=False)
+    e = len(head.event_shape)
+
+    def loss(p, y):
+        term = head.train_nll(p, y)
+        return term.sum(tuple(range(term.ndim - e, term.ndim))) if e else term
+
+    return loss
 
 
 def elements(head: kleros.layers.DistributionHead) -> int:
@@ -156,7 +193,7 @@ def stability(name: str) -> dict[str, object]:
         y = head.sample(p32, generator=g)
     y = y[_valid_rows(head, p32, y)]
     out: dict[str, object] = {}
-    loss_fn = kleros.losses.NLLLoss(head, reduction="none", validate=False)
+    loss_fn = per_sample_loss(head)
     for scale in (10, 30):
         raw = (torch.randn(y.shape[0], head.input_size, generator=g) * scale).requires_grad_()
         loss = loss_fn(head(raw), y)
@@ -172,10 +209,10 @@ def stability(name: str) -> dict[str, object]:
 # ---------------------------------------------------------------- convergence
 
 
-def _excess(model, loss_fn, x: torch.Tensor, y: torch.Tensor, true_nll: float) -> float:
-    """Return the test NLL above the true model's, per target element."""
+def _excess(model, head, x: torch.Tensor, y: torch.Tensor, true_nll: float) -> float:
+    """Return the test NLL (predictive) above the true model's, per target element."""
     with torch.no_grad():
-        return (float(loss_fn(model(x), y)) - true_nll) / elements(loss_fn.head)
+        return (float(head.nll(model(x), y).mean()) - true_nll) / elements(head)
 
 
 def convergence(name: str) -> dict[str, object]:
@@ -201,7 +238,8 @@ def convergence(name: str) -> dict[str, object]:
         p_true = {k: v[keep][: N_TRAIN + N_TEST] for k, v in p_true.items()}
         x_train, x_test, y_train, y_test = x[:N_TRAIN], x[N_TRAIN:], y[:N_TRAIN], y[N_TRAIN:]
         p_test = {k: v[N_TRAIN:] for k, v in p_true.items()}
-        true_nll = float(kleros.losses.NLLLoss(teacher_head)(p_test, y_test))
+        with torch.no_grad():
+            true_nll = float(teacher_head.nll(p_test, y_test).mean())
         head = make(name)
         if head._has_buffers:
             head.estimate_target_stats_(y_train)
@@ -213,11 +251,15 @@ def convergence(name: str) -> dict[str, object]:
             nn.Linear(64, head.input_size),
             head,
         )
-        loss_fn = kleros.losses.NLLLoss(head)
+        loss_fn = (
+            kleros.losses.ELBOLoss(head, model, num_train=N_TRAIN)
+            if bayesian(head)
+            else kleros.losses.NLLLoss(head)
+        )
         optimizer = torch.optim.Adam(model.parameters(), lr=3e-3)
         gen = torch.Generator().manual_seed(seed)
 
-        test = (model, loss_fn, x_test, y_test, true_nll)
+        test = (model, head, x_test, y_test, true_nll)
         curve, reached = [_excess(*test)], None
         for step in range(1, STEPS + 1):
             idx = torch.randint(0, N_TRAIN, (BATCH,), generator=gen)
@@ -417,7 +459,7 @@ def main() -> None:
         for name in names:
             start = time.perf_counter()
             entry = dict(results.get(name, {}))
-            entry["settings"] = {"event_shape": 1, **SETTINGS.get(name, {})}
+            entry["settings"] = settings(name)
             if "stability" in args.parts:
                 entry["stability"] = stability(name)
             if "convergence" in args.parts:

@@ -100,8 +100,19 @@ _REQUIRED = {
     "rank": 1,
     "event_shape": 3,
     "low": 0.0,
+    "in_features": 8,
+    "num_train": 100,
 }
-_SUMMARIES = ("mean", "stddev", "probs", "mode", "circular_stddev")
+_SUMMARIES = (
+    "mean",
+    "stddev",
+    "probs",
+    "mode",
+    "circular_stddev",
+    "noise_stddev",
+    "epistemic_stddev",
+    "feature_log_density",
+)
 
 
 def _catalog() -> dict[str, list[str]]:
@@ -115,7 +126,7 @@ def _build(name: str) -> kleros.layers.DistributionHead:
     cls = getattr(kleros.layers, name)
     params = inspect.signature(cls.__init__).parameters
     kwargs = {k: v for k, v in _REQUIRED.items() if k in params}
-    if params["event_shape"].default is not inspect.Parameter.empty:
+    if "event_shape" in kwargs and params["event_shape"].default is not inspect.Parameter.empty:
         del kwargs["event_shape"]
     if "high" in params:  # truncated and censored heads need low and/or high
         kwargs["low"] = 0.0
@@ -258,6 +269,26 @@ TRIGGERS = {
     "mc_predict found no Bayesian module in ...": lambda t: kleros.infer.mc_predict(
         torch.nn.Linear(2, 2), torch.zeros(1, 2), num_samples=2
     ),
+    (
+        "... is a Bayesian module: train it with kleros.losses.ELBOLoss(head, model, num_train=N)"
+    ): lambda t: kleros.losses.NLLLoss(_last_layer()),
+    "mc_predict found only last-layer heads (...)": lambda t: kleros.infer.mc_predict(
+        _last_layer(), torch.zeros(2, 4), num_samples=2
+    ),
+    "... owns its last layer, so there is no proj to initialise": lambda t: (
+        _last_layer().init_bias_(torch.nn.Linear(2, 4), loc=0.0)
+    ),
+    "... fixes its noise shape from num_train=... and kl_weight=..., but ELBOLoss got": (
+        lambda t: kleros.losses.ELBOLoss(
+            _student := kleros.layers.VariationalRegressionStudentT(in_features=4, num_train=10),
+            _student,
+            num_train=11,
+        )
+    ),
+    (
+        "... does not support the summary 'feature_log_density'; ...; "
+        "call head.estimate_feature_density_"
+    ): lambda t: _generative().feature_log_density(_generative()(torch.zeros(2, 4))),
     "... does not support the summary 'stddev'; supported: [...]": lambda t: (
         kleros.layers.IndependentCauchy().stddev({"loc": torch.zeros(2), "scale": torch.ones(2)})
     ),
@@ -300,7 +331,55 @@ TRIGGERS = {
 
 # One trigger per row of the "Warnings" section of errors.md.
 _GEN = torch.Generator().manual_seed(0)
+
+
+def _last_layer() -> kleros.layers.VariationalRegressionNormal:
+    return kleros.layers.VariationalRegressionNormal(in_features=4)
+
+
+def _generative() -> kleros.layers.VariationalGenerativeClassificationCategorical:
+    return kleros.layers.VariationalGenerativeClassificationCategorical(
+        in_features=4, num_categories=2
+    )
+
+
+def _first_elbo(head, features: torch.Tensor, y: torch.Tensor) -> None:
+    kleros.losses.ELBOLoss(head, head, num_train=100)(head(features), y)
+
+
+def _export_disc(**kwargs) -> None:
+    import tempfile
+    from pathlib import Path
+
+    head = kleros.layers.VariationalDiscriminativeClassificationCategorical(
+        in_features=8, num_categories=100
+    )
+    with torch.no_grad():
+        head.scale_tril_raw.add_(5.0)
+    model = torch.nn.Sequential(torch.nn.Linear(4, 8), head)
+    with tempfile.TemporaryDirectory() as folder:
+        kleros.serving.export_onnx(model, torch.randn(4, 4), Path(folder) / "m.onnx", **kwargs)
+
+
 WARNING_TRIGGERS = {
+    "...: prior_scale=... gives a prior predictive spread of ... Pass prior_scale≈": lambda: (
+        _first_elbo(
+            kleros.layers.VariationalRegressionNormal(in_features=64),
+            0.001 * torch.randn(32, 64, generator=_GEN),
+            torch.randn(32, generator=_GEN),
+        )
+    ),
+    "... the shared covariance gives every class the same epistemic width": lambda: _first_elbo(
+        kleros.layers.VariationalDiscriminativeClassificationCategorical(
+            in_features=8, num_categories=3
+        ),
+        torch.randn(60, 8, generator=_GEN),
+        torch.cat([torch.zeros(57), torch.ones(2), torch.full((1,), 2.0)]).long(),
+    ),
+    "... the mean-field probs are approximate": lambda: _export_disc(),
+    "... the epistemic score can miss out-of-distribution inputs": lambda: _export_disc(
+        summaries=("epistemic_stddev",)
+    ),
     "NLLLoss: the targets of ... in standardised units, expected about 0 and 1": lambda: (
         kleros.losses.NLLLoss(_normal())(
             _normal()(torch.zeros(64, 2)), 1e6 * torch.randn(64, 1, generator=_GEN)

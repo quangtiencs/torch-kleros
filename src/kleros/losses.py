@@ -4,13 +4,14 @@ import math
 import os
 import sys
 import warnings
-from typing import Literal
+from typing import ClassVar, Literal
 
 import torch
 from torch import Tensor, nn
 
 from kleros._typing import Params
 from kleros.infer import _bayesian_modules, kl_divergence
+from kleros.layers.bayesian._base import BayesianModule
 from kleros.layers.heads._base import DistributionHead, _expand_per_element, _shape_str
 
 __all__ = ["ELBOLoss", "NLLLoss"]
@@ -125,7 +126,9 @@ class NLLLoss(nn.Module):
     Raises
     ------
     TypeError
-        If ``head`` is not a :class:`~kleros.layers.DistributionHead`.
+        If ``head`` is not a :class:`~kleros.layers.DistributionHead`, or is also a
+        :class:`~kleros.layers.BayesianModule` (a last-layer head), which trains with
+        :class:`ELBOLoss`.
     ValueError
         If ``reduction`` is unknown.
 
@@ -172,6 +175,9 @@ class NLLLoss(nn.Module):
 
     head: DistributionHead
 
+    # Last-layer heads are Bayesian modules: only ELBOLoss, which adds their KL, takes them.
+    _allows_bayesian_head: ClassVar[bool] = False
+
     def __init__(
         self,
         head: DistributionHead,
@@ -185,6 +191,12 @@ class NLLLoss(nn.Module):
             )
         if reduction not in _REDUCTIONS:
             raise ValueError(f"reduction must be one of {_REDUCTIONS}, got {reduction!r}")
+        if isinstance(head, BayesianModule) and not self._allows_bayesian_head:
+            raise TypeError(
+                f"{type(head).__name__} is a Bayesian module: train it with "
+                "kleros.losses.ELBOLoss(head, model, num_train=N); without the KL divergence "
+                "its posterior covariance collapses to 0"
+            )
         object.__setattr__(self, "head", head)
         self.reduction = reduction
         self.validate = bool(validate)
@@ -275,6 +287,8 @@ default=None
                 message = _target_scale_message(head, y, observed)
                 if message is not None:
                     warnings.warn(message, UserWarning, stacklevel=_user_stacklevel())
+                for message in head._loss_warnings(params, y, observed):
+                    warnings.warn(message, UserWarning, stacklevel=_user_stacklevel())
         safe = head.safe_value(params).to(y.dtype)
         y_safe = torch.where(observed, y, safe)
         joint = head.joint_ndims
@@ -364,8 +378,9 @@ class ELBOLoss(nn.Module):
         If ``head`` is not a :class:`~kleros.layers.DistributionHead` or ``model`` is not an
         :class:`torch.nn.Module`.
     ValueError
-        If ``num_train`` is not a positive int, ``kl_weight`` is negative or not finite, or
-        ``model`` has no Bayesian module.
+        If ``num_train`` is not a positive int, ``kl_weight`` is negative or not finite,
+        ``model`` has no Bayesian module, or ``head`` was built for another ``num_train`` or
+        ``kl_weight`` (:class:`~kleros.layers.VariationalRegressionStudentT`).
 
     See Also
     --------
@@ -427,7 +442,8 @@ class ELBOLoss(nn.Module):
             )
         object.__setattr__(self, "head", head)
         object.__setattr__(self, "model", model)
-        object.__setattr__(self, "_nll", NLLLoss(head, "mean", validate))
+        head._check_elbo(num_train, float(kl_weight))
+        object.__setattr__(self, "_nll", _ELBOTerm(head, "mean", validate))
         self.num_train = num_train
         self.kl_weight = float(kl_weight)
 
@@ -486,3 +502,9 @@ class ELBOLoss(nn.Module):
         return (
             f"head={self.head._call_repr()}, num_train={self.num_train}, kl_weight={self.kl_weight}"
         )
+
+
+class _ELBOTerm(NLLLoss):
+    """The likelihood term of :class:`ELBOLoss`, which also takes Bayesian heads."""
+
+    _allows_bayesian_head: ClassVar[bool] = True

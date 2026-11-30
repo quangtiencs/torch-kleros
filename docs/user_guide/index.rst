@@ -13,5 +13,6 @@ User guide
    sampling
    latent
    bayesian
+   last_layer
    serving
    evaluation

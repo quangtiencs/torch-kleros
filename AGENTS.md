@@ -37,6 +37,10 @@ src/kleros/
       mixture_normal.py
     bayesian/
       _base.py             # BayesianModule
+    last_layer/            # last-layer heads: a head and a Bayesian module (design 0002)
+      _base.py             # whitened Gaussian posterior, its KL, _LastLayerHead
+      regression.py        # VariationalRegressionNormal, VariationalRegressionStudentT
+      classification.py    # the discriminative and generative classification heads
   losses.py                # kleros.losses
   infer.py                 # kleros.infer
   serving.py               # kleros.serving
@@ -48,6 +52,7 @@ tests/                     # mirrors src/kleros
     test_golden_layout.py
     test_<family>.py       # only formulas specific to one head
   layers/bayesian/
+  layers/last_layer/       # bound, KL, posterior optimum, density, warnings
   test_constraints.py · test_losses.py · test_infer.py · test_serving.py
 docs/
   conf.py
@@ -115,8 +120,8 @@ python examples/plot_<topic>.py
 
 One change contains all of:
 
-1. The code in its own file: `layers/heads/<family>.py` or `layers/bayesian/<name>.py`, re-exported
-   from `kleros/layers/__init__.py`.
+1. The code in its own file: `layers/heads/<family>.py`, `layers/bayesian/<name>.py` or
+   `layers/last_layer/<task>.py`, re-exported from `kleros/layers/__init__.py`.
 2. Its entry in `SPEC.md` §13 (and a new constraint in §5, if any).
 3. For heads: an entry in `tests/layers/heads/cases.py` (so the contract and golden layout tests
    cover it), plus `test_<family>.py` for formulas specific to it and its restrictions.
@@ -295,6 +300,7 @@ English:
 |---|---|
 | `heads` | `layers/heads/` |
 | `bayesian` | `layers/bayesian/` |
+| `last-layer` | `layers/last_layer/` |
 | `constraints`, `losses`, `infer`, `serving` | The namespace of that name |
 | `core` | `__init__.py`, `_math.py`, `_typing.py` |
 | `spec` | `SPEC.md` |

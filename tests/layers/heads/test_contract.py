@@ -17,6 +17,8 @@ RTOL = 1e-6  # reference comparisons in float64
 
 
 def _close(a: torch.Tensor, b: object, rtol: float = RTOL, atol: float = 0.0) -> None:
+    if isinstance(b, torch.Tensor):
+        b = b.detach()
     np.testing.assert_allclose(
         np.asarray(a.detach().double()), np.asarray(b, dtype=np.float64), rtol=rtol, atol=atol
     )
@@ -34,7 +36,7 @@ def _stats(case: Case, loc: float, scale: float) -> dict[str, object]:
     """Constructor statistics for the head's kind of standardisation (SPEC §7)."""
     if not _has_roles(case):
         return {}
-    e = case.kwargs["event_shape"]
+    e = case.event_shape
     stats = {"target_loc": torch.full(e, loc), "target_scale": torch.full(e, scale)}
     if _scale_only(case):
         del stats["target_loc"]
@@ -59,11 +61,14 @@ def _batch_e(head: kleros.layers.DistributionHead, batch=(64,)) -> tuple[int, ..
 
 def test_keyword_only_constructor(case: Case) -> None:
     with pytest.raises(TypeError):
-        case.cls(case.kwargs["event_shape"])  # type: ignore[misc]
+        case.cls(next(iter(case.kwargs.values())))  # type: ignore[misc]
 
 
 def test_sizes(case: Case) -> None:
     head = case.make()
+    if case.last_layer:  # the input is the features of the layer below
+        assert head.input_size == case.kwargs["in_features"] == case.cls.params_size(**case.kwargs)
+        return
     expected = sum(
         kleros.constraints.get(s.constraint).raw_size(s.shape) for s in head.param_specs().values()
     )
@@ -89,6 +94,8 @@ def test_positive_floor(case: Case) -> None:
     positive = [n for n, s in case.make().param_specs().items() if s.constraint.startswith("pos")]
     if not positive:
         pytest.skip("no positive distribution parameter")
+    if "min_positive" not in _constructor_args(case):
+        pytest.skip("no min_positive: the positive distribution parameters are computed")
     head = case.make(min_positive=1e-3)
     p = head(torch.full((2, head.input_size), -1e4))
     for name in positive:
@@ -120,7 +127,10 @@ def test_nll_and_to_torch(case: Case) -> None:
     else:
         with pytest.raises(NotImplementedError, match="no torch.distributions equivalent"):
             head.to_torch(p)
-    _close(head.train_nll(p, y), -head.log_prob(p, y))
+    if case.last_layer:  # the bound of design 0002; test_last_layer.py checks it
+        assert torch.all(head.train_nll(p, y) >= -head.log_prob(p, y) - 1e-9)
+    else:
+        _close(head.train_nll(p, y), -head.log_prob(p, y))
 
 
 def test_cdf_matches_reference(case: Case) -> None:
@@ -455,7 +465,7 @@ def test_heads_without_roles_reject_stats(case: Case) -> None:
     with pytest.raises(TypeError):  # the constructor does not even take them
         case.cls(**case.kwargs, target_loc=1.0)
     with pytest.raises(TypeError, match="no target stats"):
-        case.make().estimate_target_stats_(torch.zeros((4,) + case.kwargs["event_shape"]))
+        case.make().estimate_target_stats_(torch.zeros((4,) + case.event_shape))
 
 
 def test_standardisation_transforms_roles(case: Case) -> None:
@@ -484,7 +494,7 @@ def test_nll_offset(case: Case) -> None:
         pytest.skip("the bounds are in original units, so the two heads differ in support")
     if case.hurdle:
         pytest.skip("the atom at 0 is a mass: the offset applies to positive targets only")
-    e = case.kwargs["event_shape"]
+    e = case.event_shape
     head0 = case.make()
     head1 = case.make(**_stats(case, -2.0, 5.0))
     raw = torch.randn(6, head0.input_size, dtype=torch.float64)
@@ -497,7 +507,7 @@ def test_nll_offset(case: Case) -> None:
 def test_estimate_target_stats(case: Case) -> None:
     if not _has_roles(case):
         pytest.skip("no location or scale role")
-    e = case.kwargs["event_shape"]
+    e = case.event_shape
     g = torch.Generator().manual_seed(0)
     y = torch.rand((50,) + e, generator=g, dtype=torch.float64) * 4 + 1
     if case.discrete:
@@ -522,7 +532,7 @@ def test_estimate_target_stats(case: Case) -> None:
 def test_estimate_target_stats_errors(case: Case) -> None:
     if not _has_roles(case):
         pytest.skip("no location or scale role")
-    e = case.kwargs["event_shape"]
+    e = case.event_shape
     head = case.make()
     if _scale_only(case):
         # zeros are out of support for positive heads; for counts their mean is not positive
@@ -548,7 +558,7 @@ def test_estimate_target_stats_errors(case: Case) -> None:
 def test_per_row_stats(case: Case) -> None:
     """forward(raw, target_loc=, target_scale=) standardises each row with its own stats."""
     head = case.make()
-    e = case.kwargs["event_shape"]
+    e = case.event_shape
     g = torch.Generator().manual_seed(0)
     raw = torch.randn(3, head.input_size, generator=g, dtype=torch.float64)
     # forward never sees a target, so per-row stats cannot leak y through the head.
@@ -571,7 +581,9 @@ def test_per_row_stats(case: Case) -> None:
         alone = head(raw[i : i + 1], **{k: v[i : i + 1] for k, v in row.items()})
         for name in p:
             torch.testing.assert_close(p[name][i : i + 1], ref[name].double(), rtol=1e-6, atol=0)
-            torch.testing.assert_close(alone[name], p[name][i : i + 1], rtol=0, atol=0)
+            # Exact for elementwise heads; a last layer's matmul sums in a batch-size order.
+            exact = 1e-12 if case.last_layer else 0.0
+            torch.testing.assert_close(alone[name], p[name][i : i + 1], rtol=exact, atol=exact)
     # One statistic alone replaces only its own buffer.
     only_scale = head(raw, target_scale=row["target_scale"])
     ref = [case.make(**_stats(case, 0.0, s))(raw[i : i + 1]) for i, s in enumerate(scales)]
@@ -628,6 +640,10 @@ def _init_values(head: kleros.layers.DistributionHead) -> dict[str, object]:
 
 
 def test_init_bias_round_trip(case: Case) -> None:
+    if case.last_layer:
+        with pytest.raises(TypeError, match="no proj to initialise"):
+            case.make().init_bias_(nn.Linear(5, 3))
+        return
     head = case.make(**_stats(case, 10.0, 3.0))
     proj = nn.Linear(5, head.input_size)
     values = _init_values(head)
@@ -643,6 +659,8 @@ def test_init_bias_round_trip(case: Case) -> None:
 
 
 def test_init_bias_errors(case: Case) -> None:
+    if case.last_layer:
+        pytest.skip("no raw layout: init_bias_ raises TypeError (test_init_bias_round_trip)")
     head = case.make()
     proj = nn.Linear(5, head.input_size)
     first = next(iter(head.param_specs()))
@@ -661,6 +679,8 @@ def test_init_bias_errors(case: Case) -> None:
 
 
 def test_init_bias_keeps_other_slices(case: Case) -> None:
+    if case.last_layer:
+        pytest.skip("no raw layout")
     head = case.make()
     proj = nn.Linear(5, head.input_size)
     before = proj.bias.detach().clone()

@@ -40,6 +40,7 @@ These words have one meaning everywhere in the code and docs.
 | **bound distribution** | `head.bind(params)`: a plain Python view pairing a head with params, so its methods need no `params` argument (§9). |
 | **noise** | Standard random draws that do not depend on params; `transform_noise` maps them to samples (§9). |
 | **Bayesian module** | A module with a posterior over its weights. Returns a plain tensor (or params, if it is also a head) and has `kl()` (§12). |
+| **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). |
 
 **Statistical reading.** A head is a generalised linear model on top of the network:
 
@@ -87,7 +88,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
 
    | Namespace | Contents |
    |---|---|
-   | `kleros.layers` | heads, Bayesian modules, `DistributionHead`, `BayesianModule`, `ParamSpec` |
+   | `kleros.layers` | heads, Bayesian modules, last-layer heads, `DistributionHead`, `BayesianModule`, `ParamSpec` |
    | `kleros.losses` | `NLLLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
    | `kleros.serving` | `export_onnx`, `find_head` |
@@ -168,6 +169,11 @@ A new constraint is added to this table together with its forward map, inverse a
 - **Hyper-parameters** (`df`, `num_components`, `min_positive`, `bisection_steps`, ...) are
   Python values. Constants that depend only on them (for example `lgamma(df)`) are computed in
   Python.
+- **Last-layer heads** (§13) own their last layer. They declare `param_specs()` for names,
+  shapes and roles, but there is no raw layout: they override the private hook
+  `_unit_params(raw)`, which maps the features to the distribution parameters in standardised
+  units (the constraint step of other heads), and `forward` applies the roles and per-row
+  statistics as for every head. `input_size` equals `in_features`.
 
 ## 6. Shapes
 
@@ -290,16 +296,19 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   `torch.compile(fullgraph=True)` works.
 - **Exception: the eager checks of `NLLLoss(validate=True)`** (§10). They read tensor values on
   the host, which syncs the device, so that a wrong input fails or warns where it happens: the
-  support check on every call, and the target-scale check once, on the first call of each
-  loss. Both are off with `validate=False`, which `torch.compile(fullgraph=True)` needs, and
-  the scale check is also skipped while `torch.compiler.is_compiling()`. No head method and
-  nothing on the serving path takes part, so exported graphs are unaffected. Any new eager
-  check belongs under `validate` and must be listed here.
+  support check on every call, and once, on the first call of each loss, the target-scale
+  check and the head's own warnings (`_loss_warnings`; for last-layer heads W1 and W4 of
+  design 0002, D10). All are off with `validate=False`, which `torch.compile(fullgraph=True)`
+  needs, and the one-time checks are also skipped while `torch.compiler.is_compiling()`. The
+  exporters run a second eager check on the example inputs before tracing
+  (`_export_warnings`; W2 and W3 of design 0002, §14). No head method and nothing on the
+  serving path takes part, so exported graphs are unaffected. Any new eager check belongs
+  under `validate` or the exporters' check and must be listed here.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
   quantiles use it): ONNX-safe ops only: arithmetic, `sqrt`, `pow`, `atan`, `sinh`, `cosh`,
   `asinh`, `floor`, `exp`, `log`, `log1p`,
   `expm1`, `erf`, `sign`, `abs`, `softplus`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp`,
-  `where`, `cumsum`, `gather`, `clamp`, `matmul`, reductions. Not allowed: `lgamma`, `digamma`,
+  `where`, `cumsum`, `gather`, `clamp`, `matmul`, `concat`, reductions. Not allowed: `lgamma`, `digamma`,
   `erfinv`, `erfc`, `gammainc`, `betainc`, `searchsorted`, `torch.distributions`, random
   sampling, `.item()`.
 - **Special functions**: the forbidden torch ops have ONNX-safe replacements in `_math.py`, the
@@ -439,6 +448,8 @@ loss = loss_fn(params, y, weight=None, mask=None)
   the statistics, and says to call `estimate_target_stats_` or pass the statistics. Heads
   without statistics are not checked. The check uses the head's buffers, not per-row
   statistics passed to `forward`, which the loss never sees.
+- `NLLLoss` raises `TypeError` for a head that is a Bayesian module (a last-layer head): it
+  trains with `ELBOLoss`, because without the KL divergence its posterior covariance collapses.
 - If `params` is not a dict with the head's names, raise `TypeError` explaining that heads
   return params and that `head.to_torch(params)` gives a distribution.
 
@@ -464,6 +475,9 @@ constraint's inverse.
 - `proj` must be the `nn.Linear` or `nn.LazyLinear` feeding the head, with
   `out_features == input_size`. An uninitialised `LazyLinear` raises
   `ValueError("proj is a LazyLinear that has not been initialised yet; run one forward pass first, e.g. model(x[:2])")`.
+- Last-layer heads have no `proj`: their `init_bias_` raises `TypeError`, pointing to
+  `estimate_target_stats_`, which sets their starting point (`loc ≈ target_loc`,
+  `noise_scale = target_scale`).
 - `zero_weight=True` also zeroes the matching rows of `proj.weight`. For `num_components > 1`, at
   least one passed value must differ across components; otherwise `ValueError`, because identical
   components never separate.
@@ -497,7 +511,15 @@ Every Bayesian module subclasses `kleros.layers.BayesianModule` and follows thes
 - **Export**: `export_onnx` and `export_pt2` turn sampling off in every Bayesian module for the
   export, also inside `mc_sample`, and restore it: exported graphs are the posterior mean.
 - `ELBOLoss` raises `ValueError` for a model without a Bayesian module (use `NLLLoss`), a
-  `num_train` that is not a positive int, or a negative or non-finite `kl_weight`.
+  `num_train` that is not a positive int, or a negative or non-finite `kl_weight`, and when
+  its head was built for another `num_train` or `kl_weight` (`VariationalRegressionStudentT`).
+- **Last-layer heads** (§13) are Bayesian modules that **never sample their weights**: their
+  `forward` integrates over the posterior in closed form, so `sampling` is always `False`, and
+  training mode and `mc_sample` do not change their output. Their `train_nll` is the negative
+  expected log likelihood under the posterior (a deterministic bound), and their `kl()` is
+  centred in the whitened factor of design 0002. `mc_predict` raises `ValueError` when every
+  Bayesian module of the model is a last-layer head; with sampling modules below them, it
+  stacks their analytic params.
 
 ## 13. Layer catalog
 
@@ -662,6 +684,40 @@ Notes:
 `df <= 2`, `IndependentCauchy`, which serves `p50` and `p90` only, and `IndependentBernoulli`,
 which serves `mean` only.
 
+**Last-layer heads** (design 0002; `layers/last_layer/`). Input: features `φ` of size
+`in_features`, `φ̃ = [φ, 1]` with `bias=True`. Prior scales `s = (prior_scale, …,
+bias_prior_scale)`; `prior_scale=None` means `1/√in_features`. Posterior covariance of a weight
+row `D_s L̃ L̃ᵀ D_s` with `L̃` lower triangular (`covariance="dense"`, packed as
+`lower_cholesky`) or diagonal, diagonal `softplus + 1e-6`, `L̃ = init_scale·I` at the start.
+The KL is `½[Σ φ(c d̃²) + c Σ L̃_ik² + ‖m ⊘ s‖²]` per row. No `rsample` for the categorical
+heads; no cdf or quantiles for them (labels have no order).
+
+| Head | Params (shape) | `train_nll` | Predictive (`log_prob`, summaries) | Noise → sample |
+|---|---|---|---|---|
+| `VariationalRegressionNormal(in_features=, event_shape=(), covariance="dense", shared_covariance=True, bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `loc` (E, location), `noise_scale` (E, `positive`, scale), `epistemic_scale` (E, `positive`, scale) | `−log N(y \| loc, noise) + ½(epistemic/noise)²` | `N(loc, √(noise² + epistemic²))`; quantiles closed form | `ε ~ N(0,1)`; `rsample` yes |
+| `VariationalRegressionStudentT(in_features=, num_train=, kl_weight=1.0, noise_prior_concentration=1.0, noise_prior_rate=0.01, …)` | as the Normal head | the Normal head's plus `−½(ψ(α) − log α)`, `α = a₀ + num_train/(2 kl_weight)` | `t_{2α}(loc, √(noise² + epistemic²))`; `df = 2α` constant, quantiles closed form | `ε ~ t_df`; `rsample` yes |
+| `VariationalDiscriminativeClassificationCategorical(in_features=, num_categories=K, event_shape=(), covariance="dense", bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `logits` (E, K, `logits_softmax`), `epistemic_scale` (E, `positive`); no roles | `CE(logits, y) + ½ epistemic²` | mean field `softmax(logits/√(1 + λ_K v))`, `λ_K = (π/8)K/(K − 1)`, `v = epistemic²` | `{"eps": N(0,1) (E, K), "u": U(0,1) (E)}`: logits drawn, then the inverse cdf (exact predictive) |
+| `VariationalGenerativeClassificationCategorical(in_features=, num_categories=K, class_probs=None, prior_scale=1.0, init_scale=0.1)` | `logits` (K) `= log π + log N(φ \| m, Σ + S)`, `bound_logits` (K), `feature_log_density` (`()`, NaN until estimated and in training mode); no roles | `logsumexp(logits) − bound_logits_y` | `softmax(logits)`, exact | `u ~ U(0,1)`; inverse cdf |
+
+Notes:
+
+- **Regression heads**: with `shared_covariance=True` the rows share `L̃`, scaled per output by
+  `c_j = exp(γ_j − mean γ)` (`cov_log_scale`); otherwise one `L̃` per output. `noise_scale` is
+  `softplus(noise_rho) + min_positive` in standardised units. Summaries `mean`, `stddev`,
+  `noise_stddev`, `epistemic_stddev`; defaults `mean`, `p5`, `p50`, `p90`. The Student-t head
+  fixes its Gamma shape at the closed-form optimum, so its `df` grows with `num_train`; its KL
+  adds `a₀ log σ² + b₀/σ²` plus a constant. `safe_value` is `loc`.
+- **Discriminative head**: one covariance for all `E·K` rows (design 0002, Q1). Summaries
+  `probs`, `mode` (`argmax logits`), `epistemic_stddev`; default `probs`. `safe_value` is 0.
+- **Generative head**: diagonal `Σ` (point estimate, floor 1e-6) and diagonal `S_k`; fixed class
+  prior `π`; `event_shape = ()`. Log densities are computed directly from `φ − m_k`, never in
+  the expanded form. `estimate_feature_density_(batches)` fits per-class means and full
+  covariances by maximum likelihood after training (centred batch merges in float64, jitter
+  `1e-4` times the mean variance) and stores means, inverse Cholesky factors and log
+  normalisers as buffers; `feature_log_density` is then a supported summary, computed with one
+  matmul per class in `eval` mode. Summaries `probs`, `mode` (and `feature_log_density`);
+  default `probs`. `safe_value` is 0.
+
 **Bayesian modules**
 
 | Module | Replaces | Parameters | Sampling |
@@ -689,8 +745,13 @@ kleros.serving.export_onnx(
 - **Mode**: the model is exported in `eval()` under `torch.no_grad()`, outside `mc_sample`.
   Previous modes are restored afterwards (`try`/`finally`).
 - **Summaries** are head methods that take `p`: `mean` and `stddev` for most heads, `probs` and
-  `mode` for categorical heads, `mean` and `circular_stddev` for von Mises heads
+  `mode` for categorical heads, `mean` and `circular_stddev` for von Mises heads,
+  `noise_stddev` and `epistemic_stddev` for the regression last-layer heads, and
+  `feature_log_density` for the generative one once estimated
   (`head.supported_summaries()` lists them).
+- **Export warnings**: before tracing, the exporters pass the params of the example inputs to
+  the head's eager check, which may warn (W2, W3 of design 0002) or name the missing step for
+  an unsupported summary.
 - **Names**: `"mean"`, `"stddev"`, `"p50"`, `"params.loc"`, ... An unsupported summary raises
   `ValueError` listing the supported ones. Quantile names use plain decimals, without exponents:
 

@@ -95,8 +95,9 @@ def mc_predict(model: nn.Module, *inputs: Tensor, num_samples: int) -> dict[str,
     Raises
     ------
     ValueError
-        If ``num_samples`` is not a positive int, or ``model`` has no Bayesian module, so
-        that every pass would return the same prediction.
+        If ``num_samples`` is not a positive int, or ``model`` has no Bayesian module that
+        samples its weights (none, or only last-layer heads), so that every pass would
+        return the same prediction.
     TypeError
         If ``model`` is not an :class:`torch.nn.Module`, or returns neither a tensor nor a
         dict of tensors.
@@ -120,11 +121,19 @@ def mc_predict(model: nn.Module, *inputs: Tensor, num_samples: int) -> dict[str,
     """
     if isinstance(num_samples, bool) or not isinstance(num_samples, int) or num_samples < 1:
         raise ValueError(f"mc_predict needs an int num_samples >= 1, got {num_samples!r}")
-    if not _bayesian_modules(model):
+    modules = _bayesian_modules(model)
+    if not modules:
         raise ValueError(
             f"mc_predict found no Bayesian module in {type(model).__name__}, so every pass "
             "would give the same prediction; use a layer such as "
             "kleros.layers.BayesianLinear, or call the model once"
+        )
+    if not any(m._samples_weights for m in modules):
+        names = sorted({type(m).__name__ for m in modules})
+        raise ValueError(
+            f"mc_predict found only last-layer heads ({', '.join(names)}) in "
+            f"{type(model).__name__}; they integrate over their posterior in closed form, so "
+            "every pass would give the same prediction: call the model once"
         )
     with mc_sample(model):
         outputs = [model(*inputs) for _ in range(num_samples)]

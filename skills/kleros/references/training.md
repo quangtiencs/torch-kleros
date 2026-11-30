@@ -243,6 +243,44 @@ assert draws.shape == (10, 50, 5, 1) and epistemic.shape == (5, 1)
   layer, fewer units, or KL warm-up. Mean-field posteriors understate the uncertainty
   between clusters of data; treat the spread as a lower bound.
 
+## Variational last layers: epistemic uncertainty from one pass
+
+A last-layer head owns the last linear layer and a Gaussian posterior over it, and integrates
+over it in closed form: no weight samples in training or prediction, and the exported graph
+serves the epistemic uncertainty. It replaces `proj` and the head, and takes the features.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x, y = torch.randn(256, 4), torch.randn(256, 1)
+head = kleros.layers.VariationalRegressionNormal(in_features=32, event_shape=1)
+head.estimate_target_stats_(y)
+model = nn.Sequential(nn.Linear(4, 32), nn.SiLU(), head)
+
+loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y))  # NLLLoss refuses it
+loss_fn(model(x), y).backward()
+
+params = model(x[:5])  # loc, noise_scale, epistemic_scale: one deterministic pass
+interval = head.quantiles(params, (0.05, 0.95))  # predictive, both uncertainties
+epistemic = head.epistemic_stddev(params)  # grows away from the training features
+assert interval.shape == (5, 1, 2) and epistemic.shape == (5, 1)
+```
+
+- `prior_scale=None` (`1/sqrt(in_features)`) assumes features of order 1 per dimension; the
+  first loss call warns otherwise and suggests a value.
+- `VariationalRegressionStudentT(in_features=, num_train=)`: also integrates over the noise
+  level; its `df` is about `num_train`, so it pays off for small data sets only.
+- Classification: `kleros.layers.VariationalDiscriminativeClassificationCategorical`
+  (`epistemic_stddev` as an out-of-distribution score, with 64+ features) or
+  `kleros.layers.VariationalGenerativeClassificationCategorical`, whose
+  `estimate_feature_density_([(features, labels)])` after training enables
+  `feature_log_density`, the best out-of-distribution score of design 0002. `probs` and
+  `mode` work without it.
+
 ## Latent variables (VAE)
 
 The encoder of a VAE ends in a head for the code `z`; the decoder ends in a head for the data.

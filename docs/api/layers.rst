@@ -58,6 +58,21 @@ Bayesian modules
    BayesianConv2d
    BayesianEmbedding
 
+Last-layer heads
+----------------
+
+Heads that own a Bayesian last layer: their input is the features, and their forward pass
+integrates over the posterior of their weights. See :ref:`last-layer`.
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   VariationalRegressionNormal
+   VariationalRegressionStudentT
+   VariationalDiscriminativeClassificationCategorical
+   VariationalGenerativeClassificationCategorical
+
 Base classes
 ------------
 

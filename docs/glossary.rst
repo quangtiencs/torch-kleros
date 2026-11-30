@@ -52,3 +52,8 @@ These words have one meaning everywhere in the code and the documentation (``SPE
    Bayesian module
       A module with a posterior over its weights. It returns a plain tensor (or params, if
       it is also a head) and has ``kl()``.
+
+   last-layer head
+      A head that owns the last layer of the network and a posterior over its weights: a
+      head and a Bayesian module at once. Its input is the features, not raw, and it
+      integrates over its posterior in closed form instead of sampling.

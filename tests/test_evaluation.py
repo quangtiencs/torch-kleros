@@ -35,7 +35,7 @@ def test_every_head_is_evaluated() -> None:
 def test_evaluation_settings_are_current() -> None:
     script = _script()
     for name, result in _results().items():
-        assert result["settings"] == {"event_shape": 1, **script.SETTINGS.get(name, {})}, name
+        assert result["settings"] == script.settings(name), name
         assert {"stability", "convergence", "inference"} <= set(result), name
 
 

@@ -851,11 +851,33 @@ default=None
         """
         return self._in_support(y)
 
+    def _loss_warnings(self, p: Params, y: Tensor, observed: Tensor) -> list[str]:
+        """Return warnings for the one-time eager check of the loss (SPEC §8, §10).
+
+        Called once per loss, on its first call with ``validate=True``. It may read tensor
+        values. The default has none.
+        """
+        return []
+
+    def _export_warnings(self, p: Params, summaries: Sequence[str]) -> list[str]:
+        """Return warnings for an export, from the params of the example inputs (SPEC §14).
+
+        Runs eagerly before tracing, so it may read tensor values. The default has none.
+        """
+        return []
+
+    def _check_elbo(self, num_train: int, kl_weight: float) -> None:
+        """Raise ``ValueError`` if the head was built for another ``ELBOLoss`` setting."""
+
+    def _summary_hint(self, name: str) -> str:
+        """Return a hint appended to the error for an unsupported summary (default none)."""
+        return ""
+
     def _check_summary(self, name: str) -> None:
         if name not in self.supported_summaries():
             raise ValueError(
                 f"{self._call_repr()} does not support the summary {name!r}; supported: "
-                f"{list(self.supported_summaries())}"
+                f"{list(self.supported_summaries())}{self._summary_hint(name)}"
             )
 
     # ------------------------------------------------------------------ public methods

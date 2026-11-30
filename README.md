@@ -50,7 +50,7 @@ forecasting and classification models whose output must be a calibrated distribu
 
 ## What is implemented
 
-**Distribution heads (32).** Each head declares its distribution parameters and maps raw
+**Distribution heads (36).** Each head declares its distribution parameters and maps raw
 outputs to them:
 
 | Target | Heads |
@@ -65,6 +65,7 @@ outputs to them:
 | Compositions | `Dirichlet` |
 | Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MixtureMultivariateNormalDiag` |
 | Multimodal | `IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT` |
+| With a Bayesian last layer | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical` |
 
 **Methods**, where the family defines them:
 - `log_prob`, `nll` and `cdf`.
@@ -88,6 +89,15 @@ reparameterisation trick; `kleros.losses.ELBOLoss` trains them, and
 `kleros.infer.mc_sample`, `mc_predict` and `kl_divergence` sample weights at prediction
 time. The epistemic spread across weight samples grows away from the training data, while
 `eval` mode and exports use the posterior mean.
+
+**Variational last layers.** Four last-layer heads own the network's last linear layer and a
+Gaussian posterior over it, and integrate over it in closed form: training needs no weight
+samples, one forward pass gives the predictive distribution, and an exported graph serves
+the epistemic uncertainty. Regression heads serve the noise and epistemic scales; the
+discriminative classifier serves calibrated probabilities and an epistemic score; the
+generative classifier has exact probabilities and a feature density, fitted after training,
+for out-of-distribution detection. They implement variational Bayesian last layers with a
+centred KL divergence, one-pass covariance products and per-output scales (design 0002).
 
 **Serving.**
 - `kleros.serving.export_onnx` writes an ONNX graph.

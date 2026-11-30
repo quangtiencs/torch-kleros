@@ -348,7 +348,9 @@ def _prepare(
     chosen = head.default_summaries() if summaries is None else tuple(summaries)
     for s in chosen:
         if s not in head.supported_summaries():
-            hint = "; pass quantile levels with quantiles=" if s.startswith("p") else ""
+            hint = head._summary_hint(s) or (
+                "; pass quantile levels with quantiles=" if s.startswith("p") else ""
+            )
             raise ValueError(
                 f"{head._call_repr()} does not support the summary {s!r}; supported: "
                 f"{list(head.supported_summaries())}{hint}"
@@ -377,6 +379,8 @@ def _prepare(
             f"the head's batch shape {list(batch)} does not start with the batch size "
             f"{inputs[0].shape[0]} of the first input; make the head the last module"
         )
+    for message in head._export_warnings(p, chosen):
+        warnings.warn(message, UserWarning, stacklevel=3)
 
     noise_names: tuple[str, ...] | None = head._noise_names
     noise_args: list[Tensor] = []
