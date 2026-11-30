@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
 ### Added
 
 - **Last-layer heads** (design 0002), heads that own the network's last linear layer and a
