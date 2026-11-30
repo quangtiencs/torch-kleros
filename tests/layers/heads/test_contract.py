@@ -70,7 +70,9 @@ def test_sizes(case: Case) -> None:
         assert head.input_size == case.kwargs["in_features"] == case.cls.params_size(**case.kwargs)
         return
     expected = sum(
-        kleros.constraints.get(s.constraint).raw_size(s.shape) for s in head.param_specs().values()
+        kleros.constraints.get(s.constraint).raw_size(s.shape)
+        for s in head.param_specs().values()
+        if s.source == "raw"  # known and head-owned values take no raw (design 0003)
     )
     assert head.input_size == expected == case.cls.params_size(**case.kwargs)
 
@@ -273,7 +275,7 @@ def test_sample_statistics(case: Case) -> None:
     p = random_params(head, batch=(2,), spread=0.3)
     n = 40_000
     s = head.sample(p, (n,), generator=torch.Generator().manual_seed(0))
-    if case.nominal:
+    if case.nominal or case.ordered_classes:
         k = head.num_categories
         freq = torch.stack([(s == j).double().mean(0) for j in range(k)], -1)
         probs = head.probs(p)
@@ -620,6 +622,8 @@ def test_constructor_stats_validated(case: Case) -> None:
 def _init_values(head: kleros.layers.DistributionHead) -> dict[str, object]:
     values: dict[str, object] = {}
     for name, spec in head.param_specs().items():
+        if spec.source != "raw":
+            continue  # known and head-owned values are not set through proj (design 0003)
         k = spec.shape[-1] if spec.shape else 1
         base = torch.linspace(0.5, 2.0, k, dtype=torch.float64)
         base = base[0] if spec.shape == () else base.expand(spec.shape).clone()
@@ -673,7 +677,10 @@ def test_init_bias_errors(case: Case) -> None:
     with pytest.raises(ValueError, match="must be a scalar"):
         head.init_bias_(proj, **{first: torch.zeros(11, 13)})
     for name, spec in head.param_specs().items():
-        if spec.constraint.startswith("pos"):
+        if spec.source != "raw":
+            with pytest.raises(ValueError, match="does not come from proj"):
+                head.init_bias_(proj, **{name: torch.ones(spec.shape)})
+        elif spec.constraint.startswith("pos"):
             with pytest.raises(ValueError, match="min_positive"):
                 head.init_bias_(proj, **{name: torch.zeros(spec.shape)})
 

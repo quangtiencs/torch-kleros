@@ -46,6 +46,8 @@ positive, lifetimes and waiting times   :class:`~kleros.layers.IndependentWeibul
 proportions in (0, 1)                   :class:`~kleros.layers.IndependentBeta`
 counts                                  :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
 classes 0, ..., K - 1                   :class:`~kleros.layers.IndependentCategorical`
+ordered classes (ratings, grades)       :class:`~kleros.layers.IndependentOrdinalLogistic`
+successes out of known trials           :class:`~kleros.layers.IndependentBinomial`, :class:`~kleros.layers.IndependentBetaBinomial`
 bounded, smooth near the bounds         :class:`~kleros.layers.IndependentTruncatedNormal`
 readings clipped at a bound (censored)  :class:`~kleros.layers.IndependentCensoredNormal`
 positive, several regimes               :class:`~kleros.layers.IndependentMixtureLogNormal`
@@ -314,6 +316,67 @@ instead:
    Class probabilities and the predicted class of a three-class problem
    (:ref:`sphx_glr_auto_examples_plot_multiclass.py`).
 
+
+.. _heads-ordinal:
+
+Ordered classes
+---------------
+
+:class:`~kleros.layers.IndependentOrdinalLogistic` is for classes with an order: ratings,
+severity grades, survey answers. The network predicts one location per element; a set of
+increasing cutpoints, owned by the head and shared by all rows, cuts the logistic latent
+scale into classes, :math:`P(y \le k) = \sigma(c_k - \text{loc})` (the proportional-odds
+model of McCullagh, 1980). A higher location moves the mass to higher classes, so the
+model needs one output per element where a categorical head needs one per class, and it
+has a cdf and quantiles: the median class is served as ``p50``.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentOrdinalLogistic(num_categories=5)
+    head.estimate_class_cutpoints_(y_train)    # start at the training class shares
+    model = nn.Sequential(nn.Linear(4, 64), nn.SiLU(), nn.Linear(64, head.input_size), head)
+    loss = kleros.losses.NLLLoss(head)(model(x), y)   # trains loc and the cutpoints
+
+The class probabilities are computed in log space, never as a difference of two sigmoids,
+which loses 5e-3 nats in float32 and reaches ``-inf`` in the tails (design 0003, P1). The
+head has no ``mean`` or ``stddev``: ordered classes have no metric.
+
+.. _heads-binomial:
+
+Successes out of known trials
+-----------------------------
+
+:class:`~kleros.layers.IndependentBinomial` counts successes out of a number of trials that
+is known for each row: patients treated, shots taken, days observed. The number of trials,
+``total_count``, is a **known** distribution parameter: it is passed to ``forward`` per row,
+or to the constructor for every row, and the head checks that ``y <= total_count``.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentBinomial()
+    proj = nn.Linear(64, head.input_size)
+
+    class Model(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.body = nn.Sequential(nn.Linear(4, 64), nn.SiLU())
+            self.proj, self.head = proj, head
+
+        def forward(self, x, trials):
+            return self.head(self.proj(self.body(x)), total_count=trials)
+
+    params = Model()(x, trials)                # logits and total_count, [B] each
+    # export with both inputs: export_onnx(..., input_names=("x", "trials"))
+
+:class:`~kleros.layers.IndependentBetaBinomial` adds overdispersion: the success
+probability varies between rows of the same input, with mean ``proportion`` and precision
+``concentration``, as :class:`~kleros.layers.IndependentBeta`. Its cdf and quantiles sum the
+mass up to ``max_total_count`` (1000 by default), and are NaN above it.
+
+Both log masses are written without large cancelling terms: the binomial as a centred
+beta prefactor, the beta-binomial as two Bernoulli divergences. In float32 they stay within
+6e-5 and 2e-5 relative up to ten million trials, where the usual sums of ``lgamma`` lose up
+to 3 nats (design 0003, P2–P2d).
 
 .. _heads-truncated-normal:
 

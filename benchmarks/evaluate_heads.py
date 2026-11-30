@@ -49,6 +49,9 @@ SETTINGS: dict[str, dict[str, object]] = {
     "MultivariateNormalLowRank": {"event_shape": 3, "rank": 1},
     "MixtureMultivariateNormalDiag": {"event_shape": 3, "num_components": 2},
     "Dirichlet": {"event_shape": 3},
+    "IndependentOrdinalLogistic": {"num_categories": 4},
+    "IndependentBinomial": {"total_count": 20},
+    "IndependentBetaBinomial": {"total_count": 20},
     # Last-layer heads take the 32 features of the layer below; StudentT's num_train is the
     # training set size of the convergence task.
     "VariationalRegressionNormal": {"in_features": 32},
@@ -65,6 +68,9 @@ DISCRETE = {
     "IndependentZeroInflatedNegativeBinomial",
     "VariationalDiscriminativeClassificationCategorical",
     "VariationalGenerativeClassificationCategorical",
+    "IndependentOrdinalLogistic",
+    "IndependentBinomial",
+    "IndependentBetaBinomial",
 }
 NOMINAL = {
     "IndependentCategorical",

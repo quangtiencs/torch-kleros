@@ -15,10 +15,11 @@ from kleros._typing import Noise, Params
 __all__ = ["BoundDistribution", "DistributionHead", "ParamSpec"]
 
 _ROLES = ("location", "scale")
+_SOURCES = ("raw", "known", "head")
 _FuncT = TypeVar("_FuncT", bound=Callable[..., Any])
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class ParamSpec:
     """Declaration of one distribution parameter of a head.
 
@@ -38,11 +39,18 @@ class ParamSpec:
         How standardisation transforms the value: ``"location"`` becomes
         ``target_loc + target_scale * v``, ``"scale"`` becomes ``target_scale * v`` and
         ``None`` (unitless) stays unchanged.
+    source : {"raw", "known", "head"}, default="raw"
+        Where the value comes from: the raw outputs, through ``constraint``; a **known**
+        value passed to ``forward`` by name or given to the constructor (the number of
+        trials of a binomial head); or the **head** itself, which owns it as a weight (the
+        cutpoints of an ordinal head). Only ``"raw"`` distribution parameters take raw
+        values, a role, or ``init_bias_``.
 
     Raises
     ------
     ValueError
-        If the shape has non-positive sizes, or the constraint or role is unknown.
+        If the shape has non-positive sizes, the constraint, role or source is unknown, or a
+        distribution parameter that is not from raw has a role.
 
     See Also
     --------
@@ -58,6 +66,7 @@ class ParamSpec:
     shape: tuple[int, ...]
     constraint: str
     role: str | None = None
+    source: str = "raw"
 
     def __post_init__(self) -> None:
         """Validate the declaration."""
@@ -68,6 +77,23 @@ class ParamSpec:
             raise ValueError(
                 f"ParamSpec.role must be None, 'location' or 'scale', got {self.role!r}"
             )
+        if self.source not in _SOURCES:
+            raise ValueError(
+                f"ParamSpec.source must be 'raw', 'known' or 'head', got {self.source!r}"
+            )
+        if self.source != "raw" and self.role is not None:
+            raise ValueError(
+                f"ParamSpec with source={self.source!r} takes no role, got {self.role!r}; only "
+                "distribution parameters from raw are standardised"
+            )
+
+    def __repr__(self) -> str:
+        """Return the declaration; ``source`` only when it is not ``"raw"``."""
+        source = "" if self.source == "raw" else f", source={self.source!r}"
+        return (
+            f"ParamSpec(shape={self.shape!r}, constraint={self.constraint!r}, "
+            f"role={self.role!r}{source})"
+        )
 
 
 def _as_event_shape(event_shape: int | Sequence[int]) -> tuple[int, ...]:
@@ -228,7 +254,9 @@ class DistributionHead(nn.Module):
                     f"distribution parameter {name!r} has role {spec.role!r}, so its shape "
                     f"{spec.shape} must start with event_shape {self.event_shape}"
                 )
-            size = constraints.get(spec.constraint).raw_size(spec.shape)
+            size = (
+                constraints.get(spec.constraint).raw_size(spec.shape) if spec.source == "raw" else 0
+            )
             layout.append((name, spec, offset, size))
             offset += size
         self._layout = layout
@@ -647,6 +675,7 @@ class DistributionHead(nn.Module):
         *,
         target_loc: Tensor | None = None,
         target_scale: Tensor | None = None,
+        **known: Tensor,
     ) -> Params:
         """Map raw network outputs to distribution parameters in original units.
 
@@ -669,6 +698,10 @@ default=None
             and finite; it is not checked, because the check would read tensor values.
             Compute them only from what is known when predicting, never from the row's
             own target. Scale-only heads take ``target_scale`` only.
+        **known : Tensor of shape (*batch_shape, *spec.shape)
+            Values of the head's known distribution parameters (``source="known"`` in
+            :meth:`param_specs`), by name, for example ``total_count=`` of a binomial head.
+            A name not passed uses the value given to the constructor.
 
         Returns
         -------
@@ -680,10 +713,12 @@ default=None
         ------
         TypeError
             If ``target_loc`` is passed to a scale-only head, either statistic to a head
-            without a role, or a statistic is not a tensor.
+            without a role, a statistic or known value is not a tensor, a keyword is not a
+            known distribution parameter of the head, or a known distribution parameter has
+            no value.
         ValueError
-            If the last dim of ``raw`` is not :attr:`input_size`, or a statistic is not
-            of shape ``(*batch_shape, *event_shape)``.
+            If the last dim of ``raw`` is not :attr:`input_size`, or a statistic or known
+            value has the wrong shape.
 
         See Also
         --------
@@ -720,6 +755,7 @@ default=None
         row_scale = self._row_stat(target_scale, "target_scale", batch, dtype)
         stats = self._buffers_in(dtype, raw.device) if self._has_buffers else None
         unit = self._unit_params(raw)
+        unit.update(self._known_values(known, batch, dtype, raw.device))
         params: Params = {}
         for name, spec, _, _ in self._layout:
             value = unit[name]
@@ -742,10 +778,80 @@ default=None
         """
         unit: Params = {}
         for name, spec, offset, size in self._layout:
+            if spec.source != "raw":
+                continue  # known values come from forward; head values from the subclass
             constraint = constraints.get(spec.constraint)
             chunk = constraint.unflatten(raw[..., offset : offset + size], spec.shape)
             unit[name] = constraint.forward(chunk, self.min_positive)
         return unit
+
+    def _register_known_default(self, name: str, value: float | Tensor | None) -> None:
+        """Store the constructor value of a known distribution parameter as a buffer.
+
+        ``None`` means that every call of ``forward`` must pass it. A number or a tensor of
+        the distribution parameter's shape is the value of every row.
+        """
+        spec = self.param_specs()[name]
+        if value is None:
+            self.register_buffer(name, None)
+            return
+        t = torch.as_tensor(value, dtype=torch.float64).detach().cpu()
+        if t.shape != () and tuple(t.shape) != spec.shape:
+            raise ValueError(
+                f"{type(self).__name__} needs {name} as a number or a tensor of shape "
+                f"{spec.shape}, got shape {tuple(t.shape)}"
+            )
+        if not bool(torch.isfinite(t).all()):
+            raise ValueError(
+                f"{type(self).__name__} needs a finite {name}, got {t.flatten()[:4].tolist()}"
+            )
+        self.register_buffer(name, t.expand(spec.shape).to(torch.float32).clone())
+
+    def _known_values(
+        self,
+        known: dict[str, Tensor],
+        batch: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+    ) -> Params:
+        """Return the known distribution parameters, from ``forward`` or the constructor."""
+        names = [n for n, spec, *_ in self._layout if spec.source == "known"]
+        unknown = sorted(set(known) - set(names))
+        if unknown:
+            accepted = ", ".join(names) if names else "none"
+            raise TypeError(
+                f"{type(self).__name__}.forward got unexpected keywords {unknown}; its known "
+                f"distribution parameters are: {accepted}"
+            )
+        out: Params = {}
+        specs = self.param_specs()
+        for name in names:
+            spec = specs[name]
+            full = batch + spec.shape
+            value = known.get(name)
+            if value is None:
+                default = getattr(self, name, None)
+                if default is None:
+                    raise TypeError(
+                        f"{self._call_repr()} needs {name}: pass head(raw, {name}=...) with a "
+                        f"tensor of shape [B..., *{list(spec.shape)}], or {name}= to the "
+                        "constructor for every row"
+                    )
+                out[name] = default.to(dtype=dtype, device=device).expand(full)
+                continue
+            if not isinstance(value, Tensor):
+                raise TypeError(
+                    f"{type(self).__name__}.forward takes {name} as a Tensor of shape "
+                    f"[B..., *{list(spec.shape)}], got {type(value).__name__}; for one value "
+                    f"for every row, pass {name}= to the constructor"
+                )
+            if tuple(value.shape) != full:
+                raise ValueError(
+                    f"{self._call_repr()}.forward expects {name} of shape {_shape_str(full)}, "
+                    f"one value per row, got {_shape_str(value.shape)}"
+                )
+            out[name] = value.to(dtype=dtype, device=device)
+        return out
 
     def _row_stat(
         self, stat: Tensor | None, name: str, batch: tuple[int, ...], dtype: torch.dtype
@@ -842,6 +948,10 @@ default=None
     def _in_support(self, y: Tensor) -> Tensor:
         """Elementwise support check used by ``NLLLoss(validate=True)``."""
         return torch.isfinite(y)
+
+    def _in_support_given(self, p: Params, y: Tensor, observed: Tensor) -> Tensor:
+        """Support check of the loss, which may depend on params (a binomial's ``total_count``)."""
+        return self._in_support_observed(y, observed)
 
     def _in_support_observed(self, y: Tensor, observed: Tensor) -> Tensor:
         """Support check of the observed entries, which ``observed`` marks.
@@ -1663,6 +1773,17 @@ default=None
         }
         resolved: dict[str, tuple[str, bool, float | Tensor]] = {}
         for key, value in values.items():
+            if key in specs and specs[key][0].source != "raw":
+                source = specs[key][0].source
+                where = (
+                    f"forward({key}=...) or the constructor"
+                    if source == "known"
+                    else "the head, which owns it as a weight"
+                )
+                raise ValueError(
+                    f"{name}.init_bias_ cannot set {key!r}: it does not come from proj but from "
+                    f"{where}"
+                )
             if key in specs:
                 target, is_probs = key, False
             elif key in aliases:

@@ -22,6 +22,9 @@ Distribution heads
    IndependentJohnsonSU
    IndependentBernoulli
    IndependentCategorical
+   IndependentOrdinalLogistic
+   IndependentBinomial
+   IndependentBetaBinomial
    IndependentTruncatedNormal
    IndependentCensoredNormal
    IndependentHurdleLogNormal

@@ -11,6 +11,17 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `IndependentOrdinalLogistic`, the proportional-odds head for ordered classes, with
+  cutpoints owned by the head and `estimate_class_cutpoints_`.
+- `IndependentBinomial` and `IndependentBetaBinomial`, for successes out of a known
+  number of trials, with log masses that stay accurate in float32 up to ten million
+  trials.
+- Known distribution parameters, `ParamSpec(source="known")`, passed to `forward` by
+  name or given to the constructor (`total_count`), and head-owned ones,
+  `ParamSpec(source="head")`.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

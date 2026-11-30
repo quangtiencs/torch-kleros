@@ -12,6 +12,8 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.asymmetric_laplace import IndependentAsymmetricLaplace
 from kleros.layers.heads.bernoulli import IndependentBernoulli
 from kleros.layers.heads.beta import IndependentBeta
+from kleros.layers.heads.beta_binomial import IndependentBetaBinomial
+from kleros.layers.heads.binomial import IndependentBinomial
 from kleros.layers.heads.categorical import IndependentCategorical
 from kleros.layers.heads.cauchy import IndependentCauchy
 from kleros.layers.heads.censored_normal import IndependentCensoredNormal
@@ -34,6 +36,7 @@ from kleros.layers.heads.multivariate_normal import MultivariateNormalTriL
 from kleros.layers.heads.multivariate_normal_lowrank import MultivariateNormalLowRank
 from kleros.layers.heads.negative_binomial import IndependentNegativeBinomial
 from kleros.layers.heads.normal import IndependentNormal
+from kleros.layers.heads.ordinal_logistic import IndependentOrdinalLogistic
 from kleros.layers.heads.poisson import IndependentPoisson
 from kleros.layers.heads.student_t import IndependentStudentT
 from kleros.layers.heads.truncated_normal import IndependentTruncatedNormal
@@ -66,6 +69,8 @@ __all__ = [
     "IndependentAsymmetricLaplace",
     "IndependentBernoulli",
     "IndependentBeta",
+    "IndependentBetaBinomial",
+    "IndependentBinomial",
     "IndependentCategorical",
     "IndependentCauchy",
     "IndependentCensoredNormal",
@@ -84,6 +89,7 @@ __all__ = [
     "IndependentMixtureStudentT",
     "IndependentNegativeBinomial",
     "IndependentNormal",
+    "IndependentOrdinalLogistic",
     "IndependentPoisson",
     "IndependentStudentT",
     "IndependentTruncatedNormal",

@@ -272,7 +272,7 @@ default=None
             else _expand_per_element(mask, full, e, "mask").to(y.device)
         )
         if self.validate:
-            bad = observed & ~head._in_support_observed(y, observed)
+            bad = observed & ~head._in_support_given(params, y, observed)
             if bool(bad.any()):
                 where = [tuple(int(i) for i in idx) for idx in bad.nonzero()[:5].tolist()]
                 raise ValueError(

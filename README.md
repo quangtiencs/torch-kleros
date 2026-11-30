@@ -50,7 +50,7 @@ forecasting and classification models whose output must be a calibrated distribu
 
 ## What is implemented
 
-**Distribution heads (36).** Each head declares its distribution parameters and maps raw
+**Distribution heads (39).** Each head declares its distribution parameters and maps raw
 outputs to them:
 
 | Target | Heads |
@@ -59,8 +59,8 @@ outputs to them:
 | Positive values | `IndependentLogNormal`, `IndependentGamma`, `IndependentWeibull` |
 | Bounded or censored | `IndependentTruncatedNormal`, `IndependentCensoredNormal`, `IndependentBeta` |
 | Zeros and positive values | `IndependentHurdleGamma`, `IndependentHurdleLogNormal` |
-| Counts | `IndependentPoisson`, `IndependentNegativeBinomial`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial` |
-| Labels | `IndependentBernoulli`, `IndependentCategorical` |
+| Counts | `IndependentPoisson`, `IndependentNegativeBinomial`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial`, `IndependentBinomial`, `IndependentBetaBinomial` |
+| Labels | `IndependentBernoulli`, `IndependentCategorical`, `IndependentOrdinalLogistic` |
 | Angles | `IndependentVonMises` |
 | Compositions | `Dirichlet` |
 | Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MixtureMultivariateNormalDiag` |

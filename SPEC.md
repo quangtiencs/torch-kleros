@@ -121,6 +121,7 @@ class ParamSpec:
     shape: tuple[int, ...]       # shape of the constrained distribution parameter
     constraint: str              # a name in the constraint table below
     role: str | None = None      # "location" | "scale" | None (unitless)
+    source: str = "raw"          # "raw" | "known" | "head" (design 0003)
 
 class IndependentNormal(DistributionHead):
     def param_specs(self) -> dict[str, ParamSpec]:
@@ -169,6 +170,13 @@ A new constraint is added to this table together with its forward map, inverse a
 - **Hyper-parameters** (`df`, `num_components`, `min_positive`, `bisection_steps`, ...) are
   Python values. Constants that depend only on them (for example `lgamma(df)`) are computed in
   Python.
+- **Sources** (design 0003). A distribution parameter comes from raw (`source="raw"`, the
+  default), is **known** (`"known"`: passed per row as `forward(raw, name=tensor)`, of shape
+  `[B..., *spec.shape]`, or given to the constructor for every row; the number of trials of a
+  binomial head), or is owned by the **head** as an `nn.Parameter` shared by all rows
+  (`"head"`: the cutpoints of an ordinal head). Only raw distribution parameters take raw
+  values, a role or `init_bias_`, which raises `ValueError` for the others. A known parameter
+  without a value raises `TypeError`, and so does an unknown keyword of `forward`.
 - **Last-layer heads** (§13) own their last layer. They declare `param_specs()` for names,
   shapes and roles, but there is no raw layout: they override the private hook
   `_unit_params(raw)`, which maps the features to the distribution parameters in standardised
@@ -180,6 +188,7 @@ A new constraint is added to this table together with its forward map, inverse a
 | Tensor | Shape |
 |---|---|
 | raw | `[B..., input_size]` |
+| known value passed to `forward` | `[B..., *spec.shape]` |
 | each param | `[B..., *spec.shape]` |
 | `y` | **exactly** `[B..., *event_shape]` |
 | `log_prob`, `pdf`, `cdf` | `[B..., *event_shape]` |
@@ -436,7 +445,8 @@ loss = loss_fn(params, y, weight=None, mask=None)
 - **Joint heads** give one term per vector. With a per-element `mask` the term is the exact
   marginal density of the observed elements of the vector; a vector with no observed element
   contributes nothing. `weight` must be constant within a vector, otherwise `ValueError`.
-- `validate=True` checks the support of observed `y` eagerly (for a joint head, of the observed
+- `validate=True` checks the support of observed `y` eagerly, given params where the support
+  depends on them (`y <= total_count` for the binomial heads) (for a joint head, of the observed
   part of each vector) and raises `ValueError` naming the
   positions. Use `validate=False` under `torch.compile`.
 - `validate=True` also checks the target scale **once**, on the first call of each loss: it
@@ -683,6 +693,33 @@ Notes:
 `IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
 `df <= 2`, `IndependentCauchy`, which serves `p50` and `p90` only, and `IndependentBernoulli`,
 which serves `mean` only.
+
+**Ordinal and binomial heads** (design 0003)
+
+| Head | Params (shape) | Quantile | Noise → sample | `rsample` |
+|---|---|---|---|---|
+| `IndependentOrdinalLogistic(num_categories=K)` | `loc` (E, real, no role), `cutpoints` (E, K − 1, `source="head"`: `c_0 = θ_0`, `c_k = c_{k−1} + softplus(θ_k) + 1e-6`) | closed form: count of `c_k − loc < logit(q)` | `u ~ U(0,1)`; quantile | no |
+| `IndependentBinomial(total_count=None, bisection_steps=30)` | `logits` (E, `logits_sigmoid`), `total_count` (E, `source="known"`) | integer bisection between Cantelli brackets, capped at `n` | `u`; quantile. `sample` uses `torch.binomial` | no |
+| `IndependentBetaBinomial(total_count=None, max_total_count=1000)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`), `total_count` (E, known); no roles | exact: count of the cumulative mass over `0, …, max_total_count`; NaN above | `u`; quantile. `sample` draws `p` from the beta (log-space gammas), then `torch.binomial` | no |
+
+Notes:
+
+- **`IndependentOrdinalLogistic`**: `P(y <= k) = σ(c_k − loc)`. `log_prob` is
+  `log(σ(a) − σ(b))` as `b + log expm1(a − b) − softplus(a) − softplus(b)`, mirrored where
+  `a + b > 0`, never a difference of sigmoids. Summaries `probs`, `mode`; default `probs` and
+  the quantile `p50`; no `mean` or `stddev`. `estimate_class_cutpoints_(y)` sets the cutpoints
+  to the training class shares (each count plus 0.5). `to_torch` returns a `Categorical`.
+  `safe_value` is 0.
+- **`IndependentBinomial`**: `log_prob` is `log_beta_prefactor(k + 1, n − k + 1, p, 1 − p) −
+  log p − log(1 − p) − log(n + 1)`, with `p` clamped at the smallest normal float and the exact
+  log difference added back only where it underflows. The cdf is `betainc(n − k, k + 1, 1 − p,
+  p)`. Probabilities on the serving path use `exp(−softplus(−x))`. `mean` `np`, `stddev`
+  `√(np(1 − p))`; default `mean`. `safe_value` is 0.
+- **`IndependentBetaBinomial`**: `α = πc`, `β = (1 − π)c`. `log_prob` is
+  `−c KL(π ‖ p̃) − (n + 2) KL(p₁ ‖ p̃) − log p̃ − log(1 − p̃) − log(n + 1)` plus moderate
+  logarithms and Stirling remainders, `p̃ = (k + α)/(n + c)`, `p₁ = (k + 1)/(n + 2)`. `mean`
+  `nπ`, `stddev` `√(nπ(1 − π)(c + n)/(c + 1))`; default `mean`. `to_torch` raises
+  `NotImplementedError`. `safe_value` is 0.
 
 **Last-layer heads** (design 0002; `layers/last_layer/`). Input: features `φ` of size
 `in_features`, `φ̃ = [φ, 1]` with `bias=True`. Prior scales `s = (prior_scale, …,

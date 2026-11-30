@@ -1,0 +1,146 @@
+"""Accuracy and known parameters of the ordinal and binomial heads (design 0003, Appendix A)."""
+
+import math
+
+import numpy as np
+import pytest
+import torch
+from scipy import stats
+
+import kleros
+from kleros.layers.heads.beta_binomial import log_pmf
+
+Ordinal = kleros.layers.IndependentOrdinalLogistic
+Binomial = kleros.layers.IndependentBinomial
+BetaBinomial = kleros.layers.IndependentBetaBinomial
+
+
+def _grid(n: float, mean: float, sd: float) -> np.ndarray:
+    k = np.concatenate([mean + sd * np.linspace(-6, 6, 61), [0, 1, 2, n - 2, n - 1, n]])
+    return np.unique(np.clip(np.round(k), 0, n))
+
+
+# ---------------------------------------------------------------- ordinal
+
+
+@pytest.mark.parametrize("centre", [-60.0, -20.0, -5.0, 0.0, 5.0, 20.0, 60.0])
+def test_ordinal_tails_float32(centre: float) -> None:
+    """P1: the interval probability keeps 1e-5 nats where the difference of sigmoids fails."""
+    head = Ordinal(num_categories=3)
+    for width in (1e-3, 0.1, 1.0, 5.0):
+        c = torch.tensor([centre - width / 2, centre + width / 2], dtype=torch.float64)
+        loc = torch.zeros(1, dtype=torch.float64)
+        p32 = {"loc": loc.float(), "cutpoints": c.float()[None]}
+        got = head.log_prob(p32, torch.ones(1)).double()
+        c32 = c.float().double()  # the reference sees the cutpoints the head sees
+        la = stats.logistic.logcdf(float(c32[1]))
+        lb = stats.logistic.logcdf(float(c32[0]))
+        ref = la + math.log(-math.expm1(lb - la))
+        assert abs(float(got) - ref) < 1e-5, (centre, width)
+
+
+def test_ordinal_cutpoints_stay_ordered_and_estimate() -> None:
+    head = Ordinal(num_categories=4)
+    with torch.no_grad():
+        head.cutpoints_raw.copy_(torch.tensor([3.0, -50.0, -50.0]))
+    c = head._cutpoints()
+    assert torch.all(c[1:] > c[:-1])
+    y = torch.tensor([0.0, 1.0, 1.0, 3.0, 3.0, 3.0, 3.0])
+    head.estimate_class_cutpoints_(y)
+    probs = head.probs(head(torch.zeros(1, 1)))[0].detach()
+    counts = torch.tensor([1.0, 2.0, 0.0, 4.0]) + 0.5
+    torch.testing.assert_close(probs, counts / counts.sum(), rtol=1e-5, atol=1e-6)
+    with pytest.raises(ValueError, match="labels 0, ..., 3"):
+        head.estimate_class_cutpoints_(torch.tensor([4.0]))
+
+
+def test_ordinal_owns_its_cutpoints() -> None:
+    head = Ordinal(num_categories=3)
+    assert [n for n, _ in head.named_parameters()] == ["cutpoints_raw"]
+    proj = torch.nn.Linear(2, head.input_size)
+    with pytest.raises(ValueError, match="does not come from proj"):
+        head.init_bias_(proj, cutpoints=torch.zeros(2))
+    loss = kleros.losses.NLLLoss(head)(head(proj(torch.randn(8, 2))), torch.randint(0, 3, (8,)))
+    loss.backward()
+    assert head.cutpoints_raw.grad is not None
+
+
+# ---------------------------------------------------------------- binomial
+
+
+@pytest.mark.parametrize("n", [10.0, 1e3, 1e5, 1e7])
+@pytest.mark.parametrize("prob", [1e-4, 0.3, 0.99])
+def test_binomial_log_mass_float32(n: float, prob: float) -> None:
+    """P2: the centred mass, within 1e-4 relative up to n = 1e7."""
+    head = Binomial()
+    sd = math.sqrt(n * prob * (1 - prob)) + 1
+    k = _grid(n, n * prob, sd)
+    ref = stats.binom.logpmf(k, n, prob)
+    logit = math.log(prob) - math.log1p(-prob)
+    p = {"logits": torch.full((len(k),), logit), "total_count": torch.full((len(k),), n)}
+    got = head.log_prob(p, torch.tensor(k, dtype=torch.float32)).double().numpy()
+    assert np.max(np.abs(got - ref) / (1 + np.abs(ref))) < 1e-4
+
+
+def test_binomial_extreme_logits_stay_exact() -> None:
+    head = Binomial()
+    p = {"logits": torch.tensor([-200.0, -200.0, 200.0]), "total_count": torch.full((3,), 5.0)}
+    got = head.log_prob(p, torch.tensor([0.0, 1.0, 5.0])).double()
+    ref = torch.tensor(
+        [-5 * math.exp(-200), math.log(5) - 200, -5 * math.exp(-200)], dtype=torch.float64
+    )
+    torch.testing.assert_close(got, ref, rtol=1e-6, atol=1e-5)  # float32 log terms
+
+
+def test_known_total_count() -> None:
+    head = Binomial(event_shape=2)
+    raw = torch.zeros(3, 2)
+    with pytest.raises(TypeError, match="needs total_count"):
+        head(raw)
+    n = torch.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    p = head(raw, total_count=n)
+    torch.testing.assert_close(p["total_count"], n)
+    with pytest.raises(ValueError, match="one value per row"):
+        head(raw, total_count=torch.ones(3))
+    with pytest.raises(TypeError, match="unexpected keywords"):
+        head(raw, trials=n)
+    fixed = Binomial(event_shape=2, total_count=7)
+    torch.testing.assert_close(fixed(raw)["total_count"], torch.full((3, 2), 7.0))
+    torch.testing.assert_close(fixed(raw, total_count=n)["total_count"], n)
+    with pytest.raises(ValueError, match="whole numbers"):
+        Binomial(total_count=2.5)
+    loss = kleros.losses.NLLLoss(head)
+    with pytest.raises(ValueError, match="outside the support"):
+        loss(p, torch.tensor([[1.0, 3.0], [0.0, 0.0], [0.0, 0.0]]))  # 3 > 2 trials
+
+
+# ---------------------------------------------------------------- beta-binomial
+
+
+@pytest.mark.parametrize("n", [1.0, 10.0, 1e3, 1e5, 1e7])
+@pytest.mark.parametrize(
+    "ab", [(0.1, 0.5), (2.0, 5.0), (1e4, 3e4), (0.5, 1e5), (1e6, 1e6), (3.0, 1e7)]
+)
+def test_beta_binomial_log_mass_float32(n: float, ab: tuple[float, float]) -> None:
+    """P2d: the two-divergence form, within 5e-5 relative over the whole grid."""
+    a, b = ab
+    mean = n * a / (a + b)
+    sd = math.sqrt(n * a * b * (a + b + n) / ((a + b) ** 2 * (a + b + 1))) + 1
+    k = _grid(n, mean, sd)
+    ref = stats.betabinom.logpmf(k, n, a, b)
+    t = [torch.tensor(k, dtype=torch.float32)] + [
+        torch.full((len(k),), float(v)) for v in (n, a, b)
+    ]
+    p0 = torch.full((len(k),), a / (a + b))
+    got = log_pmf(*t, p0, 1 - p0).double().numpy()
+    assert np.max(np.abs(got - ref) / (1 + np.abs(ref))) < 5e-5
+
+
+def test_beta_binomial_cdf_above_the_bound_is_nan() -> None:
+    head = BetaBinomial(max_total_count=10)
+    p = head(torch.zeros(2, 2), total_count=torch.tensor([10.0, 11.0]))
+    cdf = head.cdf(p, torch.tensor([3.0, 3.0]))
+    assert torch.isfinite(cdf[0]) and torch.isnan(cdf[1])
+    assert torch.isnan(head.quantiles(p, (0.5,))[1]).all()
+    draws = head.sample(p, (200,), generator=torch.Generator().manual_seed(0))
+    assert torch.all(draws[:, 1] <= 11)  # direct sampling works for any number of trials

@@ -19,6 +19,8 @@ of one target; `()` means a scalar per sample.
 | counts with excess zeros | `IndependentZeroInflatedNegativeBinomial` | `IndependentZeroInflatedPoisson` |
 | binary 0 or 1 | `IndependentBernoulli` | |
 | classes 0, ..., K - 1 | `IndependentCategorical` | |
+| ordered classes (ratings, grades) | `IndependentOrdinalLogistic` | |
+| successes out of a known number of trials | `IndependentBinomial` | `IndependentBetaBinomial` (overdispersed) |
 | proportion in (0, 1) | `IndependentBeta` | |
 | shares that sum to 1 | `Dirichlet` | |
 | bounded in `[low, high]`, smooth near the bounds | `IndependentTruncatedNormal` | |
@@ -75,6 +77,9 @@ Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log
 | `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes | yes |
 | `IndependentBernoulli` | | `logits` | none | mean, stddev | no | yes |
 | `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode | no | yes |
+| `IndependentOrdinalLogistic` | `num_categories` | `loc`, `cutpoints` (E, K - 1) | none | probs (default), mode | no | no |
+| `IndependentBinomial` | | `logits`, `total_count` | none | mean, stddev | no | no |
+| `IndependentBetaBinomial` | | `proportion`, `concentration`, `total_count` | none | mean, stddev | no | no |
 | `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no | yes |
 | `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no | no |
 | `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev | yes | no |
@@ -106,6 +111,13 @@ Notes that change how a head is used:
   sum to 1 within `1e-6 * E`. Clip or renormalise before training.
 - Count heads need non-negative whole numbers (int or float dtype); Bernoulli needs 0 or 1;
   Categorical needs class indices `0, ..., K - 1`.
+- `total_count` of `IndependentBinomial` and `IndependentBetaBinomial` is a known
+  distribution parameter: pass `head(raw, total_count=trials)` per row, or
+  `total_count=` to the constructor; it is not predicted and `init_bias_` cannot set
+  it. Targets must be whole numbers in `[0, total_count]`.
+- `IndependentOrdinalLogistic` owns its cutpoints (shared by all rows);
+  `head.estimate_class_cutpoints_(y_train)` starts them at the class shares. It serves
+  the median class as `p50`.
 - `VariationalGenerativeClassificationCategorical` also serves `feature_log_density` after
   `head.estimate_feature_density_([(features, labels)])` on the training features; its
   `event_shape` is always `()`. `VariationalRegressionStudentT` needs the `num_train` (and

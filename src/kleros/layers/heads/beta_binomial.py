@@ -1,0 +1,296 @@
+"""Beta-binomial distribution head: overdispersed successes out of a known number of trials."""
+
+import math
+from collections.abc import Sequence
+
+import torch
+from torch import Tensor
+
+from kleros import _math
+from kleros._typing import Noise, Params
+from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.beta import IndependentBeta
+from kleros.layers.heads.binomial import check_total_count, in_counts
+
+__all__ = ["IndependentBetaBinomial"]
+
+LOG_SQRT_2PI = 0.5 * math.log(2 * math.pi)
+
+
+def log_pmf(k: Tensor, n: Tensor, a: Tensor, b: Tensor, p0: Tensor, q0: Tensor) -> Tensor:
+    """Return the beta-binomial log mass, centred (design 0003, form C of P2d).
+
+    ``-(a + b) KL(p0 || p~) - (n + 2) KL(p1 || p~)`` with ``p~ = (k + a)/(n + a + b)``,
+    ``p0 = a/(a + b)`` and ``p1 = (k + 1)/(n + 2)``, plus logarithms of moderate size and
+    Stirling remainders. ``q0 = 1 - p0`` is passed to keep it exact.
+    """
+    phi, rem = _math.phi_ratio, _math.stirling_rem
+    s0 = a + b
+    m = n + s0
+    pt, qt = (k + a) / m, (n - k + b) / m
+    p1, q1 = (k + 1) / (n + 2), (n - k + 1) / (n + 2)
+    kl0 = p0 * phi(pt, p0) + q0 * phi(qt, q0)
+    kl1 = p1 * phi(pt, p1) + q1 * phi(qt, q1)
+    logs = 0.5 * (
+        torch.log(m)
+        - torch.log(k + a)
+        - torch.log(n - k + b)
+        - torch.log(s0)
+        + torch.log(a)
+        + torch.log(b)
+        - torch.log(n + 2)
+        + torch.log(k + 1)
+        + torch.log(n - k + 1)
+    )
+    remainder = (
+        (rem(k + a) + rem(n - k + b) - rem(m))
+        - (rem(a) + rem(b) - rem(s0))
+        - (rem(k + 1) + rem(n - k + 1) - rem(n + 2))
+    )
+    return (
+        -s0 * kl0
+        - (n + 2) * kl1
+        - torch.log(pt)
+        - torch.log(qt)
+        - torch.log(n + 1)
+        + logs
+        - LOG_SQRT_2PI
+        + remainder
+    )
+
+
+class IndependentBetaBinomial(DistributionHead):
+    r"""Beta-binomial distribution head: overdispersed successes out of known trials.
+
+    Maps the network output to the mean success probability and its precision for every
+    element of the target, whose number of trials is known. The success probability varies
+    between rows of the same input, so the counts spread more than a binomial's: clustered
+    patients, a batter's form, a sensor that drifts.
+
+    Read more in the :ref:`User Guide <heads-binomial>`.
+
+    Parameters
+    ----------
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    total_count : float or Tensor of shape event_shape, default=None
+        Number of trials of every row. ``None`` means that every call passes it per row,
+        ``head(raw, total_count=...)``.
+    max_total_count : int, default=1000
+        Largest number of trials for which the cdf, quantiles and served samples are
+        computed; they are NaN above it. The exported graph grows with it.
+    min_positive : float, default=1e-6
+        Floor of ``concentration`` and margin of ``proportion`` from 0 and 1.
+
+    Attributes
+    ----------
+    input_size : int
+        Number of raw features the head expects: two per element.
+    total_count : Tensor of shape event_shape or None
+        The constructor value of the number of trials.
+    max_total_count : int
+        The bound of the cdf, quantiles and served samples.
+
+    Raises
+    ------
+    ValueError
+        If ``total_count`` is not whole numbers >= 0, or ``max_total_count`` is not an
+        int >= 1.
+
+    See Also
+    --------
+    IndependentBinomial : The limit of infinite ``concentration``; no overdispersion.
+    IndependentBeta : The success probability alone, observed as a proportion.
+
+    Notes
+    -----
+    With :math:`\alpha = \pi c` and :math:`\beta = (1 - \pi) c`, :math:`\pi` =
+    ``proportion`` (``"unit_interval"``) and :math:`c` = ``concentration``
+    (``"positive_exp"``), the mean-precision parameterisation of
+    :class:`IndependentBeta`, the mass of :math:`k` successes out of :math:`n` =
+    ``total_count`` trials, a known distribution parameter, is
+
+    .. math::
+
+        P(k) = \binom{n}{k} \frac{B(k + \alpha, n - k + \beta)}{B(\alpha, \beta)}.
+
+    The log mass is written as two centred Bernoulli divergences,
+    :math:`-c\,\mathrm{KL}(\pi \,\|\, \tilde p) - (n + 2)\,\mathrm{KL}(p_1 \,\|\, \tilde p)`
+    with :math:`\tilde p = (k + \alpha)/(n + c)` and :math:`p_1 = (k + 1)/(n + 2)`, plus
+    logarithms of moderate size: its float32 error stays below 2e-5 relative for :math:`n`
+    up to :math:`10^7` and :math:`\alpha, \beta` from 0.1 to :math:`10^7`, where sums of
+    ``lgamma`` lose up to 3 nats (design 0003, P2d). The mean is :math:`n\pi` and the
+    standard deviation :math:`\sqrt{n\pi(1 - \pi)(c + n)/(c + 1)}`. The cdf has no closed
+    form: it sums the mass over :math:`0, \dots, n` from a table of ``max_total_count + 1``
+    values, which the quantiles count exactly; both are NaN where
+    :math:`n` > ``max_total_count``. ``sample`` draws :math:`p` from the beta distribution
+    and then a binomial count, for any :math:`n`; served samples use the quantiles.
+    ``rsample`` does not exist, and ``to_torch`` raises ``NotImplementedError``: torch has no
+    beta-binomial distribution.
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentBetaBinomial(total_count=20)
+    >>> head.input_size
+    2
+    >>> params = head(torch.zeros(3, head.input_size))
+    >>> head.mean(params)
+    tensor([10., 10., 10.])
+    >>> head.quantiles(params, (0.1, 0.5, 0.9)).shape
+    torch.Size([3, 3])
+    """
+
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int] = (),
+        total_count: float | Tensor | None = None,
+        max_total_count: int = 1000,
+        min_positive: float = 1e-6,
+    ) -> None:
+        check_total_count(type(self).__name__, total_count)
+        if (
+            isinstance(max_total_count, bool)
+            or not isinstance(max_total_count, int)
+            or max_total_count < 1
+        ):
+            raise ValueError(
+                f"IndependentBetaBinomial needs an int max_total_count >= 1, got "
+                f"{max_total_count!r}"
+            )
+        self.max_total_count = max_total_count
+        super().__init__(event_shape=event_shape, min_positive=min_positive)
+        self._register_known_default("total_count", total_count)
+
+    def _signature_kwargs(self) -> dict[str, object]:
+        kwargs = super()._signature_kwargs()
+        default = getattr(self, "total_count", None)
+        if default is not None and default.numel():
+            values = default.flatten().unique()
+            kwargs["total_count"] = float(values[0]) if len(values) == 1 else "per element"
+        return kwargs
+
+    def _constructor_kwargs(self) -> dict[str, object]:
+        return {**super()._constructor_kwargs(), "max_total_count": self.max_total_count}
+
+    def param_specs(self) -> dict[str, ParamSpec]:
+        """Declare ``proportion``, ``concentration`` (from raw) and ``total_count`` (known).
+
+        ``proportion`` (``"unit_interval"``) is the mean success probability and
+        ``concentration`` (``"positive_exp"``) its precision, as :class:`IndependentBeta`;
+        neither has a role. ``total_count`` has ``source="known"``.
+
+        Returns
+        -------
+        dict of str to ParamSpec
+            The three distribution parameters, each of shape ``event_shape``.
+
+        See Also
+        --------
+        DistributionHead.param_specs : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> list(kleros.layers.IndependentBetaBinomial(total_count=5).param_specs())
+        ['proportion', 'concentration', 'total_count']
+        """
+        e = self.event_shape
+        return {
+            "proportion": ParamSpec(e, "unit_interval"),
+            "concentration": ParamSpec(e, "positive_exp"),
+            "total_count": ParamSpec(e, "real", source="known"),
+        }
+
+    # ------------------------------------------------------------------ support and mass
+
+    def _in_support(self, y: Tensor) -> Tensor:
+        return torch.isfinite(y) & (y >= 0) & (y == torch.floor(y))
+
+    def _in_support_given(self, p: Params, y: Tensor, observed: Tensor) -> Tensor:
+        return in_counts(y, p["total_count"].to(y.dtype))
+
+    @staticmethod
+    def _shapes(p: Params) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+        pi, c = p["proportion"], p["concentration"]
+        q = 1 - pi
+        return pi * c, q * c, pi, q
+
+    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
+        n = p["total_count"]
+        a, b, p0, q0 = self._shapes(p)
+        valid = in_counts(y, n)
+        k = torch.where(valid, y, torch.zeros_like(y))
+        lp = log_pmf(k, n, a, b, p0, q0)
+        return torch.where(valid, lp, torch.full_like(lp, -torch.inf))
+
+    def _cumulative(self, p: Params) -> tuple[Tensor, Tensor]:
+        """Return the cumulative mass over ``0, ..., M``, ``[..., M + 1]``, and ``n``."""
+        n = p["total_count"]
+        a, b, p0, q0 = (t[..., None] for t in self._shapes(p))
+        j = torch.arange(self.max_total_count + 1, dtype=n.dtype, device=n.device)
+        nn = n[..., None]
+        jj = torch.minimum(j, nn)
+        mass = torch.exp(log_pmf(jj, nn, a, b, p0, q0))
+        mass = torch.where(j <= nn, mass, torch.zeros_like(mass))
+        return torch.cumsum(mass, -1), n
+
+    def _cdf(self, p: Params, y: Tensor) -> Tensor:
+        cum, n = self._cumulative(p)
+        k = torch.floor(y)
+        index = k.clamp(0, self.max_total_count).long()[..., None]
+        value = torch.gather(cum, -1, index)[..., 0]
+        value = torch.where(k < 0, torch.zeros_like(value), value)
+        value = torch.where(k >= n, torch.ones_like(value), value)
+        return torch.where(n > self.max_total_count, torch.full_like(value, math.nan), value)
+
+    def _mean(self, p: Params) -> Tensor:
+        return p["total_count"] * p["proportion"]
+
+    def _stddev(self, p: Params) -> Tensor:
+        n, pi, c = p["total_count"], p["proportion"], p["concentration"]
+        return torch.sqrt(n * pi * (1 - pi) * (c + n) / (c + 1))
+
+    def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
+        cum, n = self._cumulative(p)  # [..., M + 1]
+        count = (cum[..., None, :] < q[..., :, None]).sum(-1).to(cum.dtype)  # [..., L]
+        value = torch.minimum(count, n[..., None])
+        return torch.where(
+            n[..., None] > self.max_total_count, torch.full_like(value, math.nan), value
+        )
+
+    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
+        ref = p["proportion"]
+        return self._quantile_at(p, torch.tensor(levels, dtype=ref.dtype, device=ref.device))
+
+    def _safe_value(self, p: Params) -> Tensor:
+        return torch.zeros_like(p["proportion"])
+
+    # ------------------------------------------------------------------ sampling
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        return _math.open_uniform(shape, dtype, device, generator)
+
+    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        assert isinstance(noise, Tensor)
+        return _math.levels_last(self._quantile_at, p, p["proportion"], noise)
+
+    def _sample_direct(
+        self, p: Params, sample_shape: Sequence[int], generator: torch.Generator | None
+    ) -> Tensor | None:
+        p, _ = self._check_params(p)
+        a, b, _, _ = self._shapes(p)
+        log_ratio = IndependentBeta._log_gamma(
+            a, sample_shape, generator
+        ) - IndependentBeta._log_gamma(b, sample_shape, generator)
+        prob = torch.sigmoid(log_ratio)
+        n = p["total_count"].expand(prob.shape).contiguous()
+        return torch.binomial(n, prob.contiguous(), generator=generator)

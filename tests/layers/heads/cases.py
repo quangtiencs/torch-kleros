@@ -38,6 +38,8 @@ class Case:
     hurdle: bool = False  # an atom at 0 from a gate: no NLL offset
     # Owns its last layer (design 0002): raw is the features and there is no raw layout.
     last_layer: bool = False
+    # Ordered classes (design 0003): a cdf and quantiles, but no mean or stddev.
+    ordered_classes: bool = False
     # Elements whose float32 results the head documents as accurate (default: all).
     float32_valid: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
     quantile_tol: float = 1e-5  # |F(Q(q)) - q|: the "erf" tier, or 1e-4 for "special"
@@ -716,7 +718,110 @@ def _cases() -> list[Case]:
             last_layer=True,
         )
     )
+    for kwargs in (
+        {"num_categories": 4, "event_shape": ()},
+        {"num_categories": 3, "event_shape": (2,)},
+    ):
+        out.append(
+            Case(
+                kleros.layers.IndependentOrdinalLogistic,
+                kwargs,
+                lambda p: td.Categorical(probs=_ordinal_probs(p)),
+                _ordinal_cdf,
+                _ordinal_ppf,
+                True,
+                discrete=True,
+                ordered_classes=True,
+            )
+        )
+    for kwargs in (
+        {"event_shape": (), "total_count": 12},
+        {"event_shape": (3,), "total_count": 40},
+    ):
+        out.append(
+            Case(
+                kleros.layers.IndependentBinomial,
+                kwargs,
+                lambda p: td.Binomial(total_count=p["total_count"], logits=p["logits"]),
+                lambda p, y: stats.binom.cdf(y, p["total_count"], _expit(p["logits"])),
+                lambda p, q: stats.binom.ppf(q, p["total_count"], _expit(p["logits"])),
+                True,
+                discrete=True,
+            )
+        )
+    out.append(
+        Case(
+            kleros.layers.IndependentBetaBinomial,
+            {"event_shape": (), "total_count": 15},
+            _BetaBinomialReference,
+            lambda p, y: stats.betabinom.cdf(y, p["total_count"], *_beta_shapes(p)),
+            lambda p, q: stats.betabinom.ppf(q, p["total_count"], *_beta_shapes(p)),
+            True,
+            discrete=True,
+            torch_equivalent=False,
+        )
+    )
     return out
+
+
+def _expit(x: np.ndarray) -> np.ndarray:
+    return 1 / (1 + np.exp(-x))
+
+
+def _beta_shapes(p: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    return p["proportion"] * p["concentration"], (1 - p["proportion"]) * p["concentration"]
+
+
+class _BetaBinomialReference:
+    """scipy's beta-binomial, a discrete reference with the methods the tests use."""
+
+    def __init__(self, p: Params) -> None:
+        q = _np(p)
+        self.n = q["total_count"]
+        self.a, self.b = _beta_shapes(q)
+
+    def log_prob(self, y: torch.Tensor) -> torch.Tensor:
+        return torch.as_tensor(
+            stats.betabinom.logpmf(y.detach().double().numpy(), self.n, self.a, self.b)
+        )
+
+    def sample(self) -> torch.Tensor:
+        rng = np.random.default_rng(1)
+        return torch.as_tensor(
+            stats.betabinom.rvs(self.n, self.a, self.b, random_state=rng)
+        ).double()
+
+    @property
+    def mean(self) -> torch.Tensor:
+        return torch.as_tensor(stats.betabinom.mean(self.n, self.a, self.b))
+
+    @property
+    def stddev(self) -> torch.Tensor:
+        return torch.as_tensor(stats.betabinom.std(self.n, self.a, self.b))
+
+
+def _ordinal_cumulative(p) -> np.ndarray:
+    """P(y <= k) for k = 0, ..., K - 2, from the cutpoints, in float64."""
+    q = {k: v.detach().double().numpy() if isinstance(v, torch.Tensor) else v for k, v in p.items()}
+    return _expit(q["cutpoints"] - q["loc"][..., None])
+
+
+def _ordinal_probs(p: Params) -> torch.Tensor:
+    cum = _ordinal_cumulative(p)
+    zeros, ones = np.zeros_like(cum[..., :1]), np.ones_like(cum[..., :1])
+    return torch.as_tensor(np.diff(np.concatenate([zeros, cum, ones], -1), axis=-1))
+
+
+def _ordinal_cdf(p: dict[str, np.ndarray], y: np.ndarray) -> np.ndarray:
+    cum = _ordinal_cumulative(p)
+    k = np.floor(y)
+    index = np.clip(k, 0, cum.shape[-1] - 1).astype(int)[..., None]
+    value = np.take_along_axis(cum, index, -1)[..., 0]
+    return np.where(k < 0, 0.0, np.where(k >= cum.shape[-1], 1.0, value))
+
+
+def _ordinal_ppf(p: dict[str, np.ndarray], q: float) -> np.ndarray:
+    return (_ordinal_cumulative(p) < q).sum(-1).astype(float)
 
 
 def _predictive_scale(p):
