@@ -719,11 +719,10 @@ default=None
         row_loc = self._row_stat(target_loc, "target_loc", batch, dtype)
         row_scale = self._row_stat(target_scale, "target_scale", batch, dtype)
         stats = self._buffers_in(dtype, raw.device) if self._has_buffers else None
+        unit = self._unit_params(raw)
         params: Params = {}
-        for name, spec, offset, size in self._layout:
-            constraint = constraints.get(spec.constraint)
-            chunk = constraint.unflatten(raw[..., offset : offset + size], spec.shape)
-            value = constraint.forward(chunk, self.min_positive)
+        for name, spec, _, _ in self._layout:
+            value = unit[name]
             if stats is not None and spec.role is not None:
                 loc, scale = (self._to_spec_shape(s, spec) for s in stats)
                 if row_loc is not None:
@@ -733,6 +732,20 @@ default=None
                 value = loc + scale * value if spec.role == "location" else scale * value
             params[name] = value
         return params
+
+    def _unit_params(self, raw: Tensor) -> Params:
+        """Return the distribution parameters in standardised units, before the roles.
+
+        This is the constraint step of :meth:`forward`: split the raw last dim in the order
+        of :meth:`param_specs` and apply each constraint. ``raw`` is already in the compute
+        dtype and has ``input_size`` features.
+        """
+        unit: Params = {}
+        for name, spec, offset, size in self._layout:
+            constraint = constraints.get(spec.constraint)
+            chunk = constraint.unflatten(raw[..., offset : offset + size], spec.shape)
+            unit[name] = constraint.forward(chunk, self.min_positive)
+        return unit
 
     def _row_stat(
         self, stat: Tensor | None, name: str, batch: tuple[int, ...], dtype: torch.dtype
