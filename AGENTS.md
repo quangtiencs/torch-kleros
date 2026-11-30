@@ -10,8 +10,8 @@ propose the change in the PR description; never change behaviour silently.
 ## Scope
 
 - Implement only what the task asks for. Do not add layers, options or helpers on your own.
-- The package is unreleased: renames need no aliases, and there is no compatibility code for
-  `torch < 2.14`.
+- Until the first release on PyPI, renames need no aliases or deprecation period, even
+  after a git tag such as `v0.1.0`. There is no compatibility code for `torch < 2.14`.
 
 ## Repository
 
@@ -177,7 +177,8 @@ extended summary · `Read more in the :ref:`User Guide <...>`.` · Parameters ·
 - **Examples**: runnable as-is, with all imports. Show shapes or rounded values, never raw random
   output. Use a seed when randomness is involved. Mark `# doctest: +SKIP` only for file output.
 - Docstring and `.rst` lines stay under 88 characters, except links and tables.
-- Version directives (`.. versionadded::`, `.. versionchanged::`) start with the first release.
+- Version directives (`.. versionadded::`, `.. versionchanged::`) start with the first release
+  on PyPI.
 
 **Template for a head**
 
@@ -310,7 +311,7 @@ notices, not how. Cite the rules it follows or changes as `SPEC §8`.
 
 **Breaking changes**: add `!` after the scope and a `BREAKING CHANGE: <what breaks and how to
 migrate>` footer. This applies to every change of the raw layout (SPEC §15, which also needs a
-`CHANGELOG.md` entry) and to renamed or removed public names, even before the first release.
+`CHANGELOG.md` entry) and to renamed or removed public names, even before the first release on PyPI.
 
 **Footers**: `Refs: #<issue>` or `Fixes: #<issue>`; `Co-Authored-By:` for co-authors.
 
