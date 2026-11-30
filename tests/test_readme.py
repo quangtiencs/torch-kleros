@@ -47,7 +47,7 @@ def test_kl_count_matches_the_code() -> None:
 
 
 def test_status_names_the_current_version() -> None:
-    assert f"pre-release (`{kleros.__version__}`)" in README
+    assert re.search(rf"Status: [a-z ]+ \(`{re.escape(kleros.__version__)}`\)", README)
 
 
 def test_every_kleros_path_exists() -> None:
