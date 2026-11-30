@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
 ### Added
 
 - `IndependentOrdinalLogistic`, the proportional-odds head for ordered classes, with
