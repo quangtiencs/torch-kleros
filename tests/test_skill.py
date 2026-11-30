@@ -128,6 +128,8 @@ def _build(name: str) -> kleros.layers.DistributionHead:
     kwargs = {k: v for k, v in _REQUIRED.items() if k in params}
     if "event_shape" in kwargs and params["event_shape"].default is not inspect.Parameter.empty:
         del kwargs["event_shape"]
+    if "marginal" in params:  # a copula takes a marginal head
+        kwargs["marginal"] = kleros.layers.IndependentGamma(event_shape=3)
     if "high" in params:  # truncated and censored heads need low and/or high
         kwargs["low"] = 0.0
     elif "low" in kwargs:

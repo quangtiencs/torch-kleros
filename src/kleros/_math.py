@@ -135,6 +135,30 @@ def bisect(
     return x - torch.where(positive, step, torch.zeros_like(step))
 
 
+def newton_bisect(
+    fn: Callable[[Tensor], tuple[Tensor, Tensor]], lo: Tensor, hi: Tensor, x0: Tensor, steps: int
+) -> Tensor:
+    """Solve ``g(x) = 0`` for an increasing ``g`` with a root in ``[lo, hi]``.
+
+    ``fn(x)`` returns ``g(x)`` and its slope. Each step shrinks the bracket by the sign of
+    ``g`` and takes the Newton step when it stays inside, the midpoint otherwise (safeguarded
+    Newton), so it converges quadratically near the root and never leaves the bracket. For
+    the inverses of the normal scores (design 0004, C1), whose ``g`` compares log tail
+    probabilities. No gradient. Unrolled into ONNX-safe operations.
+    """
+    x = torch.minimum(torch.maximum(x0, lo), hi)
+    for _ in range(steps):
+        g, slope = fn(x)
+        up = g < 0
+        lo = torch.where(up, x, lo)
+        hi = torch.where(up, hi, x)
+        newton = x - g / slope
+        # Closed bounds: at the root the step lands on the bound it just set.
+        inside = (newton >= lo) & (newton <= hi)
+        x = torch.where(inside, newton, (lo + hi) / 2)
+    return x.detach()
+
+
 def open_uniform(
     shape: tuple[int, ...],
     dtype: torch.dtype,
@@ -391,7 +415,11 @@ def ndtri_log(log_p: Tensor, log_p_upper: Tensor) -> Tensor:
     lower = log_p <= log_p_upper
     log_t = torch.where(lower, log_p, log_p_upper).clamp(max=LOG_HALF)
     qt = torch.sqrt(-2 * log_t)
-    tail = _poly(qt, _ACKLAM_C) / _poly(qt, _ACKLAM_D + (1.0,))
+    # Beyond qt = 1e7 (log t below -5e13) the degree-5 polynomial overflows float32; there
+    # -qt is the quantile to a relative 1e-13, and the Newton steps refine it.
+    far = qt > 1e7
+    qs = torch.where(far, torch.ones_like(qt), qt)
+    tail = torch.where(far, -qt, _poly(qs, _ACKLAM_C) / _poly(qs, _ACKLAM_D + (1.0,)))
     t = torch.exp(log_t)  # used only where t > 0.02425, which never underflows
     qc = t - 0.5
     r = qc * qc
@@ -570,6 +598,110 @@ def gammainc(a: Tensor, x: Tensor) -> Tensor:
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
     return gammainc_at(a)(x)
+
+
+GAMMAINCC_CF_STEPS = 16
+
+
+def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
+    """Return ``log P(a, x)`` and ``log Q(a, x)``, each with relative accuracy in its tail.
+
+    :func:`gammainc` has an absolute error, so ``1 - P`` loses the upper tail. Here, for
+    ``a < 300``: where ``x <= a + sqrt(a) + 1``, ``log P`` is the log of the series of
+    :func:`gammainc` (never exponentiated) and ``log Q = log1p(-P)``; above, where the
+    continued fraction converges in a few steps, ``log Q`` is
+    the centred prefactor ``-a phi(x/a) + log(a)/2 - log(2 pi)/2 - r(a)`` plus the log of
+    Legendre's continued fraction, ``GAMMAINCC_CF_STEPS`` steps of the modified Lentz
+    method, and ``log P = log1p(-Q)``. From ``a = 300``, the Wilson-Hilferty score in
+    :func:`log_ndtr`. Error of either log below 3e-5 in float32 and 3e-13 in float64 for
+    ``a`` from 0.05 to 299 (design 0004, P2). ONNX-safe.
+    """
+    a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
+    ac = a.clamp(max=GAMMAINC_SWITCH)
+    split = ac + torch.sqrt(ac) + 1
+    lower = x <= split
+    # Series, used below the split; above, it gets the harmless x = split.
+    xs = torch.where(lower, x, split).clamp(min=torch.finfo(x.dtype).tiny)
+    log_norm = -0.5 * torch.log(2 * math.pi * ac) - stirling_rem(ac)
+    denom = ac[..., None] + torch.arange(1, GAMMAINC_TERMS, dtype=a.dtype, device=a.device)
+    log_terms = torch.cumsum(torch.log(xs[..., None] / denom), -1)
+    log_p_series = -ac * phi_ratio(xs, ac) + log_norm + log_sum_exp_series(log_terms)
+    # Continued fraction, used where x > a + 1.
+    xc = torch.where(lower, split, x)
+    tiny = torch.finfo(a.dtype).tiny * 1e10
+    b = xc + 1 - ac
+    c = torch.full_like(b, 1 / tiny)
+    d = 1 / b
+    h = d
+    for i in range(1, GAMMAINCC_CF_STEPS + 1):
+        an = -i * (i - ac)
+        b = b + 2
+        d = an * d + b
+        d = torch.where(d.abs() < tiny, torch.full_like(d, tiny), d)
+        c = b + an / c
+        c = torch.where(c.abs() < tiny, torch.full_like(c, tiny), c)
+        d = 1 / d
+        h = h * d * c
+    log_q_cf = (
+        -ac * phi_ratio(xc, ac)
+        + 0.5 * torch.log(ac)
+        - LOG_SQRT_2PI
+        - stirling_rem(ac)
+        + torch.log(h)
+    )
+    # Small a below the split: Q is small already near x = 1, where 1 - P loses it.
+    small = lower & (ac < 0.5)
+    # Elsewhere the branch gets a = x = 1/2, so that its overflow cannot reach a gradient.
+    half = torch.full_like(xs, 0.5)
+    log_q_small = _log_gammaincc_small_a(torch.where(small, ac, half), torch.where(small, xs, half))
+    # The series keeps log P accurate where P is small; only log Q needs the other form.
+    log_q_lower = torch.where(small, log_q_small, log1mexp(log_p_series))
+    log_p = torch.where(lower, log_p_series, log1mexp(log_q_cf))
+    log_q = torch.where(lower, log_q_lower, log_q_cf)
+    u = ((x - a) / a).clamp(min=-1.0)
+    z = (_cbrt1p_minus_1(u) + 1 / (9 * a)) * 3 * torch.sqrt(a)
+    big = a >= GAMMAINC_SWITCH
+    return torch.where(big, log_ndtr_safe(z), log_p), torch.where(big, log_ndtr_safe(-z), log_q)
+
+
+GAMMAINCC_SMALL_TERMS = 30
+
+
+@functools.cache
+def _lgamma1p_series() -> tuple[float, ...]:
+    """Coefficients of ``lgamma(1 + a) = -gamma a + sum_k (-1)^k zeta(k) a^k / k``."""
+    return tuple((-1) ** k * _zeta(k) / k for k in range(2, 42))
+
+
+def _log_gammaincc_small_a(a: Tensor, x: Tensor) -> Tensor:
+    """Return ``log Q(a, x)`` for ``a <= 1/2`` and ``x <= 2.3``, with relative accuracy.
+
+    ``Q = -expm1(a log x - lgamma(1 + a)) - x^a a T / Gamma(1 + a)`` with
+    ``T = sum_{n>=1} (-x)^n / (n! (a + n))``: both terms are of order ``a``, so ``Q`` keeps
+    its digits where ``1 - P`` would be 0 (``a = 1e-6``). ``lgamma(1 + a)`` comes from its
+    zeta series (40 terms, 1e-12 at a = 1/2), where Lanczos is only accurate absolutely.
+    """
+    poly = torch.zeros_like(a)
+    for c in reversed(_lgamma1p_series()):
+        poly = c + a * poly
+    lg1p = a * (-EULER_GAMMA + a * poly)
+    term = torch.ones_like(x)
+    t_sum = torch.zeros_like(x)
+    for n in range(1, GAMMAINCC_SMALL_TERMS + 1):
+        term = term * (-x / n)
+        t_sum = t_sum + term / (a + n)
+    e = a * torch.log(x) - lg1p
+    q = -expm1(e) - torch.exp(e) * a * t_sum
+    return torch.log(q.clamp(min=torch.finfo(x.dtype).tiny))
+
+
+def log1mexp(x: Tensor) -> Tensor:
+    """Return ``log(1 - exp(x))`` for ``x <= 0`` (Maechler's split at ``-log 2``)."""
+    xc = x.clamp(max=0.0)
+    near = xc > -math.log(2.0)
+    a = torch.log(-expm1(torch.where(near, xc, torch.full_like(xc, -1.0))))
+    b = log1p(-torch.exp(torch.where(near, torch.full_like(xc, -1.0), xc)))
+    return torch.where(near, a, b)
 
 
 # ---------------------------------------------------------------------- beta function

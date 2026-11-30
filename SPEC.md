@@ -571,6 +571,7 @@ is `logits_softmax` with no role.
 | `MultivariateNormalLowRank(rank)` | `loc` (E), `cov_factor` (E, R, role `scale`), `scale_diag` (E, `positive`); `Σ = W Wᵀ + diag(d²)` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`; `loc + W ε₁ + d ⊙ ε₂` | yes |
 | `MultivariateStudentTTriL(df=)` | as `MultivariateNormalTriL` | marginal closed form, `t_ν(loc_i, σ_i)`, `σ_i = ‖L_i·‖` | noise parts `eps` `(E,)`, `w` `()` (`Gamma(ν/2, ν/2)`, one per vector); `loc + L ε / √w` | yes |
 | `MultivariateStudentTLowRank(df=, rank=)` | as `MultivariateNormalLowRank` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`, `w` `()`; `loc + (W ε₁ + d ⊙ ε₂) / √w` | yes |
+| `GaussianCopulaLowRank(marginal=, rank=)` | the marginal's, then `cov_factor` (E, R, `real`, no role), `scale_diag` (E, `positive`, no role); `C` from the unit rows of `[W, d]` | the marginal's | noise parts `factor` `(R,)`, `diag` `(E,)`; `z = W̃ε₁ + d̃ ⊙ ε₂`, `y_i = F_i⁻¹(Φ(z_i))` | no |
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
 | `Dirichlet(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` bisection | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
 | `IndependentVonMises(bisection_steps=30)` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | bisection of the centred cdf on `(m − π, m + π]`, `m = wrap(loc)` | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
@@ -683,6 +684,20 @@ Notes:
   mask, whose sub-vector is a multivariate t with the same `ν` (exact marginal). Element `i`
   is `t_ν(loc_i, σ_i)`: `mean` for `ν > 1`, `stddev` `σ_i √(ν/(ν − 2))` for `ν > 2`;
   default `mean`, or nothing for `ν ≤ 1`. `to_torch` raises `NotImplementedError`.
+- `GaussianCopulaLowRank` (design 0004) wraps a marginal head of `event_shape = (E,)`,
+  `E ≥ 2`, one of Normal, LogNormal, Logistic, Laplace, Gumbel, Weibull, Cauchy,
+  StudentT, Gamma (`TypeError` for the others). It owns the standardisation, by the
+  marginal's roles; a marginal with its own statistics raises `ValueError`. `log_prob` is
+  `Σ log f_i − ½‖u‖² + ½‖z‖² − log|C|^½` with `u` from the Woodbury whitening of the
+  scores `z`; a mask uses the observed sub-copula (exact). The scores come from two
+  private hooks of the marginal families: `_normal_score(p, y) = Φ⁻¹(F(y))` from
+  `ndtri_log(log F, log(1 − F))`, each log accurate in its own tail (closed forms;
+  `betainc` at small `x` for Student-t; `log_gammainc_pair` for Gamma: series, a small-`a`
+  form of `Q`, and Legendre's continued fraction above `a + √a + 1`), and
+  `_from_normal_score(p, w) = F⁻¹(Φ(w))` (closed forms; for Student-t and Gamma, eight steps
+  of safeguarded Newton, `newton_bisect`, on the log of the smaller tail, in `asinh t` and
+  `log x`). Never `ndtri(F)`: from `F` alone every score beyond about 5 is
+  wrong in float32. `cdf`, quantiles and summaries are the marginal's.
 - `MixtureMultivariateNormalDiag` shares the weights across the vector: `log_prob` is
   `logsumexp_k(log π_k + Σ_i log N(y_i | μ_ik, σ_ik))`; a mask drops unobserved elements from the
   sum (exact marginal). Marginal methods use the per-element mixture with the same weights.

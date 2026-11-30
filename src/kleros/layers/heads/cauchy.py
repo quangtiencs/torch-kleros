@@ -152,6 +152,25 @@ class IndependentCauchy(_LocationScaleHead):
         lower = torch.atan(-1 / safe) / math.pi  # relative accuracy far in the lower tail
         return torch.where(negative, lower, 0.5 + torch.atan(z) / math.pi)
 
+    def _standard_log_cdf_pair(self, z: Tensor) -> tuple[Tensor, Tensor]:
+        # F(z) = atan(-1/z) / pi below 0 and S(z) = F(-z); each tail keeps its digits.
+        def lower_tail(t: Tensor) -> Tensor:
+            negative = t < 0
+            safe = torch.where(negative, t, -torch.ones_like(t))
+            c = torch.where(
+                negative, torch.atan(-1 / safe) / math.pi, 0.5 + torch.atan(t) / math.pi
+            )
+            return torch.log(c)
+
+        return lower_tail(z), lower_tail(-z)
+
+    def _standard_from_log_pair(self, log_f: Tensor, log_s: Tensor) -> Tensor:
+        # tan(pi (q - 1/2)) = -1 / tan(pi q), from the smaller of q and 1 - q.
+        lower = log_f <= log_s
+        t = torch.exp(torch.where(lower, log_f, log_s))
+        tail = 1 / torch.tan(math.pi * t)
+        return torch.where(lower, -tail, tail)
+
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         # tan(pi (q - 1/2)) = -1 / tan(pi q): no cancellation of q - 1/2 near 0 or 1.
         return [

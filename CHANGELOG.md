@@ -16,6 +16,9 @@ affected heads.
 - `MultivariateStudentTTriL` and `MultivariateStudentTLowRank`, multivariate Student's t
   heads with a fixed `df` for correlated vectors with outliers, with exact masked
   marginals and Student's t marginals per element.
+- `GaussianCopulaLowRank`, a low-rank Gaussian copula over any of nine continuous
+  marginal heads, with normal scores that stay accurate out to 30 standard deviations
+  in float32.
 
 ## [0.3.0] - 2026-11-30
 

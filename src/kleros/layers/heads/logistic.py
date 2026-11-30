@@ -100,6 +100,12 @@ class IndependentLogistic(_LocationScaleHead):
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         return [math.log(q) - math.log1p(-q) for q in levels]
 
+    def _standard_log_cdf_pair(self, z: Tensor) -> tuple[Tensor, Tensor]:
+        return -F.softplus(-z), -F.softplus(z)
+
+    def _standard_from_log_pair(self, log_f: Tensor, log_s: Tensor) -> Tensor:
+        return log_f - log_s  # logit q, exact in both tails
+
     def _stddev(self, p: Params) -> Tensor:
         return p["scale"] * (math.pi / math.sqrt(3.0))
 

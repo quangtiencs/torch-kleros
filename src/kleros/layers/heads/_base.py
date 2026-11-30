@@ -1887,6 +1887,18 @@ default=None
         """Return ``KL(p || q)``; heads with ``has_kl`` override it."""
         raise NotImplementedError
 
+    def _normal_score(self, p: Params, y: Tensor) -> Tensor:
+        """Return ``Phi^-1(F(y))`` per element, accurate in both tails (design 0004, C1).
+
+        Implemented by the continuous families a Gaussian copula accepts, from ``log F`` and
+        ``log(1 - F)``; the others keep this default.
+        """
+        raise NotImplementedError
+
+    def _from_normal_score(self, p: Params, w: Tensor) -> Tensor:
+        """Return ``F^-1(Phi(w))`` per element, the inverse of :meth:`_normal_score`."""
+        raise NotImplementedError
+
     def _noise_tail(self, part: str) -> tuple[int, ...]:
         """Return the trailing shape of a noise part after the batch dims (``event_shape``)."""
         return self.event_shape

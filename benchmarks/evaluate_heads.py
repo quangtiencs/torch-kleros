@@ -49,6 +49,11 @@ SETTINGS: dict[str, dict[str, object]] = {
     "MultivariateNormalLowRank": {"event_shape": 3, "rank": 1},
     "MultivariateStudentTTriL": {"event_shape": 3, "df": 4.0},
     "MultivariateStudentTLowRank": {"event_shape": 3, "df": 4.0, "rank": 1},
+    # A marginal head is given by class and arguments, so that the results stay JSON.
+    "GaussianCopulaLowRank": {
+        "marginal": {"class": "IndependentGamma", "kwargs": {"event_shape": 3}},
+        "rank": 1,
+    },
     "MixtureMultivariateNormalDiag": {"event_shape": 3, "num_components": 2},
     "Dirichlet": {"event_shape": 3},
     "IndependentOrdinalLogistic": {"num_categories": 4},
@@ -109,8 +114,11 @@ def settings(name: str) -> dict[str, object]:
 
 
 def make(name: str) -> kleros.layers.DistributionHead:
-    """Build a head with the evaluation settings."""
-    return getattr(kleros.layers, name)(**settings(name))
+    """Build a head with the evaluation settings; a ``marginal`` setting builds that head."""
+    kwargs = dict(settings(name))
+    if isinstance(m := kwargs.get("marginal"), dict):
+        kwargs["marginal"] = getattr(kleros.layers, m["class"])(**m["kwargs"])
+    return getattr(kleros.layers, name)(**kwargs)
 
 
 def bayesian(head: kleros.layers.DistributionHead) -> bool:

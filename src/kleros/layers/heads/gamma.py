@@ -13,6 +13,9 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 __all__ = ["IndependentGamma"]
 
 
+SCORE_STEPS = 8
+
+
 class IndependentGamma(DistributionHead):
     r"""Gamma distribution head for positive targets.
 
@@ -173,6 +176,43 @@ class IndependentGamma(DistributionHead):
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         k, scale = p["concentration"], p["scale"]
         return _math.gammainc(k, y.clamp(min=0) / scale)
+
+    def _normal_score(self, p: Params, y: Tensor) -> Tensor:
+        k, scale = p["concentration"], p["scale"]
+        positive = y > 0
+        x = torch.where(positive, y, scale) / scale
+        log_f, log_s = _math.log_gammainc_pair(k, x)
+        z = _math.ndtri_log(log_f, log_s)
+        return torch.where(positive, z, torch.full_like(z, -torch.inf))
+
+    def _from_normal_score(self, p: Params, w: Tensor) -> Tensor:
+        # Safeguarded Newton on u = log x, between P(x) <= x^k / Gamma(k + 1) below and the
+        # sub-gamma bound Q(k + sqrt(2 k t) + t) <= exp(-t) above. g compares the smaller
+        # tail of the target, log Phi(w) or log Phi(-w), so both tails keep their digits;
+        # its slope is x f(x) / F(x) (or / (1 - F(x))), from the log density.
+        k, scale = p["concentration"], p["scale"]
+        log_q, log_r = _math.log_ndtr_safe(w), _math.log_ndtr_safe(-w)
+        lower = w < 0
+        tiny = math.log(torch.finfo(w.dtype).tiny)
+        lgk = _math.lgamma(k)
+        log_lo = ((log_q + lgk + torch.log(k)) / k).clamp(min=tiny)
+        t = -log_r
+        log_hi = torch.log(k + torch.sqrt(2 * k * t) + t)
+        log_lo = torch.minimum(log_lo, log_hi)
+        # Start: Wilson-Hilferty, or the lower bound where that is not positive.
+        c = 1 - 1 / (9 * k) + w / (3 * torch.sqrt(k))
+        start = torch.where(c > 0, torch.log(k) + 3 * torch.log(c.clamp(min=1e-30)), log_lo)
+
+        def fn(u: Tensor) -> tuple[Tensor, Tensor]:
+            x = torch.exp(u)
+            log_f, log_s = _math.log_gammainc_pair(k, x)
+            log_xf = k * u - x - lgk  # log(x f(x))
+            g = torch.where(lower, log_f - log_q, log_r - log_s)
+            slope = torch.exp(log_xf - torch.where(lower, log_f, log_s))
+            return g, slope
+
+        log_x = _math.newton_bisect(fn, log_lo, log_hi, start, SCORE_STEPS)
+        return scale * torch.exp(log_x)
 
     def _mean(self, p: Params) -> Tensor:
         return p["concentration"] * p["scale"]

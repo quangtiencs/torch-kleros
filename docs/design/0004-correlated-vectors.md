@@ -80,7 +80,10 @@ family a copula accepts, and refused (`TypeError` naming the head) by the others
   LogNormal, Logistic, Laplace, Gumbel, Weibull, Cauchy; the mirrored `betainc` for Student-t;
   `gammainc` and its complement for Gamma (Q4).
 - `_from_normal_score(p, z)`: `F⁻¹(Φ(z))` for tensors `z`, the inverse: closed forms where the
-  quantile is closed form (`loc + scale z` for Normal), bisection otherwise.
+  quantile is closed form (`loc + scale z` for Normal); for Student-t and Gamma, eight steps of
+  safeguarded Newton on the log of the smaller tail (P3), not bisection.
+- Gamma tails: `log_gammainc_pair(a, x)` returns `log P` from the series of `gammainc` below
+  `x = a + √a + 1` and `log Q` from 16 steps of Legendre's continued fraction above (P2).
 
 ## 4. Tests
 
@@ -116,3 +119,34 @@ family a copula accepts, and refused (`TypeError` naming the head) by the others
 
   From the cdf alone every observation beyond about 5 standard deviations gets the score of
   5; `1 − F` loses the upper tail from 5 on. Only log-space tails are exact.
+
+- **P2 — gamma log tails.** Worst error of `log P` and `log Q` over `a` from 0.05 to 299 and
+  `x` from `1e-30 a` to `a + 40√a`, in float32 (float64 reaches 3e-13):
+
+  | switch to the continued fraction above | 8 steps | 12 steps | 16 steps | 24 steps |
+  |---|---|---|---|---|
+  | `x = a + 1` | 9e-2 | 2e-2 | 2e-3 | 2e-5 |
+  | `x = a + √a + 1` | 1e-3 | 6e-5 | **2e-5** | 2e-5 |
+  | `x = a + 2√a + 1` | 6e-5 | 6e-5 | 6e-5 | 6e-5 |
+
+  The later the switch, the faster the fraction converges, until `log1p(−P)` of the series
+  loses digits where `Q` is small. `a + √a + 1` with 16 steps keeps 2e-5. For `a < 1/2`, `Q`
+  is small already below the switch (`Q(1e-6, 0.75) = 4e-7`, where `1 − P` is 0 in
+  float32, which gave infinite scores in the evaluation at raw x10): there
+  `Q = −expm1(a log x − lgamma(1 + a)) − x^a a T / Γ(1 + a)`, `T = Σ (−x)ⁿ/(n!(a + n))`, with
+  `lgamma(1 + a)` from its zeta series, keeps 2e-5 in float32 and 2e-9 in float64.
+- **`ndtri_log` far out.** For `log t < −5e13` its degree-5 polynomial overflowed float32 and
+  returned NaN (a gamma marginal with concentration 1e20); `−√(−2 log t)` is used there.
+- **P3 — the sampling graph of a copula** (ONNX export, `E = 3`, rank 1):
+
+  | marginal | inverse | nodes | export time |
+  |---|---|---|---|
+  | normal | closed form | 33 | 1 s |
+  | gamma | bisection, 6 steps, 32-step fraction | 6833 | 32 s |
+  | gamma | bisection, 30 steps | — | over 10 min |
+  | gamma | safeguarded Newton, 8 steps, 16-step fraction | 6708 | 33 s |
+  | Student-t | safeguarded Newton, 8 steps | 5228 | 16 s |
+
+  For comparison, `IndependentGamma` quantiles have 3673 nodes and `IndependentBinomial`
+  16344. Newton converges in 3 to 5 steps from the Wilson–Hilferty start (gamma) or the
+  larger of the normal quantile and the power-law tail (Student-t, on `asinh t`).

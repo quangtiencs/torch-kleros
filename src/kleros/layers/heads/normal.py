@@ -108,6 +108,12 @@ class IndependentNormal(_LocationScaleHead):
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         return [NormalDist().inv_cdf(q) for q in levels]
 
+    def _normal_score(self, p: Params, y: Tensor) -> Tensor:
+        return (y - p["loc"]) / p["scale"]
+
+    def _from_normal_score(self, p: Params, w: Tensor) -> Tensor:
+        return p["loc"] + p["scale"] * w
+
     def _stddev(self, p: Params) -> Tensor:
         return p["scale"]
 

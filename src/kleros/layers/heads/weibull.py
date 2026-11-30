@@ -159,6 +159,24 @@ class IndependentWeibull(DistributionHead):
         c = -_math.expm1(-torch.exp(k * log_z))
         return torch.where(positive, c, torch.zeros_like(c))
 
+    def _normal_score(self, p: Params, y: Tensor) -> Tensor:
+        scale, k = p["scale"], p["concentration"]
+        positive = y > 0
+        log_z = self._log_ratio(torch.where(positive, y, scale), scale)
+        log_s = -torch.exp(k * log_z)  # log(1 - F) = -(y / scale)^k
+        z = _math.ndtri_log(_math.log1mexp(log_s), log_s)
+        return torch.where(positive, z, torch.full_like(z, -torch.inf))
+
+    def _from_normal_score(self, p: Params, w: Tensor) -> Tensor:
+        # -log(1 - F): -log1p(-Phi(w)) below the median, -log Phi(-w) above.
+        lower = w < 0
+        minus_log_s = torch.where(
+            lower,
+            -_math.log1p(-torch.exp(_math.log_ndtr_safe(w))),
+            -_math.log_ndtr_safe(-w),
+        )
+        return p["scale"] * torch.exp(torch.log(minus_log_s) / p["concentration"])
+
     def _mean(self, p: Params) -> Tensor:
         return p["scale"] * _math.weibull_moments(p["concentration"])[0]
 

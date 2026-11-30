@@ -50,7 +50,7 @@ forecasting and classification models whose output must be a calibrated distribu
 
 ## What is implemented
 
-**Distribution heads (41).** Each head declares its distribution parameters and maps raw
+**Distribution heads (42).** Each head declares its distribution parameters and maps raw
 outputs to them:
 
 | Target | Heads |
@@ -63,7 +63,7 @@ outputs to them:
 | Labels | `IndependentBernoulli`, `IndependentCategorical`, `IndependentOrdinalLogistic` |
 | Angles | `IndependentVonMises` |
 | Compositions | `Dirichlet` |
-| Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `MixtureMultivariateNormalDiag` |
+| Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `GaussianCopulaLowRank`, `MixtureMultivariateNormalDiag` |
 | Multimodal | `IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT` |
 | With a Bayesian last layer | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical` |
 

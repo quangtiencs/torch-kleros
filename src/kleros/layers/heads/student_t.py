@@ -24,6 +24,44 @@ def standard_cdf(z: Tensor, df: float) -> Tensor:
     return torch.where(z > 0, 1 - tail, tail)
 
 
+def standard_tail(t: Tensor, df: float) -> Tensor:
+    """Return ``P(T > t)`` for ``t >= 0``, with relative accuracy far in the tail."""
+    x = 1 / (1 + t * t / df)
+    y = 1 / (1 + df / (t * t))
+    return 0.5 * _math.betainc(torch.full_like(t, df / 2), torch.full_like(t, 0.5), x, y)
+
+
+STUDENT_T_SCORE_STEPS = 8
+
+
+def standard_from_log_tail(log_tail: Tensor, df: float) -> Tensor:
+    """Return ``t >= 0`` with ``log P(T > t) = log_tail``, by safeguarded Newton.
+
+    Newton runs on ``u = asinh t``, which is linear near the median and logarithmic in the
+    tail, over ``[0, asinh(max float)]``. The start is the larger of the normal quantile
+    and the power-law tail ``P(T > t) ~ c t^-df``; the slope is
+    ``cosh(u) f(t) / P(T > t)``. Eight steps reach the accuracy of the tail.
+    """
+    info = torch.finfo(log_tail.dtype)
+    floor = info.tiny
+    log_norm = math.lgamma((df + 1) / 2) - math.lgamma(df / 2) - 0.5 * math.log(df * math.pi)
+    log_c = log_norm + (df - 1) / 2 * math.log(df)
+    lo = torch.zeros_like(log_tail)
+    hi = torch.full_like(log_tail, math.log(info.max) + math.log(2.0))
+    lt = log_tail.clamp(max=math.log(0.5))
+    z = -_math.ndtri_log(lt, _math.log1mexp(lt))
+    power = torch.exp(((log_c - lt) / df).clamp(max=math.log(info.max) / 2))
+    start = torch.asinh(torch.maximum(z, power * (lt < math.log(0.05))))
+
+    def fn(u: Tensor) -> tuple[Tensor, Tensor]:
+        t = torch.sinh(u)
+        log_tail_u = torch.log(standard_tail(t, df).clamp(min=floor))
+        log_df = torch.log(torch.cosh(u)) + log_norm - (df + 1) / 2 * torch.log1p(t * t / df)
+        return log_tail - log_tail_u, torch.exp(log_df - log_tail_u)
+
+    return torch.sinh(_math.newton_bisect(fn, lo, hi, start, STUDENT_T_SCORE_STEPS))
+
+
 class IndependentStudentT(_LocationScaleHead):
     r"""Student's t distribution head with fixed degrees of freedom.
 
@@ -178,6 +216,20 @@ class IndependentStudentT(_LocationScaleHead):
 
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         return [_math.student_t_ppf(q, self.df) for q in levels]
+
+    def _standard_log_cdf_pair(self, z: Tensor) -> tuple[Tensor, Tensor]:
+        # The tail beyond |z| comes from the series of betainc at small x, relative
+        # accuracy; it underflows below the smallest normal float, which caps the score.
+        tail = standard_tail(z.abs(), self.df).clamp(min=torch.finfo(z.dtype).tiny)
+        log_tail = torch.log(tail)
+        body = _math.log1p(-tail)
+        negative = z < 0
+        return torch.where(negative, log_tail, body), torch.where(negative, body, log_tail)
+
+    def _standard_from_log_pair(self, log_f: Tensor, log_s: Tensor) -> Tensor:
+        lower = log_f < log_s
+        t = standard_from_log_tail(torch.where(lower, log_f, log_s), self.df)
+        return torch.where(lower, -t, t)
 
     def _stddev(self, p: Params) -> Tensor:
         return p["scale"] * math.sqrt(self.df / (self.df - 2))

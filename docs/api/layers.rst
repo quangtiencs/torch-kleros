@@ -35,6 +35,7 @@ Distribution heads
    MultivariateNormalLowRank
    MultivariateStudentTTriL
    MultivariateStudentTLowRank
+   GaussianCopulaLowRank
    MixtureMultivariateNormalDiag
    Dirichlet
    IndependentLogNormal

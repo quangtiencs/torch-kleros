@@ -28,6 +28,7 @@ of one target; `()` means a scalar per sample.
 | angle or direction (radians) | `IndependentVonMises` | |
 | real vector, correlated elements | `MultivariateNormalTriL` (E up to about 30) | `MultivariateNormalLowRank` (long vectors) |
 | real vector, correlated elements, outlying vectors | `MultivariateStudentTTriL` | `MultivariateStudentTLowRank` (long vectors) |
+| vector of correlated skewed or positive elements | `GaussianCopulaLowRank` | |
 | real vector, several distinct solutions | `MixtureMultivariateNormalDiag` | |
 | real, with epistemic uncertainty served from one pass | `VariationalRegressionNormal` | `VariationalRegressionStudentT` (few samples) |
 | classes, with out-of-distribution scores | `VariationalDiscriminativeClassificationCategorical` | `VariationalGenerativeClassificationCategorical` (exact probs, fitted feature density) |
@@ -99,6 +100,7 @@ Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log
 | `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default) | yes | yes |
 | `MultivariateStudentTTriL` | `event_shape` = E >= 2, `df` (fixed) | `loc` (E), `scale_tril` (E, E) | affine | mean (df > 1), stddev (df > 2) | yes | no |
 | `MultivariateStudentTLowRank` | `event_shape` = E >= 2, `df` (fixed), `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean (df > 1), stddev (df > 2) | yes | no |
+| `GaussianCopulaLowRank` | `marginal` (a head, E >= 2), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no |
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no |
 | `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes | yes |
 | `VariationalRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no |
@@ -114,6 +116,11 @@ Notes that change how a head is used:
   sum to 1 within `1e-6 * E`. Clip or renormalise before training.
 - Count heads need non-negative whole numbers (int or float dtype); Bernoulli needs 0 or 1;
   Categorical needs class indices `0, ..., K - 1`.
+- `GaussianCopulaLowRank(marginal=..., rank=...)` takes a marginal head instance:
+  `IndependentNormal`, `IndependentLogNormal`, `IndependentLogistic`,
+  `IndependentLaplace`, `IndependentGumbel`, `IndependentWeibull`, `IndependentCauchy`,
+  `IndependentStudentT` or `IndependentGamma`, with `event_shape=E >= 2`. Call
+  `estimate_target_stats_` on the copula head, not on the marginal.
 - `total_count` of `IndependentBinomial` and `IndependentBetaBinomial` is a known
   distribution parameter: pass `head(raw, total_count=trials)` per row, or
   `total_count=` to the constructor; it is not predicted and `init_bias_` cannot set

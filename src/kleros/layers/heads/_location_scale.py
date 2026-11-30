@@ -5,6 +5,7 @@ from collections.abc import Sequence
 import torch
 from torch import Tensor
 
+from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 
@@ -69,6 +70,22 @@ class _LocationScaleHead(DistributionHead):
 
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         raise NotImplementedError
+
+    def _standard_log_cdf_pair(self, z: Tensor) -> tuple[Tensor, Tensor]:
+        """Return ``log F(z)`` and ``log(1 - F(z))``, each accurate in its tail."""
+        raise NotImplementedError
+
+    def _standard_from_log_pair(self, log_f: Tensor, log_s: Tensor) -> Tensor:
+        """Return ``F^-1`` of the level given as ``log q`` and ``log(1 - q)``."""
+        raise NotImplementedError
+
+    def _normal_score(self, p: Params, y: Tensor) -> Tensor:
+        log_f, log_s = self._standard_log_cdf_pair((y - p["loc"]) / p["scale"])
+        return _math.ndtri_log(log_f, log_s)
+
+    def _from_normal_score(self, p: Params, w: Tensor) -> Tensor:
+        z = self._standard_from_log_pair(_math.log_ndtr_safe(w), _math.log_ndtr_safe(-w))
+        return p["loc"] + p["scale"] * z
 
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
         loc, scale = p["loc"], p["scale"]

@@ -105,6 +105,17 @@ class IndependentLaplace(_LocationScaleHead):
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         return [-math.copysign(1.0, q - 0.5) * math.log1p(-2 * abs(q - 0.5)) for q in levels]
 
+    def _standard_log_cdf_pair(self, z: Tensor) -> tuple[Tensor, Tensor]:
+        # The tail beyond |z| is exp(-|z|) / 2; the other side is its log1mexp.
+        tail = -z.abs() - math.log(2.0)
+        body = _math.log1mexp(tail)
+        negative = z < 0
+        return torch.where(negative, tail, body), torch.where(negative, body, tail)
+
+    def _standard_from_log_pair(self, log_f: Tensor, log_s: Tensor) -> Tensor:
+        lower = log_f < log_s
+        return torch.where(lower, log_f + math.log(2.0), -(log_s + math.log(2.0)))
+
     def _stddev(self, p: Params) -> Tensor:
         return math.sqrt(2.0) * p["scale"]
 

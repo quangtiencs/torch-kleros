@@ -19,6 +19,7 @@ from kleros.layers.heads.cauchy import IndependentCauchy
 from kleros.layers.heads.censored_normal import IndependentCensoredNormal
 from kleros.layers.heads.dirichlet import Dirichlet
 from kleros.layers.heads.gamma import IndependentGamma
+from kleros.layers.heads.gaussian_copula import GaussianCopulaLowRank
 from kleros.layers.heads.gumbel import IndependentGumbel
 from kleros.layers.heads.hurdle_gamma import IndependentHurdleGamma
 from kleros.layers.heads.hurdle_lognormal import IndependentHurdleLogNormal
@@ -67,6 +68,7 @@ __all__ = [
     "BayesianModule",
     "Dirichlet",
     "MixtureMultivariateNormalDiag",
+    "GaussianCopulaLowRank",
     "MultivariateNormalLowRank",
     "MultivariateStudentTLowRank",
     "MultivariateStudentTTriL",

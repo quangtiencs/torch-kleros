@@ -119,6 +119,15 @@ class IndependentLogNormal(_LocationScaleHead):
         c = _math.ndtr((log_y - p["loc"]) / p["scale"])
         return torch.where(positive, c, torch.zeros_like(c))
 
+    def _normal_score(self, p: Params, y: Tensor) -> Tensor:
+        positive = y > 0
+        log_y = torch.log(torch.where(positive, y, torch.ones_like(y)))
+        z = (log_y - p["loc"]) / p["scale"]
+        return torch.where(positive, z, torch.full_like(z, -torch.inf))
+
+    def _from_normal_score(self, p: Params, w: Tensor) -> Tensor:
+        return torch.exp(p["loc"] + p["scale"] * w)
+
     def _mean(self, p: Params) -> Tensor:
         return torch.exp(p["loc"] + 0.5 * p["scale"] ** 2)
 

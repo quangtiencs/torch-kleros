@@ -106,6 +106,23 @@ class IndependentGumbel(_LocationScaleHead):
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         return [-math.log(-math.log(q)) for q in levels]
 
+    def _standard_log_cdf_pair(self, z: Tensor) -> tuple[Tensor, Tensor]:
+        # log F = -exp(-z); the cap keeps it finite in float32 far in the lower tail.
+        v = torch.exp((-z).clamp(max=80.0))
+        log_f = -v
+        # log(1 - exp(-v)) = log v + log((1 - exp(-v)) / v) = -z - v/2 + v^2/24 - ... for
+        # small v, which stays exact where v underflows; log1mexp elsewhere.
+        small = z > 4.6
+        series = -z - v / 2 + v * v / 24
+        log_s = torch.where(small, series, _math.log1mexp(torch.where(small, -1.0, log_f)))
+        return log_f, log_s
+
+    def _standard_from_log_pair(self, log_f: Tensor, log_s: Tensor) -> Tensor:
+        # -log F, from log F in the lower half and -log1p(-S) in the upper half.
+        upper = log_s < log_f
+        minus_log_f = torch.where(upper, -_math.log1p(-torch.exp(log_s)), -log_f)
+        return -torch.log(minus_log_f)
+
     def _mean(self, p: Params) -> Tensor:
         return p["loc"] + _EULER_GAMMA * p["scale"]
 

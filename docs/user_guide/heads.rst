@@ -55,6 +55,7 @@ positive with exact zeros (hurdle)      :class:`~kleros.layers.IndependentHurdle
 counts with excess zeros                :class:`~kleros.layers.IndependentZeroInflatedPoisson`
 correlated real vector                  :class:`~kleros.layers.MultivariateNormalTriL`, :class:`~kleros.layers.MultivariateNormalLowRank`
 correlated vector with outliers         :class:`~kleros.layers.MultivariateStudentTTriL`, :class:`~kleros.layers.MultivariateStudentTLowRank`
+correlated vector, any marginal         :class:`~kleros.layers.GaussianCopulaLowRank`
 multimodal real vector                  :class:`~kleros.layers.MixtureMultivariateNormalDiag`
 composition (shares that sum to 1)      :class:`~kleros.layers.Dirichlet`
 angle (direction)                       :class:`~kleros.layers.IndependentVonMises`
@@ -556,6 +557,39 @@ elements. Samples draw one gamma variable per vector, an extra noise part ``"w"`
 and are reparameterised. ``torch.distributions`` has no multivariate Student's t, so
 ``to_torch`` raises. The scale matrix is not the covariance: the covariance is
 ``df / (df - 2)`` times it.
+
+.. _heads-copula:
+
+Gaussian copula
+---------------
+
+The multivariate normal and Student's t heads fix the family of every element. Sales
+of related products, demand at neighbouring sites or rainfall at nearby stations are
+skewed and positive, yet correlated. :class:`~kleros.layers.GaussianCopulaLowRank`
+takes any of nine continuous marginal heads (normal, log-normal, logistic, Laplace,
+Gumbel, Weibull, Cauchy, Student's t, gamma) and couples their elements: each element
+keeps its marginal distribution, and the dependence comes from a normal with a
+low-rank correlation matrix applied to the normal scores ``z_i = Phi^-1(F_i(y_i))``
+(Salinas et al., 2019).
+
+.. code-block:: python
+
+    marginal = kleros.layers.IndependentGamma(event_shape=24)
+    head = kleros.layers.GaussianCopulaLowRank(marginal=marginal, rank=3)
+    head.estimate_target_stats_(y_train)   # the copula head standardises the marginal
+
+``cdf``, quantiles and the summaries are the marginal's, unchanged; ``log_prob`` and
+samples are joint. With normal marginals the head is a multivariate normal.
+
+The scores need the tails of the marginal. From the cdf alone, as other libraries
+compute them, every observation beyond about 5 standard deviations gets the score of
+5 in float32, and ``1 - F`` loses the upper tail: an outlier is then treated as an
+ordinary large value of its neighbours. Each marginal family computes ``log F`` and
+``log(1 - F)`` with relative accuracy in its own tail, so the scores stay within 1e-4
+out to 30 standard deviations. Samples invert the scores with closed forms, and by
+eight Newton steps on the log tail for the Student's t and gamma marginals, whose
+exported sampling graphs are therefore larger (about 5000 to 7000 ONNX nodes);
+``rsample`` is not available.
 
 When the target vector has several distinct solutions for the same input,
 :class:`~kleros.layers.MixtureMultivariateNormalDiag` is a mixture density network over the
