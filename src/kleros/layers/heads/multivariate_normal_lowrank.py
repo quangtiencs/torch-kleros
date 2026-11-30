@@ -14,6 +14,40 @@ from kleros.layers.heads.multivariate_normal import _vector_shape
 __all__ = ["MultivariateNormalLowRank"]
 
 
+def woodbury_whiten(w: Tensor, d: Tensor, r: Tensor) -> tuple[Tensor, Tensor]:
+    """Return ``u`` with ``|u|^2 = r' S^-1 r``, and ``log sqrt(det S)``, for ``S = W W' + D^2``.
+
+    ``u`` has ``E + R`` elements; ``|u|^2`` is left to the caller, which may avoid squaring.
+    """
+    wt = w / d[..., None]
+    rt = r / d
+    rank = w.shape[-1]
+    eye = torch.eye(rank, dtype=w.dtype, device=w.device).expand(wt.shape[:-2] + (-1, -1))
+    # C = I + Wt' Wt = R' R from the QR of [I; Wt]: forming Wt' Wt would square its
+    # condition number, which breaks the Cholesky factor when d is near min_positive.
+    _, rfac = torch.linalg.qr(torch.cat([eye, wt], -2))
+    b = wt.transpose(-1, -2) @ rt[..., None]
+    u = torch.linalg.solve_triangular(rfac.transpose(-1, -2), b, upper=False)
+    z: Tensor = torch.linalg.solve_triangular(rfac, u, upper=True)[..., 0]
+    # rt' (I + Wt Wt')^-1 rt = min_z |rt - Wt z|^2 + |z|^2: a sum of squares, so no
+    # cancellation, and an error in z changes it only to second order.
+    e = rt - (wt @ z[..., None])[..., 0]
+    diag = torch.diagonal(rfac, dim1=-2, dim2=-1).abs()
+    return torch.cat([e, z], -1), torch.log(d).sum(-1) + torch.log(diag).sum(-1)
+
+
+def woodbury_whiten_observed(
+    w: Tensor, d: Tensor, r: Tensor, observed: Tensor
+) -> tuple[Tensor, Tensor]:
+    """Return the terms of :func:`woodbury_whiten` for the observed elements only.
+
+    Unobserved elements get ``W = 0``, ``d = 1`` and residual 0: they add nothing.
+    """
+    m = observed.to(w.dtype)
+    d = torch.where(observed, d, torch.ones_like(d))
+    return woodbury_whiten(w * m[..., None], d, r * m)
+
+
 class MultivariateNormalLowRank(DistributionHead):
     r"""Multivariate normal head with a low-rank plus diagonal covariance.
 
@@ -188,34 +222,16 @@ class MultivariateNormalLowRank(DistributionHead):
         """
         return ("mean", "stddev")
 
-    def _woodbury(self, w: Tensor, d: Tensor, r: Tensor, n: Tensor | int) -> Tensor:
-        """Log density of residuals ``r`` under ``W W^T + diag(d^2)``, ``n`` elements."""
-        wt = w / d[..., None]
-        rt = r / d
-        eye = torch.eye(self.rank, dtype=w.dtype, device=w.device).expand(wt.shape[:-2] + (-1, -1))
-        # C = I + Wt' Wt = R' R from the QR of [I; Wt]: forming Wt' Wt would square its
-        # condition number, which breaks the Cholesky factor when d is near min_positive.
-        _, rfac = torch.linalg.qr(torch.cat([eye, wt], -2))
-        b = wt.transpose(-1, -2) @ rt[..., None]
-        u = torch.linalg.solve_triangular(rfac.transpose(-1, -2), b, upper=False)
-        z: Tensor = torch.linalg.solve_triangular(rfac, u, upper=True)[..., 0]
-        # rt' (I + Wt Wt')^-1 rt = min_z |rt - Wt z|^2 + |z|^2: a sum of squares, so no
-        # cancellation, and an error in z changes it only to second order.
-        e = rt - (wt @ z[..., None])[..., 0]
-        maha = (e * e).sum(-1) + (z * z).sum(-1)
-        diag = torch.diagonal(rfac, dim1=-2, dim2=-1).abs()
-        log_det = torch.log(d).sum(-1) + torch.log(diag).sum(-1)
-        return -0.5 * maha - log_det - n * _math.LOG_SQRT_2PI
-
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
-        return self._woodbury(p["cov_factor"], p["scale_diag"], y - p["loc"], self.event_shape[0])
+        u, log_det = woodbury_whiten(p["cov_factor"], p["scale_diag"], y - p["loc"])
+        return -0.5 * (u * u).sum(-1) - log_det - self.event_shape[0] * _math.LOG_SQRT_2PI
 
     def _log_prob_observed(self, p: Params, y: Tensor, observed: Tensor) -> Tensor:
-        # Unobserved elements get W = 0, d = 1 and residual 0: they add nothing.
-        m = observed.to(p["loc"].dtype)
-        w = p["cov_factor"] * m[..., None]
-        d = torch.where(observed, p["scale_diag"], torch.ones_like(p["scale_diag"]))
-        return self._woodbury(w, d, (y - p["loc"]) * m, m.sum(-1))
+        u, log_det = woodbury_whiten_observed(
+            p["cov_factor"], p["scale_diag"], y - p["loc"], observed
+        )
+        n = observed.to(u.dtype).sum(-1)
+        return -0.5 * (u * u).sum(-1) - log_det - n * _math.LOG_SQRT_2PI
 
     def _sigma(self, p: Params) -> Tensor:
         w, d = p["cov_factor"], p["scale_diag"]

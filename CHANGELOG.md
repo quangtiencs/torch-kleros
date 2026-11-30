@@ -11,6 +11,12 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `MultivariateStudentTTriL` and `MultivariateStudentTLowRank`, multivariate Student's t
+  heads with a fixed `df` for correlated vectors with outliers, with exact masked
+  marginals and Student's t marginals per element.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added

@@ -54,6 +54,7 @@ positive, several regimes               :class:`~kleros.layers.IndependentMixtur
 positive with exact zeros (hurdle)      :class:`~kleros.layers.IndependentHurdleLogNormal`
 counts with excess zeros                :class:`~kleros.layers.IndependentZeroInflatedPoisson`
 correlated real vector                  :class:`~kleros.layers.MultivariateNormalTriL`, :class:`~kleros.layers.MultivariateNormalLowRank`
+correlated vector with outliers         :class:`~kleros.layers.MultivariateStudentTTriL`, :class:`~kleros.layers.MultivariateStudentTLowRank`
 multimodal real vector                  :class:`~kleros.layers.MixtureMultivariateNormalDiag`
 composition (shares that sum to 1)      :class:`~kleros.layers.Dirichlet`
 angle (direction)                       :class:`~kleros.layers.IndependentVonMises`
@@ -527,6 +528,34 @@ of shape ``(E,)``; an exported graph with ``noise_input=True`` takes both.
    :align: center
 
    A rank-2 head recovers the correlation between the hours of a daily profile.
+
+.. _heads-multivariate-student-t:
+
+Multivariate Student's t
+------------------------
+
+:class:`~kleros.layers.MultivariateStudentTTriL` and
+:class:`~kleros.layers.MultivariateStudentTLowRank` are the heavy-tailed counterparts of
+the two normal heads, with the same distribution parameters, raw layout and
+standardisation, and a fixed number of degrees of freedom ``df``. One outlying vector
+costs a logarithm of its Mahalanobis distance instead of its square, so it no longer
+inflates the whole covariance; the tails are shared by the elements of a vector, which
+suits outliers that hit a whole reading at once, such as a sensor fault or a market
+shock.
+
+.. code-block:: python
+
+    head = kleros.layers.MultivariateStudentTLowRank(event_shape=24, df=4.0, rank=3)
+    head.estimate_target_stats_(y_train)
+
+Each element alone is a Student's t with the same ``df``, so ``cdf``, quantiles and the
+summaries are closed form, as for :class:`~kleros.layers.IndependentStudentT`: the mean
+exists for ``df > 1`` and the standard deviation for ``df > 2``. A sub-vector is again
+a multivariate Student's t, so a ``mask`` gives the exact density of the observed
+elements. Samples draw one gamma variable per vector, an extra noise part ``"w"``,
+and are reparameterised. ``torch.distributions`` has no multivariate Student's t, so
+``to_torch`` raises. The scale matrix is not the covariance: the covariance is
+``df / (df - 2)`` times it.
 
 When the target vector has several distinct solutions for the same input,
 :class:`~kleros.layers.MixtureMultivariateNormalDiag` is a mixture density network over the

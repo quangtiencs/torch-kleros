@@ -143,11 +143,19 @@
    * - :class:`~kleros.layers.MultivariateNormalLowRank`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 3e-07 (wide 7e-06); quantiles 9e-08 (wide 4e-07)
      - **fast**. Steps to remove 90% of the excess NLL: 300. Excess at start 0.66, at 2000 steps 0.026
-     - Quantiles: closed form; rsample: yes. Eager 0.15 ms; ONNX 0.12 ms (27 nodes); .pt2 0.21 ms; AOTI 0.17 ms
+     - Quantiles: closed form; rsample: yes. Eager 0.16 ms; ONNX 0.12 ms (27 nodes); .pt2 0.20 ms; AOTI 0.15 ms
    * - :class:`~kleros.layers.MultivariateNormalTriL`
      - **limited: non-finite at raw x10**. Finite gradients at raw x30: 95.8%. log_prob 3e-06 (wide 2e-02); quantiles 1e-07 (wide 3e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 500. Excess at start 0.93, at 2000 steps 0.045
-     - Quantiles: closed form; rsample: yes. Eager 0.23 ms; ONNX 0.19 ms (33 nodes); .pt2 0.30 ms; AOTI 0.25 ms
+     - Quantiles: closed form; rsample: yes. Eager 0.24 ms; ONNX 0.19 ms (33 nodes); .pt2 0.32 ms; AOTI 0.25 ms
+   * - :class:`~kleros.layers.MultivariateStudentTLowRank`
+     - **stable**. Finite gradients at raw x30: 100.0%. log_prob 3e-07 (wide 2e-05); quantiles 1e-07 (wide 7e-07)
+     - **fast**. Steps to remove 90% of the excess NLL: 400. Excess at start 0.43, at 2000 steps 0.023
+     - Quantiles: closed form; rsample: yes. Eager 0.13 ms; ONNX 0.12 ms (27 nodes); .pt2 0.18 ms; AOTI 0.16 ms
+   * - :class:`~kleros.layers.MultivariateStudentTTriL`
+     - **stable**. Finite gradients at raw x30: 100.0%. log_prob 4e-06 (wide 5e-02); quantiles 1e-07 (wide 4e-05)
+     - **moderate**. Steps to remove 90% of the excess NLL: 625. Excess at start 0.61, at 2000 steps 0.039
+     - Quantiles: closed form; rsample: yes. Eager 0.20 ms; ONNX 0.19 ms (33 nodes); .pt2 0.27 ms; AOTI 0.39 ms
    * - :class:`~kleros.layers.VariationalDiscriminativeClassificationCategorical`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 9e-08 (wide 1e-07); no quantiles
      - **fast**. Steps to remove 90% of the excess NLL: 100. Excess at start 0.10, at 2000 steps 0.009

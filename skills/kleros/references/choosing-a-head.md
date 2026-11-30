@@ -27,6 +27,7 @@ of one target; `()` means a scalar per sample.
 | readings clipped at a bound (censored) | `IndependentCensoredNormal` | |
 | angle or direction (radians) | `IndependentVonMises` | |
 | real vector, correlated elements | `MultivariateNormalTriL` (E up to about 30) | `MultivariateNormalLowRank` (long vectors) |
+| real vector, correlated elements, outlying vectors | `MultivariateStudentTTriL` | `MultivariateStudentTLowRank` (long vectors) |
 | real vector, several distinct solutions | `MixtureMultivariateNormalDiag` | |
 | real, with epistemic uncertainty served from one pass | `VariationalRegressionNormal` | `VariationalRegressionStudentT` (few samples) |
 | classes, with out-of-distribution scores | `VariationalDiscriminativeClassificationCategorical` | `VariationalGenerativeClassificationCategorical` (exact probs, fitted feature density) |
@@ -96,6 +97,8 @@ Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log
 | `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev | no | yes |
 | `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default) | yes | yes |
 | `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default) | yes | yes |
+| `MultivariateStudentTTriL` | `event_shape` = E >= 2, `df` (fixed) | `loc` (E), `scale_tril` (E, E) | affine | mean (df > 1), stddev (df > 2) | yes | no |
+| `MultivariateStudentTLowRank` | `event_shape` = E >= 2, `df` (fixed), `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean (df > 1), stddev (df > 2) | yes | no |
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no |
 | `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes | yes |
 | `VariationalRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no |

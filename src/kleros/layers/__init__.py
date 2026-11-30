@@ -34,6 +34,10 @@ from kleros.layers.heads.mixture_normal import IndependentMixtureNormal
 from kleros.layers.heads.mixture_student_t import IndependentMixtureStudentT
 from kleros.layers.heads.multivariate_normal import MultivariateNormalTriL
 from kleros.layers.heads.multivariate_normal_lowrank import MultivariateNormalLowRank
+from kleros.layers.heads.multivariate_student_t import (
+    MultivariateStudentTLowRank,
+    MultivariateStudentTTriL,
+)
 from kleros.layers.heads.negative_binomial import IndependentNegativeBinomial
 from kleros.layers.heads.normal import IndependentNormal
 from kleros.layers.heads.ordinal_logistic import IndependentOrdinalLogistic
@@ -64,6 +68,8 @@ __all__ = [
     "Dirichlet",
     "MixtureMultivariateNormalDiag",
     "MultivariateNormalLowRank",
+    "MultivariateStudentTLowRank",
+    "MultivariateStudentTTriL",
     "MultivariateNormalTriL",
     "DistributionHead",
     "IndependentAsymmetricLaplace",

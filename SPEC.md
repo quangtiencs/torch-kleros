@@ -569,6 +569,8 @@ is `logits_softmax` with no role.
 | `IndependentZeroInflatedNegativeBinomial(bisection_steps=30)` | `gate_logits`, `rate` (`positive_exp`, `scale`), `concentration` (`positive_exp`) | integer bisection on `π + (1 − π)F(k)` | as the zero-inflated Poisson head | no |
 | `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, role `scale`: row `i` times `target_scale[i]`) | marginal closed form, `σ_i = ‖L_i·‖` | `ε ~ N(0, I)`; `loc + L ε` | yes |
 | `MultivariateNormalLowRank(rank)` | `loc` (E), `cov_factor` (E, R, role `scale`), `scale_diag` (E, `positive`); `Σ = W Wᵀ + diag(d²)` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`; `loc + W ε₁ + d ⊙ ε₂` | yes |
+| `MultivariateStudentTTriL(df=)` | as `MultivariateNormalTriL` | marginal closed form, `t_ν(loc_i, σ_i)`, `σ_i = ‖L_i·‖` | noise parts `eps` `(E,)`, `w` `()` (`Gamma(ν/2, ν/2)`, one per vector); `loc + L ε / √w` | yes |
+| `MultivariateStudentTLowRank(df=, rank=)` | as `MultivariateNormalLowRank` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`, `w` `()`; `loc + (W ε₁ + d ⊙ ε₂) / √w` | yes |
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
 | `Dirichlet(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` bisection | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
 | `IndependentVonMises(bisection_steps=30)` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | bisection of the centred cdf on `(m − π, m + π]`, `m = wrap(loc)` | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
@@ -672,6 +674,15 @@ Notes:
   the capacitance factor comes from the QR decomposition of `[I; D⁻¹W]`, and the quadratic form
   is the sum of squares `‖r̃ − W̃z‖² + ‖z‖²`, never a difference. With a mask, unobserved
   elements get `W = 0`, `d = 1` and residual 0, which gives the exact marginal.
+- `MultivariateStudentTTriL` and `MultivariateStudentTLowRank` (design 0004) have a fixed
+  `df`. `log_prob` is `log Γ((ν + n)/2) − log Γ(ν/2) − (n/2) log(νπ) − log|L| −
+  (ν + n)/2 · log1p(m/ν)`, with `m` and `log|L|` from the triangular solve or the
+  Woodbury form of the normal heads; `log1p(m/ν)` is `2 log s + log1p(‖u/s‖²/ν + s⁻² − 1)` from
+  the whitened residual `u`, `s = max(1, maxᵢ|uᵢ|)` (a constant for autograd), so it stays finite
+  where `m` itself overflows float32; `n` is `E`, or the number of observed elements under a
+  mask, whose sub-vector is a multivariate t with the same `ν` (exact marginal). Element `i`
+  is `t_ν(loc_i, σ_i)`: `mean` for `ν > 1`, `stddev` `σ_i √(ν/(ν − 2))` for `ν > 2`;
+  default `mean`, or nothing for `ν ≤ 1`. `to_torch` raises `NotImplementedError`.
 - `MixtureMultivariateNormalDiag` shares the weights across the vector: `log_prob` is
   `logsumexp_k(log π_k + Σ_i log N(y_i | μ_ik, σ_ik))`; a mask drops unobserved elements from the
   sum (exact marginal). Marginal methods use the per-element mixture with the same weights.

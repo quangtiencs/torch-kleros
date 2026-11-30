@@ -33,6 +33,8 @@ Distribution heads
    IndependentZeroInflatedNegativeBinomial
    MultivariateNormalTriL
    MultivariateNormalLowRank
+   MultivariateStudentTTriL
+   MultivariateStudentTLowRank
    MixtureMultivariateNormalDiag
    Dirichlet
    IndependentLogNormal

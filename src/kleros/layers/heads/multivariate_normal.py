@@ -23,6 +23,34 @@ def _vector_shape(name: str, event_shape: int | Sequence[int]) -> int:
     return shape[0]
 
 
+def tril_whiten(lower: Tensor, diff: Tensor) -> tuple[Tensor, Tensor]:
+    """Return ``u = L^-1 diff`` and ``log det L`` for a lower Cholesky factor ``L``.
+
+    ``|u|^2`` is the Mahalanobis term; it is left to the caller, which may avoid squaring.
+    """
+    x: Tensor = torch.linalg.solve_triangular(lower, diff[..., None], upper=False)[..., 0]
+    log_det = torch.log(torch.diagonal(lower, dim1=-2, dim2=-1)).sum(-1)
+    return x, log_det
+
+
+def tril_whiten_observed(lower: Tensor, diff: Tensor, observed: Tensor) -> tuple[Tensor, Tensor]:
+    """Return the terms of :func:`tril_whiten` for the observed elements only.
+
+    The covariance ``M L L' M + (I - M)`` gives the other elements identity rows and
+    columns, and their residual 0 adds nothing. Its triangular factor comes from the QR of
+    ``[M L, I - M]'``, never from ``L L'`` itself, whose condition number is squared.
+    """
+    m = observed.to(lower.dtype)
+    eye = torch.eye(lower.shape[-1], dtype=lower.dtype, device=lower.device)
+    stacked = torch.cat([lower * m[..., None], eye * (1 - m)[..., None]], -1)
+    _, rfac = torch.linalg.qr(stacked.transpose(-1, -2))
+    x: Tensor = torch.linalg.solve_triangular(
+        rfac.transpose(-1, -2), (diff * m)[..., None], upper=False
+    )[..., 0]
+    diag = torch.diagonal(rfac, dim1=-2, dim2=-1).abs()
+    return x, torch.log(diag).sum(-1)
+
+
 class MultivariateNormalTriL(DistributionHead):
     r"""Multivariate normal head with a full covariance, through its Cholesky factor.
 
@@ -171,27 +199,14 @@ class MultivariateNormalTriL(DistributionHead):
         return ("mean", "stddev")
 
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
-        lower = p["scale_tril"]
-        diff = (y - p["loc"])[..., None]
-        x: Tensor = torch.linalg.solve_triangular(lower, diff, upper=False)[..., 0]
-        log_det = torch.log(torch.diagonal(lower, dim1=-2, dim2=-1)).sum(-1)
-        e = self.event_shape[0]
-        return -0.5 * (x * x).sum(-1) - log_det - e * _math.LOG_SQRT_2PI
+        u, log_det = tril_whiten(p["scale_tril"], y - p["loc"])
+        return -0.5 * (u * u).sum(-1) - log_det - self.event_shape[0] * _math.LOG_SQRT_2PI
 
     def _log_prob_observed(self, p: Params, y: Tensor, observed: Tensor) -> Tensor:
-        # Exact marginal of the observed elements: the covariance M L L' M + (I - M) gives
-        # the others identity rows and columns, and their residual 0 adds nothing. Its
-        # triangular factor comes from the QR of [M L, I - M]', never from L L' itself,
-        # whose condition number is squared.
-        lower = p["scale_tril"]
-        m = observed.to(lower.dtype)
-        eye = torch.eye(lower.shape[-1], dtype=lower.dtype, device=lower.device)
-        stacked = torch.cat([lower * m[..., None], eye * (1 - m)[..., None]], -1)
-        _, rfac = torch.linalg.qr(stacked.transpose(-1, -2))
-        diff = ((y - p["loc"]) * m)[..., None]
-        x: Tensor = torch.linalg.solve_triangular(rfac.transpose(-1, -2), diff, upper=False)[..., 0]
-        diag = torch.diagonal(rfac, dim1=-2, dim2=-1).abs()
-        return -0.5 * (x * x).sum(-1) - torch.log(diag).sum(-1) - m.sum(-1) * _math.LOG_SQRT_2PI
+        # Exact marginal of the observed elements (see tril_whiten_observed).
+        u, log_det = tril_whiten_observed(p["scale_tril"], y - p["loc"], observed)
+        n = observed.to(u.dtype).sum(-1)
+        return -0.5 * (u * u).sum(-1) - log_det - n * _math.LOG_SQRT_2PI
 
     def _sigma(self, p: Params) -> Tensor:
         lower = p["scale_tril"]

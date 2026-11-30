@@ -47,6 +47,8 @@ SETTINGS: dict[str, dict[str, object]] = {
     "IndependentCensoredNormal": {"low": 0.0},
     "MultivariateNormalTriL": {"event_shape": 3},
     "MultivariateNormalLowRank": {"event_shape": 3, "rank": 1},
+    "MultivariateStudentTTriL": {"event_shape": 3, "df": 4.0},
+    "MultivariateStudentTLowRank": {"event_shape": 3, "df": 4.0, "rank": 1},
     "MixtureMultivariateNormalDiag": {"event_shape": 3, "num_components": 2},
     "Dirichlet": {"event_shape": 3},
     "IndependentOrdinalLogistic": {"num_categories": 4},

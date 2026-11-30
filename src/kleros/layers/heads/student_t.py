@@ -13,6 +13,17 @@ from kleros.layers.heads._location_scale import _LocationScaleHead
 __all__ = ["IndependentStudentT"]
 
 
+def standard_cdf(z: Tensor, df: float) -> Tensor:
+    """Return the cdf of the standard Student's t with ``df`` degrees of freedom."""
+    # x = df / (df + z^2) and 1 - x, each without cancellation or overflow of z^2.
+    z2 = z * z
+    x = 1 / (1 + z2 / df)
+    y = 1 / (1 + df / z2)
+    half = torch.full_like(z, 0.5)
+    tail = 0.5 * _math.betainc(torch.full_like(z, df / 2), half, x, y)
+    return torch.where(z > 0, 1 - tail, tail)
+
+
 class IndependentStudentT(_LocationScaleHead):
     r"""Student's t distribution head with fixed degrees of freedom.
 
@@ -163,13 +174,7 @@ class IndependentStudentT(_LocationScaleHead):
         return self._log_norm - (self.df + 1) / 2 * torch.log1p(z * z / self.df)
 
     def _standard_cdf(self, z: Tensor) -> Tensor:
-        # x = df / (df + z^2) and 1 - x, each without cancellation or overflow of z^2.
-        z2 = z * z
-        x = 1 / (1 + z2 / self.df)
-        y = 1 / (1 + self.df / z2)
-        half = torch.full_like(z, 0.5)
-        tail = 0.5 * _math.betainc(torch.full_like(z, self.df / 2), half, x, y)
-        return torch.where(z > 0, 1 - tail, tail)
+        return standard_cdf(z, self.df)
 
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         return [_math.student_t_ppf(q, self.df) for q in levels]
