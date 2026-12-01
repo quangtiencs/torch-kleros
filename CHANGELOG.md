@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-01
+
 ### Added
 
 - `VonMisesFisher` and `PowerSpherical`, joint heads for unit vectors (directions on the
