@@ -51,7 +51,10 @@ also needs ``rsample``, which leaves the continuous ones: :class:`~kleros.layers
 for the usual diagonal posterior, :class:`~kleros.layers.MultivariateNormalTriL` or
 :class:`~kleros.layers.MultivariateNormalLowRank` for correlated codes, and
 :class:`~kleros.layers.Dirichlet` for codes on the simplex. The prior is a parameter set of the
-same head, with the same shape as the posterior.
+same head, with the same shape as the posterior. For codes on the sphere,
+:class:`~kleros.layers.PowerSpherical` has ``rsample`` and
+:meth:`~kleros.layers.PowerSpherical.kl_divergence_uniform`, the divergence from the
+uniform prior on the sphere (:ref:`sphx_glr_auto_examples_plot_hyperspherical_vae.py`).
 
 The formulas are centred: they are sums of non-negative terms, never differences of large
 :math:`\log\Gamma` values, so the divergence stays accurate when the posterior is close to the

@@ -707,11 +707,15 @@ spherical. Leading dims of ``event_shape`` hold independent directions: ``(J, 3)
 **Which one.** Both look alike near the mean direction; they differ opposite it. The von
 Mises-Fisher density, :math:`\propto \exp(\kappa \mu^\top y)`, stays positive there,
 so an observed direction that is flipped or far off costs a finite loss: use it as the
-likelihood of observed directions. The power spherical density (De Cao and Aziz, 2020),
-:math:`\propto (1 + \mu^\top y)^\kappa`, falls to 0 opposite the mean, so a few such
-targets dominate its loss. It needs no Bessel functions and has ``rsample``: use it for
-latent directions, such as the encoder of a hyperspherical variational autoencoder, with
-:meth:`~kleros.layers.PowerSpherical.kl_divergence_uniform` against the uniform prior.
+likelihood of observed directions, such as the normalised embeddings of a catalog,
+where its concentration sizes the candidate set of each query
+(:ref:`sphx_glr_auto_examples_plot_embedding_retrieval.py`). The power spherical
+density (De Cao and Aziz, 2020), :math:`\propto (1 + \mu^\top y)^\kappa`, falls to 0
+opposite the mean, so a few such targets dominate its loss. It needs no Bessel
+functions and has ``rsample``: use it for latent directions, such as the encoder of a
+hyperspherical variational autoencoder, with
+:meth:`~kleros.layers.PowerSpherical.kl_divergence_uniform` against the uniform prior
+(:ref:`sphx_glr_auto_examples_plot_hyperspherical_vae.py`).
 
 **What the heads compute.** ``mean`` is :math:`\mathrm{E}[y]`, a vector inside the ball
 whose length, the mean resultant length, grows from 0 to 1 with the concentration; its

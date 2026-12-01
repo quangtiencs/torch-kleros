@@ -19,6 +19,7 @@ docs = [
     "sphinx-gallery>=0.18",
     "pydata-sphinx-theme>=0.16",
     "matplotlib>=3.8",
+    "torchvision>=0.29",
 ]
 dev = [
     "torch-kleros[stats,export,docs]",
