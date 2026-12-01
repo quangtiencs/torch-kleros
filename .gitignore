@@ -11,3 +11,4 @@ docs/auto_examples/
 docs/api/generated/
 docs/sg_execution_times.rst
 *.onnx
+uv.lock
