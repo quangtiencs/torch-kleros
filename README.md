@@ -29,7 +29,7 @@ interval = head.quantiles(params, (0.05, 0.95))  # [5, 1, 2], in the units of y
 kleros.serving.export_onnx(model, x[:8], "model.onnx", quantiles=(0.05, 0.5, 0.95))
 ```
 
-Status: third release (`0.3.0`), not yet on PyPI. Before 1.0 a minor version may break
+Status: fourth release (`0.4.0`), not yet on PyPI. Before 1.0 a minor version may break
 the API; `CHANGELOG.md` lists every break and how to migrate.
 
 ## Goal
