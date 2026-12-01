@@ -1,15 +1,19 @@
 # torch-kleros
 
-Probabilistic output layers for PyTorch. A network that ends in a kleros **distribution
-head** predicts the conditional distribution `p(y | x)` rather than a point estimate. The
-library provides:
+torch-kleros is a library of probabilistic layers for modelling predictive uncertainty
+in PyTorch. **Distribution heads** predict the conditional distribution `p(y | x)` rather
+than a point estimate (aleatoric uncertainty). **Bayesian layers** and **variational last
+layers** keep a posterior over the network's weights (epistemic uncertainty). The library
+provides:
 
 - 44 output distributions, from real values and counts to directions and correlated
   vectors;
 - numerically stable formulations, accurate in float32 as well as float64;
 - deterministic export to ONNX and `.pt2`, tested for every head, with optional
   AOTInductor compilation;
-- Bayesian layers and variational last layers, for epistemic uncertainty.
+- Bayesian layers for any position in a network, and variational last layers, which
+  integrate their posterior in closed form: one forward pass returns both kinds of
+  uncertainty.
 
 ## Uncertainty = aleatoric + epistemic
 
@@ -173,7 +177,7 @@ records under `docs/design/`. How to work on the repository is in
 ## Non-goals
 
 - A general probabilistic programming language, or inference by MCMC. kleros provides
-  output layers and losses for networks trained by gradient descent.
+  layers and losses for networks trained by gradient descent.
 - A re-implementation of `torch.distributions`. It is the reference in the tests, and
   `head.to_torch(params)` converts to it.
 - Support for frameworks other than PyTorch, or for `torch` versions before 2.14.
