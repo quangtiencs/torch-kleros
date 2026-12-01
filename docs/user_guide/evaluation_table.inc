@@ -160,6 +160,10 @@
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 4e-06 (wide 5e-02); quantiles 1e-07 (wide 4e-05)
      - **moderate**. Steps to remove 90% of the excess NLL: 625. Excess at start 0.61, at 2000 steps 0.039
      - Quantiles: closed form; rsample: yes. Eager 0.20 ms; ONNX 0.19 ms (33 nodes); .pt2 0.27 ms; AOTI 0.39 ms
+   * - :class:`~kleros.layers.PowerSpherical`
+     - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-06 (wide 3e-06); no quantiles
+     - **fast**. Steps to remove 90% of the excess NLL: 75. Excess at start 0.14, at 2000 steps 0.006
+     - Quantiles: none; rsample: yes. Eager 0.08 ms; ONNX 0.05 ms (24 nodes); .pt2 0.11 ms; AOTI 0.11 ms
    * - :class:`~kleros.layers.VariationalDiscriminativeClassificationCategorical`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 9e-08 (wide 1e-07); no quantiles
      - **fast**. Steps to remove 90% of the excess NLL: 100. Excess at start 0.10, at 2000 steps 0.009
@@ -176,3 +180,7 @@
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-07 (wide 2e-07); quantiles 5e-08 (wide 7e-08)
      - **moderate**. Steps to remove 90% of the excess NLL: 1675. Excess at start 0.08, at 2000 steps 0.008
      - Quantiles: closed form; rsample: yes. Eager 0.19 ms; ONNX 0.10 ms (33 nodes); .pt2 0.27 ms; AOTI 0.07 ms
+   * - :class:`~kleros.layers.VonMisesFisher`
+     - **stable**. Finite gradients at raw x30: 100.0%. log_prob 9e-07 (wide 9e-07); no quantiles
+     - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.14, at 2000 steps 0.003
+     - Quantiles: none; rsample: no. Eager 0.88 ms; ONNX 0.28 ms (417 nodes); .pt2 1.24 ms; AOTI 0.99 ms

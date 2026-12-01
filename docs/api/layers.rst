@@ -41,6 +41,8 @@ Distribution heads
    IndependentLogNormal
    IndependentWeibull
    IndependentVonMises
+   VonMisesFisher
+   PowerSpherical
    IndependentGamma
    IndependentBeta
    IndependentPoisson

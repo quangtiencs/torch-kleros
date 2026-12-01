@@ -36,7 +36,9 @@ same float32-rounded distribution parameters and targets: the ``log_prob`` error
 :math:`F`. As in the contract tests, levels whose exact quantile float32 cannot represent (it
 under- or overflows, or rounding it alone misses the tolerance) are left out. For count heads
 the quantiles are whole numbers, and the table gives the share that equals float64, or is
-one off where the cdf jumps within :math:`10^{-4}` of the level.
+one off where the cdf jumps within :math:`10^{-4}` of the level. Heads without quantiles
+(categorical heads, and the directional heads, whose unit vectors have no order) are
+judged on ``log_prob`` alone.
 
 Verdicts:
 

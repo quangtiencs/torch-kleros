@@ -34,6 +34,7 @@ class Case:
     discrete: bool = False
     log_target: bool = False  # the head standardises log y (log-normal)
     nominal: bool = False  # labels without order: no cdf, no quantiles
+    directional: bool = False  # unit vectors (design 0005): no cdf, no quantiles
     bounded: bool = False  # low/high hyper-parameters in original units
     hurdle: bool = False  # an atom at 0 from a gate: no NLL offset
     # Owns its last layer (design 0002): raw is the features and there is no raw layout.
@@ -717,6 +718,33 @@ def _cases() -> list[Case]:
                 False,
             )
         )
+    for shape in ((3,), (2, 4)):
+        out.append(
+            Case(
+                kleros.layers.PowerSpherical,
+                {"event_shape": shape},
+                _PowerSphericalReference,
+                _no_cdf,
+                None,
+                False,
+                torch_equivalent=False,
+                directional=True,
+                quantile_tol=1e-4,
+            )
+        )
+    for shape in ((2,), (3,), (2, 5)):
+        out.append(
+            Case(
+                kleros.layers.VonMisesFisher,
+                {"event_shape": shape},
+                _VonMisesFisherReference,
+                _no_cdf,
+                None,
+                False,
+                torch_equivalent=False,
+                directional=True,
+            )
+        )
     for kwargs in (
         {"in_features": 5, "event_shape": ()},
         {"in_features": 4, "event_shape": (3,), "shared_covariance": False},
@@ -999,6 +1027,92 @@ def _vonmises_cdf(p: dict[str, np.ndarray], y: np.ndarray) -> np.ndarray:
     m = np.remainder(p["loc"] + np.pi, 2 * np.pi) - np.pi
     d = -(np.remainder(m - y + np.pi, 2 * np.pi) - np.pi)  # in (-pi, pi]
     return stats.vonmises.cdf(m + d, p["concentration"], loc=m)
+
+
+def _no_cdf(p: dict[str, np.ndarray], y: np.ndarray) -> np.ndarray:
+    raise AssertionError("directions have no cdf")
+
+
+def _uniform_perpendicular(mu: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Uniform unit vectors orthogonal to each row of ``mu``, by projection."""
+    g = rng.standard_normal(mu.shape)
+    g = g - (g * mu).sum(-1, keepdims=True) * mu
+    return g / np.linalg.norm(g, axis=-1, keepdims=True)
+
+
+class _PowerSphericalReference:
+    """The power spherical density of De Cao and Aziz (2020), with scipy, row by row."""
+
+    def __init__(self, p: Params) -> None:
+        q = _np(p)
+        self.mu, self.k = q["loc"], q["concentration"]
+        self.d = self.mu.shape[-1]
+
+    def log_prob(self, y: torch.Tensor) -> torch.Tensor:
+        t = (self.mu * y.detach().double().numpy()).sum(-1)
+        b = (self.d - 1) / 2
+        a = b + self.k
+        log_norm = (
+            (a + b) * np.log(2) + b * np.log(np.pi) + special.gammaln(a) - special.gammaln(a + b)
+        )
+        return torch.as_tensor(self.k * np.log1p(t) - log_norm)
+
+    def sample(self) -> torch.Tensor:
+        rng = np.random.default_rng(1)
+        b = (self.d - 1) / 2
+        s = rng.beta(b + self.k, b)
+        t = (2 * s - 1)[..., None]
+        v = _uniform_perpendicular(self.mu, rng)
+        y = t * self.mu + np.sqrt(1 - t * t) * v
+        return torch.as_tensor(y / np.linalg.norm(y, axis=-1, keepdims=True))
+
+    @property
+    def mean(self) -> torch.Tensor:
+        return torch.as_tensor((self.k / (self.k + self.d - 1))[..., None] * self.mu)
+
+    @property
+    def stddev(self) -> torch.Tensor:
+        # TFP's covariance: (2k + d - 1) / ((k + d - 1)^2 (k + d)) ((k + d - 1) I - k mu mu^T).
+        k, d = self.k[..., None], self.d
+        c = (2 * k + d - 1) / ((k + d - 1) ** 2 * (k + d))
+        return torch.as_tensor(np.sqrt(c * ((k + d - 1) - k * self.mu**2)))
+
+
+class _VonMisesFisherReference:
+    """scipy's von Mises-Fisher distribution, row by row."""
+
+    def __init__(self, p: Params) -> None:
+        q = _np(p)
+        self.mu, self.k = q["loc"], q["concentration"]
+        self.d = self.mu.shape[-1]
+
+    def log_prob(self, y: torch.Tensor) -> torch.Tensor:
+        yy = y.detach().double().numpy()
+        out = np.empty(yy.shape[:-1])
+        for i in np.ndindex(out.shape):
+            out[i] = stats.vonmises_fisher(self.mu[i], self.k[i]).logpdf(yy[i])
+        return torch.as_tensor(out)
+
+    def sample(self) -> torch.Tensor:
+        rng = np.random.default_rng(1)
+        out = np.empty(self.mu.shape)
+        for i in np.ndindex(self.k.shape):
+            out[i] = stats.vonmises_fisher(self.mu[i], self.k[i]).rvs(random_state=rng)
+        return torch.as_tensor(out)
+
+    def _ratio(self) -> np.ndarray:
+        nu = self.d / 2 - 1
+        return special.ive(nu + 1, self.k) / special.ive(nu, self.k)
+
+    @property
+    def mean(self) -> torch.Tensor:
+        return torch.as_tensor(self._ratio()[..., None] * self.mu)
+
+    @property
+    def stddev(self) -> torch.Tensor:
+        # TFP's covariance: h / k I + (1 - d h / k - h^2) mu mu^T, h = A(k).
+        h, k = self._ratio()[..., None], self.k[..., None]
+        return torch.as_tensor(np.sqrt(h / k + (1 - self.d * h / k - h * h) * self.mu**2))
 
 
 def _dirichlet_marginal(p: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:

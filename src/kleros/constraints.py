@@ -16,6 +16,7 @@ Constraint                Forward (raw to value)          Inverse (value to raw)
 ``"unit_interval"``       ``m + (1 - 2m) sigmoid(x)``     ``logit((v - m) / (1 - 2m))``
 ``"lower_cholesky"``      lower triangle, diagonal        diagonal ``inverse_softplus(d - m)``
                           ``softplus(x) + m``
+``"unit_vector"``         ``x / ‖x‖`` on the last axis    identity, for unit vectors
 ========================  ==============================  =====================================
 
 Here ``m`` is ``min_positive``. ``"positive"`` suits scales, which standardisation keeps near 1;
@@ -331,6 +332,32 @@ class _LowerCholesky(Constraint):
         return torch.tril(value, -1) + eye * inverse_softplus(diag - min_positive)[..., None]
 
 
+class _UnitVector(Constraint):
+    """Unit vectors along the last axis: directions on the sphere (design 0005)."""
+
+    name = "unit_vector"
+
+    def forward(self, raw: Tensor, min_positive: float) -> Tensor:
+        # Scaled by the largest |x| first, so that x * x neither overflows nor underflows;
+        # the normalised direction does not depend on the scale.
+        info = torch.finfo(raw.dtype)
+        top = raw.abs().amax(-1, keepdim=True).clamp(min=info.tiny)
+        x = raw / top
+        return x / torch.sqrt((x * x).sum(-1, keepdim=True).clamp(min=info.tiny))
+
+    def inverse(self, value: Tensor, min_positive: float) -> Tensor:
+        n = value.shape[-1] if value.ndim else 1
+        norm2 = (value * value).sum(-1) if value.ndim else value * value
+        if not bool((torch.isfinite(norm2) & ((norm2 - 1).abs() <= 1e-6 * n)).all()):
+            raise ValueError(
+                "constraint 'unit_vector' expects unit vectors along the last axis "
+                f"(|norm^2 - 1| <= {1e-6 * n:g}), got squared norms in "
+                f"[{float(norm2.min()):.8g}, {float(norm2.max()):.8g}]; divide by "
+                "value.norm(dim=-1, keepdim=True)"
+            )
+        return value
+
+
 class _Logits(Constraint):
     """Logits: the raw value is used as is; ``init_bias_`` also accepts probabilities."""
 
@@ -411,6 +438,7 @@ _REGISTRY: dict[str, Constraint] = {
         _PositiveExp(),
         _UnitInterval(),
         _LowerCholesky(),
+        _UnitVector(),
     )
 }
 
@@ -474,6 +502,6 @@ def names() -> tuple[str, ...]:
     >>> import kleros
     >>> kleros.constraints.names()
     ('real', 'positive', 'logits_softmax', 'logits_sigmoid', 'positive_exp', 'unit_interval',
-     'lower_cholesky')
+     'lower_cholesky', 'unit_vector')
     """
     return tuple(_REGISTRY)

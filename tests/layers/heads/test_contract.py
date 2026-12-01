@@ -139,7 +139,7 @@ def test_cdf_matches_reference(case: Case) -> None:
     head = case.make()
     p = random_params(head)
     y = ref_target(case, p)
-    if case.nominal:
+    if case.nominal or case.directional:
         with pytest.raises(NotImplementedError, match="no order"):
             head.cdf(p, y)
         return
@@ -201,7 +201,7 @@ LEVELS = (1e-4, 0.01, 0.1, 0.5, 0.9, 0.99, 1 - 1e-4)
 def test_quantiles(case: Case) -> None:
     head = case.make()
     p = random_params(head)
-    if case.nominal:
+    if case.nominal or case.directional:
         with pytest.raises(NotImplementedError, match="no order"):
             head.quantiles(p, LEVELS)
         assert head.default_quantiles() == ()
@@ -226,8 +226,8 @@ def test_quantiles(case: Case) -> None:
 
 
 def test_quantile_accuracy_float32(case: Case) -> None:
-    if case.discrete or case.nominal:
-        pytest.skip("discrete quantiles are compared exactly in test_quantiles")
+    if case.discrete or case.nominal or case.directional:
+        pytest.skip("discrete quantiles are compared exactly in test_quantiles; no others")
     head = case.make()
     p = random_params(head, dtype=torch.float32)
     qs = head.quantiles(p, LEVELS)
@@ -281,6 +281,17 @@ def test_sample_statistics(case: Case) -> None:
         probs = head.probs(p)
         assert torch.all((freq - probs).abs() <= 6 * torch.sqrt(probs * (1 - probs) / n))
         return
+    if case.directional:  # unit vectors: the mean and stddev of every coordinate
+        draws = {"sample": s}
+        if _samples_directly(head):  # the serving path must have the same distribution
+            noise = head.base_noise(p, (n,), generator=torch.Generator().manual_seed(1))
+            draws["transform_noise"] = head.transform_noise(p, noise)
+        mean, std = head.mean(p), head.stddev(p)
+        for path, x in draws.items():
+            torch.testing.assert_close(x.norm(dim=-1), torch.ones(x.shape[:-1], dtype=x.dtype))
+            assert torch.all((x.mean(0) - mean).abs() <= 6 * std / math.sqrt(n)), path
+            assert torch.all((x.std(0) - std).abs() <= 0.05 * std + 1e-3), path
+        return
     if case.discrete:
         tol = 6 * head.stddev(p) / math.sqrt(n)
         assert torch.all((s.mean(0) - head.mean(p)).abs() <= tol)
@@ -327,8 +338,8 @@ def test_rsample(case: Case) -> None:
 
 def test_quantile_gradients_match_finite_differences(case: Case) -> None:
     """Quantiles that bisect have implicit gradients, as closed forms have exact ones."""
-    if case.nominal or case.discrete:
-        pytest.skip("whole-number quantiles are piecewise constant")
+    if case.nominal or case.discrete or case.directional:
+        pytest.skip("whole-number quantiles are piecewise constant; directions have none")
     head = case.make()
     g = torch.Generator().manual_seed(0)
     raw0 = torch.randn((3, head.input_size), generator=g, dtype=torch.float64) * 0.7
@@ -412,7 +423,7 @@ def test_bind(case: Case) -> None:
     y = ref_target(case, p)
     d = head.bind(p)
     _close(d.log_prob(y), head.log_prob(p, y))
-    if not case.nominal:
+    if not (case.nominal or case.directional):
         _close(d.cdf(y), head.cdf(p, y))
         _close(d.quantiles((0.2, 0.7)), head.quantiles(p, (0.2, 0.7)))
     _close(d.safe_value(), head.safe_value(p))
@@ -633,6 +644,8 @@ def _init_values(head: kleros.layers.DistributionHead) -> dict[str, object]:
             values[name.replace("logits", "probs")] = base / 2.5  # inside (0, 1)
         elif spec.constraint == "unit_interval":
             values[name] = base / 2.5
+        elif spec.constraint == "unit_vector":
+            values[name] = base / base.norm(dim=-1, keepdim=True)
         elif spec.constraint == "lower_cholesky":
             n = spec.shape[-1]
             values[name] = torch.diag(torch.linspace(0.5, 2.0, n, dtype=torch.float64)) * 4
@@ -726,7 +739,7 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
     model = nn.Sequential(proj, head)
     path = tmp_path / "head.onnx"
     summaries = head.supported_summaries()
-    levels = () if case.nominal else (0.05, 0.5, 0.95)
+    levels = () if case.nominal or case.directional else (0.05, 0.5, 0.95)
     kleros.serving.export_onnx(
         model,
         torch.randn(8, 4),
@@ -793,7 +806,7 @@ def test_pt2_round_trip(case: Case, tmp_path) -> None:
     ts = ts if _has_roles(case) else 1.0
     model = nn.Sequential(nn.Linear(4, head.input_size), head)
     path = tmp_path / "head.pt2"
-    levels = () if case.nominal else (0.05, 0.5, 0.95)
+    levels = () if case.nominal or case.directional else (0.05, 0.5, 0.95)
     summaries = head.supported_summaries()
     kleros.serving.export_pt2(
         model,

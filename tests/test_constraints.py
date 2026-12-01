@@ -13,6 +13,7 @@ def test_names_and_get() -> None:
         "positive_exp",
         "unit_interval",
         "lower_cholesky",
+        "unit_vector",
     )
     for name in kleros.constraints.names():
         assert kleros.constraints.get(name).name == name
@@ -20,7 +21,10 @@ def test_names_and_get() -> None:
         kleros.constraints.get("nope")
 
 
-@pytest.mark.parametrize("name", [n for n in kleros.constraints.names() if n != "lower_cholesky"])
+# Structured constraints have their own tests below.
+@pytest.mark.parametrize(
+    "name", [n for n in kleros.constraints.names() if n not in ("lower_cholesky", "unit_vector")]
+)
 def test_round_trip(name: str) -> None:
     c = kleros.constraints.get(name)
     raw = torch.linspace(-30, 30, 101, dtype=torch.float64)
@@ -101,3 +105,19 @@ def test_lower_cholesky_layout_and_round_trip() -> None:
     torch.testing.assert_close(back, raw)
     with pytest.raises(ValueError, match="cholesky"):
         c.inverse(torch.ones(3, 3), 1e-6)
+
+
+def test_unit_vector_normalises_the_last_axis() -> None:
+    c = kleros.constraints.get("unit_vector")
+    assert c.raw_size((2, 3)) == 6
+    raw = torch.tensor([[3.0, 4.0], [1e30, -1e30], [1e-30, 0.0], [-2.0, 0.0]])
+    v = c.forward(raw, min_positive=1e-6)  # no overflow above 1e19, no underflow below
+    torch.testing.assert_close(v.norm(dim=-1), torch.ones(4))
+    torch.testing.assert_close(v[0], torch.tensor([0.6, 0.8]))
+    torch.testing.assert_close(v[2], torch.tensor([1.0, 0.0]))
+    assert not torch.isnan(c.forward(torch.zeros(2, 3), 1e-6)).any()
+    unit = c.forward(torch.randn(5, 4, dtype=torch.float64), 1e-6)
+    # init_bias_ writes a unit vector itself into the bias: forward gives it back.
+    torch.testing.assert_close(c.forward(c.inverse(unit, 1e-6), 1e-6), unit)
+    with pytest.raises(ValueError, match="unit vectors along the last axis"):
+        c.inverse(torch.tensor([1.0, 1.0]), 1e-6)

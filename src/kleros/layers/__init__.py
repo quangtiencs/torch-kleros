@@ -43,8 +43,10 @@ from kleros.layers.heads.negative_binomial import IndependentNegativeBinomial
 from kleros.layers.heads.normal import IndependentNormal
 from kleros.layers.heads.ordinal_logistic import IndependentOrdinalLogistic
 from kleros.layers.heads.poisson import IndependentPoisson
+from kleros.layers.heads.power_spherical import PowerSpherical
 from kleros.layers.heads.student_t import IndependentStudentT
 from kleros.layers.heads.truncated_normal import IndependentTruncatedNormal
+from kleros.layers.heads.von_mises_fisher import VonMisesFisher
 from kleros.layers.heads.vonmises import IndependentVonMises
 from kleros.layers.heads.weibull import IndependentWeibull
 from kleros.layers.heads.zero_inflated_negative_binomial import (
@@ -102,6 +104,8 @@ __all__ = [
     "IndependentStudentT",
     "IndependentTruncatedNormal",
     "IndependentVonMises",
+    "PowerSpherical",
+    "VonMisesFisher",
     "IndependentWeibull",
     "IndependentZeroInflatedNegativeBinomial",
     "IndependentZeroInflatedPoisson",

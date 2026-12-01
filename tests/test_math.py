@@ -242,6 +242,48 @@ def test_log_bessel_ratio(dtype, rtol) -> None:
     )
 
 
+# Orders nu = E/2 - 1 of the von Mises-Fisher heads, and concentrations across both branches.
+BESSEL_ORDERS = (0.0, 0.5, 1.0, 4.0, 11.5, 63.5, 383.0, 511.5)
+BESSEL_KAPPAS = (1e-6, 1e-3, 0.1, 1.0, 5.0, 14.9, 15.1, 30.0, 100.0, 1e3, 1e4, 1e5, 1e6)
+
+
+def _bessel_reference(nu: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``log I_nu(k) - nu log k - k``, ``1 - A`` and ``Var(t) = 1 - A^2 - (2 nu + 1) A / k``."""
+    mpmath.mp.dps = 50
+    g, gap, var = [], [], []
+    for k in map(mpmath.mpf, BESSEL_KAPPAS):
+        i0, i1 = mpmath.besseli(nu, k), mpmath.besseli(nu + 1, k)
+        a = i1 / i0
+        g.append(float(mpmath.log(i0) - nu * mpmath.log(k) - k))
+        gap.append(float(1 - a))
+        var.append(float(1 - a * a - (2 * nu + 1) * a / k))
+    return np.array(g), np.array(gap), np.array(var)
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-9), (F32, 3e-7)])
+@pytest.mark.parametrize("nu", BESSEL_ORDERS)
+def test_log_bessel_iv_scaled(dtype, rtol, nu) -> None:
+    """Relative to max(1, |g|): every order and concentration, float32 included (P1)."""
+    want, _, _ = _bessel_reference(nu)
+    got = _math.log_bessel_iv_scaled(nu, _t(np.array(BESSEL_KAPPAS), dtype)).double().numpy()
+    np.testing.assert_allclose(got, want, rtol=0, atol=rtol * np.maximum(1, np.abs(want)).max())
+    zero = _math.log_bessel_iv_scaled(nu, torch.zeros(1, dtype=dtype))  # the uniform limit
+    assert float(zero) == pytest.approx(-nu * math.log(2) - math.lgamma(nu + 1), rel=1e-6)
+    huge = _math.log_bessel_iv_scaled(nu, torch.tensor([5e34], dtype=dtype))  # exp(80)
+    assert torch.isfinite(huge).all()
+
+
+@pytest.mark.parametrize(("dtype", "rtol_gap", "rtol_var"), [(F64, 5e-7, 5e-7), (F32, 2e-5, 5e-5)])
+@pytest.mark.parametrize("nu", BESSEL_ORDERS)
+def test_bessel_ratio_moments(dtype, rtol_gap, rtol_var, nu) -> None:
+    """``1 - A`` and ``Var(t)`` keep their relative accuracy where the textbook form fails (P3)."""
+    _, gap, var = _bessel_reference(nu)
+    log_a, got_var = _math.bessel_ratio_moments(nu, _t(np.array(BESSEL_KAPPAS), dtype))
+    got_gap = -torch.expm1(log_a.double()).numpy()
+    np.testing.assert_allclose(got_gap, gap, rtol=rtol_gap)
+    np.testing.assert_allclose(got_var.double().numpy(), var, rtol=rtol_var)
+
+
 @pytest.mark.parametrize("dtype", [F64, F32])
 def test_log1p(dtype) -> None:
     x = np.concatenate([-np.logspace(-12, -0.01, 100), [0.0], np.logspace(-12, 3, 100)])
@@ -270,6 +312,8 @@ class _Functions(nn.Module):
             _math.vonmises_cdf_at(a)(torch.sin(x)),
             _math.log_bessel_ratio(a),
             _math.log1p(x * 1e-6 - 0.5e-6),
+            *_math.bessel_ratio_moments(0.5, a),
+            *_math.bessel_ratio_moments(63.0, a),
         )
 
 

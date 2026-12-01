@@ -148,6 +148,7 @@ Heads never override `input_size` or `params_size`. Constructors must stay cheap
 | `positive_exp` | `exp(min(x, 80)) + min_positive` (log link) | `log(v − min_positive)`; needs `v > min_positive` |
 | `unit_interval` | `m + (1 − 2m)·sigmoid(x)`, `m = min_positive` | `logit((v − m)/(1 − 2m))`; needs `m < v < 1 − m` |
 | `lower_cholesky` | lower triangle from the raw block; diagonal `softplus(x) + min_positive` | diagonal `inverse_softplus(v − min_positive)`; needs a lower-triangular matrix with diagonal `> min_positive` |
+| `unit_vector` (design 0005) | `x / ‖x‖` along the last axis, scaled by `max |x|` first, so that `x²` neither overflows nor underflows | the unit vector itself; needs `|‖v‖² − 1| <= 1e-6 · E` |
 
 A new constraint is added to this table together with its forward map, inverse and tests.
 
@@ -333,6 +334,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   | `student_t_ppf(q, df)` | pure Python, bisection on the float64 cdf | relative 1e-10 |
   | `log_ndtr_safe(x)` (serving path) | the log of `ndtr`'s `erfc` factors below `x = -1.5`, so it never underflows; `log1p(-ndtr(-x))` above | relative 2e-12 (float64), 2e-7 (float32) |
 | `ndtri_log(log p, log(1 − p))` | Acklam's tail formula from `log t` of the smaller tail and three Newton steps on `log_ndtr_safe`, with the Mills ratio taken directly | relative 1e-15 (float64), 2e-6 (float32), for `log p` down to `-6e8` |
+| `log_bessel_iv_scaled(ν, κ)` (design 0005) | `log I_ν(κ) − ν log κ − κ`: power series (40 terms) for `√(ν² + κ²) < 15`, Debye's uniform expansion (8 terms, in `s = √(ν² + κ²)` and `ν/s`, regular at `ν = 0`) above | relative 1e-9 (float64), 3e-7 (float32), `ν <= 511.5`, `κ <= 1e6` |
+| `bessel_ratio_moments(ν, κ)` | `log A` and `A' = Var(μᵀy)` for `A = I_{ν+1}/I_ν`: the term-by-term difference of two Debye expansions and its derivative, or the ratio of the series | relative 5e-7 (float64), 5e-5 (float32) for `1 − A` and `A'` |
 | `log_ndtr(x)` (training path) | the asymptotic series below `x = -10` (float32) or `-40` (float64), so that float32 gradients stay correct (torch's are 0 at `x = -1e6`); `log1p(-ndtr(-x))` above `x = 5`, where torch's value loses its relative accuracy (8 % at `x = 15` in float64); `torch.special.log_ndtr` in between | relative 2e-6 (float32) for values and gradients |
 
   Truncated series return 1 when their terms peak beyond the series length, which happens
@@ -364,8 +367,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 | `kl_divergence(p, q)` | `KL(p ‖ q)` between two parameter sets of the head, shape of `log_prob`; heads with `has_kl` only, otherwise `NotImplementedError` | training |
 
 - `pdf = exp(log_prob)`. Every head implements `cdf` (needed for calibration), except nominal
-  heads (categorical), whose labels have no order: their `cdf` and `quantiles` raise
-  `NotImplementedError` (design 0001, D11).
+  heads (categorical), whose labels have no order, and directional heads (design 0005), whose
+  unit vectors have none either: their `cdf` and `quantiles` raise `NotImplementedError`
+  (design 0001, D11), and their `default_quantiles()` is `()`.
 - **Quantile gradients**: quantiles that bisect (`_math.bisect`) get the implicit gradient
   `−(∂F/∂θ − ∂q/∂θ) / F'(Q)` at the result, never the gradient of the brackets; the loop
   runs without gradients. The extra cdf evaluation happens only while gradients are
@@ -384,7 +388,11 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   differences of large `lgamma` terms. Heads: Normal, LogNormal, Laplace, Cauchy, Gumbel, Weibull,
   Gamma, Beta, Dirichlet, `MultivariateNormalTriL` (with `M = L₂⁻¹L₁`:
   `(Σᵢ φ(Mᵢᵢ²) + Σᵢ>ⱼ Mᵢⱼ² + ‖L₂⁻¹Δ‖²)/2`), `MultivariateNormalLowRank` (Woodbury with the QR
-  capacitance factors), Bernoulli, Categorical, Poisson and von Mises. Other families have no
+  capacitance factors), Bernoulli, Categorical, Poisson, von Mises and von Mises-Fisher (the
+  Bregman divergence of `log I_ν − ν log κ`, by 8-point Gauss–Legendre on `A` when
+  `|κ₂ − κ₁| <= κ₁/2`; `κ₂ = 0` is the uniform). `PowerSpherical` has none between two of its
+  parameter sets; both directional heads have `kl_divergence_uniform(p)`, the exact divergence
+  from the uniform distribution on the sphere, the prior of a hyperspherical VAE. Other families have no
   closed form; the error message gives the Monte Carlo estimate with `rsample`.
 
 **Bound distribution**: `d = head.bind(p)` stores `head` and `p` and nothing else. Every head
@@ -747,6 +755,40 @@ Notes:
   `nπ`, `stddev` `√(nπ(1 − π)(c + n)/(c + 1))`; default `mean`. `to_torch` raises
   `NotImplementedError`. `safe_value` is 0.
 
+**Directional heads** (design 0005): joint (`joint_ndims = 1`) over the last dim of
+`event_shape = (..., E)`, `E ≥ 2`, for unit vectors; leading dims index independent
+directions.
+
+| Head | Params (shape) | Quantile | Noise → sample | `rsample` |
+|---|---|---|---|---|
+| `PowerSpherical(bisection_steps=30)` | `loc` (E, `unit_vector`), `concentration` (`event_shape[:-1]`, `positive_exp`); no roles | none: no order (`NotImplementedError`) | `{"u": U(0,1) (...), "v": N(0,I) (..., E − 1)}`; `s` and `1 − s` from the beta quantile of `Beta(β + κ, β)`, `β = (E − 1)/2`, `t = 2s − 1`, then the frame step. `sample`/`rsample`: `s` from log-space gamma draws | yes (implicit) |
+| `VonMisesFisher` | as `PowerSpherical` | none: no order | `{"z": Beta(β, β) (..., 16), "u": U(0,1) (..., 16), "v": N(0,I) (..., E − 1)}`; Wood's rejection on 16 candidates, the first accepted one (the last if none, probability < 1.2e-8), then the frame step | no |
+
+Notes:
+
+- **Support**: finite `y` with `|‖y‖² − 1| <= 1e-6 · E`. A direction is observed whole: with a
+  mask, a partially observed vector is out of support (`_in_support_observed`) and its
+  `_log_prob_observed` is `−inf`. `safe_value` is `loc`; `to_torch` raises.
+- **`PowerSpherical`**: `log_prob = κ log((1 + t)/2) − (E − 1) log 2 − β log π + lgamma(α + β) −
+  lgamma(α)`, `t = μᵀy`, `α = β + κ`, with `log((1 + t)/2) = log1p(−‖y − μ‖²/4)` where
+  `‖y − μ‖² < 2` and `2 log(‖y + μ‖/2)` otherwise, and the `lgamma` difference with Stirling
+  remainders (`β log(α + β) − α φ((α + β)/α) − ½ log1p(β/α) + rem(α + β) − rem(α)`). The density
+  is 0 at `y = −μ`. Moments: `R = κ/(κ + E − 1)`, `E[1 − t²] = 4αβ/((α + β)(α + β + 1))`,
+  `Var(t) = E[1 − t²]/(α + β)`. `kl_divergence_uniform`: `κ(ψ(α) − ψ(α + β)) + lgamma(α + β) −
+  lgamma(α) − (E − 1) log 2 − β log π + log|S^{E−1}|`, centred with Stirling's series.
+- **`VonMisesFisher`**: `log_prob = −κ‖y − μ‖²/2 − (E/2) log 2π − g_ν(κ)`, `ν = E/2 − 1`,
+  `g_ν = _math.log_bessel_iv_scaled`. Moments from `_math.bessel_ratio_moments`: `R = A`,
+  `Var(t) = A'`, `E[1 − t²] = (E − 1)A/κ`. Wood's sampler without cancellation:
+  `κb = m/(2 + √(4 + (m/κ)²))`, `m = E − 1`, `1 − w = 2bz/den`, `1 + w = 2(1 − z)/den`,
+  `den = (1 − z) + bz`, accepted when `2κb(1 − 2z)/((1 + b)den) + m(log1p((1 − b)z/den) − log 2
+  + log1p(b)) >= log u`.
+- **Summaries**: `mean = R μ` (inside the ball) and the per-coordinate `stddev`
+  `√(Var(t) μᵢ² + E[1 − t²] Σ_{j≠i} μⱼ²/(E − 1))`, with `Σ_{j≠i}` from exclusive prefix and
+  suffix sums (no cancellation). Default: `mean`.
+- **Frame step**: `x₀ = [−σt, √(1 − t²) v/‖v‖]`, then the Householder reflection with
+  `u = e₁ + σμ`, `σ = sign(μ₁)` (`+1` at 0), which maps `e₁` to `−σμ`; `‖u‖² >= 2`. The result
+  is normalised.
+
 **Last-layer heads** (design 0002; `layers/last_layer/`). Input: features `φ` of size
 `in_features`, `φ̃ = [φ, 1]` with `bias=True`. Prior scales `s = (prior_scale, …,
 bias_prior_scale)`; `prior_scale=None` means `1/√in_features`. Posterior covariance of a weight
@@ -808,7 +850,8 @@ kleros.serving.export_onnx(
 - **Mode**: the model is exported in `eval()` under `torch.no_grad()`, outside `mc_sample`.
   Previous modes are restored afterwards (`try`/`finally`).
 - **Summaries** are head methods that take `p`: `mean` and `stddev` for most heads, `probs` and
-  `mode` for categorical heads, `mean` and `circular_stddev` for von Mises heads,
+  `mode` for categorical heads, `mean` and `circular_stddev` for von Mises heads, `mean` (a
+  vector inside the ball) and `stddev` per coordinate for directional heads,
   `noise_stddev` and `epistemic_stddev` for the regression last-layer heads, and
   `feature_log_density` for the generative one once estimated
   (`head.supported_summaries()` lists them).

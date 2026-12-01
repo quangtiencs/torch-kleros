@@ -59,6 +59,7 @@ correlated vector, any marginal         :class:`~kleros.layers.GaussianCopulaLow
 multimodal real vector                  :class:`~kleros.layers.MixtureMultivariateNormalDiag`
 composition (shares that sum to 1)      :class:`~kleros.layers.Dirichlet`
 angle (direction)                       :class:`~kleros.layers.IndependentVonMises`
+unit vector (direction on the sphere)   :class:`~kleros.layers.VonMisesFisher`, :class:`~kleros.layers.PowerSpherical`
 ======================================  ==================================================================================================================================
 
 Every head treats the elements of a target vector as independent (the ``Independent``
@@ -682,6 +683,65 @@ quantile level; serve ``mean`` and ``circular_stddev`` when that is too large.
 
    Wind directions that cross the cut at ``pi``: the normal head on the raw angle jumps to
    the opposite direction (:ref:`sphx_glr_auto_examples_plot_wind_direction.py`).
+
+.. _heads-directions:
+
+Directions on the sphere
+------------------------
+
+Surface normals, 3-D wind, the orientation of a camera or a normalised embedding are unit
+vectors: points on the sphere. A normal head on their coordinates ignores the constraint,
+and its predictions leave the sphere. :class:`~kleros.layers.VonMisesFisher` and
+:class:`~kleros.layers.PowerSpherical` are joint heads over the last dim of
+``event_shape``, with a mean direction ``loc`` (a unit vector) and one ``concentration``
+per direction; for large concentrations the typical angle from ``loc`` is about
+``sqrt((E - 1) / kappa)`` for von Mises-Fisher and ``sqrt(2 (E - 1) / kappa)`` for power
+spherical. Leading dims of ``event_shape`` hold independent directions: ``(J, 3)`` for
+``J`` joints of a skeleton.
+
+.. code-block:: python
+
+    head = kleros.layers.VonMisesFisher(event_shape=3)
+    proj = torch.nn.Linear(32, head.input_size)  # 3 coordinates and 1 concentration
+
+**Which one.** Both look alike near the mean direction; they differ opposite it. The von
+Mises-Fisher density, :math:`\propto \exp(\kappa \mu^\top y)`, stays positive there,
+so an observed direction that is flipped or far off costs a finite loss: use it as the
+likelihood of observed directions. The power spherical density (De Cao and Aziz, 2020),
+:math:`\propto (1 + \mu^\top y)^\kappa`, falls to 0 opposite the mean, so a few such
+targets dominate its loss. It needs no Bessel functions and has ``rsample``: use it for
+latent directions, such as the encoder of a hyperspherical variational autoencoder, with
+:meth:`~kleros.layers.PowerSpherical.kl_divergence_uniform` against the uniform prior.
+
+**What the heads compute.** ``mean`` is :math:`\mathrm{E}[y]`, a vector inside the ball
+whose length, the mean resultant length, grows from 0 to 1 with the concentration; its
+direction is ``loc``. ``stddev`` is the standard deviation of each coordinate. There is
+no cdf and there are no quantiles: points on the sphere have no order, as categories
+have none. Serve ``loc`` and ``concentration`` with ``include_params=True``. A direction
+is observed whole: a mask may drop whole vectors but not some of their coordinates.
+
+**Numerics.** The von Mises-Fisher normaliser needs :math:`\log I_\nu(\kappa)` for
+:math:`\nu = E/2 - 1`, which torch lacks beyond orders 0 and 1: kleros computes it from
+a power series and Debye's uniform expansion, to a relative 1e-7 in float32 for every
+``E`` and concentrations up to 1e6. Both densities are written around the mean direction
+(:math:`\lVert y - \mu \rVert^2` rather than :math:`1 - \mu^\top y`), so large
+concentrations keep their accuracy in float32, where the usual power spherical form
+is off by 0.05 nats at :math:`\kappa = 10^5` and returns ``-inf`` near the opposite point.
+
+**Sampling and serving.** ``transform_noise`` is an exact map of noise for both heads.
+The power spherical head inverts the beta distribution of :math:`(1 + \mu^\top y)/2` by
+bisection, so its exported sampling graph holds about 5800 ONNX nodes with the default
+30 steps. The von Mises-Fisher head runs Wood's rejection sampler on 16 candidates at
+once and keeps the first accepted one: about 880 nodes, and all 16 fail with probability
+below 1.2e-8. Neither needs a loop; ``rsample`` exists for the power spherical head only.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_directions_001.png
+   :target: ../auto_examples/plot_directions.html
+   :align: center
+
+   Directions with 3 % flipped targets: the power spherical mean direction moves far from
+   the data, the von Mises-Fisher one stays within a degree
+   (:ref:`sphx_glr_auto_examples_plot_directions.py`).
 
 References
 ----------

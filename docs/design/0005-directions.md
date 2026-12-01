@@ -68,9 +68,10 @@ Both are joint heads (`joint_ndims = 1`) over the last dim of `event_shape = (..
   `β log(α + β) − α φ((α + β)/α) − ½ log1p(β/α) + rem(α + β) − rem(α)`. The density is 0 at
   `y = −μ` (`−inf`, the gradient grows like `κ/‖y + μ‖`): the user guide recommends
   `VonMisesFisher` as the likelihood of observed directions.
-- **KL to the uniform**: `κ (ψ(α + β) − ψ(α)) − κ log 2 + log p(y)` without its `κ log((1 + t)/2)`
-  term, that is `E[log p] = κ (log 2 + ψ(α) − ψ(α + β)) + log C`, centred with the
-  derivative of the Stirling remainder. `has_kl` is `False` (Q1).
+- **KL to the uniform**: `E[log p] + log|S^{E−1}|` with `E[log((1 + t)/2)] = E[log s] =
+  ψ(α) − ψ(α + β)`, that is `κ(ψ(α) − ψ(α + β)) + lgamma(α + β) − lgamma(α) − (E − 1) log 2 −
+  β log π + log|S^{E−1}|`; the digamma difference from Stirling's series,
+  `−log1p(β/α) − 1/(2α) + 1/(2(α + β)) + r'(α) − r'(α + β)`. `has_kl` is `False` (Q1).
 - **Moments**: `R = κ/(κ + E − 1)`; `Var(t) = 4αβ/((α + β)²(α + β + 1))`,
   `E[1 − t²] = 4αβ/((α + β)(α + β + 1))`: no cancellation.
 - **Noise**: `{"u": U(0, 1) (...), "v": N(0, I) (..., E − 1)}`. `s` and `1 − s` from the beta
@@ -96,7 +97,10 @@ Both are joint heads (`joint_ndims = 1`) over the last dim of `event_shape = (..
   same map. `rsample`: no (no stable reparameterisation of the rejection step).
 - **KL** (`has_kl`): `KL = B(κ₂, κ₁) + A(κ₁) κ₂ ‖μ₁ − μ₂‖²/2`, with `B` the Bregman
   divergence of `f = log I_ν − ν log κ` (`f' = A`). `κ₂ = 0` is the uniform distribution,
-  the prior of a hyperspherical VAE.
+  the prior of a hyperspherical VAE. For `|κ₂ − κ₁| <= κ₁/2` the two first-order terms of
+  `B` cancel (15 % error in float32 at `κ = 1e4`, `κ₂/κ₁ = 1.001`), so `B` is
+  `∫ (A(s) − A(κ₁)) ds` by 8-point Gauss–Legendre on `expm1(log A(s) − log A(κ₁))`: 2e-6
+  relative at `κ₂/κ₁ = 1.1`, and at `1.001` the rounding of `κ₂` itself (2e-4).
 
 **Frame step** (both heads): `v` normalised, `x₀ = [σt, √(1 − t²) v]` in the frame of
 `e₁`, then the Householder reflection with `u = e₁ + σμ`, `σ = sign(μ₁)` (`+1` at 0), which
@@ -109,10 +113,12 @@ normalised.
   `‖x‖² ≥ tiny`; raw size `prod(shape)`; inverse: the unit vector itself (needs
   `|‖v‖ − 1| <= 1e-6`).
 - **C2 — Bessel functions of any order** in `_math` (§8), ONNX-safe:
-  - `log_bessel_iv_scaled(ν, κ) = log I_ν(κ) − ν log κ − κ`: for `s = √(ν² + κ²) < 12` the
+  - `log_bessel_iv_scaled(ν, κ) = log I_ν(κ) − ν log κ − κ`: for `s = √(ν² + κ²) < 15` the
     power series (40 terms, log-sum-exp); above, Debye's uniform expansion with 8 terms,
     written in `s` and `t = ν/s` so that it is regular at `ν = 0` (its `t → 0` limit is
-    Hankel's expansion). Error: `24.4/s⁹ <= 5e-9` at the switch.
+    Hankel's expansion), by Horner in `1/s`. Truncation: `24.4/s⁹ <= 7e-10` at the switch
+    (12 in the prototype; 15 keeps the float64 ratio moments within 2e-7). `s` is formed
+    without squaring `κ`, which overflows float32 above 1.8e19 (`κ` reaches `e^80`).
   - `log_bessel_ratio(ν, κ) = log(I_{ν+1}/I_ν)` from the difference of the two expansions,
     term by term without cancellation, or the ratio of the series; and its derivative.
 - **C3 — cdf exception** (§9, design 0001 D11): directional heads join nominal heads.

@@ -11,6 +11,14 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `VonMisesFisher` and `PowerSpherical`, joint heads for unit vectors (directions on the
+  sphere) of any dimension, with exact sampling from noise in exported graphs, a closed-form
+  KL divergence between two von Mises-Fisher distributions, and `kl_divergence_uniform`
+  for the uniform prior of hyperspherical variational autoencoders.
+- The constraint `unit_vector`.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

@@ -56,6 +56,8 @@ SETTINGS: dict[str, dict[str, object]] = {
     },
     "MixtureMultivariateNormalDiag": {"event_shape": 3, "num_components": 2},
     "Dirichlet": {"event_shape": 3},
+    "PowerSpherical": {"event_shape": 3},
+    "VonMisesFisher": {"event_shape": 3},
     "IndependentOrdinalLogistic": {"num_categories": 4},
     "IndependentBinomial": {"total_count": 20},
     "IndependentBetaBinomial": {"total_count": 20},
@@ -84,6 +86,8 @@ NOMINAL = {
     "VariationalDiscriminativeClassificationCategorical",
     "VariationalGenerativeClassificationCategorical",
 }
+# Unit vectors (design 0005): no order on the sphere, so no cdf and no quantiles either.
+NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher"}
 
 # Verdict thresholds (documented in docs/user_guide/evaluation.rst).
 STABLE_LOGPROB = 1e-4  # float32 log_prob error, relative to 1 + |log_prob|
@@ -166,7 +170,7 @@ def _accuracy(name: str, head, spread: float, g: torch.Generator) -> dict[str, f
         lp32 = head.log_prob({k: v[keep] for k, v in p32.items()}, y[keep]).double()
         lp64 = head.log_prob({k: v[keep] for k, v in p64.items()}, y[keep].double())
     out["logprob_f32_error"] = float(((lp32 - lp64).abs() / (1 + lp64.abs())).max())
-    if name in NOMINAL:
+    if name in NO_ORDER:
         return out
     with torch.no_grad():
         q32 = head.quantiles(p32, LEVELS).double()
@@ -323,14 +327,14 @@ def inference(name: str, aoti: bool) -> dict[str, object]:
     model = nn.Sequential(nn.Linear(4, 32), nn.SiLU(), nn.Linear(32, head.input_size), head).eval()
     x = torch.randn(1024, 4)
     bisects = "bisection_steps" in inspect.signature(type(head).__init__).parameters
-    if name in NOMINAL:
+    if name in NO_ORDER:
         method = "none"
     elif bisects:
         method = "integer bisection" if name in DISCRETE else "bisection"
     else:
         method = "closed form"
     out: dict[str, object] = {
-        "cdf": name not in NOMINAL,
+        "cdf": name not in NO_ORDER,
         "quantiles": method,
         "rsample": head.has_rsample,
         "summaries": list(head.supported_summaries()),

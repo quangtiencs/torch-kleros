@@ -50,7 +50,7 @@ forecasting and classification models whose output must be a calibrated distribu
 
 ## What is implemented
 
-**Distribution heads (42).** Each head declares its distribution parameters and maps raw
+**Distribution heads (44).** Each head declares its distribution parameters and maps raw
 outputs to them:
 
 | Target | Heads |
@@ -61,7 +61,7 @@ outputs to them:
 | Zeros and positive values | `IndependentHurdleGamma`, `IndependentHurdleLogNormal` |
 | Counts | `IndependentPoisson`, `IndependentNegativeBinomial`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial`, `IndependentBinomial`, `IndependentBetaBinomial` |
 | Labels | `IndependentBernoulli`, `IndependentCategorical`, `IndependentOrdinalLogistic` |
-| Angles | `IndependentVonMises` |
+| Angles and directions | `IndependentVonMises`, `VonMisesFisher`, `PowerSpherical` |
 | Compositions | `Dirichlet` |
 | Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `GaussianCopulaLowRank`, `MixtureMultivariateNormalDiag` |
 | Multimodal | `IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT` |
@@ -72,8 +72,9 @@ outputs to them:
 - `mean` and `stddev` where they exist.
 - `quantile(s)`: closed form where one exists, bisection otherwise.
 - `sample`, and `rsample` for reparameterisable families.
-- `kl_divergence` in closed form for 15 families, enough to train variational
-  autoencoders.
+- `kl_divergence` in closed form for 16 families, and `kl_divergence_uniform` against the
+  uniform prior on the sphere, enough to train variational autoencoders, hyperspherical
+  ones included.
 - `to_torch` for interoperability with `torch.distributions`.
 
 **Training.**

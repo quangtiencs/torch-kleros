@@ -78,7 +78,12 @@ def test_named_api_exists() -> None:
     for method in sorted(set(re.findall(r"(?<![\w/-])head\.(?!md\b)(\w+)", text))):
         assert any(hasattr(cls, method) for cls in head_classes), f"head.{method} does not exist"
     for name in sorted(
-        set(re.findall(r"`((?:Independent|Multivariate|Mixture)\w+|Dirichlet)`", text))
+        set(
+            re.findall(
+                r"`((?:Independent|Multivariate|Mixture)\w+|Dirichlet|PowerSpherical|VonMisesFisher)`",
+                text,
+            )
+        )
     ):
         assert name in _heads(), f"{name} is not a head"
 

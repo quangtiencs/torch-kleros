@@ -26,6 +26,8 @@ of one target; `()` means a scalar per sample.
 | bounded in `[low, high]`, smooth near the bounds | `IndependentTruncatedNormal` | |
 | readings clipped at a bound (censored) | `IndependentCensoredNormal` | |
 | angle or direction (radians) | `IndependentVonMises` | |
+| unit vector (direction on the sphere, observed) | `VonMisesFisher` | |
+| unit vector as a latent (hyperspherical VAE) | `PowerSpherical` | `VonMisesFisher` (no `rsample`) |
 | real vector, correlated elements | `MultivariateNormalTriL` (E up to about 30) | `MultivariateNormalLowRank` (long vectors) |
 | real vector, correlated elements, outlying vectors | `MultivariateStudentTTriL` | `MultivariateStudentTLowRank` (long vectors) |
 | vector of correlated skewed or positive elements | `GaussianCopulaLowRank` | |
@@ -47,6 +49,10 @@ How to decide between close candidates:
   marginals but pairs the modes of different elements at random.
 - **Normal on an angle**: wrong near the cut (179 and -179 degrees are close); use
   `IndependentVonMises`.
+- **`VonMisesFisher` vs `PowerSpherical`**: for observed directions use `VonMisesFisher`:
+  its density stays positive opposite the mean, while the power spherical density is 0
+  there, so a few flipped targets dominate its loss. For latent directions use
+  `PowerSpherical`: it has `rsample`.
 - **Last-layer heads** (`Variational*`): they replace `proj` and the head, take the features
   (`in_features=`), and train with `kleros.losses.ELBOLoss`. Use them when the uncertainty of
   the model itself must be served; see "Variational last layers" in
@@ -103,6 +109,8 @@ Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log
 | `GaussianCopulaLowRank` | `marginal` (a head, E >= 2), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no |
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no |
 | `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes | yes |
+| `VonMisesFisher` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | no | yes |
+| `PowerSpherical` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | yes | no |
 | `VariationalRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no |
 | `VariationalRegressionStudentT` | `in_features`, `num_train` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no |
 | `VariationalDiscriminativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (E, K), `epistemic_scale` (E) | none | probs (default), mode, epistemic_stddev | no | no |
@@ -132,6 +140,12 @@ Notes that change how a head is used:
   `head.estimate_feature_density_([(features, labels)])` on the training features; its
   `event_shape` is always `()`. `VariationalRegressionStudentT` needs the `num_train` (and
   `kl_weight`) of its `ELBOLoss`.
+- `VonMisesFisher` and `PowerSpherical` take unit vectors (`|y|^2` within `1e-6 * E` of 1;
+  divide by `y.norm(dim=-1, keepdim=True)`). They have no cdf and no quantiles (directions have
+  no order), so `export_onnx` serves none by default. `mean` is `E[y]`, inside the ball; serve the mean
+  direction with `include_params=True` (`params.loc`). A mask may drop whole vectors only. The
+  KL against the uniform prior of a hyperspherical VAE is
+  `head.kl_divergence_uniform(params)`, for both heads.
 - `IndependentVonMises` works in radians; quantiles and samples lie in `(m - pi, m + pi]` around
   the mean direction `m`, so wrap them if you need `[-pi, pi)`.
 - `bisection_steps` (default 30) sets the accuracy and the exported graph size of heads whose
