@@ -46,10 +46,6 @@ def test_kl_count_matches_the_code() -> None:
     assert count == sum(getattr(kleros.layers, n).has_kl for n in _public_heads())
 
 
-def test_status_names_the_current_version() -> None:
-    assert re.search(rf"Status: [a-z ]+ \(`{re.escape(kleros.__version__)}`\)", README)
-
-
 def test_every_kleros_path_exists() -> None:
     for path in sorted(set(re.findall(r"\bkleros(?:\.\w+)+", README))):
         obj = kleros

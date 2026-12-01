@@ -1,9 +1,40 @@
 # torch-kleros
 
 Probabilistic output layers for PyTorch. A network that ends in a kleros **distribution
-head** predicts the conditional distribution `p(y | x)` instead of a single value. It is
-trained by maximum likelihood and served as a deterministic graph that returns summaries,
-quantiles and samples.
+head** predicts the conditional distribution `p(y | x)` rather than a point estimate. The
+library provides:
+
+- 44 output distributions, from real values and counts to directions and correlated
+  vectors;
+- numerically stable formulations, accurate in float32 as well as float64;
+- deterministic export to ONNX and `.pt2`, tested for every head, with optional
+  AOTInductor compilation;
+- Bayesian layers and variational last layers, for epistemic uncertainty.
+
+## Uncertainty = aleatoric + epistemic
+
+A prediction is uncertain for two reasons. **Aleatoric** uncertainty is the noise of `y`
+given `x`: it is a property of the data and does not shrink with more of it.
+**Epistemic** uncertainty is the uncertainty about the weights `θ` learned from finite
+data: it shrinks with more data and grows away from it. The predictive distribution
+integrates the first over the second:
+
+```
+p(y | x, D) = ∫ p(y | x, θ) q(θ | D) dθ
+
+Var[y | x, D] = E_q[ Var(y | x, θ) ]  +  Var_q( E[y | x, θ] )
+                └── aleatoric ──┘        └── epistemic ──┘
+```
+
+kleros models each term with its own component:
+
+| Term | Model | kleros |
+|---|---|---|
+| aleatoric | `p(y \| x, θ)`, a distribution family | 44 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
+| epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
+| epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
+
+A last-layer head returns both terms from one deterministic forward pass:
 
 ```python
 import torch
@@ -11,47 +42,39 @@ import torch.nn as nn
 
 import kleros
 
-x = torch.randn(512, 3)
-y = 100 + 10 * (2 * x[:, :1] + 0.5 * torch.randn(512, 1))  # shape [N, 1]
+torch.manual_seed(0)
+x = torch.rand(2000, 1) * 4 - 2                     # training inputs in [-2, 2]
+y = torch.sin(3 * x) + 0.2 * torch.randn_like(x)    # noise of y given x: sd 0.2
 
-head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y)
-model = nn.Sequential(nn.Linear(3, 32), nn.SiLU(), nn.Linear(32, head.input_size), head)
+head = kleros.layers.VariationalRegressionNormal(in_features=64, event_shape=1)
+head.estimate_target_stats_(y)
+model = nn.Sequential(nn.Linear(1, 64), nn.SiLU(), nn.Linear(64, 64), nn.SiLU(), head)
 
-loss_fn = kleros.losses.NLLLoss(head)
+loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y))
 optimizer = torch.optim.Adam(model.parameters(), lr=1e-2)
-for _ in range(200):
+for _ in range(500):
     optimizer.zero_grad()
     loss_fn(model(x), y).backward()
     optimizer.step()
 
-params = model(x[:5])                          # {"loc": [5, 1], "scale": [5, 1]}
-interval = head.quantiles(params, (0.05, 0.95))  # [5, 1, 2], in the units of y
-kleros.serving.export_onnx(model, x[:8], "model.onnx", quantiles=(0.05, 0.5, 0.95))
+params = model(torch.tensor([[0.0], [2.0], [4.0]]))  # inside, at the edge, outside the data
+aleatoric = head.noise_stddev(params)                # 0.19, 0.19, 0.19
+epistemic = head.epistemic_stddev(params)            # 0.01, 0.02, 0.48
+total = head.stddev(params)                          # sqrt(aleatoric**2 + epistemic**2)
+kleros.serving.export_onnx(
+    model, x[:8], "model.onnx", summaries=("mean", "noise_stddev", "epistemic_stddev")
+)
 ```
 
-Status: fifth release (`0.5.0`), not yet on PyPI. Before 1.0 a minor version may break
-the API; `CHANGELOG.md` lists every break and how to migrate.
+The aleatoric term recovers the true noise everywhere. The epistemic term is small
+inside the training range and dominates at `x = 4`, where the data say nothing. A plain
+head (`kleros.layers.IndependentNormal` fed by `nn.Linear`) gives the aleatoric term
+alone. That is maximum likelihood, and enough when the model is well determined.
 
-## Goal
+## Components
 
-Point regression hides the uncertainty of a prediction. Intervals, tail risks and
-likelihood-based model comparison need the whole conditional distribution.
-General-purpose probabilistic libraries provide distributions and inference, but usually
-leave the parts specific to a network's output layer to the user:
-
-- the map from unconstrained network outputs to valid distribution parameters;
-- standardisation of targets of any scale;
-- losses with masks and weights;
-- numerically stable gradients at extreme parameters;
-- an exported graph that a server can run without the training code.
-
-kleros provides these as one layer per distribution family. It is designed for regression,
-forecasting and classification models whose output must be a calibrated distribution.
-
-## What is implemented
-
-**Distribution heads (44).** Each head declares its distribution parameters and maps raw
-outputs to them:
+**Distribution heads (44).** Each head declares its distribution parameters and maps
+unconstrained raw outputs to valid values, in the units of `y`:
 
 | Target | Heads |
 |---|---|
@@ -65,89 +88,87 @@ outputs to them:
 | Compositions | `Dirichlet` |
 | Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `GaussianCopulaLowRank`, `MixtureMultivariateNormalDiag` |
 | Multimodal | `IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT` |
-| With a Bayesian last layer | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical` |
+| Aleatoric and epistemic | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical` |
 
 **Methods**, where the family defines them:
-- `log_prob`, `nll` and `cdf`.
-- `mean` and `stddev` where they exist.
-- `quantile(s)`: closed form where one exists, bisection otherwise.
-- `sample`, and `rsample` for reparameterisable families.
+- `log_prob`, `nll`, `cdf`, `mean`, `stddev`;
+- `quantile(s)`: closed form, or bisection with an implicit gradient;
+- `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 16 families, and `kl_divergence_uniform` against the
-  uniform prior on the sphere, enough to train variational autoencoders, hyperspherical
-  ones included.
-- `to_torch` for interoperability with `torch.distributions`.
+  uniform prior on the sphere, for variational autoencoders;
+- `to_torch`, to a `torch.distributions` object.
 
-**Training.**
-- `kleros.losses.NLLLoss` takes masks, which may cover NaN targets, and per-sample or
-  per-element weights. It runs eager checks of the support and of the target scale.
-- `estimate_target_stats_` standardises targets internally. Per-row statistics carry a
-  known exposure, a series' own history, or a group's scale.
-- `init_bias_` sets the starting point in original units.
+**Epistemic uncertainty.**
+- *Sampled.* Bayesian modules keep a posterior over their weights and sample them with
+  the local reparameterisation trick. `kleros.losses.ELBOLoss` trains them, and
+  `kleros.infer.mc_sample` and `mc_predict` draw weights at prediction time. Exports use
+  the posterior mean.
+- *Closed form* (design 0002). Last-layer heads own the final linear layer and a Gaussian
+  posterior over it, and integrate over it analytically. Training needs no weight samples,
+  and the exported graph serves the epistemic term. The regression heads report
+  `stddev² = noise_stddev² + epistemic_stddev²`. The discriminative classifier serves
+  probabilities and an epistemic score of the logits. The generative classifier serves
+  exact probabilities and a fitted feature density, for out-of-distribution detection.
 
-**Bayesian modules.** `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d` and
-`BayesianEmbedding` keep a mean-field Gaussian posterior over their weights and sample with the local
-reparameterisation trick; `kleros.losses.ELBOLoss` trains them, and
-`kleros.infer.mc_sample`, `mc_predict` and `kl_divergence` sample weights at prediction
-time. The epistemic spread across weight samples grows away from the training data, while
-`eval` mode and exports use the posterior mean.
+**Training.** `kleros.losses.NLLLoss` takes masks, which may cover NaN targets, and
+per-sample or per-element weights. It checks the support and the target scale eagerly.
+`estimate_target_stats_` standardises targets inside the head. Per-row statistics carry
+a known exposure, a series' history or a group's scale. `init_bias_` sets the starting
+distribution in original units.
 
-**Variational last layers.** Four last-layer heads own the network's last linear layer and a
-Gaussian posterior over it, and integrate over it in closed form: training needs no weight
-samples, one forward pass gives the predictive distribution, and an exported graph serves
-the epistemic uncertainty. Regression heads serve the noise and epistemic scales; the
-discriminative classifier serves calibrated probabilities and an epistemic score; the
-generative classifier has exact probabilities and a feature density, fitted after training,
-for out-of-distribution detection. They implement variational Bayesian last layers with a
-centred KL divergence, one-pass covariance products and per-output scales (design 0002).
+**Serving.** `kleros.serving.export_onnx` writes ONNX. `kleros.serving.export_pt2` writes
+a `torch.export` program, optionally compiled by AOTInductor. Both compute named
+summaries and quantiles, and record the exact quantile levels in their metadata.
+Randomness enters only as an explicit noise input. `load_pt2` returns a `ServedProgram`
+with named inputs and outputs.
 
-**Serving.**
-- `kleros.serving.export_onnx` writes an ONNX graph.
-- `kleros.serving.export_pt2` writes a `torch.export` program, optionally compiled by
-  AOTInductor.
-- Both formats compute named summaries and quantiles and store metadata with the exact
-  quantile levels. `load_pt2` returns a `ServedProgram` with named inputs and outputs.
+## Numerical design
 
-**Evaluation.** `benchmarks/evaluate_heads.py` measures every head on the same synthetic
-task:
-- finite losses and gradients at extreme raw outputs;
-- float32 accuracy against float64;
-- convergence speed;
-- serving latency in each format.
+1. **Stability first, then speed, then ease of serving.** When they conflict, the earlier
+   one wins.
+2. **Centred formulas.** Log densities, variances and divergences are sums of
+   non-negative terms, never differences of large numbers. Example: the float32 KL
+   divergence between two gamma distributions with concentration 1e7 stays within 1e-5;
+   the direct `lgamma` difference is off by about 10.
+3. **Special functions with error bounds**, ONNX-safe and shared by eager and exported
+   code:
+   - `lgamma`;
+   - the normal cdf and its inverse in log space;
+   - incomplete gamma and beta functions;
+   - `log I_ν` of any order: relative error 3e-7 in float32 up to `κ = 1e6`.
+4. **Original units, plain data, exact shapes.** Heads take and return the units of `y`,
+   return a plain `dict` of tensors, and never broadcast implicitly. Masks are boolean,
+   with `True` meaning observed.
+5. **One code path.** Serving methods use ONNX-compatible operations only, so the eager
+   model and the exported graph run the same formulas.
+6. **Errors state the fix.** Each says what was expected, what was received, and how to
+   correct it.
 
-The results are part of the documentation.
+The rules are in [`SPEC.md`](SPEC.md); the measurements behind them are in the design
+records under `docs/design/`. How to work on the repository is in
+[`AGENTS.md`](AGENTS.md).
 
-**An Agent Skill** in `skills/kleros` documents the public API for coding agents. Its code
-blocks and error table are tested against the library.
+## Validation
 
+- **References.** Values, gradients and quantiles are compared in float64 with
+  `torch.distributions`, SciPy or mpmath. One contract suite applies every rule of the
+  specification to every head (about 5500 tests, including ONNX, `.pt2` and AOTInductor
+  round-trips).
+- **Evaluation.** `benchmarks/evaluate_heads.py` measures every head on the same synthetic
+  task:
+  - finite losses and gradients at raw outputs of scale 10 and 30;
+  - float32 accuracy against float64;
+  - the steps needed to converge;
+  - latency in each serving format.
 
-## Principles
+  The table is part of the documentation. Of the 44 heads:
+  - 33 keep finite losses and gradients at scale 30;
+  - 32 converge within 500 steps.
 
-1. **Numerical stability first, then speed, then ease of serving.** When these conflict,
-   the earlier one wins.
-2. **Centred formulas.** Variances, divergences and log densities are written as sums of
-   non-negative terms, never as differences of large numbers. For example, the float32 KL
-   divergence between two gamma distributions with concentration 1e7 stays within 1e-5,
-   where the direct `lgamma` difference is off by about 10. Head methods compute in at
-   least float32, and special functions carry documented error bounds.
-3. **Tested against references.** Values, gradients and quantiles are compared with
-   `torch.distributions`, SciPy or mpmath in float64. One contract test suite applies
-   every rule of the specification to every head.
-4. **Original units at the interface.** Targets, distribution parameters and predictions
-   are in the units of `y`. Standardisation and target transforms happen inside the head,
-   never in user code.
-5. **Plain data, exact shapes.**
-   - A head returns a plain `dict` of tensors and keeps no state besides its
-     standardisation buffers.
-   - Shapes must match exactly. There is no implicit broadcasting, and masks are boolean
-     with `True` meaning observed.
-6. **One code path for training and serving.** Serving methods use ONNX-compatible
-   operations only, so the eager model and the exported graph run the same formulas.
-   Exported graphs are deterministic: randomness enters as an explicit noise input.
-7. **Errors that state the fix.** Every error message gives what was expected, what was
-   received, and how to correct it.
-
-The full rules are in [`SPEC.md`](SPEC.md). How to work on the repository, including the
-checklist for adding a head, is in [`AGENTS.md`](AGENTS.md).
+  Log densities are in closed form for every head. Quantiles are in closed form for 23
+  heads; the others bisect, with an implicit gradient.
+- **Agent Skill.** `skills/kleros` documents the public API for coding agents. Its code
+  blocks, catalog and error table are tested against the library.
 
 ## Non-goals
 
@@ -159,24 +180,29 @@ checklist for adding a head, is in [`AGENTS.md`](AGENTS.md).
 
 ## Installation
 
-From a clone of the repository (Python 3.11 or later, `torch >= 2.14`):
+Not yet on PyPI. Before 1.0 a minor version may break the API; `CHANGELOG.md` lists every
+break and how to migrate. From a clone (Python 3.11 or later, `torch >= 2.14`):
 
 ```bash
 pip install -e .              # the library
-pip install -e ".[export]"    # adds onnx, onnxscript, onnxruntime and scipy for ONNX export
+pip install -e ".[export]"    # onnx, onnxscript, onnxruntime and scipy, for ONNX export
 pip install -e ".[dev]"       # every extra, plus the test, lint and docs tools
 ```
 
 ## Documentation
 
-Build the documentation with:
-
 ```bash
 sphinx-build -b html docs docs/_build/html
 ```
 
-It has three parts:
-- **API reference:** a page per namespace.
-- **User guide:** choosing a head, standardisation, per-row statistics, training,
-  quantiles, sampling, latent variables, serving, and the evaluation of every head.
-- **Gallery:** complete examples, each comparing alternatives on one task.
+The documentation has three parts:
+- **API reference:** one page per namespace.
+- **User guide:**
+  - choosing a head;
+  - standardisation and per-row statistics;
+  - training, quantiles and sampling;
+  - Bayesian layers and last-layer heads;
+  - latent variables;
+  - serving;
+  - the evaluation of every head.
+- **Gallery:** complete tasks, each comparing alternatives.

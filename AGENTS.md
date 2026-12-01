@@ -79,7 +79,7 @@ benchmarks/
   (strike it from "Not yet implemented"), a new namespace or format, or a change to the
   goal, a principle or a non-goal (`SPEC.md` §1). Rewrite the section so that it reads as
   one text, rather than appending a line. `tests/test_readme.py` keeps it honest: it runs
-  the example, compares the head table and the counts with the code, checks the version,
+  the example, compares the head table and the counts with the code, checks
   every `kleros.*` path and the non-goals of `SPEC.md` §1, and fails while "Not yet
   implemented" lists something that exists.
 - Mark slow ONNX round-trips with `@pytest.mark.onnx`, `.pt2` round-trips with `@pytest.mark.pt2`
