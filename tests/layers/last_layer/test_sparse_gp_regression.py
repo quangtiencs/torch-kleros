@@ -1,0 +1,275 @@
+"""SparseGPRegressionNormal against the unwhitened SVGP, the exact GP and its own contract.
+
+test_contract.py runs the SPEC rules on it through cases.py; this file checks the formulas
+of design 0006: the predictive, the bound, the KL, the score, the initialisation, the
+numerics, the export constants and the warnings.
+"""
+
+import copy
+import math
+import warnings
+
+import numpy as np
+import pytest
+import torch
+import torch.nn as nn
+
+import kleros
+from kleros import constraints
+
+GP = kleros.layers.SparseGPRegressionNormal
+F64 = torch.float64
+
+
+def _kernel(a: torch.Tensor, b: torch.Tensor, ell: float, s0: float) -> torch.Tensor:
+    return s0 * torch.exp(-0.5 * torch.cdist(a, b) ** 2 / ell**2)
+
+
+def _set(head, *, z=None, ell=None, s0=None, loc=None, tril=None, noise=None, constant=None):
+    """Write a state into a float64 head; every argument is optional."""
+    c = constraints.get("lower_cholesky")
+    with torch.no_grad():
+        if z is not None:
+            head.inducing_points.copy_(z)
+        if ell is not None:
+            head.lengthscale_rho.fill_(math.log(math.expm1(ell - 1e-6)))
+        if s0 is not None:
+            head.outputscale_rho.fill_(math.log(math.expm1(s0 - 1e-6)))
+        if loc is not None:
+            head.inducing_loc.copy_(loc)
+        if tril is not None:
+            n = tril.shape[-1]
+            head.scale_tril_raw.copy_(c.flatten(c.inverse(tril, 1e-6), (n, n))[None])
+        if noise is not None:
+            head.noise_rho.copy_(torch.log(torch.expm1(noise - head.min_positive)))
+        if constant is not None:
+            head.constant.copy_(constant)
+
+
+def _random_head(D=3, M=6, E=2, seed=0):
+    torch.manual_seed(seed)
+    head = GP(in_features=D, event_shape=E, num_inducing=M).double()
+    tril = torch.tril(0.3 * torch.randn(M, M, dtype=F64), -1) + torch.diag(
+        0.5 + torch.rand(M, dtype=F64)
+    )
+    _set(
+        head,
+        z=torch.randn(M, D, dtype=F64),
+        ell=1.3,
+        s0=0.8,
+        loc=torch.randn(E, M, dtype=F64),
+        tril=tril,
+        noise=torch.tensor([0.4, 1.5], dtype=F64)[:E],
+        constant=torch.tensor([0.2, -0.7], dtype=F64)[:E],
+    )
+    return head, tril
+
+
+def test_predictive_matches_the_unwhitened_svgp() -> None:
+    head, tril = _random_head()
+    x = torch.randn(20, 3, dtype=F64)
+    z = head.inducing_points.detach()
+    kzz = _kernel(z, z, 1.3, 0.8) + 1e-6 * 0.8 * torch.eye(6, dtype=F64)
+    chol = torch.linalg.cholesky(kzz)
+    kxz = _kernel(x, z, 1.3, 0.8)
+    # u = L v, q(u) = N(L m, L S L^T): the textbook SVGP predictive.
+    u_mean = chol @ head.inducing_loc.detach().T  # [M, E]
+    u_cov = chol @ tril @ tril.T @ chol.T
+    solve = torch.linalg.solve(kzz, kxz.T)  # K_ZZ^-1 k(Z, x), [M, N]
+    mean = torch.tensor([0.2, -0.7], dtype=F64) + solve.T @ u_mean
+    var = 0.8 - (kxz * solve.T).sum(-1) + (solve * (u_cov @ solve)).sum(0)
+    with torch.no_grad():
+        p = head(x)
+    torch.testing.assert_close(p["loc"], mean, rtol=1e-6, atol=1e-9)
+    torch.testing.assert_close(p["epistemic_scale"], var.sqrt()[:, None].expand(-1, 2))
+    torch.testing.assert_close(p["ood_score"], (var / 0.8).clamp(0, 1), rtol=1e-6, atol=1e-9)
+    torch.testing.assert_close(p["noise_scale"][0], torch.tensor([0.4, 1.5], dtype=F64))
+
+
+def test_kl_matches_torch() -> None:
+    head, tril = _random_head()
+    q = torch.distributions.MultivariateNormal(head.inducing_loc.detach(), scale_tril=tril)
+    prior = torch.distributions.MultivariateNormal(
+        torch.zeros(6, dtype=F64), torch.eye(6, dtype=F64)
+    )
+    expected = torch.distributions.kl_divergence(q, prior).sum()
+    torch.testing.assert_close(head.kl().detach(), expected, rtol=1e-6, atol=0)
+    fresh = GP(in_features=3, num_inducing=6)
+    assert float(fresh.kl().detach()) == pytest.approx(0.0, abs=1e-5)  # starts at the prior
+
+
+def test_bound_equals_the_evidence_when_the_inducing_points_are_the_inputs() -> None:
+    """With Z = X the variational family holds the exact GP posterior (Titsias, 2009)."""
+    torch.manual_seed(1)
+    N, D, ell, s0, sigma, c = 12, 2, 0.9, 1.4, 0.3, 0.5
+    head = GP(in_features=D, num_inducing=N, event_shape=1).double()
+    x = torch.randn(N, D, dtype=F64)
+    y = torch.randn(N, 1, dtype=F64)
+    kxx = _kernel(x, x, ell, s0)
+    chol = torch.linalg.cholesky(kxx + 1e-6 * s0 * torch.eye(N, dtype=F64))
+    # Whitened: y = c + L^-1 K L^-T ... = c + A v + noise, with A = K L^-T.
+    design = kxx @ torch.linalg.inv(chol).T
+    precision = design.T @ design / sigma**2 + torch.eye(N, dtype=F64)
+    cov = torch.linalg.inv(precision)
+    m = cov @ design.T @ (y[:, 0] - c) / sigma**2
+    _set(head, z=x, ell=ell, s0=s0, loc=m[None], tril=torch.linalg.cholesky(cov))
+    _set(head, noise=torch.tensor([sigma], dtype=F64), constant=torch.tensor([c], dtype=F64))
+    bound = -(head.train_nll(head(x), y).sum() + head.kl())
+    evidence = torch.distributions.MultivariateNormal(
+        torch.full((N,), c, dtype=F64), kxx + sigma**2 * torch.eye(N, dtype=F64)
+    ).log_prob(y[:, 0])
+    np.testing.assert_allclose(float(bound.detach()), float(evidence), rtol=1e-5)
+
+
+def test_ood_score_is_low_at_the_data_and_one_far_away() -> None:
+    torch.manual_seed(2)
+    head = GP(in_features=2, num_inducing=20, event_shape=1)
+    x = torch.randn(400, 2)
+    y = torch.sin(2 * x[:, :1]) + 0.1 * torch.randn(400, 1)
+    head.estimate_target_stats_(y).init_inducing_(x)
+    loss_fn = kleros.losses.ELBOLoss(head, head, num_train=400)
+    optimizer = torch.optim.Adam(head.parameters(), lr=0.03)
+    for _ in range(300):
+        optimizer.zero_grad()
+        loss_fn(head(x), y).backward()
+        optimizer.step()
+    with torch.no_grad():
+        near = head.ood_score(head(x[:100]))
+        far = head.ood_score(head(10 + torch.randn(100, 2)))
+    assert float(near.median()) < 0.05
+    torch.testing.assert_close(far, torch.ones(100))
+
+
+def test_training_and_eval_mode_agree() -> None:
+    head, _ = _random_head()
+    x = torch.randn(5, 3, dtype=F64)
+    p_train = head.train()(x)
+    p_eval = head.eval()(x)
+    with kleros.infer.mc_sample(head):
+        p_mc = head(x)
+    for name in p_train:
+        assert torch.equal(p_train[name], p_eval[name])
+        assert torch.equal(p_mc[name], p_eval[name])
+    assert not head.sampling
+
+
+def test_init_inducing_draws_rows_and_sets_the_lengthscale() -> None:
+    head = GP(in_features=3, num_inducing=5)
+    features = torch.randn(40, 3)
+    with torch.no_grad():
+        head.inducing_loc.fill_(1.0)
+    assert head.init_inducing_(features, generator=torch.Generator().manual_seed(0)) is head
+    rows = {tuple(r.tolist()) for r in features}
+    assert all(tuple(z.tolist()) in rows for z in head.inducing_points.detach())
+    assert len({tuple(z.tolist()) for z in head.inducing_points.detach()}) == 5
+    expected = torch.pdist(features.double()).mean()
+    assert float(head._lengthscale()) == pytest.approx(float(expected), rel=1e-5)
+    assert float(head.inducing_loc.abs().max()) == 0.0  # the posterior restarts at the prior
+    assert float(head.kl()) == pytest.approx(0.0, abs=1e-5)
+    again = GP(in_features=3, num_inducing=5)
+    again.init_inducing_(features, generator=torch.Generator().manual_seed(0))
+    assert torch.equal(again.inducing_points, head.inducing_points)
+
+
+@pytest.mark.parametrize(
+    ("features", "match"),
+    [
+        (torch.randn(3, 3), r"num_inducing=5 rows without replacement, got 3 rows"),
+        (torch.randn(10, 4), r"\[N, 3\], got \(10, 4\)"),
+        (torch.ones(10, 3), "all equal"),
+        (torch.full((10, 3), float("nan")), "not finite"),
+    ],
+)
+def test_init_inducing_errors(features: torch.Tensor, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        GP(in_features=3, num_inducing=5).init_inducing_(features)
+
+
+def test_constructor_errors() -> None:
+    with pytest.raises(TypeError):
+        GP(4)  # type: ignore[misc]
+    for value in (0, 2.0, True):
+        with pytest.raises(ValueError, match="num_inducing >= 1"):
+            GP(in_features=4, num_inducing=value)  # type: ignore[arg-type]
+    assert "num_inducing=7" in repr(GP(in_features=4, num_inducing=7))
+    assert "num_inducing" not in repr(GP(in_features=4))
+
+
+def test_float32_with_a_common_offset_matches_float64() -> None:
+    """D4: the expanded distances are centred on the inducing points.
+
+    Both precisions get the same float32-rounded inputs and weights, so that only the
+    computation differs (rounding 1000 + x to float32 alone moves it by 6e-5).
+    """
+    head, _ = _random_head()
+    with torch.no_grad():
+        head.inducing_points.add_(1000.0)
+    head32 = head.float()
+    head64 = copy.deepcopy(head32).double()
+    x = (1000.0 + torch.randn(50, 3)).float()
+    with torch.no_grad():
+        p32, p64 = head32(x), head64(x.double())
+    for name in ("loc", "epistemic_scale", "ood_score"):
+        torch.testing.assert_close(p32[name].double(), p64[name], rtol=1e-4, atol=1e-5)
+
+
+def test_export_constants_are_scoped() -> None:
+    head, _ = _random_head()
+    x = torch.randn(4, 3, dtype=F64)
+    with torch.no_grad():
+        before = head(x)
+        with head._export_constants():
+            assert head._frozen_inverse is not None
+            inside = head(x)
+            head.inducing_points.add_(1.0)  # ignored by the frozen inverse
+        assert head._frozen_inverse is None
+        after = head(x)
+    torch.testing.assert_close(inside["loc"], before["loc"])
+    assert not torch.allclose(after["loc"], before["loc"])
+
+
+def test_warnings_without_initialisation(tmp_path) -> None:
+    head = GP(in_features=3, num_inducing=4, event_shape=1)
+    loss_fn = kleros.losses.ELBOLoss(head, head, num_train=10)
+    with pytest.warns(UserWarning, match=r"call head.init_inducing_\(features\)"):
+        loss_fn(head(torch.randn(6, 3)), torch.randn(6, 1))
+    head.init_inducing_(torch.randn(20, 3))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        kleros.losses.ELBOLoss(head, head, num_train=10)(head(torch.randn(6, 3)), torch.randn(6, 1))
+    pytest.importorskip("onnxscript")
+    with torch.no_grad():
+        head.lengthscale_rho.fill_(100.0)
+    with pytest.warns(UserWarning, match="exceeds the largest distance between inducing"):
+        kleros.serving.export_pt2(nn.Sequential(head), torch.randn(4, 3), tmp_path / "m.pt2")
+
+
+@pytest.mark.onnx
+def test_onnx_round_trip_of_a_trained_model(tmp_path) -> None:
+    ort = pytest.importorskip("onnxruntime")
+    torch.manual_seed(3)
+    x = torch.randn(300, 3)
+    y = x[:, :1].sin() + 0.1 * torch.randn(300, 1)
+    backbone = nn.Sequential(
+        kleros.layers.SpectralLinear(in_features=3, out_features=16, coeff=0.95), nn.ReLU()
+    )
+    head = GP(in_features=16, event_shape=1, num_inducing=20).estimate_target_stats_(y)
+    with torch.no_grad():
+        head.init_inducing_(backbone(x))
+    model = nn.Sequential(backbone, head)
+    loss_fn = kleros.losses.ELBOLoss(head, model, num_train=300)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-2)
+    for _ in range(100):
+        optimizer.zero_grad()
+        loss_fn(model(x), y).backward()
+        optimizer.step()
+    path = tmp_path / "m.onnx"
+    summaries = ("mean", "stddev", "epistemic_stddev", "ood_score")
+    kleros.serving.export_onnx(model.eval(), x[:4], path, summaries=summaries)
+    x_new = torch.cat([torch.randn(5, 3), 1e3 * torch.randn(2, 3)])
+    got = ort.InferenceSession(str(path)).run(None, {"x": x_new.numpy()})
+    with torch.no_grad():
+        p = model(x_new)
+    for name, value in zip(summaries, got, strict=False):
+        want = getattr(head, name)(p).numpy()
+        np.testing.assert_allclose(value, want, rtol=1e-4, atol=1e-5 * float(head.target_scale))

@@ -20,6 +20,9 @@ Kleros provides probabilistic layers for PyTorch:
   the ELBO.
 - **Spectral layers** bound the Lipschitz constant of a backbone, so that distances between
   inputs survive into the features that distance-aware heads use (design 0006).
+- **Out-of-distribution scores**: the sparse Gaussian-process last layers (design 0006) serve,
+  next to their prediction, a score of how far an input lies from the training data, from the
+  same deterministic forward pass.
 
 **Non-goals**: a general probabilistic programming language, MCMC, re-implementing
 `torch.distributions` (it is the test reference), frameworks other than PyTorch.
@@ -43,7 +46,9 @@ These words have one meaning everywhere in the code and docs.
 | **noise** | Standard random draws that do not depend on params; `transform_noise` maps them to samples (§9). |
 | **Bayesian module** | A module with a posterior over its weights. Returns a plain tensor (or params, if it is also a head) and has `kl()` (§12). |
 | **spectral layer** | A drop-in replacement for `nn.Linear`, `nn.Conv*d` or `nn.BatchNorm*d` that divides its weight by `max(1, σ / coeff)`, with `σ` its Lipschitz constant, so that the layer never stretches distances by more than `coeff` (§13). Not a Bayesian module: it has no posterior. |
-| **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). |
+| **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). The sparse GP heads are last-layer heads whose posterior is over the values of a Gaussian process at inducing points (design 0006). |
+| **inducing points** | The `M` points `Z` in feature space at which a sparse GP head keeps its posterior; variational parameters, not a model choice: more points never lower the optimal bound. `init_inducing_` sets them to training features (§11). |
+| **OOD score** | A summary that grows with the distance of an input from the training data: `ood_score = min(1, σ_f²/σ₀²)` of the sparse GP heads, 0 on well-covered training features and 1 where only the prior remains (§13). |
 
 **Statistical reading.** A head is a generalised linear model on top of the network:
 
@@ -314,7 +319,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   design 0002, D10). All are off with `validate=False`, which `torch.compile(fullgraph=True)`
   needs, and the one-time checks are also skipped while `torch.compiler.is_compiling()`. The
   exporters run a second eager check on the example inputs before tracing
-  (`_export_warnings`; W2 and W3 of design 0002, §14). No head method and nothing on the
+  (`_export_warnings`; W2 and W3 of design 0002, §14). The sparse GP heads warn on the first
+  loss and at export when `init_inducing_` has not run, and at export when the lengthscale
+  exceeds the largest distance between inducing points (design 0006, D9). No head method and nothing on the
   serving path takes part, so exported graphs are unaffected. Any new eager check belongs
   under `validate` or the exporters' check and must be listed here.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
@@ -343,6 +350,12 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 
   Truncated series return 1 when their terms peak beyond the series length, which happens
   only far above the mean. `tests/test_math.py` checks every bound against scipy.
+- **Sparse GP heads** (design 0006, D4): squared distances in the expanded form after
+  centring both arguments on the mean of the inducing points, clamped at 0; `K_ZZ` factorised
+  in float64 with a fixed jitter `1e-6·σ₀²` (no retry loop), or in float32 with `1e-4·σ₀²` on
+  MPS, chosen by device type; always used through the explicit inverse `L⁻¹`, also in
+  training; `σ_f²` clamped at 0 and the smallest normal float added before `sqrt`. ONNX has no
+  Cholesky: the exporters compute `L⁻¹` once (§14).
 - **Exported precision**: ONNX has no `Log1p` or `Expm1`; the exporter writes `log(1 + x)` and
   `exp(x) − 1`, which lose relative accuracy for small `x`. Where that matters on the serving
   path, use `_math.expm1` and `_math.log1p`. (`log1p(r − 1)` of a float `r` needs neither:
@@ -499,6 +512,13 @@ constraint's inverse.
 - Last-layer heads have no `proj`: their `init_bias_` raises `TypeError`, pointing to
   `estimate_target_stats_`, which sets their starting point (`loc ≈ target_loc`,
   `noise_scale = target_scale`).
+- **Sparse GP heads** also need `head.init_inducing_(features, generator=None)` before
+  training, under `torch.no_grad()`: `num_inducing` rows of `features` (`[N, in_features]`)
+  drawn without replacement become the inducing points, the lengthscale becomes the mean
+  pairwise distance of at most 1000 rows (float64), and the variational posterior restarts
+  at the prior; it sets the buffer `inducing_initialised` and returns the head. Fewer rows
+  than `num_inducing`, the wrong width, non-finite or all-equal features raise `ValueError`.
+  Not k-means (design 0006, §6).
 - `zero_weight=True` also zeroes the matching rows of `proj.weight`. For `num_components > 1`, at
   least one passed value must differ across components; otherwise `ValueError`, because identical
   components never separate.
@@ -538,7 +558,8 @@ Every Bayesian module subclasses `kleros.layers.BayesianModule` and follows thes
   `forward` integrates over the posterior in closed form, so `sampling` is always `False`, and
   training mode and `mc_sample` do not change their output. Their `train_nll` is the negative
   expected log likelihood under the posterior (a deterministic bound), and their `kl()` is
-  centred in the whitened factor of design 0002. `mc_predict` raises `ValueError` when every
+  centred in the whitened factor of design 0002 (of the inducing values for the sparse GP heads,
+  design 0006). `mc_predict` raises `ValueError` when every
   Bayesian module of the model is a last-layer head; with sampling modules below them, it
   stacks their analytic params.
 
@@ -804,6 +825,7 @@ heads; no cdf or quantiles for them (labels have no order).
 |---|---|---|---|---|
 | `VariationalRegressionNormal(in_features=, event_shape=(), covariance="dense", shared_covariance=True, bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `loc` (E, location), `noise_scale` (E, `positive`, scale), `epistemic_scale` (E, `positive`, scale) | `−log N(y \| loc, noise) + ½(epistemic/noise)²` | `N(loc, √(noise² + epistemic²))`; quantiles closed form | `ε ~ N(0,1)`; `rsample` yes |
 | `VariationalRegressionStudentT(in_features=, num_train=, kl_weight=1.0, noise_prior_concentration=1.0, noise_prior_rate=0.01, …)` | as the Normal head | the Normal head's plus `−½(ψ(α) − log α)`, `α = a₀ + num_train/(2 kl_weight)` | `t_{2α}(loc, √(noise² + epistemic²))`; `df = 2α` constant, quantiles closed form | `ε ~ t_df`; `rsample` yes |
+| `SparseGPRegressionNormal(in_features=, event_shape=(), num_inducing=50)` | as the Normal head, plus `ood_score` (`()`, `real`, no role) | as the Normal head, `epistemic = σ_f` | as the Normal head | as the Normal head |
 | `VariationalDiscriminativeClassificationCategorical(in_features=, num_categories=K, event_shape=(), covariance="dense", bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `logits` (E, K, `logits_softmax`), `epistemic_scale` (E, `positive`); no roles | `CE(logits, y) + ½ epistemic²` | mean field `softmax(logits/√(1 + λ_K v))`, `λ_K = (π/8)K/(K − 1)`, `v = epistemic²` | `{"eps": N(0,1) (E, K), "u": U(0,1) (E)}`: logits drawn, then the inverse cdf (exact predictive) |
 | `VariationalGenerativeClassificationCategorical(in_features=, num_categories=K, class_probs=None, prior_scale=1.0, init_scale=0.1)` | `logits` (K) `= log π + log N(φ \| m, Σ + S)`, `bound_logits` (K), `feature_log_density` (`()`, NaN until estimated and in training mode); no roles | `logsumexp(logits) − bound_logits_y` | `softmax(logits)`, exact | `u ~ U(0,1)`; inverse cdf |
 
@@ -815,6 +837,17 @@ Notes:
   `noise_stddev`, `epistemic_stddev`; defaults `mean`, `p5`, `p50`, `p90`. The Student-t head
   fixes its Gamma shape at the closed-form optimum, so its `df` grows with `num_train`; its KL
   adds `a₀ log σ² + b₀/σ²` plus a constant. `safe_value` is `loc`.
+- **Sparse GP heads** (design 0006): one isotropic RBF kernel
+  `k(φ, φ') = σ₀² exp(−‖φ − φ'‖²/2ℓ²)` with learned `ℓ` and `σ₀²` (`softplus + 1e-6`, both
+  starting at 1), `M = num_inducing` inducing points `Z` (a parameter), and per latent function
+  `j` a constant `c_j` and a whitened mean `m_j`; one whitened covariance `S = L_S L_Sᵀ`
+  (`lower_cholesky`, starting at `I`) shared by every latent function. With
+  `a = L⁻¹ k(Z, φ)`: `μ_j = c_j + aᵀ m_j`, `σ_f² = max(0, σ₀² − ‖a‖² + ‖L_Sᵀ a‖²)` and
+  `ood_score = min(1, σ_f²/σ₀²)`. KL `J/2 (tr S − M − log|S|) + ½ Σ_j ‖m_j‖²`, centred as
+  `factor_kl`. The regression head has `J = prod(event_shape)` latent functions in
+  standardised units and the noise of the regression heads; summaries `mean`, `stddev`,
+  `noise_stddev`, `epistemic_stddev`, `ood_score`; defaults `mean`, `p5`, `p50`, `p90`.
+  `safe_value` is `loc`.
 - **Discriminative head**: one covariance for all `E·K` rows (design 0002, Q1). Summaries
   `probs`, `mode` (`argmax logits`), `epistemic_stddev`; default `probs`. `safe_value` is 0.
 - **Generative head**: diagonal `Σ` (point estimate, floor 1e-6) and diagonal `S_k`; fixed class
@@ -868,10 +901,15 @@ kleros.serving.export_onnx(
 
 - **Mode**: the model is exported in `eval()` under `torch.no_grad()`, outside `mc_sample`.
   Previous modes are restored afterwards (`try`/`finally`).
+- **Constants**: inside the export, each sparse GP head computes the inverse Cholesky factor of
+  its inducing points once and uses it as a constant (`_export_constants`), and computes it
+  again on every call outside (design 0006, D5): ONNX has no Cholesky, and the head keeps no
+  hidden state.
 - **Summaries** are head methods that take `p`: `mean` and `stddev` for most heads, `probs` and
   `mode` for categorical heads, `mean` and `circular_stddev` for von Mises heads, `mean` (a
   vector inside the ball) and `stddev` per coordinate for directional heads,
-  `noise_stddev` and `epistemic_stddev` for the regression last-layer heads, and
+  `noise_stddev` and `epistemic_stddev` for the regression last-layer heads, `ood_score` for
+  the sparse GP heads, and
   `feature_log_density` for the generative one once estimated
   (`head.supported_summaries()` lists them).
 - **Export warnings**: before tracing, the exporters pass the params of the example inputs to

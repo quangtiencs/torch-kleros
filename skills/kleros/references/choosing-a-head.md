@@ -33,6 +33,7 @@ of one target; `()` means a scalar per sample.
 | vector of correlated skewed or positive elements | `GaussianCopulaLowRank` | |
 | real vector, several distinct solutions | `MixtureMultivariateNormalDiag` | |
 | real, with epistemic uncertainty served from one pass | `VariationalRegressionNormal` | `VariationalRegressionStudentT` (few samples) |
+| real, with an out-of-distribution score | `SparseGPRegressionNormal` (with spectral layers in the backbone) | `VariationalRegressionNormal` (cheaper; misses inputs between clusters) |
 | classes, with out-of-distribution scores | `VariationalDiscriminativeClassificationCategorical` | `VariationalGenerativeClassificationCategorical` (exact probs, fitted feature density) |
 
 How to decide between close candidates:
@@ -53,10 +54,15 @@ How to decide between close candidates:
   its density stays positive opposite the mean, while the power spherical density is 0
   there, so a few flipped targets dominate its loss. For latent directions use
   `PowerSpherical`: it has `rsample`.
-- **Last-layer heads** (`Variational*`): they replace `proj` and the head, take the features
-  (`in_features=`), and train with `kleros.losses.ELBOLoss`. Use them when the uncertainty of
-  the model itself must be served; see "Variational last layers" in
-  [training.md](training.md).
+- **Last-layer heads** (`Variational*`, `SparseGP*`): they replace `proj` and the head, take
+  the features (`in_features=`), and train with `kleros.losses.ELBOLoss`. Use them when the
+  uncertainty of the model itself must be served; see "Variational last layers" and "Sparse
+  GP last layers" in [training.md](training.md).
+- **`Variational*` vs `SparseGP*`**: the variational heads measure the distance from one
+  ellipsoid around all the training features; the sparse GP heads, the distance to the
+  nearest ones, so they also flag inputs between clusters, and serve `ood_score` in
+  `[0, 1]`. Use the sparse GP heads, on a backbone of spectral layers, when inputs may fall
+  outside the training data.
 
 Compare candidates by **test NLL** (`kleros.losses.NLLLoss(head)` on held-out data) only between
 heads of the same kind of target: a density and a mass are not comparable.
@@ -115,6 +121,7 @@ Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log
 | `VariationalRegressionStudentT` | `in_features`, `num_train` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no |
 | `VariationalDiscriminativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (E, K), `epistemic_scale` (E) | none | probs (default), mode, epistemic_stddev | no | no |
 | `VariationalGenerativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `bound_logits` (K), `feature_log_density` | none | probs (default), mode | no | no |
+| `SparseGPRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale`, `ood_score` | affine | mean, stddev, noise_stddev, epistemic_stddev, ood_score | yes | no |
 
 Notes that change how a head is used:
 
@@ -140,6 +147,9 @@ Notes that change how a head is used:
   `head.estimate_feature_density_([(features, labels)])` on the training features; its
   `event_shape` is always `()`. `VariationalRegressionStudentT` needs the `num_train` (and
   `kl_weight`) of its `ELBOLoss`.
+- `SparseGPRegressionNormal` needs `head.init_inducing_(backbone(x_train))` under
+  `torch.no_grad()` before training; it warns on the first loss otherwise. `ood_score` has
+  shape `[B]`, shared by every output.
 - `VonMisesFisher` and `PowerSpherical` take unit vectors (`|y|^2` within `1e-6 * E` of 1;
   divide by `y.norm(dim=-1, keepdim=True)`). They have no cdf and no quantiles (directions have
   no order), so `export_onnx` serves none by default. `mean` is `E[y]`, inside the ball; serve the mean

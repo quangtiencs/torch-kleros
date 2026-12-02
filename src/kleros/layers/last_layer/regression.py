@@ -1,7 +1,7 @@
 """Variational Bayesian last layers for regression (design 0002)."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from statistics import NormalDist
 
 import torch
@@ -24,94 +24,25 @@ from kleros.layers.last_layer._base import (
     raw_factor,
     singular_range,
 )
+from kleros.layers.last_layer._gp import _SparseGP, check_num_inducing
 
-__all__ = ["VariationalRegressionNormal", "VariationalRegressionStudentT"]
+__all__ = [
+    "SparseGPRegressionNormal",
+    "VariationalRegressionNormal",
+    "VariationalRegressionStudentT",
+]
 
 
-class _RegressionHead(_LastLayerHead):
-    """Shared weights, posterior and bound of the regression last-layer heads.
+class _RegressionOutputs(_LastLayerHead):
+    """Distribution parameters and summaries shared by the regression last layers.
 
-    ``y_j = w_j^T phi~ + eps_j`` in standardised units, with ``q(w_j)`` Gaussian and the
-    noise ``eps_j ~ N(0, sigma_j^2)``. Subclasses provide the predictive family.
+    ``loc``, ``noise_scale`` and ``epistemic_scale`` in original units; the predictive
+    scale is ``sqrt(noise_scale^2 + epistemic_scale^2)``. Subclasses own ``noise_rho``,
+    the unconstrained noise standard deviation per output in standardised units.
     """
 
     has_rsample = True
-
-    def __init__(
-        self,
-        *,
-        in_features: int,
-        event_shape: int | Sequence[int] = (),
-        covariance: str = "dense",
-        shared_covariance: bool = True,
-        bias: bool = True,
-        prior_scale: float | None = None,
-        bias_prior_scale: float = 1.0,
-        init_scale: float = 0.1,
-        target_loc: float | Tensor | None = None,
-        target_scale: float | Tensor | None = None,
-        min_positive: float = 1e-6,
-    ) -> None:
-        name = type(self).__name__
-        covariance = check_covariance(name, covariance)
-        if not isinstance(shared_covariance, bool):
-            raise ValueError(
-                f"{name} takes shared_covariance=True or False, got {shared_covariance!r}"
-            )
-        if not isinstance(bias, bool):
-            raise ValueError(f"{name} takes bias=True or False, got {bias!r}")
-        super().__init__(
-            in_features=in_features,
-            event_shape=event_shape,
-            target_loc=target_loc,
-            target_scale=target_scale,
-            min_positive=min_positive,
-        )
-        D = self.in_features
-        self._layer_covariance = covariance
-        self._layer_shared = shared_covariance
-        self._layer_bias = bias
-        self._layer_prior_scale = (
-            1 / math.sqrt(D)
-            if prior_scale is None
-            else check_positive(name, "prior_scale", prior_scale)
-        )
-        self._layer_prior_scale_arg = prior_scale
-        self._layer_bias_prior_scale = check_positive(name, "bias_prior_scale", bias_prior_scale)
-        self._layer_init_scale = check_init_scale(name, init_scale)
-        E = math.prod(self.event_shape)
-        n = D + int(bias)
-        count = 1 if shared_covariance else E
-        weight = torch.empty(E, D)
-        nn.init.kaiming_uniform_(weight, a=math.sqrt(5))  # as nn.Linear
-        self.weight_loc = nn.Parameter(weight)
-        self.bias_loc = nn.Parameter(torch.zeros(E)) if bias else None
-        self.scale_tril_raw = nn.Parameter(raw_factor(count, n, covariance == "dense", init_scale))
-        # c_j = exp(gamma_j - mean gamma): one scale per output of the shared covariance.
-        self.cov_log_scale = nn.Parameter(torch.zeros(E)) if shared_covariance and E > 1 else None
-        start = float(_math.inverse_softplus(torch.tensor(1.0 - min_positive, dtype=torch.float64)))
-        self.noise_rho = nn.Parameter(torch.full((E,), start))
-
-    def _signature_kwargs(self) -> dict[str, object]:
-        kwargs = super()._signature_kwargs()
-        if self._layer_covariance != "dense":
-            kwargs["covariance"] = self._layer_covariance
-        if not self._layer_shared:
-            kwargs["shared_covariance"] = False
-        if not self._layer_bias:
-            kwargs["bias"] = False
-        return kwargs
-
-    def _constructor_kwargs(self) -> dict[str, object]:
-        return {
-            **super()._constructor_kwargs(),
-            "covariance": self._layer_covariance,
-            "shared_covariance": self._layer_shared,
-            "bias": self._layer_bias,
-            "prior_scale": self._layer_prior_scale_arg,
-            "bias_prior_scale": self._layer_bias_prior_scale,
-            "init_scale": self._layer_init_scale,
-        }
+    noise_rho: nn.Parameter
 
     def param_specs(self) -> dict[str, ParamSpec]:
         """Declare ``loc``, ``noise_scale`` and ``epistemic_scale``, each of shape ``event_shape``.
@@ -143,67 +74,9 @@ class _RegressionHead(_LastLayerHead):
             "epistemic_scale": ParamSpec(e, "positive", role="scale"),
         }
 
-    # ------------------------------------------------------------------ posterior
-
-    def _prior_scales(self, dtype: torch.dtype, device: torch.device) -> Tensor:
-        s = torch.full((self.in_features + int(self._layer_bias),), self._layer_prior_scale)
-        if self._layer_bias:
-            s[-1] = self._layer_bias_prior_scale
-        return s.to(dtype=dtype, device=device)
-
     def _noise(self) -> Tensor:
         """Return the noise standard deviation in standardised units, ``[E]``."""
         return F.softplus(self.noise_rho) + self.min_positive
-
-    def _scales(self) -> Tensor:
-        """Return ``c_j`` of the shared covariance, ``[E]`` (1 per output otherwise)."""
-        if self.cov_log_scale is None:
-            return torch.ones_like(self.noise_rho)
-        g = self.cov_log_scale
-        return torch.exp(g - g.mean())
-
-    def _factor(self) -> Tensor:
-        n = self.in_features + int(self._layer_bias)
-        return factor_of(self.scale_tril_raw, n, self._layer_covariance == "dense")
-
-    def _unit_params(self, raw: Tensor) -> Params:
-        dtype = raw.dtype
-        E = self.noise_rho.shape[0]
-        loc = raw @ self.weight_loc.to(dtype).T
-        u = raw * self._layer_prior_scale
-        if self.bias_loc is not None:
-            loc = loc + self.bias_loc.to(dtype)
-            u = torch.cat([u, u.new_full(u.shape[:-1] + (1,), self._layer_bias_prior_scale)], -1)
-        q = quadratic(u, self._factor().to(dtype), self._layer_covariance == "dense")
-        # Shared: q is [..., 1] and the outputs scale it by c_j; per output: q is [..., E].
-        epi2 = q * self._scales().to(dtype) if self._layer_shared else q
-        epi = torch.sqrt(epi2 + torch.finfo(dtype).tiny)
-        noise = self._noise().to(dtype).expand(loc.shape)
-        shape = raw.shape[:-1] + self.event_shape
-        assert loc.shape[-1] == E
-        return {
-            "loc": loc.reshape(shape),
-            "noise_scale": noise.reshape(shape),
-            "epistemic_scale": epi.reshape(shape),
-        }
-
-    def _weight_kl(self) -> Tensor:
-        """``KL(q(w) || p(w))`` of the weights, centred (design 0002, section 3)."""
-        dtype = torch.promote_types(self.weight_loc.dtype, torch.float32)
-        dense = self._layer_covariance == "dense"
-        factor = self._factor().to(dtype)
-        if self._layer_shared:
-            scale = self._scales().to(dtype)[None]  # [1, E]
-        else:
-            scale = torch.ones(factor.shape[0], 1, dtype=dtype, device=factor.device)
-        total = factor_kl(factor, dense, scale)
-        mean = (self.weight_loc.to(dtype) / self._layer_prior_scale).pow(2).sum()
-        if self.bias_loc is not None:
-            mean = mean + (self.bias_loc.to(dtype) / self._layer_bias_prior_scale).pow(2).sum()
-        return total + 0.5 * mean
-
-    def _posterior_kl(self) -> Tensor:
-        return self._weight_kl()
 
     # ------------------------------------------------------------------ summaries
 
@@ -298,6 +171,148 @@ class _RegressionHead(_LastLayerHead):
         p, _ = self._check_params(p)
         return p["epistemic_scale"]
 
+
+class _RegressionHead(_RegressionOutputs):
+    """Shared weights, posterior and bound of the regression last-layer heads.
+
+    ``y_j = w_j^T phi~ + eps_j`` in standardised units, with ``q(w_j)`` Gaussian and the
+    noise ``eps_j ~ N(0, sigma_j^2)``. Subclasses provide the predictive family.
+    """
+
+    def __init__(
+        self,
+        *,
+        in_features: int,
+        event_shape: int | Sequence[int] = (),
+        covariance: str = "dense",
+        shared_covariance: bool = True,
+        bias: bool = True,
+        prior_scale: float | None = None,
+        bias_prior_scale: float = 1.0,
+        init_scale: float = 0.1,
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        name = type(self).__name__
+        covariance = check_covariance(name, covariance)
+        if not isinstance(shared_covariance, bool):
+            raise ValueError(
+                f"{name} takes shared_covariance=True or False, got {shared_covariance!r}"
+            )
+        if not isinstance(bias, bool):
+            raise ValueError(f"{name} takes bias=True or False, got {bias!r}")
+        super().__init__(
+            in_features=in_features,
+            event_shape=event_shape,
+            target_loc=target_loc,
+            target_scale=target_scale,
+            min_positive=min_positive,
+        )
+        D = self.in_features
+        self._layer_covariance = covariance
+        self._layer_shared = shared_covariance
+        self._layer_bias = bias
+        self._layer_prior_scale = (
+            1 / math.sqrt(D)
+            if prior_scale is None
+            else check_positive(name, "prior_scale", prior_scale)
+        )
+        self._layer_prior_scale_arg = prior_scale
+        self._layer_bias_prior_scale = check_positive(name, "bias_prior_scale", bias_prior_scale)
+        self._layer_init_scale = check_init_scale(name, init_scale)
+        E = math.prod(self.event_shape)
+        n = D + int(bias)
+        count = 1 if shared_covariance else E
+        weight = torch.empty(E, D)
+        nn.init.kaiming_uniform_(weight, a=math.sqrt(5))  # as nn.Linear
+        self.weight_loc = nn.Parameter(weight)
+        self.bias_loc = nn.Parameter(torch.zeros(E)) if bias else None
+        self.scale_tril_raw = nn.Parameter(raw_factor(count, n, covariance == "dense", init_scale))
+        # c_j = exp(gamma_j - mean gamma): one scale per output of the shared covariance.
+        self.cov_log_scale = nn.Parameter(torch.zeros(E)) if shared_covariance and E > 1 else None
+        start = float(_math.inverse_softplus(torch.tensor(1.0 - min_positive, dtype=torch.float64)))
+        self.noise_rho = nn.Parameter(torch.full((E,), start))
+
+    def _signature_kwargs(self) -> dict[str, object]:
+        kwargs = super()._signature_kwargs()
+        if self._layer_covariance != "dense":
+            kwargs["covariance"] = self._layer_covariance
+        if not self._layer_shared:
+            kwargs["shared_covariance"] = False
+        if not self._layer_bias:
+            kwargs["bias"] = False
+        return kwargs
+
+    def _constructor_kwargs(self) -> dict[str, object]:
+        return {
+            **super()._constructor_kwargs(),
+            "covariance": self._layer_covariance,
+            "shared_covariance": self._layer_shared,
+            "bias": self._layer_bias,
+            "prior_scale": self._layer_prior_scale_arg,
+            "bias_prior_scale": self._layer_bias_prior_scale,
+            "init_scale": self._layer_init_scale,
+        }
+
+    # ------------------------------------------------------------------ posterior
+
+    def _prior_scales(self, dtype: torch.dtype, device: torch.device) -> Tensor:
+        s = torch.full((self.in_features + int(self._layer_bias),), self._layer_prior_scale)
+        if self._layer_bias:
+            s[-1] = self._layer_bias_prior_scale
+        return s.to(dtype=dtype, device=device)
+
+    def _scales(self) -> Tensor:
+        """Return ``c_j`` of the shared covariance, ``[E]`` (1 per output otherwise)."""
+        if self.cov_log_scale is None:
+            return torch.ones_like(self.noise_rho)
+        g = self.cov_log_scale
+        return torch.exp(g - g.mean())
+
+    def _factor(self) -> Tensor:
+        n = self.in_features + int(self._layer_bias)
+        return factor_of(self.scale_tril_raw, n, self._layer_covariance == "dense")
+
+    def _unit_params(self, raw: Tensor) -> Params:
+        dtype = raw.dtype
+        E = self.noise_rho.shape[0]
+        loc = raw @ self.weight_loc.to(dtype).T
+        u = raw * self._layer_prior_scale
+        if self.bias_loc is not None:
+            loc = loc + self.bias_loc.to(dtype)
+            u = torch.cat([u, u.new_full(u.shape[:-1] + (1,), self._layer_bias_prior_scale)], -1)
+        q = quadratic(u, self._factor().to(dtype), self._layer_covariance == "dense")
+        # Shared: q is [..., 1] and the outputs scale it by c_j; per output: q is [..., E].
+        epi2 = q * self._scales().to(dtype) if self._layer_shared else q
+        epi = torch.sqrt(epi2 + torch.finfo(dtype).tiny)
+        noise = self._noise().to(dtype).expand(loc.shape)
+        shape = raw.shape[:-1] + self.event_shape
+        assert loc.shape[-1] == E
+        return {
+            "loc": loc.reshape(shape),
+            "noise_scale": noise.reshape(shape),
+            "epistemic_scale": epi.reshape(shape),
+        }
+
+    def _weight_kl(self) -> Tensor:
+        """``KL(q(w) || p(w))`` of the weights, centred (design 0002, section 3)."""
+        dtype = torch.promote_types(self.weight_loc.dtype, torch.float32)
+        dense = self._layer_covariance == "dense"
+        factor = self._factor().to(dtype)
+        if self._layer_shared:
+            scale = self._scales().to(dtype)[None]  # [1, E]
+        else:
+            scale = torch.ones(factor.shape[0], 1, dtype=dtype, device=factor.device)
+        total = factor_kl(factor, dense, scale)
+        mean = (self.weight_loc.to(dtype) / self._layer_prior_scale).pow(2).sum()
+        if self.bias_loc is not None:
+            mean = mean + (self.bias_loc.to(dtype) / self._layer_bias_prior_scale).pow(2).sum()
+        return total + 0.5 * mean
+
+    def _posterior_kl(self) -> Tensor:
+        return self._weight_kl()
+
     # ------------------------------------------------------------------ checks
 
     def _loss_warnings(self, p: Params, y: Tensor, observed: Tensor) -> list[str]:
@@ -318,7 +333,60 @@ class _RegressionHead(_LastLayerHead):
         return self._prior_spread_message((epi / hi).flatten(), (epi / lo).flatten())
 
 
-class VariationalRegressionNormal(_RegressionHead):
+class _NormalPredictive:
+    """The Normal predictive ``N(loc, sqrt(noise_scale^2 + epistemic_scale^2))``.
+
+    Mixed into regression last layers whose epistemic term is Gaussian: the training loss
+    is the exact negative expected log likelihood.
+    """
+
+    _predictive_scale: Callable[[Params], Tensor]
+
+    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
+        scale = self._predictive_scale(p)
+        return _math.normal_log_pdf((y - p["loc"]) / scale) - torch.log(scale)
+
+    def _train_nll(self, p: Params, y: Tensor) -> Tensor:
+        noise = p["noise_scale"]
+        ratio = p["epistemic_scale"] / noise
+        return (
+            -_math.normal_log_pdf((y - p["loc"]) / noise) + torch.log(noise) + 0.5 * ratio * ratio
+        )
+
+    def _cdf(self, p: Params, y: Tensor) -> Tensor:
+        return _math.ndtr((y - p["loc"]) / self._predictive_scale(p))
+
+    def _mean(self, p: Params) -> Tensor:
+        return p["loc"]
+
+    def _stddev(self, p: Params) -> Tensor:
+        return self._predictive_scale(p)
+
+    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
+        loc = p["loc"]
+        z = torch.tensor(
+            [NormalDist().inv_cdf(q) for q in levels], dtype=loc.dtype, device=loc.device
+        )
+        return loc[..., None] + self._predictive_scale(p)[..., None] * z
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        return torch.randn(shape, dtype=dtype, device=device, generator=generator)
+
+    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        assert isinstance(noise, Tensor)
+        return p["loc"] + self._predictive_scale(p) * noise
+
+    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
+        return torch.distributions.Normal(p["loc"], self._predictive_scale(p))
+
+
+class VariationalRegressionNormal(_NormalPredictive, _RegressionHead):
     r"""Variational Bayesian last layer for regression, with a Normal predictive.
 
     Owns the last linear layer of the network and keeps a Gaussian posterior over its
@@ -457,49 +525,6 @@ class VariationalRegressionNormal(_RegressionHead):
         ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev')
         """
         return ("mean", "stddev", "noise_stddev", "epistemic_stddev")
-
-    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
-        scale = self._predictive_scale(p)
-        return _math.normal_log_pdf((y - p["loc"]) / scale) - torch.log(scale)
-
-    def _train_nll(self, p: Params, y: Tensor) -> Tensor:
-        noise = p["noise_scale"]
-        ratio = p["epistemic_scale"] / noise
-        return (
-            -_math.normal_log_pdf((y - p["loc"]) / noise) + torch.log(noise) + 0.5 * ratio * ratio
-        )
-
-    def _cdf(self, p: Params, y: Tensor) -> Tensor:
-        return _math.ndtr((y - p["loc"]) / self._predictive_scale(p))
-
-    def _mean(self, p: Params) -> Tensor:
-        return p["loc"]
-
-    def _stddev(self, p: Params) -> Tensor:
-        return self._predictive_scale(p)
-
-    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
-        loc = p["loc"]
-        z = torch.tensor(
-            [NormalDist().inv_cdf(q) for q in levels], dtype=loc.dtype, device=loc.device
-        )
-        return loc[..., None] + self._predictive_scale(p)[..., None] * z
-
-    def _draw_noise(
-        self,
-        shape: tuple[int, ...],
-        dtype: torch.dtype,
-        device: torch.device,
-        generator: torch.Generator | None,
-    ) -> Noise:
-        return torch.randn(shape, dtype=dtype, device=device, generator=generator)
-
-    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
-        assert isinstance(noise, Tensor)
-        return p["loc"] + self._predictive_scale(p) * noise
-
-    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
-        return torch.distributions.Normal(p["loc"], self._predictive_scale(p))
 
 
 class VariationalRegressionStudentT(_RegressionHead):
@@ -801,3 +826,318 @@ class VariationalRegressionStudentT(_RegressionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.StudentT(self.df, p["loc"], self._predictive_scale(p))
+
+
+class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs):
+    r"""Sparse variational Gaussian-process last layer for regression, Normal predictive.
+
+    Replaces the last linear layer of the network by a Gaussian process with an RBF
+    kernel on the features, approximated with ``num_inducing`` inducing points. Its
+    epistemic uncertainty grows with the distance from the training features in every
+    direction, also between clusters of data, and it serves an out-of-distribution score
+    in ``[0, 1]`` from the same deterministic forward pass. Pair it with a backbone of
+    spectral layers, which keeps distances between inputs in the features.
+
+    Read more in the :ref:`User Guide <sparse-gp>`.
+
+    Parameters
+    ----------
+    in_features : int
+        Number of features of the layer below. ``input_size`` equals it.
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample. The outputs share
+        the kernel and the variational covariance, so they share one ``ood_score``.
+    num_inducing : int, default=50
+        Number of inducing points :math:`M`. The cost per sample is :math:`O(M D + M^2)`.
+    target_loc, target_scale : float or Tensor of shape event_shape, default=None
+        Standardisation statistics. ``None`` means 0 and 1. See
+        :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`.
+    min_positive : float, default=1e-6
+        Floor of ``noise_scale``, relative to ``target_scale``.
+
+    Attributes
+    ----------
+    in_features : int
+        Number of features the head expects.
+    input_size : int
+        Equal to ``in_features``.
+    num_inducing : int
+        Number of inducing points.
+    inducing_points : torch.nn.Parameter of shape (num_inducing, in_features)
+        The inducing points :math:`Z`, in feature space. Set them with
+        :meth:`init_inducing_` before training.
+    inducing_initialised : Tensor, dtype=bool
+        Buffer: whether :meth:`init_inducing_` has run.
+    sampling : bool
+        Always ``False``: the head never samples.
+
+    Raises
+    ------
+    ValueError
+        If ``in_features`` or ``num_inducing`` is not a positive int.
+
+    Warns
+    -----
+    UserWarning
+        On the first loss and at export, if :meth:`init_inducing_` has not run. At
+        export, if the lengthscale exceeds the largest distance between inducing points.
+
+    See Also
+    --------
+    VariationalRegressionNormal : A Bayesian linear last layer: cheaper, but its
+        epistemic term misses inputs between clusters of features.
+    SpectralLinear : The backbone layer that keeps the features distance-aware.
+
+    Notes
+    -----
+    In standardised units, :math:`y_j = f_j(\phi) + \varepsilon_j` with
+    :math:`\varepsilon_j \sim N(0, \sigma_j^2)` and independent Gaussian processes
+    :math:`f_j \sim GP(c_j, k)` with the kernel
+    :math:`k(\phi, \phi') = \sigma_0^2 \exp(-\lVert \phi - \phi' \rVert^2 / 2\ell^2)`.
+    The posterior of the values :math:`u_j = f_j(Z)` at the inducing points is whitened
+    [1]_, :math:`u_j = L v_j` with :math:`L L^\top = K_{ZZ}` and
+    :math:`q(v_j) = N(m_j, S)`, :math:`S = L_S L_S^\top` shared by the outputs. With
+    :math:`a = L^{-1} k(Z, \phi)`,
+
+    .. math::
+
+        \mu_j = c_j + a^\top m_j, \qquad
+        \sigma_f^2 = \sigma_0^2 - \lVert a \rVert^2 + \lVert L_S^\top a \rVert^2.
+
+    The distribution parameters are ``loc`` :math:`= \mu_j`, ``noise_scale``
+    :math:`= \sigma_j` and ``epistemic_scale`` :math:`= \sigma_f`, in original units, and
+    ``ood_score`` :math:`= \min(1, \sigma_f^2 / \sigma_0^2)`: 0 on well-covered training
+    features, 1 where only the prior remains. The predictive distribution is
+    :math:`N(\mu, \sqrt{\sigma^2 + \sigma_f^2})`, as for
+    :class:`VariationalRegressionNormal`; ``train_nll`` is the exact negative expected log
+    likelihood :math:`-\log N(y \mid \mu, \sigma) + \tfrac12 \sigma_f^2/\sigma^2`, and
+    :meth:`kl` the centred :math:`\tfrac{J}{2}(\operatorname{tr} S - M - \log|S|) +
+    \tfrac12 \sum_j \lVert m_j \rVert^2`; train with :class:`~kleros.losses.ELBOLoss`. The
+    inducing points, :math:`\ell`, :math:`\sigma_0` and the noise are learned by the same
+    loss. The mean is ``loc`` and the standard deviation the predictive scale; quantiles
+    are closed form; ``rsample`` is available.
+
+    Distances are computed in the expanded form after centring both arguments on the mean
+    of the inducing points. :math:`K_{ZZ}` is factorised in float64 with the jitter
+    :math:`10^{-6}\sigma_0^2` (float32 and :math:`10^{-4}\sigma_0^2` on MPS, which has no
+    float64), and used through its explicit inverse. ONNX has no Cholesky:
+    :func:`~kleros.serving.export_onnx` and :func:`~kleros.serving.export_pt2` compute the
+    inverse once and export it as a constant. This is the regression of DUE [2]_ with one
+    kernel and one covariance shared by the outputs (design 0006).
+
+    References
+    ----------
+    .. [1] J. Hensman, A. Matthews and Z. Ghahramani, "Scalable variational Gaussian
+       process classification", AISTATS 2015. :arxiv:`1411.2005`
+    .. [2] J. van Amersfoort, L. Smith, A. Jesson, O. Key and Y. Gal, "On feature
+       collapse and deep kernel learning for single forward pass uncertainty", 2021.
+       :arxiv:`2102.11409`
+
+    Examples
+    --------
+    >>> import torch
+    >>> import torch.nn as nn
+    >>> import kleros
+    >>> torch.manual_seed(0)  # doctest: +ELLIPSIS
+    <torch._C.Generator object at ...>
+    >>> x, y = torch.randn(200, 3), torch.randn(200, 1)
+    >>> backbone = kleros.layers.SpectralLinear(in_features=3, out_features=16, coeff=0.95)
+    >>> head = kleros.layers.SparseGPRegressionNormal(
+    ...     in_features=16, event_shape=1, num_inducing=20
+    ... )
+    >>> head = head.estimate_target_stats_(y)
+    >>> with torch.no_grad():
+    ...     head = head.init_inducing_(backbone(x))
+    >>> model = nn.Sequential(backbone, head)
+    >>> loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y))
+    >>> params = model(x[:8])
+    >>> sorted(params)
+    ['epistemic_scale', 'loc', 'noise_scale', 'ood_score']
+    >>> loss_fn(params, y[:8]).shape
+    torch.Size([])
+    >>> head.ood_score(params).shape
+    torch.Size([8])
+    """
+
+    def __init__(
+        self,
+        *,
+        in_features: int,
+        event_shape: int | Sequence[int] = (),
+        num_inducing: int = 50,
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        num_inducing = check_num_inducing(type(self).__name__, num_inducing)
+        super().__init__(
+            in_features=in_features,
+            event_shape=event_shape,
+            target_loc=target_loc,
+            target_scale=target_scale,
+            min_positive=min_positive,
+        )
+        E = math.prod(self.event_shape)
+        self._init_gp(E, num_inducing)
+        start = float(_math.inverse_softplus(torch.tensor(1.0 - min_positive, dtype=torch.float64)))
+        self.noise_rho = nn.Parameter(torch.full((E,), start))
+
+    def _signature_kwargs(self) -> dict[str, object]:
+        kwargs = super()._signature_kwargs()
+        if self.num_inducing != 50:
+            kwargs["num_inducing"] = self.num_inducing
+        return kwargs
+
+    def _constructor_kwargs(self) -> dict[str, object]:
+        return {**super()._constructor_kwargs(), "num_inducing": self.num_inducing}
+
+    def param_specs(self) -> dict[str, ParamSpec]:
+        """Declare ``loc``, ``noise_scale``, ``epistemic_scale`` and ``ood_score``.
+
+        ``loc`` (role ``"location"``), ``noise_scale`` and ``epistemic_scale`` (role
+        ``"scale"``) have shape ``event_shape``; ``ood_score`` has shape ``()`` and no role:
+        the outputs share it. The head computes them from the features, so there is no raw
+        layout.
+
+        Returns
+        -------
+        dict of str to ParamSpec
+            The four distribution parameters.
+
+        See Also
+        --------
+        DistributionHead.param_specs : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> list(kleros.layers.SparseGPRegressionNormal(in_features=4).param_specs())
+        ['loc', 'noise_scale', 'epistemic_scale', 'ood_score']
+        """
+        return {**super().param_specs(), "ood_score": ParamSpec((), "real")}
+
+    def init_inducing_(
+        self, features: Tensor, generator: torch.Generator | None = None
+    ) -> "SparseGPRegressionNormal":
+        """Set the inducing points to training features, and the lengthscale to their spread.
+
+        Draws ``num_inducing`` rows of ``features`` without replacement as the inducing
+        points, and sets the lengthscale to the mean distance between at most 1000 rows.
+        The variational posterior restarts at the prior. Call it once before training,
+        under :func:`torch.no_grad`, with the features of a few thousand training inputs;
+        calling it again after a few epochs moves the points to features that already
+        have structure.
+
+        Parameters
+        ----------
+        features : Tensor of shape (N, in_features)
+            Features of training inputs, ``backbone(x_train)``. ``N >= num_inducing``.
+        generator : torch.Generator, default=None
+            Random generator of the draw. ``None`` means the global one.
+
+        Returns
+        -------
+        SparseGPRegressionNormal
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If ``features`` does not have ``in_features`` columns, has fewer rows than
+            ``num_inducing``, is not finite, or has all rows equal.
+
+        See Also
+        --------
+        estimate_target_stats_ : The other step before training.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPRegressionNormal(in_features=4, num_inducing=10)
+        >>> head = head.init_inducing_(torch.randn(100, 4))
+        >>> bool(head.inducing_initialised)
+        True
+        """
+        self._init_inducing(features, generator)
+        return self
+
+    def _unit_params(self, raw: Tensor) -> Params:
+        mean, var, s0 = self._gp(raw)
+        shape = raw.shape[:-1] + self.event_shape
+        epi = torch.sqrt(var + torch.finfo(raw.dtype).tiny)[..., None].expand(mean.shape)
+        noise = self._noise().to(raw.dtype).expand(mean.shape)
+        return {
+            "loc": mean.reshape(shape),
+            "noise_scale": noise.reshape(shape),
+            "epistemic_scale": epi.reshape(shape),
+            "ood_score": torch.clamp(var / s0, 0, 1),
+        }
+
+    def _posterior_kl(self) -> Tensor:
+        return self._gp_kl()
+
+    def supported_summaries(self) -> tuple[str, ...]:
+        """Return ``("mean", "stddev", "noise_stddev", "epistemic_stddev", "ood_score")``.
+
+        Each is a head method of that name that takes ``p``; the exporters accept them in
+        ``summaries=``.
+
+        Returns
+        -------
+        tuple of str
+            Names of head methods that take ``p``.
+
+        See Also
+        --------
+        default_summaries : The summaries served by default.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.SparseGPRegressionNormal(in_features=4).supported_summaries()
+        ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev', 'ood_score')
+        """
+        return ("mean", "stddev", "noise_stddev", "epistemic_stddev", "ood_score")
+
+    @_no_autocast
+    def ood_score(self, p: Params) -> Tensor:
+        r"""Return the out-of-distribution score :math:`\min(1, \sigma_f^2 / \sigma_0^2)`.
+
+        The share of the prior variance of the regression function that the training
+        data has not explained: 0 on well-covered training features, 1 far from them. It
+        has no units. Its values depend on the learned lengthscale, so compare it within
+        one model; inputs between clusters of data often score only a few percent, yet
+        far above the training inputs.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape batch_shape
+            The score, in ``[0, 1]``.
+
+        See Also
+        --------
+        epistemic_stddev : The same uncertainty in the units of the target.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPRegressionNormal(in_features=4, num_inducing=10)
+        >>> head.ood_score(head(torch.zeros(3, 4))).detach()  # before training: the prior
+        tensor([1., 1., 1.])
+        """
+        self._check_summary("ood_score")
+        p, _ = self._check_params(p)
+        return p["ood_score"]
+
+    def _loss_warnings(self, p: Params, y: Tensor, observed: Tensor) -> list[str]:
+        return [] if bool(self.inducing_initialised) else [self._not_initialised_message()]
+
+    def _export_warnings(self, p: Params, summaries: Sequence[str]) -> list[str]:
+        return self._gp_export_warnings()

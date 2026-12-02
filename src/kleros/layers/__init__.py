@@ -58,6 +58,7 @@ from kleros.layers.last_layer.classification import (
     VariationalGenerativeClassificationCategorical,
 )
 from kleros.layers.last_layer.regression import (
+    SparseGPRegressionNormal,
     VariationalRegressionNormal,
     VariationalRegressionStudentT,
 )
@@ -113,6 +114,7 @@ __all__ = [
     "IndependentZeroInflatedNegativeBinomial",
     "IndependentZeroInflatedPoisson",
     "ParamSpec",
+    "SparseGPRegressionNormal",
     "SpectralBatchNorm1d",
     "SpectralBatchNorm2d",
     "SpectralConv1d",

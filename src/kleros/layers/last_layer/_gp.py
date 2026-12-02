@@ -1,0 +1,241 @@
+"""Shared core of the sparse variational Gaussian-process last layers (design 0006).
+
+``J`` latent functions ``f_j`` (outputs or classes) share one isotropic RBF kernel and one
+whitened variational covariance ``S = L_S L_S^T`` over ``M`` inducing points ``Z``:
+
+    a        = L^-1 k(Z, phi)                      with K_ZZ = L L^T
+    mean_j   = c_j + a^T m_j
+    var      = sigma0^2 - ||a||^2 + ||L_S^T a||^2   clamped at 0, shared by every j
+    KL       = J/2 (tr S - M - log|S|) + 1/2 sum_j ||m_j||^2
+
+The Cholesky factor is computed in float64 (float32 with a larger jitter on MPS, which has
+no float64), and always used through its explicit inverse, so that eager, ``.pt2`` and ONNX
+results agree. ONNX has no Cholesky: the exporters enter :meth:`_SparseGP._export_constants`,
+which computes the inverse once and makes ``forward`` use it as a constant (design 0006, D5).
+"""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor, nn
+
+from kleros import _math
+from kleros.layers.last_layer._base import factor_kl, factor_of, quadratic, raw_factor
+
+# Jitter of K_ZZ relative to sigma0^2: fixed (no retry loop, which would be a Python `if`
+# on a tensor value), and larger in float32 (GPyTorch's float32 default).
+JITTER = {torch.float64: 1e-6, torch.float32: 1e-4}
+# Floor of the lengthscale and the output scale.
+FLOOR = 1e-6
+# Rows used to set the initial lengthscale: the mean pairwise distance of at most this many.
+LENGTHSCALE_ROWS = 1000
+
+
+def check_num_inducing(name: str, num_inducing: object) -> int:
+    """Return ``num_inducing`` as an int >= 1, or raise ``ValueError``."""
+    if isinstance(num_inducing, bool) or not isinstance(num_inducing, int) or num_inducing < 1:
+        raise ValueError(
+            f"{name} needs an int num_inducing >= 1, the number of inducing points, got "
+            f"{num_inducing!r}; 50 is a good start, more costs O(M^2) per sample"
+        )
+    return num_inducing
+
+
+def _softplus_inverse(value: float) -> float:
+    return float(_math.inverse_softplus(torch.tensor(value - FLOOR, dtype=torch.float64)))
+
+
+def _sq_dist(a: Tensor, b: Tensor) -> Tensor:
+    """Squared distances ``[..., P, Q]`` in the expanded form, clamped at 0.
+
+    Callers centre both arguments on the mean of the inducing points first, which keeps
+    the expanded form as accurate as direct differences (design 0006, D4).
+    """
+    cross = a @ b.transpose(-1, -2)
+    d2 = a.pow(2).sum(-1, keepdim=True) - 2 * cross + b.pow(2).sum(-1)[..., None, :]
+    return torch.clamp(d2, min=0)
+
+
+class _SparseGP:
+    """Mixin of the sparse GP heads: parameters, forward pass, KL, initialisation, export.
+
+    The head calls :meth:`_init_gp` after ``super().__init__`` and :meth:`_gp` on the
+    features in ``_unit_params``.
+    """
+
+    in_features: int
+    inducing_points: nn.Parameter
+    inducing_loc: nn.Parameter
+    constant: nn.Parameter
+    scale_tril_raw: nn.Parameter
+    lengthscale_rho: nn.Parameter
+    outputscale_rho: nn.Parameter
+    inducing_initialised: Tensor
+    _frozen_inverse: Tensor | None
+
+    def _init_gp(self, num_latent: int, num_inducing: int) -> None:
+        module = self
+        assert isinstance(module, nn.Module)
+        M, D = num_inducing, self.in_features
+        module.inducing_points = nn.Parameter(torch.randn(M, D))
+        module.lengthscale_rho = nn.Parameter(torch.tensor(_softplus_inverse(1.0)))
+        module.outputscale_rho = nn.Parameter(torch.tensor(_softplus_inverse(1.0)))
+        module.inducing_loc = nn.Parameter(torch.zeros(num_latent, M))
+        module.constant = nn.Parameter(torch.zeros(num_latent))
+        # S = I: the whitened prior, as GPyTorch's Cholesky variational distribution starts.
+        module.scale_tril_raw = nn.Parameter(raw_factor(1, M, True, 1.0))
+        module.register_buffer("inducing_initialised", torch.tensor(False))
+        self._frozen_inverse = None
+
+    # ------------------------------------------------------------------ hyper-parameters
+
+    @property
+    def num_inducing(self) -> int:
+        """Number of inducing points :math:`M`.
+
+        Set by the constructor's ``num_inducing``; the inducing points are a parameter of
+        shape ``(num_inducing, in_features)``.
+
+        See Also
+        --------
+        init_inducing_ : Places the inducing points on training features.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.SparseGPRegressionNormal(in_features=4, num_inducing=7).num_inducing
+        7
+        """
+        return int(self.inducing_points.shape[0])
+
+    def _lengthscale(self) -> Tensor:
+        return F.softplus(self.lengthscale_rho) + FLOOR
+
+    def _outputscale(self) -> Tensor:
+        """Return the prior variance ``sigma0^2`` of every latent function."""
+        return F.softplus(self.outputscale_rho) + FLOOR
+
+    def _scale_tril(self) -> Tensor:
+        return factor_of(self.scale_tril_raw, self.num_inducing, True)[0]
+
+    # ------------------------------------------------------------------ core
+
+    def _cholesky_dtype(self) -> torch.dtype:
+        # MPS has no float64; the device type is a Python value, not a tensor value.
+        return torch.float32 if self.inducing_points.device.type == "mps" else torch.float64
+
+    def _inverse(self) -> Tensor:
+        """Return ``L^-1``, ``L L^T = K_ZZ + jitter * sigma0^2 * I``, ``[M, M]``."""
+        if self._frozen_inverse is not None:
+            return self._frozen_inverse
+        dtype = self._cholesky_dtype()
+        z = self.inducing_points.to(dtype)
+        z = z - z.mean(0)
+        ell, s0 = self._lengthscale().to(dtype), self._outputscale().to(dtype)
+        eye = torch.eye(self.num_inducing, dtype=dtype, device=z.device)
+        kzz = s0 * torch.exp(-0.5 * _sq_dist(z, z) / (ell * ell)) + JITTER[dtype] * s0 * eye
+        chol = torch.linalg.cholesky(kzz)
+        inverse: Tensor = torch.linalg.solve_triangular(chol, eye, upper=False)
+        return inverse
+
+    def _gp(self, phi: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """Return the latent means ``[..., J]``, the shared variance ``[...]`` and ``sigma0^2``.
+
+        ``phi`` is in the compute dtype (at least float32), ``[..., D]``.
+        """
+        dtype = phi.dtype
+        z = self.inducing_points.to(dtype)
+        centre = z.mean(0)
+        ell, s0 = self._lengthscale().to(dtype), self._outputscale().to(dtype)
+        d2 = _sq_dist((phi - centre)[..., None, :], z - centre)[..., 0, :]  # [..., M]
+        kxz = s0 * torch.exp(-0.5 * d2 / (ell * ell))
+        a = kxz @ self._inverse().to(dtype).T  # rows a = L^-1 k(Z, phi)
+        mean = self.constant.to(dtype) + a @ self.inducing_loc.to(dtype).T
+        spread = quadratic(a, self._scale_tril().to(dtype)[None], True)[..., 0]
+        var = torch.clamp(s0 - a.pow(2).sum(-1) + spread, min=0)
+        return mean, var, s0
+
+    def _gp_kl(self) -> Tensor:
+        """Return the centred KL divergence from ``q(u)`` to the whitened prior."""
+        dtype = torch.promote_types(self.inducing_loc.dtype, torch.float32)
+        factor = self._scale_tril().to(dtype)[None]
+        rows = torch.ones(1, self.inducing_loc.shape[0], dtype=dtype, device=factor.device)
+        return factor_kl(factor, True, rows) + 0.5 * self.inducing_loc.to(dtype).pow(2).sum()
+
+    # ------------------------------------------------------------------ export
+
+    @contextmanager
+    def _export_constants(self) -> Iterator[None]:
+        """Use ``L^-1`` as a constant inside the block: the exporters enter it (D5)."""
+        with torch.no_grad():
+            self._frozen_inverse = self._inverse().detach()
+        try:
+            yield
+        finally:
+            self._frozen_inverse = None
+
+    def _gp_export_warnings(self) -> list[str]:
+        messages = []
+        if not bool(self.inducing_initialised):
+            messages.append(self._not_initialised_message())
+        with torch.no_grad():
+            z = self.inducing_points.double()
+            widest = float(torch.pdist(z).max()) if self.num_inducing > 1 else 0.0
+            ell = float(self._lengthscale())
+        if ell > widest:
+            messages.append(
+                f"{self._gp_name()}: the lengthscale {ell:.3g} exceeds the largest distance "
+                f"between inducing points ({widest:.3g}), so every input looks close to them "
+                "and ood_score loses its meaning; train longer, or call init_inducing_ on "
+                "features that cover the data"
+            )
+        return messages
+
+    def _not_initialised_message(self) -> str:
+        return (
+            f"{self._gp_name()}: the inducing points were never initialised, so they lie far "
+            "from the features and the head cannot fit; call head.init_inducing_(features) "
+            "with the features of training inputs before training"
+        )
+
+    def _gp_name(self) -> str:
+        assert isinstance(self, nn.Module)
+        return type(self).__name__
+
+    # ------------------------------------------------------------------ initialisation
+
+    @torch.no_grad()
+    def _init_inducing(self, features: Tensor, generator: torch.Generator | None) -> None:
+        name, M, D = self._gp_name(), self.num_inducing, self.in_features
+        if not isinstance(features, Tensor) or features.ndim < 2 or features.shape[-1] != D:
+            shape = tuple(features.shape) if isinstance(features, Tensor) else type(features)
+            raise ValueError(
+                f"{name}.init_inducing_ expects features of shape [N, in_features] = [N, {D}], "
+                f"got {shape}; pass backbone(x_train) for a sample of training inputs"
+            )
+        rows = features.detach().reshape(-1, D)
+        n = rows.shape[0]
+        if n < M:
+            raise ValueError(
+                f"{name}.init_inducing_ draws num_inducing={M} rows without replacement, got "
+                f"{n} rows; pass more training features, or build the head with "
+                f"num_inducing={n}"
+            )
+        if not bool(torch.isfinite(rows).all()):
+            raise ValueError(f"{name}.init_inducing_ got features that are not finite")
+        pick = torch.randperm(n, generator=generator)[:M].to(rows.device)
+        sub = torch.randperm(n, generator=generator)[:LENGTHSCALE_ROWS].to(rows.device)
+        ell = float(torch.pdist(rows[sub].double()).mean())
+        if not ell > 0:
+            raise ValueError(
+                f"{name}.init_inducing_ got features that are all equal: the backbone maps "
+                "every input to the same point; check the backbone and its inputs"
+            )
+        self.inducing_points.copy_(rows[pick])
+        self.lengthscale_rho.fill_(_softplus_inverse(max(ell, 2 * FLOOR)))
+        # The whitened posterior refers to the old points: restart it at the prior.
+        self.inducing_loc.zero_()
+        self.scale_tril_raw.copy_(raw_factor(1, M, True, 1.0))
+        self.inducing_initialised.fill_(True)

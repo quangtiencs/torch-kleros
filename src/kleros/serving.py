@@ -6,7 +6,7 @@ import os
 import warnings
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -17,6 +17,7 @@ from torch import Tensor, nn
 from kleros._typing import Noise, Params
 from kleros.layers.bayesian._base import BayesianModule
 from kleros.layers.heads._base import DistributionHead, _levels
+from kleros.layers.last_layer._gp import _SparseGP
 
 __all__ = ["ServedProgram", "export_onnx", "export_pt2", "find_head", "load_pt2"]
 
@@ -127,14 +128,19 @@ class _Served(nn.Module):
 @contextmanager
 def _eval_mode(model: nn.Module) -> Iterator[None]:
     # Bayesian modules export their posterior mean, also inside kleros.infer.mc_sample, so
-    # that exported graphs stay deterministic (SPEC §12).
+    # that exported graphs stay deterministic (SPEC §12). Sparse GP heads compute the
+    # inverse Cholesky factor of their inducing points once, as a constant: ONNX has no
+    # Cholesky (design 0006, D5).
     modes = [(m, m.training) for m in model.modules()]
     samplers = [(m, m._mc_sample) for m in model.modules() if isinstance(m, BayesianModule)]
     try:
         model.eval()
         for m, _ in samplers:
             m._mc_sample = False
-        with torch.no_grad():
+        with torch.no_grad(), ExitStack() as constants:
+            for sub in model.modules():
+                if isinstance(sub, _SparseGP):
+                    constants.enter_context(sub._export_constants())
             yield
     finally:
         for module, mode in modes:

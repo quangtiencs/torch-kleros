@@ -67,6 +67,7 @@ SETTINGS: dict[str, dict[str, object]] = {
     "VariationalRegressionStudentT": {"in_features": 32, "num_train": 8000},
     "VariationalDiscriminativeClassificationCategorical": {"in_features": 32, "num_categories": 3},
     "VariationalGenerativeClassificationCategorical": {"in_features": 32, "num_categories": 3},
+    "SparseGPRegressionNormal": {"in_features": 32},
 }
 DISCRETE = {
     "IndependentBernoulli",
@@ -235,6 +236,18 @@ def _excess(model, head, x: torch.Tensor, y: torch.Tensor, true_nll: float) -> f
         return (float(head.nll(model(x), y).mean()) - true_nll) / elements(head)
 
 
+def _sparse_gp_teacher(head, features: torch.Tensor) -> None:
+    """Give a sparse GP teacher a function: inducing values N(0, 1) with variance 0.01."""
+    head.init_inducing_(features)
+    M = head.num_inducing
+    with torch.no_grad():
+        head.inducing_loc.normal_()
+        rows, cols = torch.tril_indices(M, M)
+        raw = torch.zeros(1, M * (M + 1) // 2)
+        raw[:, rows == cols] = math.log(math.expm1(0.1))  # L_S = 0.1 I
+        head.scale_tril_raw.copy_(raw)
+
+
 def convergence(name: str) -> dict[str, object]:
     """Train a student on a teacher of the same family; record the excess test NLL."""
     curves, steps_to, dropped = [], [], []
@@ -247,6 +260,8 @@ def convergence(name: str) -> dict[str, object]:
             nn.init.normal_(teacher[2].weight, std=1.5 / math.sqrt(32))
             nn.init.zeros_(teacher[2].bias)
         x = torch.rand(N_TRAIN + N_TEST + 1000, 4) * 2 - 1
+        if hasattr(teacher_head, "init_inducing_"):
+            _sparse_gp_teacher(teacher_head, teacher(x).detach())
         with torch.no_grad():
             p_true = teacher_head(teacher(x))
             y = teacher_head.sample(p_true)
@@ -271,6 +286,9 @@ def convergence(name: str) -> dict[str, object]:
             nn.Linear(64, head.input_size),
             head,
         )
+        if hasattr(head, "init_inducing_"):  # a sparse GP head (design 0006)
+            with torch.no_grad():
+                head.init_inducing_(model[:-1](x_train))
         loss_fn = (
             kleros.losses.ELBOLoss(head, model, num_train=N_TRAIN)
             if bayesian(head)

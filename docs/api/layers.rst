@@ -83,7 +83,8 @@ Last-layer heads
 ----------------
 
 Heads that own a Bayesian last layer: their input is the features, and their forward pass
-integrates over the posterior of their weights. See :ref:`last-layer`.
+integrates over the posterior of their weights. See :ref:`last-layer`, and
+:ref:`sparse-gp` for the Gaussian-process heads and their OOD score.
 
 .. autosummary::
    :toctree: generated
@@ -93,6 +94,7 @@ integrates over the posterior of their weights. See :ref:`last-layer`.
    VariationalRegressionStudentT
    VariationalDiscriminativeClassificationCategorical
    VariationalGenerativeClassificationCategorical
+   SparseGPRegressionNormal
 
 Base classes
 ------------

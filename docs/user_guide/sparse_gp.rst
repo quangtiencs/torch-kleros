@@ -1,0 +1,153 @@
+.. _sparse-gp:
+
+Sparse GP last layers and OOD scores
+====================================
+
+A model is often asked about inputs unlike its training data: a new kind of customer,
+a sensor reading outside its range, an image from another camera. Its prediction there
+is a guess. A **sparse GP last layer** replaces the last layer of the network by a
+Gaussian process on the features. Its uncertainty grows with the distance from the
+training features in every direction, and it serves an **OOD score** next to the
+prediction, from one deterministic forward pass that exports to ONNX. Data scientists
+can reuse the score downstream: to filter inputs, to defer them to a human, or to
+monitor drift.
+
+.. code-block:: python
+
+    backbone = nn.Sequential(
+        kleros.layers.SpectralLinear(in_features=8, out_features=128, coeff=0.95),
+        *[Block(128) for _ in range(4)],          # x + relu(SpectralLinear(x))
+    )
+    head = kleros.layers.SparseGPRegressionNormal(in_features=128, event_shape=1)
+    head.estimate_target_stats_(y_train)
+    with torch.no_grad():
+        head.init_inducing_(backbone(x_train[:5000]))
+    model = nn.Sequential(backbone, head)
+
+    loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y_train))
+    loss = loss_fn(model(x), y)
+
+    params = model.eval()(x_new)
+    head.quantiles(params, (0.05, 0.95))          # the predictive interval
+    head.ood_score(params)                        # 0 on the data, 1 far from it
+
+When to use them
+----------------
+
+Use a sparse GP head when inputs may fall outside the training data and the model must
+say so, from a single forward pass. It is the method of DUE [1]_: a residual backbone of
+:ref:`spectral layers <spectral>`, which keeps distances between inputs in the features,
+and a GP last layer, which turns the distance to the training features into
+uncertainty.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Head
+     - Use for
+   * - :class:`~kleros.layers.SparseGPRegressionNormal`
+     - regression with an OOD score; noise and epistemic scales served
+
+Compared with :class:`~kleros.layers.VariationalRegressionNormal`, whose epistemic term
+is the distance from one ellipsoid around all the training features, the GP measures
+the distance to the nearest training features, so inputs between clusters of data score
+higher too. It costs :math:`O(MD + M^2)` per sample instead of :math:`O(D^2)`.
+
+.. figure:: ../auto_examples/images/sphx_glr_plot_sparse_gp_regression_001.png
+   :target: ../auto_examples/plot_sparse_gp_regression.html
+   :align: center
+
+In :ref:`sphx_glr_auto_examples_plot_sparse_gp_regression.py`, on DUE's toy regression,
+both heads rank every input in a gap between the clusters and beyond them above the test
+inputs. The GP head's score in the gap is about 70 times its median on the data (the
+variational head's epistemic scale, 3 times), it reaches 1 beyond the data, and its test
+NLL is lower (−0.47 against 0.52).
+
+The model
+---------
+
+In standardised units, each output is a Gaussian process
+:math:`f_j \sim GP(c_j, k)` plus Gaussian noise, with the RBF kernel
+
+.. math::
+
+    k(\phi, \phi') = \sigma_0^2 \exp\left(-\frac{\lVert \phi - \phi' \rVert^2}{2\ell^2}
+    \right).
+
+An exact GP costs :math:`O(N^3)` in the training set size. A sparse variational GP [2]_
+keeps a posterior over the values :math:`u_j = f_j(Z)` at :math:`M` **inducing points**
+:math:`Z` only, whitened as :math:`u_j = L v_j` with :math:`L L^\top = K_{ZZ}` and
+:math:`q(v_j) = N(m_j, S)`. With :math:`a = L^{-1} k(Z, \phi)`,
+
+.. math::
+
+    \mu_j(\phi) = c_j + a^\top m_j, \qquad
+    \sigma_f^2(\phi) = \sigma_0^2 - \lVert a \rVert^2 + \lVert L_S^\top a \rVert^2,
+
+and the score is
+
+.. math::
+
+    \text{ood\_score}(\phi) = \min\left(1, \sigma_f^2(\phi) / \sigma_0^2\right),
+
+the share of the prior variance that the training data has not explained: 0 on
+well-covered training features, 1 where only the prior remains. It has no units.
+:class:`~kleros.losses.ELBOLoss` maximises the evidence lower bound, which learns the
+inducing points, :math:`\ell`, :math:`\sigma_0`, the noise and :math:`q` together: the
+expected log likelihood is exact, and the KL divergence is
+:math:`\tfrac{J}{2}(\operatorname{tr} S - M - \log |S|) + \tfrac12 \sum_j \lVert m_j
+\rVert^2`.
+
+The outputs share :math:`\ell`, :math:`\sigma_0` and :math:`S`, so they share one score.
+The lengthscale is isotropic: a lengthscale per feature would let the head ignore
+directions, and inputs that differ only along them would look familiar.
+
+**Inducing points** are variational parameters, not a model choice: the model stays
+the full GP, and more points never lower the optimal bound. They only need to start
+where the features are.
+:meth:`~kleros.layers.SparseGPRegressionNormal.init_inducing_` draws
+``num_inducing`` training features at random and sets :math:`\ell` to their mean
+distance. A point that lands far from the data keeps the prior there: it wastes
+capacity but creates no false confidence. Random draws were as good as k-means in
+design 0006, and need no clustering.
+
+Reading the score
+-----------------
+
+* Compare scores within one model. Their scale depends on the learned lengthscale:
+  inputs in a short gap between clusters may score a few percent, yet far above every
+  training input.
+* Training features score near 0; held-out inputs from the same distribution score a
+  little higher. Choose a threshold on validation data, for example its 99th percentile.
+* ``epistemic_stddev`` is the same uncertainty in the units of the target, and
+  ``stddev`` adds the noise: use them for intervals, and ``ood_score`` for decisions
+  about unfamiliar inputs.
+
+Costs and limits
+----------------
+
+* A forward pass costs :math:`O(MD + M^2)` per sample and stores :math:`M D + M^2`
+  weights; the default ``num_inducing=50`` is cheap for any width. Training also
+  factorises :math:`K_{ZZ}` once per step, :math:`O(M^3)`.
+* :math:`K_{ZZ}` is factorised in float64 with the fixed jitter
+  :math:`10^{-6}\sigma_0^2`. MPS has no float64: there it is float32 with
+  :math:`10^{-4}\sigma_0^2`, accurate to about :math:`10^{-4}`.
+* ONNX has no Cholesky: :func:`kleros.serving.export_onnx` and
+  :func:`kleros.serving.export_pt2` compute :math:`L^{-1}` once and export it as a
+  constant. Retrain or move the inducing points, and export again.
+* The score is only as good as the features. Without spectral layers a backbone may map
+  unfamiliar inputs onto familiar features; with them, the guarantee holds for residual
+  blocks with ``coeff < 1``, and only empirically for larger ``coeff``.
+* The head warns on the first loss and at export when ``init_inducing_`` has not run,
+  and at export when the lengthscale exceeds the largest distance between inducing
+  points (every input then looks close).
+
+References
+----------
+
+.. [1] J. van Amersfoort, L. Smith, A. Jesson, O. Key and Y. Gal, "On feature collapse
+   and deep kernel learning for single forward pass uncertainty", 2021.
+   :arxiv:`2102.11409`
+.. [2] J. Hensman, A. Matthews and Z. Ghahramani, "Scalable variational Gaussian process
+   classification", AISTATS 2015. :arxiv:`1411.2005`

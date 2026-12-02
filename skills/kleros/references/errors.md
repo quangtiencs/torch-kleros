@@ -40,6 +40,7 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `... does not support the summary 'feature_log_density'; ...; call head.estimate_feature_density_` | The generative head's density before it is fitted. | `head.estimate_feature_density_([(backbone(x_train), y_train)])` under `torch.no_grad()`, then predict in `eval` mode. |
 | `SpectralConv2d(input_size=...) bounds the operator norm on inputs of spatial size ...; build the layer with input_size=` | An input whose height or width differs from the `input_size` the convolution was built for. | Build it with `input_size=` the spatial size it receives (the error names it). |
 | `... needs a finite coeff > 0, the bound on its Lipschitz constant` | A spectral layer without a positive, finite `coeff`. | `coeff=0.95` in residual blocks, `coeff=3.0` in deep convolutional networks. |
+| `SparseGPRegressionNormal.init_inducing_ draws num_inducing=... rows without replacement, got` | Fewer feature rows than inducing points. | Pass more training features, or a smaller `num_inducing=`. |
 | `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
 
 ## Warnings
@@ -52,6 +53,8 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `... the shared covariance gives every class the same epistemic width` | Very imbalanced classes for `VariationalDiscriminativeClassificationCategorical`. | `VariationalGenerativeClassificationCategorical`, or rebalance the batches. |
 | `... the mean-field probs are approximate` | Export of a discriminative last-layer head with 100+ classes and large logit variance. | `export_onnx(..., noise_input=True)` and average the one-hot draws. |
 | `... the epistemic score can miss out-of-distribution inputs` | Export of `epistemic_stddev` with fewer than 64 features. | Serve the maximum of `probs`, or use more features. |
+| `...: the inducing points were never initialised` | A sparse GP head trained or exported without `init_inducing_`. | `head.init_inducing_(backbone(x_train))` under `torch.no_grad()` before training. |
+| `...: the lengthscale ... exceeds the largest distance between inducing points` | Export of a sparse GP head whose kernel is wider than its inducing points: every input looks close. | Train longer, or call `init_inducing_` on features that cover the data. |
 
 NaN losses are not an error message but have the same short list of causes: targets out of
 support with `validate=False`, a learning rate too high for the target scale (call

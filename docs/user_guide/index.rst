@@ -14,6 +14,7 @@ User guide
    latent
    bayesian
    last_layer
+   sparse_gp
    spectral
    serving
    evaluation

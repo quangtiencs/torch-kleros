@@ -4,6 +4,7 @@ import importlib
 import inspect
 import re
 import sys
+import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -117,6 +118,7 @@ _SUMMARIES = (
     "noise_stddev",
     "epistemic_stddev",
     "feature_log_density",
+    "ood_score",
 )
 
 
@@ -282,6 +284,12 @@ TRIGGERS = {
     "... needs a finite coeff > 0, the bound on its Lipschitz constant": lambda t: (
         kleros.layers.SpectralLinear(in_features=2, out_features=2, coeff=0.0)
     ),
+    (
+        "SparseGPRegressionNormal.init_inducing_ draws num_inducing=... rows without "
+        "replacement, got"
+    ): lambda t: kleros.layers.SparseGPRegressionNormal(in_features=2).init_inducing_(
+        torch.randn(10, 2)
+    ),
     "mc_predict found no Bayesian module in ...": lambda t: kleros.infer.mc_predict(
         torch.nn.Linear(2, 2), torch.zeros(1, 2), num_samples=2
     ),
@@ -377,7 +385,24 @@ def _export_disc(**kwargs) -> None:
         kleros.serving.export_onnx(model, torch.randn(4, 4), Path(folder) / "m.onnx", **kwargs)
 
 
+def _wide_kernel_export() -> None:
+    head = kleros.layers.SparseGPRegressionNormal(in_features=2, num_inducing=3)
+    head.init_inducing_(torch.randn(10, 2, generator=_GEN))
+    with torch.no_grad():
+        head.lengthscale_rho.fill_(100.0)
+    with tempfile.TemporaryDirectory() as tmp:
+        kleros.serving.export_pt2(torch.nn.Sequential(head), torch.randn(4, 2), f"{tmp}/m.pt2")
+
+
 WARNING_TRIGGERS = {
+    "...: the inducing points were never initialised": lambda: _first_elbo(
+        kleros.layers.SparseGPRegressionNormal(in_features=4, num_inducing=3),
+        torch.randn(8, 4, generator=_GEN),
+        torch.randn(8, generator=_GEN),
+    ),
+    "...: the lengthscale ... exceeds the largest distance between inducing points": lambda: (
+        _wide_kernel_export()
+    ),
     "...: prior_scale=... gives a prior predictive spread of ... Pass prior_scale≈": lambda: (
         _first_elbo(
             kleros.layers.VariationalRegressionNormal(in_features=64),

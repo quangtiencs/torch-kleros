@@ -18,6 +18,11 @@ affected heads.
 
 ### Added
 
+- `SparseGPRegressionNormal`, a sparse variational Gaussian-process last layer for
+  regression (design 0006, as in DUE): its epistemic uncertainty grows with the distance
+  from the nearest training features, and it serves `ood_score` in `[0, 1]` from one
+  deterministic pass. `init_inducing_` starts the inducing points at training features.
+  The exporters turn its Cholesky factor into a constant, since ONNX has none.
 - `SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`, `SpectralBatchNorm1d` and
   `SpectralBatchNorm2d`: drop-in replacements for the plain layers that bound their
   Lipschitz constant by `coeff` with soft spectral normalisation, so that a backbone keeps

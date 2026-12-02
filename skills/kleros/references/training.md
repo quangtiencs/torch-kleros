@@ -281,6 +281,46 @@ assert interval.shape == (5, 1, 2) and epistemic.shape == (5, 1)
   `feature_log_density`, the best out-of-distribution score of design 0002. `probs` and
   `mode` work without it.
 
+## Sparse GP last layers: an out-of-distribution score
+
+A sparse GP head replaces the last layer by a Gaussian process on the features. Its
+uncertainty grows with the distance from the nearest training features, also between
+clusters, and it serves `ood_score` in `[0, 1]` (0 on the data, 1 far from it) from one
+deterministic pass. Put spectral layers in the backbone (next section), so that distances
+between inputs survive into the features.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x, y = torch.randn(256, 4), torch.randn(256, 1)
+backbone = nn.Sequential(
+    kleros.layers.SpectralLinear(in_features=4, out_features=32, coeff=0.95), nn.ReLU()
+)
+head = kleros.layers.SparseGPRegressionNormal(in_features=32, event_shape=1, num_inducing=20)
+head.estimate_target_stats_(y)
+with torch.no_grad():
+    head.init_inducing_(backbone(x))  # inducing points: random training features
+model = nn.Sequential(backbone, head)
+
+loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y))
+loss_fn(model(x), y).backward()
+
+params = model.eval()(x[:5])  # loc, noise_scale, epistemic_scale, ood_score
+score = head.ood_score(params)  # [5]: compare it within one model
+assert score.shape == (5,) and head.quantiles(params, (0.05, 0.95)).shape == (5, 1, 2)
+```
+
+- `init_inducing_` is required: without it the inducing points lie far from the features
+  and the head cannot fit (the first loss warns). `num_inducing=50` is the default.
+- Choose a threshold for `ood_score` on validation data; its scale depends on the learned
+  lengthscale, so compare scores within one model.
+- Serve it with `kleros.serving.export_onnx(model, x[:2], path, summaries=("mean",
+  "ood_score"))`: the exporter turns the Cholesky factor into a constant.
+
 ## Spectral layers: distance-preserving backbones
 
 A network can map unfamiliar inputs onto familiar features (feature collapse); a head on

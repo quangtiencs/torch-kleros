@@ -66,7 +66,16 @@ class Case:
             m = kwargs["marginal"]
             sig = dict(m._signature_kwargs())  # type: ignore[attr-defined]
             kwargs["marginal"] = type(m)(**sig, min_positive=kwargs.pop("min_positive"))
-        return self.cls(**kwargs)
+        head = self.cls(**kwargs)
+        if hasattr(head, "init_inducing_"):
+            # A sparse GP head (design 0006): inducing points among features like the tests'
+            # raw values, and a posterior away from the prior, so that loc and scales vary.
+            g = torch.Generator().manual_seed(0)
+            head.init_inducing_(torch.randn(64, head.in_features, generator=g), generator=g)
+            with torch.no_grad():
+                head.inducing_loc.normal_(generator=g)
+                head.scale_tril_raw.add_(0.3 * torch.randn(head.scale_tril_raw.shape, generator=g))
+        return head
 
 
 class ScipyReference:
@@ -753,6 +762,21 @@ def _cases() -> list[Case]:
         out.append(
             Case(
                 kleros.layers.VariationalRegressionNormal,
+                kwargs,
+                lambda p: td.Normal(p["loc"], _predictive_scale(p)),
+                lambda p, y: stats.norm.cdf(y, p["loc"], _predictive_scale(p)),
+                lambda p, q: stats.norm.ppf(q, p["loc"], _predictive_scale(p)),
+                True,
+                last_layer=True,
+            )
+        )
+    for kwargs in (
+        {"in_features": 5, "event_shape": (), "num_inducing": 7},
+        {"in_features": 4, "event_shape": (2,), "num_inducing": 3},
+    ):
+        out.append(
+            Case(
+                kleros.layers.SparseGPRegressionNormal,
                 kwargs,
                 lambda p: td.Normal(p["loc"], _predictive_scale(p)),
                 lambda p, y: stats.norm.cdf(y, p["loc"], _predictive_scale(p)),
