@@ -828,6 +828,23 @@ def _cases() -> list[Case]:
         )
     )
     for kwargs in (
+        {"in_features": 5, "num_categories": 3, "num_inducing": 7},
+        {"in_features": 4, "num_categories": 2, "num_inducing": 4, "expected_nll": "delta"},
+    ):
+        out.append(
+            Case(
+                kleros.layers.SparseGPClassificationCategorical,
+                kwargs,
+                lambda p: td.Categorical(logits=_mean_field_logits(p)),
+                None,
+                None,
+                False,
+                discrete=True,
+                nominal=True,
+                last_layer=True,
+            )
+        )
+    for kwargs in (
         {"num_categories": 4, "event_shape": ()},
         {"num_categories": 3, "event_shape": (2,)},
     ):

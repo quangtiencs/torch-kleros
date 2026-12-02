@@ -54,6 +54,7 @@ from kleros.layers.heads.zero_inflated_negative_binomial import (
 )
 from kleros.layers.heads.zero_inflated_poisson import IndependentZeroInflatedPoisson
 from kleros.layers.last_layer.classification import (
+    SparseGPClassificationCategorical,
     VariationalDiscriminativeClassificationCategorical,
     VariationalGenerativeClassificationCategorical,
 )
@@ -114,6 +115,7 @@ __all__ = [
     "IndependentZeroInflatedNegativeBinomial",
     "IndependentZeroInflatedPoisson",
     "ParamSpec",
+    "SparseGPClassificationCategorical",
     "SparseGPRegressionNormal",
     "SpectralBatchNorm1d",
     "SpectralBatchNorm2d",

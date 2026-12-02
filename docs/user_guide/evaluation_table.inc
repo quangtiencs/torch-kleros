@@ -164,6 +164,10 @@
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-06 (wide 3e-06); no quantiles
      - **fast**. Steps to remove 90% of the excess NLL: 75. Excess at start 0.14, at 2000 steps 0.006
      - Quantiles: none; rsample: yes. Eager 0.08 ms; ONNX 0.05 ms (24 nodes); .pt2 0.11 ms; AOTI 0.11 ms
+   * - :class:`~kleros.layers.SparseGPClassificationCategorical`
+     - **stable**. Finite gradients at raw x30: 100.0%. log_prob 9e-09 (wide 9e-09); no quantiles
+     - **moderate**. Steps to remove 90% of the excess NLL: 575. Excess at start 0.17, at 2000 steps 0.015
+     - Quantiles: none; rsample: no. Eager 0.56 ms; ONNX 0.19 ms (37 nodes); .pt2 0.58 ms; AOTI 0.28 ms
    * - :class:`~kleros.layers.SparseGPRegressionNormal`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 1e-07 (wide 9e-08); quantiles 4e-09 (wide 4e-09)
      - **fast**. Steps to remove 90% of the excess NLL: 375. Excess at start 0.36, at 2000 steps 0.010

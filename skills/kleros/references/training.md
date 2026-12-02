@@ -321,6 +321,43 @@ assert score.shape == (5,) and head.quantiles(params, (0.05, 0.95)).shape == (5,
 - Serve it with `kleros.serving.export_onnx(model, x[:2], path, summaries=("mean",
   "ood_score"))`: the exporter turns the Cholesky factor into a constant.
 
+For classes, `SparseGPClassificationCategorical` serves the entropy of its prediction and,
+after training, the fitted density of the features: low density means an unfamiliar input,
+high density with high entropy an ambiguous one.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x, y = torch.randn(256, 4), torch.randint(0, 3, (256,))
+backbone = nn.Sequential(
+    kleros.layers.SpectralLinear(in_features=4, out_features=32, coeff=0.95), nn.ReLU()
+)
+head = kleros.layers.SparseGPClassificationCategorical(
+    in_features=32, num_categories=3, num_inducing=20  # expected_nll="jensen" by default
+)
+with torch.no_grad():
+    head.init_inducing_(backbone(x))
+model = nn.Sequential(backbone, head)
+kleros.losses.ELBOLoss(head, model, num_train=len(y))(model(x), y).backward()
+
+model.eval()
+with torch.no_grad():
+    head.estimate_feature_density_([(backbone(x), y)])  # after training, on training data
+    params = model(x[:5])
+unfamiliar = head.feature_log_density(params)  # [5], lower = further from the data
+ambiguous = head.entropy(params)  # [5], in [0, log 3]
+assert unfamiliar.shape == ambiguous.shape == (5,)
+```
+
+- `expected_nll="jensen"` favours the density score, `"delta"` the entropy; prediction and
+  export are the same.
+- Fit the density again whenever the backbone changes; `feature_log_density` raises until
+  it is fitted, and is NaN in training mode.
+
 ## Spectral layers: distance-preserving backbones
 
 A network can map unfamiliar inputs onto familiar features (feature collapse); a head on

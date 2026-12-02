@@ -68,6 +68,7 @@ SETTINGS: dict[str, dict[str, object]] = {
     "VariationalDiscriminativeClassificationCategorical": {"in_features": 32, "num_categories": 3},
     "VariationalGenerativeClassificationCategorical": {"in_features": 32, "num_categories": 3},
     "SparseGPRegressionNormal": {"in_features": 32},
+    "SparseGPClassificationCategorical": {"in_features": 32, "num_categories": 3},
 }
 DISCRETE = {
     "IndependentBernoulli",
@@ -78,6 +79,7 @@ DISCRETE = {
     "IndependentZeroInflatedNegativeBinomial",
     "VariationalDiscriminativeClassificationCategorical",
     "VariationalGenerativeClassificationCategorical",
+    "SparseGPClassificationCategorical",
     "IndependentOrdinalLogistic",
     "IndependentBinomial",
     "IndependentBetaBinomial",
@@ -86,6 +88,7 @@ NOMINAL = {
     "IndependentCategorical",
     "VariationalDiscriminativeClassificationCategorical",
     "VariationalGenerativeClassificationCategorical",
+    "SparseGPClassificationCategorical",
 }
 # Unit vectors (design 0005): no order on the sphere, so no cdf and no quantiles either.
 NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher"}

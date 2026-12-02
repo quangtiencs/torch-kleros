@@ -8,7 +8,7 @@ Gaussian-process last layers** also score how far an input lies from the trainin
 and **spectral layers** bound how far a backbone stretches distances, so that unfamiliar
 inputs keep unfamiliar features. The library provides:
 
-- 45 distribution heads, from real values and counts to directions and correlated
+- 46 distribution heads, from real values and counts to directions and correlated
   vectors;
 - numerically stable formulations, accurate in float32 as well as float64;
 - deterministic export to ONNX and `.pt2`, tested for every head, with optional
@@ -38,7 +38,7 @@ kleros models each term with its own component:
 
 | Term | Model | kleros |
 |---|---|---|
-| aleatoric | `p(y \| x, θ)`, a distribution family | 45 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
+| aleatoric | `p(y \| x, θ)`, a distribution family | 46 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
 | epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
 | epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
 | epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` exported |
@@ -82,7 +82,7 @@ alone. That is maximum likelihood, and enough when the model is well determined.
 
 ## Components
 
-**Distribution heads (45).** Each head declares its distribution parameters and maps
+**Distribution heads (46).** Each head declares its distribution parameters and maps
 unconstrained raw outputs to valid values, in the units of `y`:
 
 | Target | Heads |
@@ -97,7 +97,7 @@ unconstrained raw outputs to valid values, in the units of `y`:
 | Compositions | `Dirichlet` |
 | Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `GaussianCopulaLowRank`, `MixtureMultivariateNormalDiag` |
 | Multimodal | `IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT` |
-| Aleatoric and epistemic | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical`, `SparseGPRegressionNormal` |
+| Aleatoric and epistemic | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical`, `SparseGPRegressionNormal`, `SparseGPClassificationCategorical` |
 
 **Methods**, where the family defines them:
 - `log_prob`, `nll`, `cdf`, `mean`, `stddev`;
@@ -118,11 +118,14 @@ unconstrained raw outputs to valid values, in the units of `y`:
   `stddev² = noise_stddev² + epistemic_stddev²`. The discriminative classifier serves
   probabilities and an epistemic score of the logits. The generative classifier serves
   exact probabilities and a fitted feature density, for out-of-distribution detection.
-- *Distance-aware* (design 0006). `kleros.layers.SparseGPRegressionNormal` replaces the
-  last layer by a sparse variational Gaussian process on the features, as in DUE. Its
-  uncertainty grows with the distance from the nearest training features, also between
-  clusters, and it serves `ood_score` in `[0, 1]`, 0 on the data and 1 far from it. The
-  exporters turn its Cholesky factor into a constant, since ONNX has none.
+- *Distance-aware* (design 0006). `kleros.layers.SparseGPRegressionNormal` and
+  `SparseGPClassificationCategorical` replace the last layer by a sparse variational
+  Gaussian process on the features, as in DUE. Their uncertainty grows with the distance
+  from the nearest training features, also between clusters, and they serve `ood_score` in
+  `[0, 1]`, 0 on the data and 1 far from it. The classifier also serves the entropy of its
+  prediction and, fitted after training, the density of its features, so that unfamiliar
+  inputs can be told from ambiguous ones. The exporters turn the Cholesky factor into a
+  constant, since ONNX has none.
 
 **Spectral layers.** `kleros.layers.SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`,
 `SpectralBatchNorm1d` and `SpectralBatchNorm2d` replace the plain layers and divide their
@@ -182,8 +185,8 @@ records under `docs/design/`. How to work on the repository is in
   - the steps needed to converge;
   - latency in each serving format.
 
-  The table is part of the documentation. Of the 45 heads:
-  - 34 keep finite losses and gradients at scale 30;
+  The table is part of the documentation. Of the 46 heads:
+  - 35 keep finite losses and gradients at scale 30;
   - 33 converge within 500 steps.
 
   Log densities are in closed form for every head. Quantiles are in closed form for 24

@@ -119,6 +119,7 @@ _SUMMARIES = (
     "epistemic_stddev",
     "feature_log_density",
     "ood_score",
+    "entropy",
 )
 
 
@@ -394,12 +395,22 @@ def _wide_kernel_export() -> None:
         kleros.serving.export_pt2(torch.nn.Sequential(head), torch.randn(4, 2), f"{tmp}/m.pt2")
 
 
+def _few_inducing_export() -> None:
+    head = kleros.layers.SparseGPClassificationCategorical(
+        in_features=2, num_categories=3, num_inducing=4
+    )
+    head.init_inducing_(torch.randn(10, 2, generator=_GEN))
+    with tempfile.TemporaryDirectory() as tmp:
+        kleros.serving.export_pt2(torch.nn.Sequential(head), torch.randn(4, 2), f"{tmp}/m.pt2")
+
+
 WARNING_TRIGGERS = {
     "...: the inducing points were never initialised": lambda: _first_elbo(
         kleros.layers.SparseGPRegressionNormal(in_features=4, num_inducing=3),
         torch.randn(8, 4, generator=_GEN),
         torch.randn(8, generator=_GEN),
     ),
+    "...: num_inducing=... < 2 * num_categories": lambda: _few_inducing_export(),
     "...: the lengthscale ... exceeds the largest distance between inducing points": lambda: (
         _wide_kernel_export()
     ),

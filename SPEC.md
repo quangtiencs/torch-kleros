@@ -22,7 +22,8 @@ Kleros provides probabilistic layers for PyTorch:
   inputs survive into the features that distance-aware heads use (design 0006).
 - **Out-of-distribution scores**: the sparse Gaussian-process last layers (design 0006) serve,
   next to their prediction, a score of how far an input lies from the training data, from the
-  same deterministic forward pass.
+  same deterministic forward pass; the classification head also serves the entropy of its
+  prediction, so that unfamiliar inputs can be told from ambiguous ones.
 
 **Non-goals**: a general probabilistic programming language, MCMC, re-implementing
 `torch.distributions` (it is the test reference), frameworks other than PyTorch.
@@ -48,7 +49,7 @@ These words have one meaning everywhere in the code and docs.
 | **spectral layer** | A drop-in replacement for `nn.Linear`, `nn.Conv*d` or `nn.BatchNorm*d` that divides its weight by `max(1, σ / coeff)`, with `σ` its Lipschitz constant, so that the layer never stretches distances by more than `coeff` (§13). Not a Bayesian module: it has no posterior. |
 | **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). The sparse GP heads are last-layer heads whose posterior is over the values of a Gaussian process at inducing points (design 0006). |
 | **inducing points** | The `M` points `Z` in feature space at which a sparse GP head keeps its posterior; variational parameters, not a model choice: more points never lower the optimal bound. `init_inducing_` sets them to training features (§11). |
-| **OOD score** | A summary that grows with the distance of an input from the training data: `ood_score = min(1, σ_f²/σ₀²)` of the sparse GP heads, 0 on well-covered training features and 1 where only the prior remains (§13). |
+| **OOD score** | A summary that grows with the distance of an input from the training data: `ood_score = min(1, σ_f²/σ₀²)` of the sparse GP heads, 0 on well-covered training features and 1 where only the prior remains (§13). `feature_log_density` of the classification heads is one with the opposite sign: lower is further. |
 
 **Statistical reading.** A head is a generalised linear model on top of the network:
 
@@ -321,7 +322,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   exporters run a second eager check on the example inputs before tracing
   (`_export_warnings`; W2 and W3 of design 0002, §14). The sparse GP heads warn on the first
   loss and at export when `init_inducing_` has not run, and at export when the lengthscale
-  exceeds the largest distance between inducing points (design 0006, D9). No head method and nothing on the
+  exceeds the largest distance between inducing points, and the classification head at
+  export when `num_inducing < 2 · num_categories` (design 0006, D9). No head method and nothing on the
   serving path takes part, so exported graphs are unaffected. Any new eager check belongs
   under `validate` or the exporters' check and must be listed here.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
@@ -557,7 +559,9 @@ Every Bayesian module subclasses `kleros.layers.BayesianModule` and follows thes
 - **Last-layer heads** (§13) are Bayesian modules that **never sample their weights**: their
   `forward` integrates over the posterior in closed form, so `sampling` is always `False`, and
   training mode and `mc_sample` do not change their output. Their `train_nll` is the negative
-  expected log likelihood under the posterior (a deterministic bound), and their `kl()` is
+  expected log likelihood under the posterior (a deterministic bound; with
+  `expected_nll="delta"` the sparse GP classification head uses a second-order approximation
+  instead, which is not a bound, design 0006, D3), and their `kl()` is
   centred in the whitened factor of design 0002 (of the inducing values for the sparse GP heads,
   design 0006). `mc_predict` raises `ValueError` when every
   Bayesian module of the model is a last-layer head; with sampling modules below them, it
@@ -826,6 +830,7 @@ heads; no cdf or quantiles for them (labels have no order).
 | `VariationalRegressionNormal(in_features=, event_shape=(), covariance="dense", shared_covariance=True, bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `loc` (E, location), `noise_scale` (E, `positive`, scale), `epistemic_scale` (E, `positive`, scale) | `−log N(y \| loc, noise) + ½(epistemic/noise)²` | `N(loc, √(noise² + epistemic²))`; quantiles closed form | `ε ~ N(0,1)`; `rsample` yes |
 | `VariationalRegressionStudentT(in_features=, num_train=, kl_weight=1.0, noise_prior_concentration=1.0, noise_prior_rate=0.01, …)` | as the Normal head | the Normal head's plus `−½(ψ(α) − log α)`, `α = a₀ + num_train/(2 kl_weight)` | `t_{2α}(loc, √(noise² + epistemic²))`; `df = 2α` constant, quantiles closed form | `ε ~ t_df`; `rsample` yes |
 | `SparseGPRegressionNormal(in_features=, event_shape=(), num_inducing=50)` | as the Normal head, plus `ood_score` (`()`, `real`, no role) | as the Normal head, `epistemic = σ_f` | as the Normal head | as the Normal head |
+| `SparseGPClassificationCategorical(in_features=, num_categories=K, num_inducing=50, expected_nll="jensen")` | `logits` (K, `logits_softmax`) `= μ`, `epistemic_scale` (`()`, `positive`) `= σ_f`, `ood_score` (`()`, `real`), `feature_log_density` (`()`, NaN until estimated and in training mode); no roles | `"jensen"`: `CE(μ, y) + ½σ_f²`; `"delta"`: `CE(μ, y) + ½σ_f² Σ_k p_k(1 − p_k)`, `p = softmax(μ)` | mean field `softmax(μ/√(1 + λ_K σ_f²))` | as the discriminative head, `event_shape = ()` |
 | `VariationalDiscriminativeClassificationCategorical(in_features=, num_categories=K, event_shape=(), covariance="dense", bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `logits` (E, K, `logits_softmax`), `epistemic_scale` (E, `positive`); no roles | `CE(logits, y) + ½ epistemic²` | mean field `softmax(logits/√(1 + λ_K v))`, `λ_K = (π/8)K/(K − 1)`, `v = epistemic²` | `{"eps": N(0,1) (E, K), "u": U(0,1) (E)}`: logits drawn, then the inverse cdf (exact predictive) |
 | `VariationalGenerativeClassificationCategorical(in_features=, num_categories=K, class_probs=None, prior_scale=1.0, init_scale=0.1)` | `logits` (K) `= log π + log N(φ \| m, Σ + S)`, `bound_logits` (K), `feature_log_density` (`()`, NaN until estimated and in training mode); no roles | `logsumexp(logits) − bound_logits_y` | `softmax(logits)`, exact | `u ~ U(0,1)`; inverse cdf |
 
@@ -847,7 +852,12 @@ Notes:
   `factor_kl`. The regression head has `J = prod(event_shape)` latent functions in
   standardised units and the noise of the regression heads; summaries `mean`, `stddev`,
   `noise_stddev`, `epistemic_stddev`, `ood_score`; defaults `mean`, `p5`, `p50`, `p90`.
-  `safe_value` is `loc`.
+  `safe_value` is `loc`. The classification head has `J = K` latent functions, the logits,
+  and `event_shape = ()`; `expected_nll` changes `train_nll` only. Summaries `probs`, `mode`,
+  `entropy` (`−Σ_k p_k log p_k` of the mean-field `probs`), `ood_score` (and
+  `feature_log_density`, fitted by `estimate_feature_density_` with the estimator of the
+  generative head and the class shares of its batches as prior); default `probs`.
+  `safe_value` is 0.
 - **Discriminative head**: one covariance for all `E·K` rows (design 0002, Q1). Summaries
   `probs`, `mode` (`argmax logits`), `epistemic_stddev`; default `probs`. `safe_value` is 0.
 - **Generative head**: diagonal `Σ` (point estimate, floor 1e-6) and diagonal `S_k`; fixed class
@@ -909,8 +919,8 @@ kleros.serving.export_onnx(
   `mode` for categorical heads, `mean` and `circular_stddev` for von Mises heads, `mean` (a
   vector inside the ball) and `stddev` per coordinate for directional heads,
   `noise_stddev` and `epistemic_stddev` for the regression last-layer heads, `ood_score` for
-  the sparse GP heads, and
-  `feature_log_density` for the generative one once estimated
+  the sparse GP heads, `entropy` for the sparse GP classification head, and
+  `feature_log_density` for the generative and sparse GP classification heads once estimated
   (`head.supported_summaries()` lists them).
 - **Export warnings**: before tracing, the exporters pass the params of the example inputs to
   the head's eager check, which may warn (W2, W3 of design 0002) or name the missing step for

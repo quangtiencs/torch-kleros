@@ -48,6 +48,8 @@ uncertainty.
      - Use for
    * - :class:`~kleros.layers.SparseGPRegressionNormal`
      - regression with an OOD score; noise and epistemic scales served
+   * - :class:`~kleros.layers.SparseGPClassificationCategorical`
+     - classification with the predictive entropy and a fitted feature density
 
 Compared with :class:`~kleros.layers.VariationalRegressionNormal`, whose epistemic term
 is the distance from one ellipsoid around all the training features, the GP measures
@@ -64,11 +66,81 @@ inputs. The GP head's score in the gap is about 70 times its median on the data 
 variational head's epistemic scale, 3 times), it reaches 1 beyond the data, and its test
 NLL is lower (−0.47 against 0.52).
 
+.. _sparse-gp-classification:
+
+Classification: unfamiliar or ambiguous
+---------------------------------------
+
+A classifier that is unsure may face an ambiguous input, between classes whose labels
+overlap, or an unfamiliar one, unlike the training data.
+:class:`~kleros.layers.SparseGPClassificationCategorical` serves both signals from one
+forward pass:
+
+* :meth:`~kleros.layers.SparseGPClassificationCategorical.entropy` of the predictive
+  probabilities, high for both kinds of input;
+* :meth:`~kleros.layers.SparseGPClassificationCategorical.feature_log_density`, after
+  :meth:`~kleros.layers.SparseGPClassificationCategorical.estimate_feature_density_`
+  has fitted one Gaussian per class to the training features, as deep deterministic
+  uncertainty [3]_: low only for unfamiliar inputs.
+
+.. code-block:: python
+
+    head = kleros.layers.SparseGPClassificationCategorical(
+        in_features=128, num_categories=10
+    )
+    with torch.no_grad():
+        head.init_inducing_(backbone(x_train[:5000]))
+    model = nn.Sequential(backbone, head)
+    # ... train with kleros.losses.ELBOLoss(head, model, num_train=len(y_train)) ...
+    model.eval()
+    with torch.no_grad():
+        head.estimate_feature_density_([(backbone(x), y) for x, y in train_loader])
+    params = model(x_new)
+    head.entropy(params), head.feature_log_density(params)
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 20 55
+
+   * - Feature density
+     - Entropy
+     - Reading
+   * - low
+     - any
+     - unfamiliar input: do not trust the prediction
+   * - high
+     - high
+     - familiar but ambiguous: defer to a human
+   * - high
+     - low
+     - trustworthy prediction
+
+Choose both thresholds on held-out data. The head's ``ood_score`` is served too, but on
+MNIST against FashionMNIST the feature density separated the two better (AUROC 0.99
+against 0.94, design 0006).
+
+``expected_nll`` chooses the training objective; prediction and export are the same.
+``"jensen"`` (the default) is a bound on the expected log likelihood that penalises the
+latent variance everywhere, so the features cover the training data tightly: the better
+density score. ``"delta"``, a second-order approximation that is not a bound, leaves the
+variance free where the prediction is confident, as Monte Carlo training does: the
+better entropy (AUROC 0.94 against 0.86 on the same task).
+
+.. figure:: ../auto_examples/images/sphx_glr_plot_sparse_gp_classification_001.png
+   :target: ../auto_examples/plot_sparse_gp_classification.html
+   :align: center
+
+In :ref:`sphx_glr_auto_examples_plot_sparse_gp_classification.py` the variational
+discriminative head stays confident outside the data, while the GP head's entropy rises
+there and its feature density separates both the outside and the hole between the
+classes.
+
 The model
 ---------
 
-In standardised units, each output is a Gaussian process
-:math:`f_j \sim GP(c_j, k)` plus Gaussian noise, with the RBF kernel
+In standardised units, each output of the regression head is a Gaussian process
+:math:`f_j \sim GP(c_j, k)` plus Gaussian noise; each logit of the classification head
+is a Gaussian process. The kernel is the RBF kernel
 
 .. math::
 
@@ -99,7 +171,9 @@ expected log likelihood is exact, and the KL divergence is
 :math:`\tfrac{J}{2}(\operatorname{tr} S - M - \log |S|) + \tfrac12 \sum_j \lVert m_j
 \rVert^2`.
 
-The outputs share :math:`\ell`, :math:`\sigma_0` and :math:`S`, so they share one score.
+The outputs and the logits share :math:`\ell`, :math:`\sigma_0` and :math:`S`, so they
+share one score; for the classification head it also keeps the mean-field probabilities
+:math:`\mathrm{softmax}(\mu / \sqrt{1 + \lambda_K \sigma_f^2})` accurate.
 The lengthscale is isotropic: a lengthscale per feature would let the head ignore
 directions, and inputs that differ only along them would look familiar.
 
@@ -139,9 +213,12 @@ Costs and limits
 * The score is only as good as the features. Without spectral layers a backbone may map
   unfamiliar inputs onto familiar features; with them, the guarantee holds for residual
   blocks with ``coeff < 1``, and only empirically for larger ``coeff``.
-* The head warns on the first loss and at export when ``init_inducing_`` has not run,
+* The heads warn on the first loss and at export when ``init_inducing_`` has not run,
   and at export when the lengthscale exceeds the largest distance between inducing
-  points (every input then looks close).
+  points (every input then looks close). The classification head also warns at export
+  when ``num_inducing < 2 * num_categories``.
+* The feature density costs :math:`O(K D^2)` per sample and stores :math:`K D^2`
+  floats; fit it again whenever the backbone changes.
 
 References
 ----------
@@ -151,3 +228,5 @@ References
    :arxiv:`2102.11409`
 .. [2] J. Hensman, A. Matthews and Z. Ghahramani, "Scalable variational Gaussian process
    classification", AISTATS 2015. :arxiv:`1411.2005`
+.. [3] J. Mukhoti, A. Kirsch, J. van Amersfoort, P. H. S. Torr and Y. Gal, "Deep
+   deterministic uncertainty: a new simple baseline", CVPR 2023. :arxiv:`2102.11582`

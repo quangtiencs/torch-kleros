@@ -54,6 +54,7 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `... the mean-field probs are approximate` | Export of a discriminative last-layer head with 100+ classes and large logit variance. | `export_onnx(..., noise_input=True)` and average the one-hot draws. |
 | `... the epistemic score can miss out-of-distribution inputs` | Export of `epistemic_stddev` with fewer than 64 features. | Serve the maximum of `probs`, or use more features. |
 | `...: the inducing points were never initialised` | A sparse GP head trained or exported without `init_inducing_`. | `head.init_inducing_(backbone(x_train))` under `torch.no_grad()` before training. |
+| `...: num_inducing=... < 2 * num_categories` | Export of `SparseGPClassificationCategorical` with fewer than two inducing points per class: some classes look unfamiliar on their own training inputs. | Build the head with `num_inducing >= 2 * num_categories`. |
 | `...: the lengthscale ... exceeds the largest distance between inducing points` | Export of a sparse GP head whose kernel is wider than its inducing points: every input looks close. | Train longer, or call `init_inducing_` on features that cover the data. |
 
 NaN losses are not an error message but have the same short list of causes: targets out of

@@ -18,6 +18,12 @@ affected heads.
 
 ### Added
 
+- `SparseGPClassificationCategorical`, the sparse variational Gaussian-process last layer
+  for classification (design 0006): mean-field class probabilities, the predictive
+  `entropy`, `ood_score`, and `feature_log_density` once `estimate_feature_density_` has
+  fitted one Gaussian per class to the training features. `expected_nll="jensen"` (a
+  bound, the better density score) or `"delta"` (the better entropy) chooses the training
+  objective.
 - `SparseGPRegressionNormal`, a sparse variational Gaussian-process last layer for
   regression (design 0006, as in DUE): its epistemic uncertainty grows with the distance
   from the nearest training features, and it serves `ood_score` in `[0, 1]` from one

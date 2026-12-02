@@ -95,6 +95,7 @@ integrates over the posterior of their weights. See :ref:`last-layer`, and
    VariationalDiscriminativeClassificationCategorical
    VariationalGenerativeClassificationCategorical
    SparseGPRegressionNormal
+   SparseGPClassificationCategorical
 
 Base classes
 ------------

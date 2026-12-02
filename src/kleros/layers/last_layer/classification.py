@@ -2,7 +2,6 @@
 
 import math
 from collections.abc import Iterable, Sequence
-from typing import Any
 
 import torch
 import torch.nn as nn
@@ -14,6 +13,7 @@ from kleros._typing import Noise, Params
 from kleros.layers.heads._base import ParamSpec, _no_autocast
 from kleros.layers.heads.categorical import IndependentCategorical
 from kleros.layers.last_layer._base import (
+    _FeatureDensity,
     _LastLayerHead,
     check_covariance,
     check_init_scale,
@@ -24,16 +24,16 @@ from kleros.layers.last_layer._base import (
     raw_factor,
     singular_range,
 )
+from kleros.layers.last_layer._gp import _SparseGP, check_num_inducing
 
 __all__ = [
+    "SparseGPClassificationCategorical",
     "VariationalDiscriminativeClassificationCategorical",
     "VariationalGenerativeClassificationCategorical",
 ]
 
 # Floor of the feature noise of the generative head, in feature units.
 _NOISE_FLOOR = 1e-6
-# Jitter of the estimated class covariances, relative to the mean feature variance.
-_DENSITY_JITTER = 1e-4
 
 
 def _check_num_categories(name: str, num_categories: object) -> int:
@@ -568,7 +568,7 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
         return messages
 
 
-class VariationalGenerativeClassificationCategorical(_LastLayerHead):
+class VariationalGenerativeClassificationCategorical(_FeatureDensity, _LastLayerHead):
     r"""Variational Bayesian last layer for classification, generative, Categorical.
 
     Models the features of each class as a Gaussian, with a posterior over the class
@@ -702,11 +702,7 @@ class VariationalGenerativeClassificationCategorical(_LastLayerHead):
         self.class_scale_raw = nn.Parameter(raw_factor(K, D, False, init_scale))
         start = float(_math.inverse_softplus(torch.tensor(1.0 - _NOISE_FLOOR, dtype=torch.float64)))
         self.noise_rho = nn.Parameter(torch.full((D,), start))
-        self.density_loc: Tensor | None
-        self.density_inv_tril: Tensor | None
-        self.density_log_norm: Tensor | None
-        for buffer in ("density_loc", "density_inv_tril", "density_log_norm"):
-            self.register_buffer(buffer, None)
+        self._init_density()
         object.__setattr__(self, "_cat", IndependentCategorical(num_categories=K))
 
     def _log_prior(self, class_probs: Tensor | Sequence[float] | None) -> Tensor:
@@ -794,7 +790,7 @@ class VariationalGenerativeClassificationCategorical(_LastLayerHead):
         ... ).density_estimated
         False
         """
-        return self.density_loc is not None
+        return self._density_estimated()
 
     def supported_summaries(self) -> tuple[str, ...]:
         """Return ``("probs", "mode")``, and ``"feature_log_density"`` once it is estimated.
@@ -889,18 +885,6 @@ class VariationalGenerativeClassificationCategorical(_LastLayerHead):
             density = torch.full(raw.shape[:-1], math.nan, dtype=dtype, device=raw.device)
         return {"logits": logits, "bound_logits": bound, "feature_log_density": density}
 
-    def _density(self, raw: Tensor) -> Tensor:
-        assert self.density_loc is not None and self.density_inv_tril is not None
-        assert self.density_log_norm is not None
-        dtype = raw.dtype
-        D = self.in_features
-        batch = raw.shape[:-1]
-        diff = raw.reshape(-1, 1, D) - self.density_loc.to(dtype)  # [B, K, D], centred
-        # One matmul per class, [K, B, D] @ [K, D, D]: no [B, K, D, D] broadcast.
-        z = diff.transpose(0, 1) @ self.density_inv_tril.to(dtype).transpose(-1, -2)
-        log_p = self.density_log_norm.to(dtype)[:, None] - 0.5 * z.pow(2).sum(-1)  # [K, B]
-        return torch.logsumexp(log_p, 0).reshape(batch)
-
     def _posterior_kl(self) -> Tensor:
         dtype = torch.promote_types(self.class_loc.dtype, torch.float32)
         d = (F.softplus(self.class_scale_raw) + 1e-6).to(dtype)
@@ -958,76 +942,8 @@ class VariationalGenerativeClassificationCategorical(_LastLayerHead):
         >>> head.estimate_feature_density_([(phi, torch.tensor([0, 0, 1, 1]))]).density_estimated
         True
         """
-        K, D = self.num_categories, self.in_features
-        name = type(self).__name__
-        count = torch.zeros(K, dtype=torch.float64)
-        mean = torch.zeros(K, D, dtype=torch.float64)
-        scatter = torch.zeros(K, D, D, dtype=torch.float64)
-        for features, labels in batches:
-            if not isinstance(features, Tensor) or not isinstance(labels, Tensor):
-                raise ValueError(
-                    f"{name}.estimate_feature_density_ takes pairs of tensors (features, labels)"
-                )
-            if features.shape[-1:] != (D,) or labels.shape != features.shape[:-1]:
-                raise ValueError(
-                    f"{name}.estimate_feature_density_ expects features of shape [B..., {D}] "
-                    f"and labels of shape [B...], got {tuple(features.shape)} and "
-                    f"{tuple(labels.shape)}"
-                )
-            x = features.detach().reshape(-1, D).double().cpu()
-            y = labels.detach().reshape(-1).cpu()
-            if y.numel() and not bool(
-                ((y >= 0) & (y < K) & (y == torch.floor(y.double()).to(y.dtype))).all()
-            ):
-                raise ValueError(
-                    f"{name}.estimate_feature_density_ expects class indices 0, ..., {K - 1}, got "
-                    f"values from {float(y.min())} to {float(y.max())}"
-                )
-            y = y.long()
-            for k in torch.unique(y).tolist():
-                xk = x[y == k]
-                nb = float(len(xk))
-                mb = xk.mean(0)
-                cb = xk - mb
-                sb = cb.T @ cb
-                n = float(count[k])
-                delta = mb - mean[k]
-                total = n + nb
-                mean[k] += delta * (nb / total)
-                scatter[k] += sb + torch.outer(delta, delta) * (n * nb / total)
-                count[k] = total
-        missing = (count == 0).nonzero().flatten().tolist()
-        if missing:
-            raise ValueError(
-                f"{name}.estimate_feature_density_ found no sample of classes {missing[:5]}; pass "
-                "training features of every class"
-            )
-        cov = scatter / count[:, None, None]
-        jitter = _DENSITY_JITTER * float(torch.diagonal(cov, dim1=-2, dim2=-1).mean()) + 1e-12
-        cov = cov + jitter * torch.eye(D, dtype=torch.float64)
-        tril = torch.linalg.cholesky(cov)
-        eye = torch.eye(D, dtype=torch.float64).expand(K, D, D)
-        inv = torch.linalg.solve_triangular(tril, eye, upper=False)
-        log_det_half = torch.log(torch.diagonal(tril, dim1=-2, dim2=-1)).sum(-1)
-        log_norm = (
-            self.class_log_prior.double().cpu() - log_det_half - 0.5 * D * math.log(2 * math.pi)
-        )
-        device = self.class_loc.device
-        self.density_loc = mean.float().to(device)
-        self.density_inv_tril = inv.float().to(device)
-        self.density_log_norm = log_norm.float().to(device)
+        self._fit_density(batches, self.class_log_prior)
         return self
-
-    def _load_from_state_dict(
-        self, state_dict: dict[str, Any], prefix: str, *args: Any, **kwargs: Any
-    ) -> None:
-        # The density buffers exist only after estimate_feature_density_: create them so
-        # that a fitted state dict loads into a new head.
-        for buffer in ("density_loc", "density_inv_tril", "density_log_norm"):
-            key = prefix + buffer
-            if key in state_dict and getattr(self, buffer) is None:
-                setattr(self, buffer, torch.empty_like(state_dict[key]))
-        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
 
     # ------------------------------------------------------------------ summaries
 
@@ -1186,9 +1102,727 @@ class VariationalGenerativeClassificationCategorical(_LastLayerHead):
         return torch.distributions.Categorical(logits=p["logits"])
 
     def _summary_hint(self, name: str) -> str:
-        if name == "feature_log_density" and not self.density_estimated:
-            return (
-                "; call head.estimate_feature_density_([(features, labels)]) on the training "
-                "features first"
+        return self._density_hint(name)
+
+
+EXPECTED_NLL = ("jensen", "delta")
+
+
+class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHead):
+    r"""Sparse variational Gaussian-process last layer for classification, Categorical.
+
+    Replaces the last linear layer of the network by one Gaussian process per class with
+    an RBF kernel on the features, approximated with ``num_inducing`` inducing points.
+    Its class probabilities flatten away from the training features in every direction,
+    and it serves the predictive ``entropy``, an ``ood_score`` and, once fitted, a
+    ``feature_log_density`` from the same deterministic forward pass. Pair it with a
+    backbone of spectral layers, which keeps distances between inputs in the features.
+
+    Read more in the :ref:`User Guide <sparse-gp>`.
+
+    Parameters
+    ----------
+    in_features : int
+        Number of features of the layer below. ``input_size`` equals it.
+    num_categories : int
+        Number of classes :math:`K \ge 2`.
+    num_inducing : int, default=50
+        Number of inducing points :math:`M`, shared by the classes. The cost per sample is
+        :math:`O(M D + M^2 + M K)`. Use at least ``2 * num_categories``.
+    expected_nll : {"jensen", "delta"}, default="jensen"
+        Deterministic training objective. ``"jensen"`` is a bound that penalises the
+        latent variance equally everywhere, so the variance and the features measure the
+        coverage of the training data: the better choice for out-of-distribution
+        detection. ``"delta"`` is a second-order approximation that leaves the variance
+        free where the prediction is confident, as Monte Carlo training does: better
+        calibrated ``entropy``. It changes training only.
+
+    Attributes
+    ----------
+    num_categories : int
+        Number of classes.
+    in_features : int
+        Number of features the head expects.
+    num_inducing : int
+        Number of inducing points.
+    inducing_points : torch.nn.Parameter of shape (num_inducing, in_features)
+        The inducing points :math:`Z`, in feature space. Set them with
+        :meth:`init_inducing_` before training.
+    inducing_initialised : Tensor, dtype=bool
+        Buffer: whether :meth:`init_inducing_` has run.
+    density_estimated : bool
+        Whether :meth:`estimate_feature_density_` has run, so that
+        :meth:`feature_log_density` can be served.
+    sampling : bool
+        Always ``False``: the head never samples its weights.
+
+    Raises
+    ------
+    ValueError
+        If ``in_features``, ``num_categories`` or ``num_inducing`` is invalid, or
+        ``expected_nll`` is not ``"jensen"`` or ``"delta"``.
+
+    Warns
+    -----
+    UserWarning
+        On the first loss and at export, if :meth:`init_inducing_` has not run. At
+        export, if the lengthscale exceeds the largest distance between inducing points,
+        or if ``num_inducing < 2 * num_categories``.
+
+    See Also
+    --------
+    VariationalDiscriminativeClassificationCategorical : A Bayesian linear last layer:
+        cheaper, but its epistemic score misses inputs between classes.
+    VariationalGenerativeClassificationCategorical : Exact probabilities and the same
+        fitted feature density, without a distance-aware latent variance.
+    SpectralLinear : The backbone layer that keeps the features distance-aware.
+
+    Notes
+    -----
+    Logit :math:`k` is :math:`f_k(\phi)`, with independent Gaussian processes
+    :math:`f_k \sim GP(c_k, k)` and the kernel
+    :math:`k(\phi, \phi') = \sigma_0^2 \exp(-\lVert \phi - \phi' \rVert^2 / 2\ell^2)`.
+    The posterior of the values at the inducing points is whitened [1]_ as for
+    :class:`SparseGPRegressionNormal`, with :math:`q(v_k) = N(m_k, S)` and one
+    :math:`S` shared by the classes, so every logit has the mean
+    :math:`\mu_k = c_k + a^\top m_k` and the same variance
+    :math:`\sigma_f^2 = \sigma_0^2 - \lVert a \rVert^2 + \lVert L_S^\top a \rVert^2`,
+    :math:`a = L^{-1} k(Z, \phi)`. The distribution parameters are ``logits``
+    :math:`= \mu`, ``epistemic_scale`` :math:`= \sigma_f`, ``ood_score``
+    :math:`= \min(1, \sigma_f^2 / \sigma_0^2)` and ``feature_log_density`` (NaN until
+    :meth:`estimate_feature_density_` has run, and in training mode).
+
+    ``train_nll`` is, with ``expected_nll="jensen"``, the bound
+
+    .. math::
+
+        -E_q \log \mathrm{softmax}(f)_y \le -\mu_y + \operatorname{logsumexp}(\mu)
+        + \tfrac12 \sigma_f^2,
+
+    and with ``"delta"`` the second-order approximation
+    :math:`-\mu_y + \operatorname{logsumexp}(\mu) + \tfrac12 \sigma_f^2 \sum_k p_k(1 - p_k)`,
+    :math:`p = \mathrm{softmax}(\mu)`, which is not a bound. Add the centred KL divergence
+    of :meth:`kl`: use :class:`~kleros.losses.ELBOLoss`. ``log_prob``, :meth:`probs` and
+    :meth:`entropy` use the mean-field approximation [2]_
+
+    .. math::
+
+        p(y = k \mid x) \approx \mathrm{softmax}\left(\mu /
+        \sqrt{1 + \lambda_K \sigma_f^2}\right)_k, \qquad
+        \lambda_K = \frac{\pi}{8}\frac{K}{K - 1},
+
+    accurate because the classes share :math:`\sigma_f^2`. Samples draw the logits and
+    then a label, ``eps`` and ``u`` noise, so averaging served draws gives the exact
+    predictive. :meth:`mode` is ``argmax`` of :math:`\mu`. There is no cdf and no
+    quantile (labels have no order) and no ``rsample``.
+
+    Two out-of-distribution scores are served. ``ood_score`` is the share of the prior
+    variance left, in ``[0, 1]``. :meth:`feature_log_density` is the density of
+    :meth:`estimate_feature_density_`: class means and full covariances fitted to the
+    training features after training, as deep deterministic uncertainty [3]_, the best
+    score measured in design 0006 (AUROC 0.99 on MNIST against FashionMNIST, against
+    0.94 for ``ood_score``). Read a low density together with :meth:`entropy`: a familiar
+    input with a high entropy is ambiguous, an unfamiliar one is out of distribution.
+    Numerics and export are those of :class:`SparseGPRegressionNormal`. This is the
+    classification of DUE [4]_ with one kernel and one :math:`S` shared by the classes
+    and deterministic training (design 0006).
+
+    References
+    ----------
+    .. [1] J. Hensman, A. Matthews and Z. Ghahramani, "Scalable variational Gaussian
+       process classification", AISTATS 2015. :arxiv:`1411.2005`
+    .. [2] Lu, Z., Ie, E. and Sha, F. (2020). Mean-field approximation to Gaussian-softmax
+       integral with application to uncertainty estimation. :arxiv:`2006.07584`.
+    .. [3] Mukhoti, J., Kirsch, A., van Amersfoort, J., Torr, P. H. S. and Gal, Y. (2023).
+       Deep deterministic uncertainty: a new simple baseline. :arxiv:`2102.11582`.
+    .. [4] J. van Amersfoort, L. Smith, A. Jesson, O. Key and Y. Gal, "On feature
+       collapse and deep kernel learning for single forward pass uncertainty", 2021.
+       :arxiv:`2102.11409`
+
+    Examples
+    --------
+    >>> import torch
+    >>> import torch.nn as nn
+    >>> import kleros
+    >>> torch.manual_seed(0)  # doctest: +ELLIPSIS
+    <torch._C.Generator object at ...>
+    >>> x, y = torch.randn(200, 2), torch.arange(200) % 3
+    >>> backbone = kleros.layers.SpectralLinear(in_features=2, out_features=16, coeff=0.95)
+    >>> head = kleros.layers.SparseGPClassificationCategorical(
+    ...     in_features=16, num_categories=3, num_inducing=10
+    ... )
+    >>> with torch.no_grad():
+    ...     head = head.init_inducing_(backbone(x))
+    >>> model = nn.Sequential(backbone, head)
+    >>> loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y))
+    >>> params = model(x[:8])
+    >>> loss_fn(params, y[:8]).shape
+    torch.Size([])
+    >>> head.probs(params).shape, head.entropy(params).shape
+    (torch.Size([8, 3]), torch.Size([8]))
+    >>> with torch.no_grad():
+    ...     head = head.estimate_feature_density_([(backbone(x), y)])
+    >>> head.feature_log_density(model.eval()(x[:8])).shape
+    torch.Size([8])
+    """
+
+    _noise_names = ("eps", "u")
+    _cat: IndependentCategorical  # labels, support and sampling; not a submodule
+
+    def __init__(
+        self,
+        *,
+        in_features: int,
+        num_categories: int,
+        num_inducing: int = 50,
+        expected_nll: str = "jensen",
+    ) -> None:
+        name = type(self).__name__
+        self.num_categories = _check_num_categories(name, num_categories)
+        num_inducing = check_num_inducing(name, num_inducing)
+        if expected_nll not in EXPECTED_NLL:
+            raise ValueError(
+                f'{name} takes expected_nll="jensen" (a bound, best for out-of-distribution '
+                f'detection) or "delta" (best calibrated entropy), got {expected_nll!r}'
             )
-        return ""
+        super().__init__(in_features=in_features)
+        K = self.num_categories
+        self._expected_nll = expected_nll
+        self._lambda = math.pi / 8 * K / (K - 1)
+        self._init_gp(K, num_inducing)
+        self._init_density()
+        object.__setattr__(self, "_cat", IndependentCategorical(num_categories=K))
+
+    def _signature_kwargs(self) -> dict[str, object]:
+        kwargs = super()._signature_kwargs()
+        kwargs.pop("event_shape", None)
+        kwargs["num_categories"] = self.num_categories
+        if self.num_inducing != 50:
+            kwargs["num_inducing"] = self.num_inducing
+        if self._expected_nll != "jensen":
+            kwargs["expected_nll"] = self._expected_nll
+        return kwargs
+
+    def _constructor_kwargs(self) -> dict[str, object]:
+        kwargs = super()._constructor_kwargs()
+        for key in ("min_positive", "event_shape", "target_loc", "target_scale"):
+            kwargs.pop(key, None)
+        return {
+            **kwargs,
+            "num_categories": self.num_categories,
+            "num_inducing": self.num_inducing,
+            "expected_nll": self._expected_nll,
+        }
+
+    def param_specs(self) -> dict[str, ParamSpec]:
+        """Declare ``logits`` (``(K,)``), ``epistemic_scale``, ``ood_score`` and the density.
+
+        ``logits`` are the posterior means of the logits; ``epistemic_scale`` is the
+        standard deviation that every logit shares; ``ood_score`` is the share of the prior
+        variance left; ``feature_log_density`` is the fitted density of
+        :meth:`estimate_feature_density_` in ``eval`` mode, and NaN otherwise. The last
+        three have shape ``()``. None has a role. There is no raw layout.
+
+        Returns
+        -------
+        dict of str to ParamSpec
+            The four distribution parameters.
+
+        See Also
+        --------
+        DistributionHead.param_specs : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> list(kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=3
+        ... ).param_specs())
+        ['logits', 'epistemic_scale', 'ood_score', 'feature_log_density']
+        """
+        return {
+            "logits": ParamSpec((self.num_categories,), "logits_softmax"),
+            "epistemic_scale": ParamSpec((), "positive"),
+            "ood_score": ParamSpec((), "real"),
+            "feature_log_density": ParamSpec((), "real"),
+        }
+
+    @property
+    def density_estimated(self) -> bool:
+        """Whether :meth:`estimate_feature_density_` has run.
+
+        It becomes ``True`` after :meth:`estimate_feature_density_`, and when a state dict
+        with a fitted density is loaded.
+
+        See Also
+        --------
+        estimate_feature_density_ : Fits the density.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=3
+        ... ).density_estimated
+        False
+        """
+        return self._density_estimated()
+
+    def supported_summaries(self) -> tuple[str, ...]:
+        """Return ``("probs", "mode", "entropy", "ood_score")``, and the fitted density.
+
+        Each is a head method of that name that takes ``p``; the exporters accept them in
+        ``summaries=``. ``"feature_log_density"`` joins them once
+        :meth:`estimate_feature_density_` has run.
+
+        Returns
+        -------
+        tuple of str
+            Names of head methods that take ``p``.
+
+        See Also
+        --------
+        default_summaries : The summaries served by default.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=3
+        ... ).supported_summaries()
+        ('probs', 'mode', 'entropy', 'ood_score')
+        """
+        density = ("feature_log_density",) if self.density_estimated else ()
+        return ("probs", "mode", "entropy", "ood_score") + density
+
+    def default_summaries(self) -> tuple[str, ...]:
+        """Return ``("probs",)``, the class probabilities.
+
+        These are the outputs of ``export_onnx`` and ``export_pt2`` when ``summaries=None``.
+
+        Returns
+        -------
+        tuple of str
+            Names among :meth:`supported_summaries`.
+
+        See Also
+        --------
+        supported_summaries : All summaries the head can serve.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=3
+        ... ).default_summaries()
+        ('probs',)
+        """
+        return ("probs",)
+
+    def default_quantiles(self) -> tuple[float, ...]:
+        """Return ``()``: class labels have no order, so there are no quantiles.
+
+        The exporters name each level as SPEC §14 states and serve it next to the summaries.
+
+        Returns
+        -------
+        tuple of float
+            Empty.
+
+        See Also
+        --------
+        default_summaries : What is served instead.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=3
+        ... ).default_quantiles()
+        ()
+        """
+        return ()
+
+    # ------------------------------------------------------------------ fitting
+
+    def init_inducing_(
+        self, features: Tensor, generator: torch.Generator | None = None
+    ) -> "SparseGPClassificationCategorical":
+        """Set the inducing points to training features, and the lengthscale to their spread.
+
+        Draws ``num_inducing`` rows of ``features`` without replacement as the inducing
+        points, and sets the lengthscale to the mean distance between at most 1000 rows.
+        The variational posterior restarts at the prior. Call it once before training,
+        under :func:`torch.no_grad`, with the features of a few thousand training inputs
+        of every class.
+
+        Parameters
+        ----------
+        features : Tensor of shape (N, in_features)
+            Features of training inputs, ``backbone(x_train)``. ``N >= num_inducing``.
+        generator : torch.Generator, default=None
+            Random generator of the draw. ``None`` means the global one.
+
+        Returns
+        -------
+        SparseGPClassificationCategorical
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If ``features`` does not have ``in_features`` columns, has fewer rows than
+            ``num_inducing``, is not finite, or has all rows equal.
+
+        See Also
+        --------
+        estimate_feature_density_ : The step after training.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=3, num_inducing=10
+        ... )
+        >>> bool(head.init_inducing_(torch.randn(100, 4)).inducing_initialised)
+        True
+        """
+        self._init_inducing(features, generator)
+        return self
+
+    def estimate_feature_density_(
+        self, batches: Iterable[tuple[Tensor, Tensor]]
+    ) -> "SparseGPClassificationCategorical":
+        """Fit the class-conditional feature density by maximum likelihood, in place.
+
+        Accumulates the count, mean and scatter matrix of the features of each class over
+        ``batches`` in float64, merging batches with centred updates, then stores the
+        means, the inverse Cholesky factors of the covariances (plus a jitter of
+        ``1e-4`` times the mean feature variance) and the log normalising constants with
+        the class shares of ``batches`` as prior. Nothing else is kept between calls.
+        Call it after training, under :func:`torch.no_grad`, on the training features, and
+        again whenever the layers below change. The estimator is that of
+        :meth:`VariationalGenerativeClassificationCategorical.estimate_feature_density_`.
+
+        Parameters
+        ----------
+        batches : iterable of (Tensor, Tensor)
+            Pairs of features of shape ``(*batch_shape, in_features)`` and labels of shape
+            ``batch_shape``, for example ``[(backbone(x), y)]`` or a generator over a data
+            loader.
+
+        Returns
+        -------
+        SparseGPClassificationCategorical
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If a batch has the wrong shapes or labels outside ``0, ..., K - 1``, or a class
+            has no sample.
+
+        See Also
+        --------
+        feature_log_density : Serves the fitted density.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=2, num_categories=2
+        ... )
+        >>> phi = torch.tensor([[0.0, 0.0], [0.2, 0.1], [3.0, 3.0], [3.1, 2.9]])
+        >>> head.estimate_feature_density_([(phi, torch.tensor([0, 0, 1, 1]))]).density_estimated
+        True
+        """
+        self._fit_density(batches, None)
+        return self
+
+    # ------------------------------------------------------------------ posterior
+
+    def _unit_params(self, raw: Tensor) -> Params:
+        mean, var, s0 = self._gp(raw)
+        if self.density_loc is not None and not self.training:
+            density = self._density(raw)
+        else:
+            density = torch.full(raw.shape[:-1], math.nan, dtype=raw.dtype, device=raw.device)
+        return {
+            "logits": mean,
+            "epistemic_scale": torch.sqrt(var + torch.finfo(raw.dtype).tiny),
+            "ood_score": torch.clamp(var / s0, 0, 1),
+            "feature_log_density": density,
+        }
+
+    def _posterior_kl(self) -> Tensor:
+        return self._gp_kl()
+
+    def _mean_field_logits(self, p: Params) -> Tensor:
+        v = p["epistemic_scale"] ** 2
+        return p["logits"] / torch.sqrt(1 + self._lambda * v)[..., None]
+
+    # ------------------------------------------------------------------ summaries
+
+    @_no_autocast
+    def probs(self, p: Params) -> Tensor:
+        """Compute the predictive class probabilities, mean-field approximation.
+
+        The mean logits are divided by a temperature that grows with their shared
+        variance, so the probabilities flatten away from the training features.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, num_categories)
+            Probabilities that sum to 1 on the last dim.
+
+        See Also
+        --------
+        entropy : The uncertainty of these probabilities.
+        mode : The most probable class.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=2
+        ... )
+        >>> head.probs(head(torch.zeros(1, 4))).detach()  # before training: uniform
+        tensor([[0.5000, 0.5000]])
+        """
+        self._check_summary("probs")
+        p, _ = self._check_params(p)
+        return torch.softmax(self._mean_field_logits(p), -1)
+
+    @_no_autocast
+    def mode(self, p: Params) -> Tensor:
+        """Return the most probable class, ``argmax`` of the logit means, as ``int64``.
+
+        The mean-field temperature is the same for every class, so it does not change the
+        ranking.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape batch_shape, dtype=int64
+            Class indices.
+
+        See Also
+        --------
+        probs : The class probabilities.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=2
+        ... )
+        >>> head.mode(head(torch.zeros(3, 4))).shape
+        torch.Size([3])
+        """
+        self._check_summary("mode")
+        p, _ = self._check_params(p)
+        return torch.argmax(p["logits"], -1)
+
+    @_no_autocast
+    def entropy(self, p: Params) -> Tensor:
+        r"""Return the entropy of the predictive class probabilities, in nats.
+
+        :math:`-\sum_k p_k \log p_k` with the mean-field :meth:`probs`: 0 for a certain
+        prediction, :math:`\log K` for a uniform one. It is high for ambiguous inputs
+        (aleatoric) and for unfamiliar ones (epistemic); read it with
+        :meth:`feature_log_density` or :meth:`ood_score` to tell them apart.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape batch_shape
+            Entropies, in ``[0, log K]``.
+
+        See Also
+        --------
+        probs : The probabilities whose entropy this is.
+        feature_log_density : The out-of-distribution score to read with it.
+
+        Examples
+        --------
+        >>> import math
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=2
+        ... )
+        >>> h = head.entropy(head(torch.zeros(1, 4))).detach()  # uniform: log 2
+        >>> round(float(h) / math.log(2), 4)
+        1.0
+        """
+        self._check_summary("entropy")
+        p, _ = self._check_params(p)
+        z = self._mean_field_logits(p)
+        return -(torch.softmax(z, -1) * torch.log_softmax(z, -1)).sum(-1)
+
+    @_no_autocast
+    def ood_score(self, p: Params) -> Tensor:
+        r"""Return the out-of-distribution score :math:`\min(1, \sigma_f^2 / \sigma_0^2)`.
+
+        The share of the prior variance of the logits that the training data has not
+        explained: 0 on well-covered training features, 1 far from them. Its values depend
+        on the learned lengthscale, so compare it within one model. For classification
+        :meth:`feature_log_density` separates unfamiliar inputs better (design 0006, G3).
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape batch_shape
+            The score, in ``[0, 1]``.
+
+        See Also
+        --------
+        feature_log_density : The better out-of-distribution score of this head.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=4, num_categories=3, num_inducing=10
+        ... )
+        >>> head.ood_score(head(torch.zeros(2, 4))).detach()  # before training: the prior
+        tensor([1., 1.])
+        """
+        self._check_summary("ood_score")
+        p, _ = self._check_params(p)
+        return p["ood_score"]
+
+    @_no_autocast
+    def feature_log_density(self, p: Params) -> Tensor:
+        r"""Return the fitted log density of the features, an out-of-distribution score.
+
+        :math:`\log \sum_k \pi_k N(\phi \mid \hat\mu_k, \hat\Sigma_k)` with the
+        maximum-likelihood fit of :meth:`estimate_feature_density_`. Lower means further
+        from the training data. Computed in ``eval`` mode; NaN in training mode.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head in ``eval`` mode.
+
+        Returns
+        -------
+        Tensor of shape batch_shape
+            Log densities, in nats.
+
+        Raises
+        ------
+        ValueError
+            If :meth:`estimate_feature_density_` has not run; the message says so.
+
+        See Also
+        --------
+        estimate_feature_density_ : Fits the density.
+        entropy : Read with it, to tell ambiguous inputs from unfamiliar ones.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=2, num_categories=2
+        ... ).eval()
+        >>> phi = torch.tensor([[0.0, 0.0], [0.2, 0.1], [3.0, 3.0], [3.1, 2.9]])
+        >>> _ = head.estimate_feature_density_([(phi, torch.tensor([0, 0, 1, 1]))])
+        >>> head.feature_log_density(head(phi)).shape
+        torch.Size([4])
+        """
+        self._check_summary("feature_log_density")
+        p, _ = self._check_params(p)
+        return p["feature_log_density"]
+
+    # ------------------------------------------------------------------ hooks
+
+    def _in_support(self, y: Tensor) -> Tensor:
+        return self._cat._in_support(y)
+
+    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
+        return self._cat._log_prob({"logits": self._mean_field_logits(p)}, y)
+
+    def _train_nll(self, p: Params, y: Tensor) -> Tensor:
+        logits, var = p["logits"], p["epistemic_scale"] ** 2
+        ce = -self._cat._log_prob({"logits": logits}, y)
+        if self._expected_nll == "jensen":  # a constructor argument, not a tensor value
+            return ce + 0.5 * var
+        probs = torch.softmax(logits, -1)
+        return ce + 0.5 * var * (probs * (1 - probs)).sum(-1)
+
+    def _cdf(self, p: Params, y: Tensor) -> Tensor:
+        raise _no_order(type(self).__name__, "cdf")
+
+    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
+        raise _no_order(type(self).__name__, "quantiles")
+
+    def _safe_value(self, p: Params) -> Tensor:
+        return torch.zeros_like(p["epistemic_scale"])
+
+    def _noise_tail(self, part: str) -> tuple[int, ...]:
+        return (self.num_categories,) if part == "eps" else ()
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        eps = torch.randn(
+            shape + (self.num_categories,), dtype=dtype, device=device, generator=generator
+        )
+        u = torch.rand(shape, dtype=dtype, device=device, generator=generator)
+        return {"eps": eps, "u": u}
+
+    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        assert isinstance(noise, dict)
+        z = p["logits"] + p["epistemic_scale"][..., None] * noise["eps"]
+        return self._cat._transform_noise({"logits": z}, noise["u"])
+
+    def _to_torch(self, p: Params) -> torch.distributions.Distribution:
+        return torch.distributions.Categorical(logits=self._mean_field_logits(p))
+
+    def _summary_hint(self, name: str) -> str:
+        return self._density_hint(name)
+
+    # ------------------------------------------------------------------ checks (D9)
+
+    def _loss_warnings(self, p: Params, y: Tensor, observed: Tensor) -> list[str]:
+        return [] if bool(self.inducing_initialised) else [self._not_initialised_message()]
+
+    def _export_warnings(self, p: Params, summaries: Sequence[str]) -> list[str]:
+        messages = self._gp_export_warnings()
+        M, K = self.num_inducing, self.num_categories
+        if M < 2 * K:
+            messages.append(
+                f"{self._call_repr()}: num_inducing={M} < 2 * num_categories = {2 * K}, so "
+                "some classes have no inducing point near their features, their logits stay "
+                "near the prior there and their training inputs look unfamiliar; build the "
+                f"head with num_inducing >= {2 * K}"
+            )
+        return messages

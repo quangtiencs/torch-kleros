@@ -35,6 +35,7 @@ of one target; `()` means a scalar per sample.
 | real, with epistemic uncertainty served from one pass | `VariationalRegressionNormal` | `VariationalRegressionStudentT` (few samples) |
 | real, with an out-of-distribution score | `SparseGPRegressionNormal` (with spectral layers in the backbone) | `VariationalRegressionNormal` (cheaper; misses inputs between clusters) |
 | classes, with out-of-distribution scores | `VariationalDiscriminativeClassificationCategorical` | `VariationalGenerativeClassificationCategorical` (exact probs, fitted feature density) |
+| classes, telling unfamiliar inputs from ambiguous ones | `SparseGPClassificationCategorical` (with spectral layers in the backbone) | `VariationalGenerativeClassificationCategorical` (no distance-aware variance) |
 
 How to decide between close candidates:
 
@@ -121,6 +122,7 @@ Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log
 | `VariationalRegressionStudentT` | `in_features`, `num_train` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no |
 | `VariationalDiscriminativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (E, K), `epistemic_scale` (E) | none | probs (default), mode, epistemic_stddev | no | no |
 | `VariationalGenerativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `bound_logits` (K), `feature_log_density` | none | probs (default), mode | no | no |
+| `SparseGPClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `epistemic_scale`, `ood_score`, `feature_log_density` | none | probs (default), mode, entropy, ood_score | no | no |
 | `SparseGPRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale`, `ood_score` | affine | mean, stddev, noise_stddev, epistemic_stddev, ood_score | yes | no |
 
 Notes that change how a head is used:
@@ -150,6 +152,11 @@ Notes that change how a head is used:
 - `SparseGPRegressionNormal` needs `head.init_inducing_(backbone(x_train))` under
   `torch.no_grad()` before training; it warns on the first loss otherwise. `ood_score` has
   shape `[B]`, shared by every output.
+- `SparseGPClassificationCategorical` needs `init_inducing_` too, and serves
+  `feature_log_density` after `head.estimate_feature_density_([(features, labels)])` on the
+  training features (eval mode). Read it with `entropy`: low density means unfamiliar, high
+  density with high entropy means ambiguous. `expected_nll="jensen"` (default) favours the
+  density score, `"delta"` the entropy; `event_shape` is always `()`.
 - `VonMisesFisher` and `PowerSpherical` take unit vectors (`|y|^2` within `1e-6 * E` of 1;
   divide by `y.norm(dim=-1, keepdim=True)`). They have no cdf and no quantiles (directions have
   no order), so `export_onnx` serves none by default. `mean` is `E[y]`, inside the ball; serve the mean
