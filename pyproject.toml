@@ -39,7 +39,7 @@ packages = ["src/kleros"]
 line-length = 100
 src = ["src", "tests"]
 # Markdown files (SPEC.md, designs) keep their hand-aligned code comments.
-extend-exclude = ["docs/_build", "docs/auto_examples", "*.md"]
+extend-exclude = ["docs/_build", "docs/auto_examples", "docs/design", "*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "D"]
