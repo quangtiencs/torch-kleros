@@ -285,10 +285,42 @@ def export_onnx(
             raise RuntimeError("torch.onnx.export returned no program")
         outputs = plan.served(*plan.args)
 
+    _rename_clashing_values(program.model.graph, plan.input_names + plan.output_names)
     opset = next((v for domain, v in program.model.opset_imports.items() if domain == ""), None)
     meta = _metadata(plan, outputs, {"opset_version": opset})
     program.model.metadata_props["kleros"] = json.dumps(meta)
     program.save(os.fspath(path))
+
+
+def _rename_clashing_values(graph: Any, names: Sequence[str]) -> None:
+    """Rename intermediate values that carry the name of a graph input or output.
+
+    The exporter names a value after the op that makes it (``torch.mean`` gives "mean"), and
+    then renames the graph outputs; a value of the backbone could so share the name of an
+    output such as "mean", and onnxruntime refuses the duplicate. Folded constants become
+    initializers with such names too.
+    """
+    reserved = set(names)
+    ends = {id(v) for v in [*graph.inputs, *graph.outputs]}
+    taken = {v.name for node in graph for v in node.outputs} | {v.name for v in graph.inputs}
+    taken |= set(graph.initializers)
+
+    def fresh(name: str) -> str:
+        i = 1
+        while f"{name}_{i}" in taken:
+            i += 1
+        taken.add(f"{name}_{i}")
+        return f"{name}_{i}"
+
+    for node in graph:
+        for value in node.outputs:
+            if value.name in reserved and id(value) not in ends:
+                value.name = fresh(value.name)
+    # Constants of the model (folded by the exporter) are initializers, keyed by name.
+    for name in [n for n in graph.initializers if n in reserved]:
+        value = graph.initializers.pop(name)
+        value.name = fresh(name)
+        graph.register_initializer(value)
 
 
 @dataclass

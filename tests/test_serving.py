@@ -163,3 +163,26 @@ def test_per_row_stats_are_graph_inputs(tmp_path) -> None:
         None, {"x": x[:1].numpy(), "exposure": exposure[:1].numpy()}
     )
     np.testing.assert_allclose(one[0], expected[0][:1].numpy(), rtol=1e-4, atol=1e-5)
+
+
+class _Centre(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.offset = nn.Parameter(torch.randn(3, 4))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # Both are named "mean" by the exporter: a value, and a folded constant.
+        return x - x.mean(-1, keepdim=True) - self.offset.mean(0)
+
+
+def test_backbone_values_do_not_clash_with_output_names(tmp_path) -> None:
+    head = kleros.layers.IndependentNormal(event_shape=1)
+    model = nn.Sequential(nn.Linear(4, 4), _Centre(), nn.Linear(4, head.input_size), head).eval()
+    path = tmp_path / "m.onnx"
+    kleros.serving.export_onnx(model, torch.randn(8, 4), path, summaries=("mean",))
+    assert [o.name for o in onnx.load(path).graph.output] == ["mean", "p50", "p90"]
+    x = torch.randn(5, 4)
+    got = ort.InferenceSession(str(path)).run(None, {"x": x.numpy()})[0]
+    with torch.no_grad():
+        want = head.mean(model(x)).numpy()
+    np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-5)

@@ -11,6 +11,11 @@ affected heads.
 
 ## [Unreleased]
 
+### Fixed
+
+- `export_onnx` wrote an invalid model when a value of the backbone had the name of an
+  output: a `torch.mean` in the backbone made a second value named `mean`.
+
 ### Added
 
 - `SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`, `SpectralBatchNorm1d` and
