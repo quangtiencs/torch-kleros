@@ -122,8 +122,8 @@ Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log
 | `VariationalRegressionStudentT` | `in_features`, `num_train` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no |
 | `VariationalDiscriminativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (E, K), `epistemic_scale` (E) | none | probs (default), mode, epistemic_stddev | no | no |
 | `VariationalGenerativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `bound_logits` (K), `feature_log_density` | none | probs (default), mode | no | no |
-| `SparseGPClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `epistemic_scale`, `ood_score`, `feature_log_density` | none | probs (default), mode, entropy, ood_score | no | no |
-| `SparseGPRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale`, `ood_score` | affine | mean, stddev, noise_stddev, epistemic_stddev, ood_score | yes | no |
+| `SparseGPClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `epistemic_scale`, `ood_score`, `feature_log_density`, `ood_rank` | none | probs (default), mode, entropy, ood_score | no | no |
+| `SparseGPRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale`, `ood_score`, `ood_rank` | affine | mean, stddev, noise_stddev, epistemic_stddev, ood_score | yes | no |
 
 Notes that change how a head is used:
 
@@ -157,6 +157,10 @@ Notes that change how a head is used:
   training features (eval mode). Read it with `entropy`: low density means unfamiliar, high
   density with high entropy means ambiguous. `expected_nll="jensen"` (default) favours the
   density score, `"delta"` the entropy; `event_shape` is always `()`.
+- Both sparse GP heads serve `ood_rank` after `head.estimate_ood_reference_(backbone(x_val))`
+  on held-out validation features (the classifier needs `estimate_feature_density_` first):
+  the share of validation inputs more familiar than this one, in `[0, 1]`. Its thresholds
+  (0.99, say) mean the same for every model, unlike `ood_score` and `feature_log_density`.
 - `VonMisesFisher` and `PowerSpherical` take unit vectors (`|y|^2` within `1e-6 * E` of 1;
   divide by `y.norm(dim=-1, keepdim=True)`). They have no cdf and no quantiles (directions have
   no order), so `export_onnx` serves none by default. `mean` is `E[y]`, inside the ball; serve the mean

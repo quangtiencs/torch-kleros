@@ -592,17 +592,25 @@ def test_per_row_stats(case: Case) -> None:
         # Row i equals a head built with row i's stats, and a batch of one gives the same.
         ref = case.make(**_stats(case, locs[i], scales[i]))(raw[i : i + 1])
         alone = head(raw[i : i + 1], **{k: v[i : i + 1] for k, v in row.items()})
-        for name in p:
-            torch.testing.assert_close(p[name][i : i + 1], ref[name].double(), rtol=1e-6, atol=0)
+        for name in p:  # NaN: a summary not estimated yet (ood_rank)
+            torch.testing.assert_close(
+                p[name][i : i + 1], ref[name].double(), rtol=1e-6, atol=0, equal_nan=True
+            )
             # Exact for elementwise heads; a last layer's matmul sums in a batch-size order.
             exact = 1e-12 if case.last_layer else 0.0
-            torch.testing.assert_close(alone[name], p[name][i : i + 1], rtol=exact, atol=exact)
+            torch.testing.assert_close(
+                alone[name], p[name][i : i + 1], rtol=exact, atol=exact, equal_nan=True
+            )
     # One statistic alone replaces only its own buffer.
     only_scale = head(raw, target_scale=row["target_scale"])
     ref = [case.make(**_stats(case, 0.0, s))(raw[i : i + 1]) for i, s in enumerate(scales)]
     for name in only_scale:
         torch.testing.assert_close(
-            only_scale[name], torch.cat([r[name] for r in ref]).double(), rtol=1e-6, atol=0
+            only_scale[name],
+            torch.cat([r[name] for r in ref]).double(),
+            rtol=1e-6,
+            atol=0,
+            equal_nan=True,
         )
     with pytest.raises(ValueError, match=r"shape \[B\.\.\., \*event_shape\]"):
         head(raw, target_scale=torch.ones((4,) + e))

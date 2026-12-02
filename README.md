@@ -41,7 +41,7 @@ kleros models each term with its own component:
 | aleatoric | `p(y \| x, θ)`, a distribution family | 46 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
 | epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
 | epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
-| epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` exported |
+| epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` and `ood_rank` exported |
 
 A last-layer head returns both terms from one deterministic forward pass:
 
@@ -124,8 +124,9 @@ unconstrained raw outputs to valid values, in the units of `y`:
   from the nearest training features, also between clusters, and they serve `ood_score` in
   `[0, 1]`, 0 on the data and 1 far from it. The classifier also serves the entropy of its
   prediction and, fitted after training, the density of its features, so that unfamiliar
-  inputs can be told from ambiguous ones. The exporters turn the Cholesky factor into a
-  constant, since ONNX has none.
+  inputs can be told from ambiguous ones. `ood_rank` ranks either head's raw score among
+  held-out validation inputs, so that a threshold such as 0.99 means the same for every
+  model. The exporters turn the Cholesky factor into a constant, since ONNX has none.
 
 **Spectral layers.** `kleros.layers.SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`,
 `SpectralBatchNorm1d` and `SpectralBatchNorm2d` replace the plain layers and divide their

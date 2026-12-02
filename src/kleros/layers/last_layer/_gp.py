@@ -14,8 +14,9 @@ results agree. ONNX has no Cholesky: the exporters enter :meth:`_SparseGP._expor
 which computes the inverse once and makes ``forward`` use it as a constant (design 0006, D5).
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -31,6 +32,8 @@ JITTER = {torch.float64: 1e-6, torch.float32: 1e-4}
 FLOOR = 1e-6
 # Rows used to set the initial lengthscale: the mean pairwise distance of at most this many.
 LENGTHSCALE_ROWS = 1000
+# Quantiles of the raw OOD score on validation data kept for ood_rank (design 0006, Q3).
+OOD_REFERENCE_SIZE = 1001
 
 
 def check_num_inducing(name: str, num_inducing: object) -> int:
@@ -73,6 +76,7 @@ class _SparseGP:
     lengthscale_rho: nn.Parameter
     outputscale_rho: nn.Parameter
     inducing_initialised: Tensor
+    ood_reference: Tensor | None
     _frozen_inverse: Tensor | None
 
     def _init_gp(self, num_latent: int, num_inducing: int) -> None:
@@ -87,6 +91,7 @@ class _SparseGP:
         # S = I: the whitened prior, as GPyTorch's Cholesky variational distribution starts.
         module.scale_tril_raw = nn.Parameter(raw_factor(1, M, True, 1.0))
         module.register_buffer("inducing_initialised", torch.tensor(False))
+        module.register_buffer("ood_reference", None)
         self._frozen_inverse = None
 
     # ------------------------------------------------------------------ hyper-parameters
@@ -239,3 +244,73 @@ class _SparseGP:
         self.inducing_loc.zero_()
         self.scale_tril_raw.copy_(raw_factor(1, M, True, 1.0))
         self.inducing_initialised.fill_(True)
+
+    # ------------------------------------------------------------------ OOD rank (Q3, Q6)
+
+    def _ood_raw(self, raw: Tensor) -> Tensor:
+        """Return the raw OOD score of the features ``raw``, higher = more unfamiliar."""
+        raise NotImplementedError
+
+    def _ood_rank(self, score: Tensor) -> Tensor:
+        """Return the mid-rank of ``score`` among the reference, ``[...]``, in ``[0, 1]``.
+
+        Comparisons and a mean only (no ``searchsorted``, which ONNX lacks, SPEC §8).
+        """
+        assert self.ood_reference is not None
+        ref = self.ood_reference.to(score.dtype)
+        above = (score[..., None] > ref).to(score.dtype).mean(-1)
+        at_or_above = (score[..., None] >= ref).to(score.dtype).mean(-1)
+        return 0.5 * (above + at_or_above)
+
+    @torch.no_grad()
+    def _fit_ood_reference(self, batches: Tensor | Iterable[Tensor]) -> None:
+        name, D = self._gp_name(), self.in_features
+        if isinstance(batches, Tensor):
+            batches = [batches]
+        scores = []
+        for features in batches:
+            if not isinstance(features, Tensor) or features.shape[-1:] != (D,):
+                shape = tuple(features.shape) if isinstance(features, Tensor) else type(features)
+                raise ValueError(
+                    f"{name}.estimate_ood_reference_ expects features of shape [B..., {D}], "
+                    f"got {shape}; pass backbone(x_val) for held-out validation inputs"
+                )
+            raw = features.detach().reshape(-1, D)
+            raw = raw.to(torch.promote_types(raw.dtype, torch.float32))
+            scores.append(self._ood_raw(raw).double().cpu())
+        r = torch.cat(scores) if scores else torch.empty(0, dtype=torch.float64)
+        if r.numel() == 0:
+            raise ValueError(
+                f"{name}.estimate_ood_reference_ got no features; pass backbone(x_val) for "
+                "held-out validation inputs"
+            )
+        if not bool(torch.isfinite(r).all()):
+            raise ValueError(
+                f"{name}.estimate_ood_reference_ got features whose score is not finite; "
+                "check that the features are finite"
+            )
+        # Linear interpolation between order statistics (torch.quantile caps the size).
+        ordered = torch.sort(r).values
+        pos = torch.linspace(0, 1, OOD_REFERENCE_SIZE, dtype=torch.float64) * (r.numel() - 1)
+        lo = torch.floor(pos).long()
+        hi = torch.clamp(lo + 1, max=r.numel() - 1)
+        ref = ordered[lo] + (ordered[hi] - ordered[lo]) * (pos - lo)
+        self.ood_reference = ref.float().to(self.inducing_points.device)
+
+    def _rank_hint(self, name: str) -> str:
+        if name == "ood_rank" and self.ood_reference is None:
+            return (
+                "; call head.estimate_ood_reference_(backbone(x_val)) on held-out validation "
+                "features first"
+            )
+        return ""
+
+    def _load_from_state_dict(
+        self, state_dict: dict[str, Any], prefix: str, *args: Any, **kwargs: Any
+    ) -> None:
+        # The reference exists only after estimate_ood_reference_: create it so that a
+        # state dict with one loads into a new head.
+        key = prefix + "ood_reference"
+        if key in state_dict and self.ood_reference is None:
+            self.ood_reference = torch.empty_like(state_dict[key])
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)  # type: ignore[misc]

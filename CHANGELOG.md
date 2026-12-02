@@ -18,6 +18,10 @@ affected heads.
 
 ### Added
 
+- `ood_rank` and `estimate_ood_reference_` for both sparse GP heads: the raw OOD score
+  (`ood_score` for regression, `-feature_log_density` for classification) ranked among
+  1001 quantiles of it on held-out validation data, in `[0, 1]`, so that thresholds mean
+  the same for every model. ONNX-safe: comparisons and a mean.
 - `SparseGPClassificationCategorical`, the sparse variational Gaussian-process last layer
   for classification (design 0006): mean-field class probabilities, the predictive
   `entropy`, `ood_score`, and `feature_log_density` once `estimate_feature_density_` has

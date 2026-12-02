@@ -358,6 +358,35 @@ assert unfamiliar.shape == ambiguous.shape == (5,)
 - Fit the density again whenever the backbone changes; `feature_log_density` raises until
   it is fitted, and is NaN in training mode.
 
+The raw scores depend on the model (its lengthscale, its density), so a threshold chosen
+for one model does not transfer. `ood_rank` ranks the score against held-out validation
+data instead, the same way for both heads:
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x, y, x_val = torch.randn(256, 4), torch.randn(256, 1), torch.randn(128, 4)
+backbone = nn.Sequential(
+    kleros.layers.SpectralLinear(in_features=4, out_features=32, coeff=0.95), nn.ReLU()
+)
+head = kleros.layers.SparseGPRegressionNormal(in_features=32, event_shape=1, num_inducing=20)
+with torch.no_grad():
+    head.init_inducing_(backbone(x))
+    # ... train, then on validation features, not training features:
+    head.estimate_ood_reference_(backbone(x_val))  # the classifier: after estimate_feature_density_
+model = nn.Sequential(backbone, head).eval()
+rank = head.ood_rank(model(x[:5]))  # [5] in [0, 1]; > 0.99: more unfamiliar than 99 % of x_val
+assert rank.shape == (5,)
+```
+
+- The classifier ranks `-feature_log_density`, the regression head `ood_score`.
+- Estimate the reference again whenever the model or the density changes;
+  `estimate_feature_density_` drops it.
+
 ## Spectral layers: distance-preserving backbones
 
 A network can map unfamiliar inputs onto familiar features (feature collapse); a head on

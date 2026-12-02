@@ -1,7 +1,7 @@
 """Variational Bayesian last layers for regression (design 0002)."""
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from statistics import NormalDist
 
 import torch
@@ -868,6 +868,9 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         :meth:`init_inducing_` before training.
     inducing_initialised : Tensor, dtype=bool
         Buffer: whether :meth:`init_inducing_` has run.
+    ood_reference : Tensor of shape (1001,) or None
+        Buffer: quantiles of ``ood_score`` on validation data, set by
+        :meth:`estimate_ood_reference_`; ``None`` before.
     sampling : bool
         Always ``False``: the head never samples.
 
@@ -907,7 +910,9 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
     The distribution parameters are ``loc`` :math:`= \mu_j`, ``noise_scale``
     :math:`= \sigma_j` and ``epistemic_scale`` :math:`= \sigma_f`, in original units, and
     ``ood_score`` :math:`= \min(1, \sigma_f^2 / \sigma_0^2)`: 0 on well-covered training
-    features, 1 where only the prior remains. The predictive distribution is
+    features, 1 where only the prior remains. ``ood_rank`` is the mid-rank of ``ood_score``
+    among its quantiles on validation data (:meth:`estimate_ood_reference_`; NaN before),
+    a score whose thresholds mean the same for every model. The predictive distribution is
     :math:`N(\mu, \sqrt{\sigma^2 + \sigma_f^2})`, as for
     :class:`VariationalRegressionNormal`; ``train_nll`` is the exact negative expected log
     likelihood :math:`-\log N(y \mid \mu, \sigma) + \tfrac12 \sigma_f^2/\sigma^2`, and
@@ -952,7 +957,7 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
     >>> loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y))
     >>> params = model(x[:8])
     >>> sorted(params)
-    ['epistemic_scale', 'loc', 'noise_scale', 'ood_score']
+    ['epistemic_scale', 'loc', 'noise_scale', 'ood_rank', 'ood_score']
     >>> loss_fn(params, y[:8]).shape
     torch.Size([])
     >>> head.ood_score(params).shape
@@ -992,17 +997,17 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         return {**super()._constructor_kwargs(), "num_inducing": self.num_inducing}
 
     def param_specs(self) -> dict[str, ParamSpec]:
-        """Declare ``loc``, ``noise_scale``, ``epistemic_scale`` and ``ood_score``.
+        """Declare ``loc``, ``noise_scale``, ``epistemic_scale``, ``ood_score``, ``ood_rank``.
 
         ``loc`` (role ``"location"``), ``noise_scale`` and ``epistemic_scale`` (role
-        ``"scale"``) have shape ``event_shape``; ``ood_score`` has shape ``()`` and no role:
-        the outputs share it. The head computes them from the features, so there is no raw
-        layout.
+        ``"scale"``) have shape ``event_shape``; ``ood_score`` and ``ood_rank`` (NaN until
+        :meth:`estimate_ood_reference_` has run) have shape ``()`` and no role: the outputs
+        share them. The head computes them from the features, so there is no raw layout.
 
         Returns
         -------
         dict of str to ParamSpec
-            The four distribution parameters.
+            The five distribution parameters.
 
         See Also
         --------
@@ -1012,9 +1017,13 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         --------
         >>> import kleros
         >>> list(kleros.layers.SparseGPRegressionNormal(in_features=4).param_specs())
-        ['loc', 'noise_scale', 'epistemic_scale', 'ood_score']
+        ['loc', 'noise_scale', 'epistemic_scale', 'ood_score', 'ood_rank']
         """
-        return {**super().param_specs(), "ood_score": ParamSpec((), "real")}
+        return {
+            **super().param_specs(),
+            "ood_score": ParamSpec((), "real"),
+            "ood_rank": ParamSpec((), "real"),
+        }
 
     def init_inducing_(
         self, features: Tensor, generator: torch.Generator | None = None
@@ -1067,12 +1076,22 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         shape = raw.shape[:-1] + self.event_shape
         epi = torch.sqrt(var + torch.finfo(raw.dtype).tiny)[..., None].expand(mean.shape)
         noise = self._noise().to(raw.dtype).expand(mean.shape)
+        score = torch.clamp(var / s0, 0, 1)
+        if self.ood_reference is not None:
+            rank = self._ood_rank(score)
+        else:
+            rank = torch.full_like(score, math.nan)
         return {
             "loc": mean.reshape(shape),
             "noise_scale": noise.reshape(shape),
             "epistemic_scale": epi.reshape(shape),
-            "ood_score": torch.clamp(var / s0, 0, 1),
+            "ood_score": score,
+            "ood_rank": rank,
         }
+
+    def _ood_raw(self, raw: Tensor) -> Tensor:
+        _, var, s0 = self._gp(raw)
+        return torch.clamp(var / s0, 0, 1)
 
     def _posterior_kl(self) -> Tensor:
         return self._gp_kl()
@@ -1081,7 +1100,8 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         """Return ``("mean", "stddev", "noise_stddev", "epistemic_stddev", "ood_score")``.
 
         Each is a head method of that name that takes ``p``; the exporters accept them in
-        ``summaries=``.
+        ``summaries=``. ``"ood_rank"`` joins them once :meth:`estimate_ood_reference_` has
+        run.
 
         Returns
         -------
@@ -1098,7 +1118,8 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         >>> kleros.layers.SparseGPRegressionNormal(in_features=4).supported_summaries()
         ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev', 'ood_score')
         """
-        return ("mean", "stddev", "noise_stddev", "epistemic_stddev", "ood_score")
+        rank = ("ood_rank",) if self.ood_reference is not None else ()
+        return ("mean", "stddev", "noise_stddev", "epistemic_stddev", "ood_score") + rank
 
     @_no_autocast
     def ood_score(self, p: Params) -> Tensor:
@@ -1135,6 +1156,104 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         self._check_summary("ood_score")
         p, _ = self._check_params(p)
         return p["ood_score"]
+
+    def estimate_ood_reference_(
+        self, batches: Tensor | Iterable[Tensor]
+    ) -> "SparseGPRegressionNormal":
+        """Store the quantiles of ``ood_score`` on validation features, for :meth:`ood_rank`.
+
+        Read more in the :ref:`User Guide <sparse-gp-rank>`.
+
+        Computes ``ood_score`` of every row of ``batches`` and stores 1001 quantiles of it,
+        at the levels ``0, 0.001, ..., 1``, as the buffer ``ood_reference``. Nothing else is
+        kept between calls. Call it after training, under :func:`torch.no_grad`, on
+        held-out validation features: training features score lower than new inputs from
+        the same distribution, and would make every new input look unfamiliar. Call it
+        again whenever the model changes.
+
+        Parameters
+        ----------
+        batches : Tensor or iterable of Tensor
+            Features of shape ``(*batch_shape, in_features)``, for example
+            ``backbone(x_val)`` or a generator over a data loader.
+
+        Returns
+        -------
+        SparseGPRegressionNormal
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If a batch does not have ``in_features`` columns, there are no rows, or a score
+            is not finite.
+
+        See Also
+        --------
+        ood_rank : Serves the rank against this reference.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPRegressionNormal(in_features=2, num_inducing=10)
+        >>> head = head.init_inducing_(torch.randn(100, 2))
+        >>> head.estimate_ood_reference_(torch.randn(500, 2)).ood_reference.shape
+        torch.Size([1001])
+        """
+        self._fit_ood_reference(batches)
+        return self
+
+    @_no_autocast
+    def ood_rank(self, p: Params) -> Tensor:
+        r"""Return the share of validation inputs that are more familiar than this one.
+
+        Read more in the :ref:`User Guide <sparse-gp-rank>`.
+
+        The mid-rank of ``ood_score`` among the quantiles :math:`q_i` stored by
+        :meth:`estimate_ood_reference_`,
+        :math:`\tfrac12 (\mathrm{mean}_i [s > q_i] + \mathrm{mean}_i [s \ge q_i])`, in
+        ``[0, 1]``: about 0.5 for a typical validation input, 1 for an input more
+        unfamiliar than all of them. Unlike ``ood_score`` its thresholds mean the same for
+        every model: 0.99 flags the inputs more unfamiliar than 99 % of validation inputs.
+        Ties count half, so inputs that share the score of many validation inputs (0 or 1
+        at the clamp) get the middle of their range.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape batch_shape
+            The rank, in ``[0, 1]``.
+
+        Raises
+        ------
+        ValueError
+            If :meth:`estimate_ood_reference_` has not run; the message says so.
+
+        See Also
+        --------
+        ood_score : The raw score that is ranked.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPRegressionNormal(in_features=2, num_inducing=10)
+        >>> head = head.init_inducing_(torch.randn(100, 2))
+        >>> head = head.estimate_ood_reference_(torch.randn(500, 2))
+        >>> head.ood_rank(head(torch.full((1, 2), 50.0))).detach()  # far: above all
+        tensor([1.])
+        """
+        self._check_summary("ood_rank")
+        p, _ = self._check_params(p)
+        return p["ood_rank"]
+
+    def _summary_hint(self, name: str) -> str:
+        return self._rank_hint(name)
 
     def _loss_warnings(self, p: Params, y: Tensor, observed: Tensor) -> list[str]:
         return [] if bool(self.inducing_initialised) else [self._not_initialised_message()]

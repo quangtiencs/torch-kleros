@@ -120,6 +120,7 @@ _SUMMARIES = (
     "feature_log_density",
     "ood_score",
     "entropy",
+    "ood_rank",
 )
 
 
@@ -291,6 +292,12 @@ TRIGGERS = {
     ): lambda t: kleros.layers.SparseGPRegressionNormal(in_features=2).init_inducing_(
         torch.randn(10, 2)
     ),
+    (
+        "SparseGPClassificationCategorical.estimate_ood_reference_ ranks feature_log_density, "
+        "which is not fitted yet"
+    ): lambda t: kleros.layers.SparseGPClassificationCategorical(
+        in_features=2, num_categories=2
+    ).estimate_ood_reference_(torch.randn(10, 2)),
     "mc_predict found no Bayesian module in ...": lambda t: kleros.infer.mc_predict(
         torch.nn.Linear(2, 2), torch.zeros(1, 2), num_samples=2
     ),

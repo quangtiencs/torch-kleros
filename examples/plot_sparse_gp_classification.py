@@ -45,6 +45,7 @@ torch.manual_seed(0)
 x_train, y_train = blobs(3000)
 x_test, y_test = blobs(2000)
 unfamiliar = {"outside the data": ring(2000, 8, 12), "between the classes": ring(2000, 0, 0.6)}
+x_val, _ = blobs(2000)  # held-out data for the reference of ood_rank
 
 
 class Block(nn.Module):
@@ -71,7 +72,8 @@ def backbone() -> nn.Module:
 # penalises the latent variance everywhere, so the features cover the data tightly;
 # ``"delta"`` leaves the variance free where the prediction is confident, as Monte Carlo
 # training does. After training, ``estimate_feature_density_`` fits one Gaussian per class
-# to the training features.
+# to the training features, and ``estimate_ood_reference_`` stores the quantiles of the
+# density on held-out validation features, for ``ood_rank``.
 
 
 def train(kind: str) -> tuple[nn.Module, nn.Module, kleros.layers.DistributionHead]:
@@ -99,6 +101,7 @@ def train(kind: str) -> tuple[nn.Module, nn.Module, kleros.layers.DistributionHe
     if kind != "variational":
         with torch.no_grad():
             head.estimate_feature_density_([(body(x_train), y_train)])
+            head.estimate_ood_reference_(body(x_val))
     return model, body, head
 
 
@@ -142,6 +145,24 @@ for kind, (model, _, head) in models.items():
     print(line)
 
 # %%
+# A threshold that transfers
+# --------------------------
+# The density is in nats of a fitted Gaussian in 64 dimensions: its level depends on the
+# model, and so would any threshold on it. ``ood_rank`` is the share of validation inputs
+# more familiar than the input, so ``ood_rank > 0.99`` flags about 1 % of new inputs from
+# the training distribution, whatever the model. Here it also flags every input outside the
+# data, and about half of those in the hole, which lies only three standard deviations
+# from each class.
+for kind in ("jensen", "delta"):
+    model, _, head = models[kind]
+    with torch.no_grad():
+        flagged = {
+            region: float((head.ood_rank(model(xs)) > 0.99).float().mean())
+            for region, xs in {"test data": x_test, **unfamiliar}.items()
+        }
+    print(f"{kind:>6}: share with ood_rank > 0.99:", {r: f"{v:.3f}" for r, v in flagged.items()})
+
+# %%
 # Reading the two outputs together
 # --------------------------------
 # The entropy (left) is high on the borders between classes and away from the data. The
@@ -169,7 +190,7 @@ plt.show()
 
 # %%
 # The decision rule of deep deterministic uncertainty, with thresholds chosen on
-# held-out data:
+# held-out data (``ood_rank`` above 0.99, say, for a low density):
 #
 # =================== ============ =====================================================
 # feature density     entropy      reading
@@ -191,4 +212,4 @@ plt.show()
 # the better entropy (0.94 against 0.86): choose ``"jensen"`` when the density is the score
 # that matters, ``"delta"`` when the entropy is. All outputs export:
 # ``kleros.serving.export_onnx(model, x[:2], "model.onnx", summaries=("probs", "entropy",
-# "feature_log_density"))``.
+# "ood_rank"))``.

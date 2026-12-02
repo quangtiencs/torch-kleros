@@ -147,9 +147,9 @@ def test_training_and_eval_mode_agree() -> None:
     p_eval = head.eval()(x)
     with kleros.infer.mc_sample(head):
         p_mc = head(x)
-    for name in p_train:
-        assert torch.equal(p_train[name], p_eval[name])
-        assert torch.equal(p_mc[name], p_eval[name])
+    for name in p_train:  # ood_rank is NaN without a reference
+        torch.testing.assert_close(p_train[name], p_eval[name], rtol=0, atol=0, equal_nan=True)
+        torch.testing.assert_close(p_mc[name], p_eval[name], rtol=0, atol=0, equal_nan=True)
     assert not head.sampling
 
 
@@ -244,6 +244,53 @@ def test_warnings_without_initialisation(tmp_path) -> None:
         kleros.serving.export_pt2(nn.Sequential(head), torch.randn(4, 3), tmp_path / "m.pt2")
 
 
+def _mid_rank(score: torch.Tensor, ref: torch.Tensor) -> torch.Tensor:
+    above = (score[:, None] > ref).double().mean(-1)
+    return 0.5 * (above + (score[:, None] >= ref).double().mean(-1))
+
+
+def test_ood_rank_is_the_mid_rank_among_validation_scores() -> None:
+    head, _ = _random_head()
+    _set(head, tril=0.3 * torch.eye(6, dtype=F64))  # S < I: validation scores below 1
+    val = torch.randn(4000, 3, dtype=F64)
+    with pytest.raises(ValueError, match=r"estimate_ood_reference_\(backbone\(x_val\)\)"):
+        head.ood_rank(head(val[:2]))
+    assert "ood_rank" not in head.supported_summaries()
+    assert bool(head(val[:2])["ood_rank"].isnan().all())
+    assert head.estimate_ood_reference_([val[:1000], val[1000:]]) is head
+    with torch.no_grad():
+        scores = head.ood_score(head(val))
+    expected = torch.quantile(scores, torch.linspace(0, 1, 1001, dtype=F64))
+    torch.testing.assert_close(head.ood_reference.double(), expected, rtol=1e-6, atol=1e-7)
+    x = torch.cat([torch.randn(50, 3, dtype=F64), 30 + torch.randn(5, 3, dtype=F64)])
+    with torch.no_grad():
+        p = head(x)
+    rank = head.ood_rank(p)
+    torch.testing.assert_close(rank, _mid_rank(p["ood_score"], head.ood_reference.double()))
+    torch.testing.assert_close(rank[50:], torch.ones(5, dtype=F64))  # above every one
+    order = torch.argsort(p["ood_score"][:50])
+    assert bool((rank[:50][order].diff() >= 0).all())  # monotone in ood_score
+    median = head.ood_reference[500].double()
+    assert float(_mid_rank(median[None], head.ood_reference.double())) == pytest.approx(0.5)
+    assert "ood_rank" in head.supported_summaries()
+    fresh = GP(in_features=3, num_inducing=6, event_shape=2).double()
+    fresh.load_state_dict(head.state_dict())
+    assert torch.equal(fresh.ood_reference, head.ood_reference)
+
+
+@pytest.mark.parametrize(
+    ("batches", "match"),
+    [
+        (torch.randn(10, 4), r"\[B\.\.\., 3\], got \(10, 4\)"),
+        ([], "got no features"),
+        (torch.full((4, 3), float("nan")), "not finite"),
+    ],
+)
+def test_estimate_ood_reference_errors(batches, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        GP(in_features=3, num_inducing=4).estimate_ood_reference_(batches)
+
+
 @pytest.mark.onnx
 def test_onnx_round_trip_of_a_trained_model(tmp_path) -> None:
     ort = pytest.importorskip("onnxruntime")
@@ -263,8 +310,10 @@ def test_onnx_round_trip_of_a_trained_model(tmp_path) -> None:
         optimizer.zero_grad()
         loss_fn(model(x), y).backward()
         optimizer.step()
+    with torch.no_grad():
+        head.estimate_ood_reference_(backbone(torch.randn(300, 3)))
     path = tmp_path / "m.onnx"
-    summaries = ("mean", "stddev", "epistemic_stddev", "ood_score")
+    summaries = ("mean", "stddev", "epistemic_stddev", "ood_score", "ood_rank")
     kleros.serving.export_onnx(model.eval(), x[:4], path, summaries=summaries)
     x_new = torch.cat([torch.randn(5, 3), 1e3 * torch.randn(2, 3)])
     got = ort.InferenceSession(str(path)).run(None, {"x": x_new.numpy()})
@@ -272,4 +321,7 @@ def test_onnx_round_trip_of_a_trained_model(tmp_path) -> None:
         p = model(x_new)
     for name, value in zip(summaries, got, strict=False):
         want = getattr(head, name)(p).numpy()
-        np.testing.assert_allclose(value, want, rtol=1e-4, atol=1e-5 * float(head.target_scale))
+        # A score within rounding of a reference quantile may flip one comparison: a step
+        # of 1/1001 in the rank.
+        atol = 1.5 / 1001 if name == "ood_rank" else 1e-5 * float(head.target_scale)
+        np.testing.assert_allclose(value, want, rtol=1e-4, atol=atol)

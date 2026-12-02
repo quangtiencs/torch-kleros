@@ -50,6 +50,7 @@ These words have one meaning everywhere in the code and docs.
 | **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). The sparse GP heads are last-layer heads whose posterior is over the values of a Gaussian process at inducing points (design 0006). |
 | **inducing points** | The `M` points `Z` in feature space at which a sparse GP head keeps its posterior; variational parameters, not a model choice: more points never lower the optimal bound. `init_inducing_` sets them to training features (§11). |
 | **OOD score** | A summary that grows with the distance of an input from the training data: `ood_score = min(1, σ_f²/σ₀²)` of the sparse GP heads, 0 on well-covered training features and 1 where only the prior remains (§13). `feature_log_density` of the classification heads is one with the opposite sign: lower is further. |
+| **OOD rank** | `ood_rank` of the sparse GP heads: the mid-rank of a raw OOD score (`ood_score` for regression, `−feature_log_density` for classification) among its quantiles on held-out validation data, in `[0, 1]`. Its thresholds mean the same for every model and both heads (§13). |
 
 **Statistical reading.** A head is a generalised linear model on top of the network:
 
@@ -829,8 +830,8 @@ heads; no cdf or quantiles for them (labels have no order).
 |---|---|---|---|---|
 | `VariationalRegressionNormal(in_features=, event_shape=(), covariance="dense", shared_covariance=True, bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `loc` (E, location), `noise_scale` (E, `positive`, scale), `epistemic_scale` (E, `positive`, scale) | `−log N(y \| loc, noise) + ½(epistemic/noise)²` | `N(loc, √(noise² + epistemic²))`; quantiles closed form | `ε ~ N(0,1)`; `rsample` yes |
 | `VariationalRegressionStudentT(in_features=, num_train=, kl_weight=1.0, noise_prior_concentration=1.0, noise_prior_rate=0.01, …)` | as the Normal head | the Normal head's plus `−½(ψ(α) − log α)`, `α = a₀ + num_train/(2 kl_weight)` | `t_{2α}(loc, √(noise² + epistemic²))`; `df = 2α` constant, quantiles closed form | `ε ~ t_df`; `rsample` yes |
-| `SparseGPRegressionNormal(in_features=, event_shape=(), num_inducing=50)` | as the Normal head, plus `ood_score` (`()`, `real`, no role) | as the Normal head, `epistemic = σ_f` | as the Normal head | as the Normal head |
-| `SparseGPClassificationCategorical(in_features=, num_categories=K, num_inducing=50, expected_nll="jensen")` | `logits` (K, `logits_softmax`) `= μ`, `epistemic_scale` (`()`, `positive`) `= σ_f`, `ood_score` (`()`, `real`), `feature_log_density` (`()`, NaN until estimated and in training mode); no roles | `"jensen"`: `CE(μ, y) + ½σ_f²`; `"delta"`: `CE(μ, y) + ½σ_f² Σ_k p_k(1 − p_k)`, `p = softmax(μ)` | mean field `softmax(μ/√(1 + λ_K σ_f²))` | as the discriminative head, `event_shape = ()` |
+| `SparseGPRegressionNormal(in_features=, event_shape=(), num_inducing=50)` | as the Normal head, plus `ood_score` and `ood_rank` (`()`, `real`, no role; `ood_rank` NaN until estimated) | as the Normal head, `epistemic = σ_f` | as the Normal head | as the Normal head |
+| `SparseGPClassificationCategorical(in_features=, num_categories=K, num_inducing=50, expected_nll="jensen")` | `logits` (K, `logits_softmax`) `= μ`, `epistemic_scale` (`()`, `positive`) `= σ_f`, `ood_score` (`()`, `real`), `feature_log_density` and `ood_rank` (`()`, NaN until estimated and in training mode); no roles | `"jensen"`: `CE(μ, y) + ½σ_f²`; `"delta"`: `CE(μ, y) + ½σ_f² Σ_k p_k(1 − p_k)`, `p = softmax(μ)` | mean field `softmax(μ/√(1 + λ_K σ_f²))` | as the discriminative head, `event_shape = ()` |
 | `VariationalDiscriminativeClassificationCategorical(in_features=, num_categories=K, event_shape=(), covariance="dense", bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `logits` (E, K, `logits_softmax`), `epistemic_scale` (E, `positive`); no roles | `CE(logits, y) + ½ epistemic²` | mean field `softmax(logits/√(1 + λ_K v))`, `λ_K = (π/8)K/(K − 1)`, `v = epistemic²` | `{"eps": N(0,1) (E, K), "u": U(0,1) (E)}`: logits drawn, then the inverse cdf (exact predictive) |
 | `VariationalGenerativeClassificationCategorical(in_features=, num_categories=K, class_probs=None, prior_scale=1.0, init_scale=0.1)` | `logits` (K) `= log π + log N(φ \| m, Σ + S)`, `bound_logits` (K), `feature_log_density` (`()`, NaN until estimated and in training mode); no roles | `logsumexp(logits) − bound_logits_y` | `softmax(logits)`, exact | `u ~ U(0,1)`; inverse cdf |
 
@@ -857,7 +858,15 @@ Notes:
   `entropy` (`−Σ_k p_k log p_k` of the mean-field `probs`), `ood_score` (and
   `feature_log_density`, fitted by `estimate_feature_density_` with the estimator of the
   generative head and the class shares of its batches as prior); default `probs`.
-  `safe_value` is 0.
+  `safe_value` is 0. **OOD rank** (design 0006, Q3, Q6): `estimate_ood_reference_(batches)`
+  stores `R = 1001` quantiles (levels `0, 1/1000, …, 1`, linear interpolation between order
+  statistics in float64) of the raw score `r` on validation features as the buffer
+  `ood_reference`: `r = ood_score` for regression, `r = −feature_log_density` for
+  classification, which raises until `estimate_feature_density_` has run and drops the
+  reference when it runs again. Then `ood_rank = ½(mean(r > ref) + mean(r ≥ ref))`, the
+  mid-rank, computed with comparisons and a mean only (no `searchsorted`, §8); NaN until
+  estimated, and in training mode for classification. `ood_rank` is then a supported
+  summary of both heads.
 - **Discriminative head**: one covariance for all `E·K` rows (design 0002, Q1). Summaries
   `probs`, `mode` (`argmax logits`), `epistemic_stddev`; default `probs`. `safe_value` is 0.
 - **Generative head**: diagonal `Σ` (point estimate, floor 1e-6) and diagonal `S_k`; fixed class
@@ -919,7 +928,8 @@ kleros.serving.export_onnx(
   `mode` for categorical heads, `mean` and `circular_stddev` for von Mises heads, `mean` (a
   vector inside the ball) and `stddev` per coordinate for directional heads,
   `noise_stddev` and `epistemic_stddev` for the regression last-layer heads, `ood_score` for
-  the sparse GP heads, `entropy` for the sparse GP classification head, and
+  the sparse GP heads (and `ood_rank` once estimated), `entropy` for the sparse GP
+  classification head, and
   `feature_log_density` for the generative and sparse GP classification heads once estimated
   (`head.supported_summaries()` lists them).
 - **Export warnings**: before tracing, the exporters pass the params of the example inputs to

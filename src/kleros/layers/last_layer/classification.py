@@ -1153,6 +1153,9 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
     density_estimated : bool
         Whether :meth:`estimate_feature_density_` has run, so that
         :meth:`feature_log_density` can be served.
+    ood_reference : Tensor of shape (1001,) or None
+        Buffer: quantiles of ``-feature_log_density`` on validation data, set by
+        :meth:`estimate_ood_reference_`; ``None`` before.
     sampling : bool
         Always ``False``: the head never samples its weights.
 
@@ -1189,8 +1192,10 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
     :math:`\sigma_f^2 = \sigma_0^2 - \lVert a \rVert^2 + \lVert L_S^\top a \rVert^2`,
     :math:`a = L^{-1} k(Z, \phi)`. The distribution parameters are ``logits``
     :math:`= \mu`, ``epistemic_scale`` :math:`= \sigma_f`, ``ood_score``
-    :math:`= \min(1, \sigma_f^2 / \sigma_0^2)` and ``feature_log_density`` (NaN until
-    :meth:`estimate_feature_density_` has run, and in training mode).
+    :math:`= \min(1, \sigma_f^2 / \sigma_0^2)`, ``feature_log_density`` (NaN until
+    :meth:`estimate_feature_density_` has run, and in training mode) and ``ood_rank``, the
+    mid-rank of ``-feature_log_density`` among its quantiles on validation data (NaN until
+    :meth:`estimate_ood_reference_` has run, and in training mode).
 
     ``train_nll`` is, with ``expected_nll="jensen"``, the bound
 
@@ -1221,8 +1226,10 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
     :meth:`estimate_feature_density_`: class means and full covariances fitted to the
     training features after training, as deep deterministic uncertainty [3]_, the best
     score measured in design 0006 (AUROC 0.99 on MNIST against FashionMNIST, against
-    0.94 for ``ood_score``). Read a low density together with :meth:`entropy`: a familiar
-    input with a high entropy is ambiguous, an unfamiliar one is out of distribution.
+    0.94 for ``ood_score``), and :meth:`ood_rank` ranks it against validation data, so
+    that its thresholds mean the same for every model. Read it together with
+    :meth:`entropy`: a familiar input with a high entropy is ambiguous, an unfamiliar one
+    is out of distribution.
     Numerics and export are those of :class:`SparseGPRegressionNormal`. This is the
     classification of DUE [4]_ with one kernel and one :math:`S` shared by the classes
     and deterministic training (design 0006).
@@ -1315,18 +1322,19 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         }
 
     def param_specs(self) -> dict[str, ParamSpec]:
-        """Declare ``logits`` (``(K,)``), ``epistemic_scale``, ``ood_score`` and the density.
+        """Declare ``logits`` (``(K,)``), ``epistemic_scale`` and the three scores.
 
         ``logits`` are the posterior means of the logits; ``epistemic_scale`` is the
         standard deviation that every logit shares; ``ood_score`` is the share of the prior
         variance left; ``feature_log_density`` is the fitted density of
-        :meth:`estimate_feature_density_` in ``eval`` mode, and NaN otherwise. The last
-        three have shape ``()``. None has a role. There is no raw layout.
+        :meth:`estimate_feature_density_` and ``ood_rank`` its rank among validation
+        inputs, both in ``eval`` mode once estimated, and NaN otherwise. The last four have
+        shape ``()``. None has a role. There is no raw layout.
 
         Returns
         -------
         dict of str to ParamSpec
-            The four distribution parameters.
+            The five distribution parameters.
 
         See Also
         --------
@@ -1338,13 +1346,14 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         >>> list(kleros.layers.SparseGPClassificationCategorical(
         ...     in_features=4, num_categories=3
         ... ).param_specs())
-        ['logits', 'epistemic_scale', 'ood_score', 'feature_log_density']
+        ['logits', 'epistemic_scale', 'ood_score', 'feature_log_density', 'ood_rank']
         """
         return {
             "logits": ParamSpec((self.num_categories,), "logits_softmax"),
             "epistemic_scale": ParamSpec((), "positive"),
             "ood_score": ParamSpec((), "real"),
             "feature_log_density": ParamSpec((), "real"),
+            "ood_rank": ParamSpec((), "real"),
         }
 
     @property
@@ -1369,11 +1378,12 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         return self._density_estimated()
 
     def supported_summaries(self) -> tuple[str, ...]:
-        """Return ``("probs", "mode", "entropy", "ood_score")``, and the fitted density.
+        """Return ``("probs", "mode", "entropy", "ood_score")``, and the fitted scores.
 
         Each is a head method of that name that takes ``p``; the exporters accept them in
         ``summaries=``. ``"feature_log_density"`` joins them once
-        :meth:`estimate_feature_density_` has run.
+        :meth:`estimate_feature_density_` has run, and ``"ood_rank"`` once
+        :meth:`estimate_ood_reference_` has.
 
         Returns
         -------
@@ -1393,7 +1403,8 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         ('probs', 'mode', 'entropy', 'ood_score')
         """
         density = ("feature_log_density",) if self.density_estimated else ()
-        return ("probs", "mode", "entropy", "ood_score") + density
+        rank = ("ood_rank",) if self.ood_reference is not None else ()
+        return ("probs", "mode", "entropy", "ood_score") + density + rank
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return ``("probs",)``, the class probabilities.
@@ -1500,9 +1511,10 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         ``batches`` in float64, merging batches with centred updates, then stores the
         means, the inverse Cholesky factors of the covariances (plus a jitter of
         ``1e-4`` times the mean feature variance) and the log normalising constants with
-        the class shares of ``batches`` as prior. Nothing else is kept between calls.
-        Call it after training, under :func:`torch.no_grad`, on the training features, and
-        again whenever the layers below change. The estimator is that of
+        the class shares of ``batches`` as prior. Nothing else is kept between calls; the
+        reference of :meth:`estimate_ood_reference_`, which ranked the old density, is
+        dropped. Call it after training, under :func:`torch.no_grad`, on the training
+        features, and again whenever the layers below change. The estimator is that of
         :meth:`VariationalGenerativeClassificationCategorical.estimate_feature_density_`.
 
         Parameters
@@ -1539,22 +1551,86 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         True
         """
         self._fit_density(batches, None)
+        self.ood_reference = None  # it ranked the old density
+        return self
+
+    def estimate_ood_reference_(
+        self, batches: Tensor | Iterable[Tensor]
+    ) -> "SparseGPClassificationCategorical":
+        """Store the quantiles of ``-feature_log_density`` on validation features.
+
+        Read more in the :ref:`User Guide <sparse-gp-rank>`.
+
+        Computes the negative fitted log density of every row of ``batches`` and stores
+        1001 quantiles of it, at the levels ``0, 0.001, ..., 1``, as the buffer
+        ``ood_reference``, for :meth:`ood_rank`. Nothing else is kept between calls. Call
+        it after :meth:`estimate_feature_density_`, under :func:`torch.no_grad`, on
+        held-out validation features: the density is fitted to the training features,
+        which would look more familiar than any new input. Call both again whenever the
+        model changes.
+
+        Parameters
+        ----------
+        batches : Tensor or iterable of Tensor
+            Features of shape ``(*batch_shape, in_features)``, for example
+            ``backbone(x_val)`` or a generator over a data loader. Labels are not needed.
+
+        Returns
+        -------
+        SparseGPClassificationCategorical
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If :meth:`estimate_feature_density_` has not run, a batch does not have
+            ``in_features`` columns, there are no rows, or a score is not finite.
+
+        See Also
+        --------
+        ood_rank : Serves the rank against this reference.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=2, num_categories=2
+        ... )
+        >>> x, y = torch.randn(200, 2), torch.arange(200) % 2
+        >>> head = head.estimate_feature_density_([(x, y)])
+        >>> head.estimate_ood_reference_(torch.randn(100, 2)).ood_reference.shape
+        torch.Size([1001])
+        """
+        if not self.density_estimated:
+            raise ValueError(
+                f"{type(self).__name__}.estimate_ood_reference_ ranks feature_log_density, "
+                "which is not fitted yet; call head.estimate_feature_density_([(features, "
+                "labels)]) on the training features first"
+            )
+        self._fit_ood_reference(batches)
         return self
 
     # ------------------------------------------------------------------ posterior
 
     def _unit_params(self, raw: Tensor) -> Params:
         mean, var, s0 = self._gp(raw)
+        nan = torch.full(raw.shape[:-1], math.nan, dtype=raw.dtype, device=raw.device)
+        density = rank = nan
         if self.density_loc is not None and not self.training:
             density = self._density(raw)
-        else:
-            density = torch.full(raw.shape[:-1], math.nan, dtype=raw.dtype, device=raw.device)
+            if self.ood_reference is not None:
+                rank = self._ood_rank(-density)
         return {
             "logits": mean,
             "epistemic_scale": torch.sqrt(var + torch.finfo(raw.dtype).tiny),
             "ood_score": torch.clamp(var / s0, 0, 1),
             "feature_log_density": density,
+            "ood_rank": rank,
         }
+
+    def _ood_raw(self, raw: Tensor) -> Tensor:
+        return -self._density(raw)
 
     def _posterior_kl(self) -> Tensor:
         return self._gp_kl()
@@ -1758,6 +1834,57 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         p, _ = self._check_params(p)
         return p["feature_log_density"]
 
+    @_no_autocast
+    def ood_rank(self, p: Params) -> Tensor:
+        r"""Return the share of validation inputs that are more familiar than this one.
+
+        Read more in the :ref:`User Guide <sparse-gp-rank>`.
+
+        The mid-rank of :math:`s = -` ``feature_log_density`` among the quantiles
+        :math:`q_i` stored by :meth:`estimate_ood_reference_`,
+        :math:`\tfrac12 (\mathrm{mean}_i [s > q_i] + \mathrm{mean}_i [s \ge q_i])`, in
+        ``[0, 1]``: about 0.5 for a typical validation input, 1 for an input less likely
+        under the fitted density than all of them. Unlike the density its thresholds mean
+        the same for every model: 0.99 flags the inputs more unfamiliar than 99 % of
+        validation inputs. Computed in ``eval`` mode; NaN in training mode.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head in ``eval`` mode.
+
+        Returns
+        -------
+        Tensor of shape batch_shape
+            The rank, in ``[0, 1]``.
+
+        Raises
+        ------
+        ValueError
+            If :meth:`estimate_ood_reference_` has not run; the message says so.
+
+        See Also
+        --------
+        feature_log_density : The raw score that is ranked.
+        entropy : Read with it, to tell ambiguous inputs from unfamiliar ones.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=2, num_categories=2
+        ... ).eval()
+        >>> x, y = torch.randn(200, 2), torch.arange(200) % 2
+        >>> head = head.estimate_feature_density_([(x, y)])
+        >>> head = head.estimate_ood_reference_(torch.randn(100, 2))
+        >>> head.ood_rank(head(torch.full((1, 2), 50.0))).detach()  # far: above all
+        tensor([1.])
+        """
+        self._check_summary("ood_rank")
+        p, _ = self._check_params(p)
+        return p["ood_rank"]
+
     # ------------------------------------------------------------------ hooks
 
     def _in_support(self, y: Tensor) -> Tensor:
@@ -1808,7 +1935,13 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         return torch.distributions.Categorical(logits=self._mean_field_logits(p))
 
     def _summary_hint(self, name: str) -> str:
-        return self._density_hint(name)
+        if name == "ood_rank" and not self.density_estimated:
+            return (
+                "; call head.estimate_feature_density_([(features, labels)]) on the training "
+                "features, then head.estimate_ood_reference_(backbone(x_val)) on validation "
+                "features first"
+            )
+        return self._density_hint(name) + self._rank_hint(name)
 
     # ------------------------------------------------------------------ checks (D9)
 

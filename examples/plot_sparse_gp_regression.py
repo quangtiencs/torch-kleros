@@ -53,6 +53,7 @@ regions = {
     "beyond the data": torch.where(torch.rand(1000, 1) < 0.5, -1.0, 1.0)
     * (9 + 6 * torch.rand(1000, 1)),
 }
+x_val = inputs(1000)  # held-out data for the reference of ood_rank
 
 
 class Block(nn.Module):
@@ -99,6 +100,9 @@ def train(gp: bool) -> tuple[nn.Module, kleros.layers.DistributionHead]:
         optimizer.zero_grad()
         loss_fn(model(x_train[batch]), y_train[batch]).backward()
         optimizer.step()
+    if gp:
+        with torch.no_grad():
+            head.estimate_ood_reference_(body(x_val))
     return model.eval(), head
 
 
@@ -170,7 +174,19 @@ for name, (model, head) in models.items():
 # prior's. Its test NLL is also lower, because the GP fits the oscillations of the
 # function where the linear last layer smooths them.
 #
-# Compare scores within one model: their scale depends on the learned lengthscale.
+# Compare raw scores within one model only: their scale depends on the learned
+# lengthscale. ``ood_rank`` ranks the score among held-out validation inputs, so its
+# thresholds transfer: ``ood_rank > 0.99`` flags the inputs more unfamiliar than 99 % of
+# them.
+model, head = models["sparse GP"]
+with torch.no_grad():
+    flagged = {
+        region: float((head.ood_rank(model(xs)) > 0.99).float().mean())
+        for region, xs in regions.items()
+    }
+print("share with ood_rank > 0.99:", {r: f"{v:.3f}" for r, v in flagged.items()})
+
+# %%
 # ``kleros.serving.export_onnx(model, x[:2], "model.onnx", summaries=("mean",
-# "ood_score"))`` serves the score next to the prediction, with no sampling and no
+# "ood_rank"))`` serves the rank next to the prediction, with no sampling and no
 # repeated passes.

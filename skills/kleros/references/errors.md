@@ -41,6 +41,7 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `SpectralConv2d(input_size=...) bounds the operator norm on inputs of spatial size ...; build the layer with input_size=` | An input whose height or width differs from the `input_size` the convolution was built for. | Build it with `input_size=` the spatial size it receives (the error names it). |
 | `... needs a finite coeff > 0, the bound on its Lipschitz constant` | A spectral layer without a positive, finite `coeff`. | `coeff=0.95` in residual blocks, `coeff=3.0` in deep convolutional networks. |
 | `SparseGPRegressionNormal.init_inducing_ draws num_inducing=... rows without replacement, got` | Fewer feature rows than inducing points. | Pass more training features, or a smaller `num_inducing=`. |
+| `SparseGPClassificationCategorical.estimate_ood_reference_ ranks feature_log_density, which is not fitted yet` | `estimate_ood_reference_` before `estimate_feature_density_`. | `head.estimate_feature_density_([(features, labels)])` on the training features, then `estimate_ood_reference_` on validation features. |
 | `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
 
 ## Warnings

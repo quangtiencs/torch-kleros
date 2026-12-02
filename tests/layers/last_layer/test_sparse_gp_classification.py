@@ -222,6 +222,32 @@ def test_warnings(tmp_path) -> None:
         kleros.serving.export_pt2(nn.Sequential(head), torch.randn(4, 3), tmp_path / "m.pt2")
 
 
+def test_ood_rank_ranks_the_negative_density() -> None:
+    torch.manual_seed(5)
+    x, y = torch.randn(300, 2), torch.arange(300) % 3
+    head = GP(in_features=2, num_categories=3, num_inducing=6).eval()
+    with pytest.raises(ValueError, match=r"call head.estimate_feature_density_"):
+        head.estimate_ood_reference_(x)
+    with pytest.raises(ValueError, match=r"estimate_feature_density_.*estimate_ood_reference_"):
+        head.ood_rank(head(x[:2]))
+    head.estimate_feature_density_([(x, y)])
+    val = torch.randn(500, 2)
+    head.estimate_ood_reference_(val)
+    with torch.no_grad():
+        p = head(torch.cat([val[:20], torch.full((3, 2), 40.0)]))
+        ref = head.ood_reference
+        s = -p["feature_log_density"]
+        expected = 0.5 * (
+            (s[:, None] > ref).float().mean(-1) + (s[:, None] >= ref).float().mean(-1)
+        )
+        torch.testing.assert_close(head.ood_rank(p), expected)
+        torch.testing.assert_close(head.ood_rank(p)[20:], torch.ones(3))
+        assert bool(head.train()(x[:2])["ood_rank"].isnan().all())  # eval mode only
+    head.eval().estimate_feature_density_([(x, y)])
+    assert head.ood_reference is None  # it ranked the old density
+    assert "ood_rank" not in head.supported_summaries()
+
+
 @pytest.mark.onnx
 def test_onnx_round_trip_of_a_trained_model(tmp_path) -> None:
     ort = pytest.importorskip("onnxruntime")
@@ -244,8 +270,9 @@ def test_onnx_round_trip_of_a_trained_model(tmp_path) -> None:
     model.eval()
     with torch.no_grad():
         head.estimate_feature_density_([(backbone(x), y)])
+        head.estimate_ood_reference_(backbone(torch.randn(300, 3)))
     path = tmp_path / "m.onnx"
-    summaries = ("probs", "entropy", "ood_score", "feature_log_density")
+    summaries = ("probs", "entropy", "ood_score", "feature_log_density", "ood_rank")
     kleros.serving.export_onnx(model, x[:4], path, summaries=summaries)
     x_new = torch.cat([torch.randn(5, 3), 1e3 * torch.randn(2, 3)])
     got = ort.InferenceSession(str(path)).run(None, {"x": x_new.numpy()})
@@ -253,4 +280,6 @@ def test_onnx_round_trip_of_a_trained_model(tmp_path) -> None:
         p = model(x_new)
     for name, value in zip(summaries, got, strict=False):
         want = getattr(head, name)(p).numpy()
-        np.testing.assert_allclose(value, want, rtol=1e-4, atol=1e-5)
+        # A score within rounding of a reference quantile may flip one comparison.
+        atol = 1.5 / 1001 if name == "ood_rank" else 1e-5
+        np.testing.assert_allclose(value, want, rtol=1e-4, atol=atol)

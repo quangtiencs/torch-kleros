@@ -115,9 +115,10 @@ forward pass:
      - low
      - trustworthy prediction
 
-Choose both thresholds on held-out data. The head's ``ood_score`` is served too, but on
-MNIST against FashionMNIST the feature density separated the two better (AUROC 0.99
-against 0.94, design 0006).
+Choose both thresholds on held-out data; :ref:`ood_rank <sparse-gp-rank>` makes the
+density threshold a share of validation inputs. The head's ``ood_score`` is served too,
+but on MNIST against FashionMNIST the feature density separated the two better (AUROC
+0.99 against 0.94, design 0006).
 
 ``expected_nll`` chooses the training objective; prediction and export are the same.
 ``"jensen"`` (the default) is a bound on the expected log likelihood that penalises the
@@ -186,16 +187,49 @@ distance. A point that lands far from the data keeps the prior there: it wastes
 capacity but creates no false confidence. Random draws were as good as k-means in
 design 0006, and need no clustering.
 
-Reading the score
------------------
+.. _sparse-gp-rank:
 
-* Compare scores within one model. Their scale depends on the learned lengthscale:
-  inputs in a short gap between clusters may score a few percent, yet far above every
-  training input.
-* Training features score near 0; held-out inputs from the same distribution score a
-  little higher. Choose a threshold on validation data, for example its 99th percentile.
-* ``epistemic_stddev`` is the same uncertainty in the units of the target, and
-  ``stddev`` adds the noise: use them for intervals, and ``ood_score`` for decisions
+Reading the score: ``ood_rank``
+-------------------------------
+
+The raw scores depend on the model. The scale of ``ood_score`` follows the learned
+lengthscale: inputs in a short gap between clusters may score a few percent, yet far
+above every training input. ``feature_log_density`` is in nats of a fitted density whose
+level depends on the width of the features. A threshold chosen for one model does not
+transfer to the next, and training inputs score more familiar than new inputs from the
+same distribution.
+
+``ood_rank`` turns either score into a share of held-out validation inputs:
+
+.. math::
+
+    \text{ood\_rank}(\phi) = \tfrac12 \left(
+    \frac{1}{R}\sum_i [r(\phi) > q_i] + \frac{1}{R}\sum_i [r(\phi) \ge q_i] \right),
+
+with :math:`q_1 \le \dots \le q_R` the :math:`R = 1001` quantiles of the raw score
+:math:`r` (``ood_score`` for regression, ``-feature_log_density`` for classification)
+that :meth:`~kleros.layers.SparseGPRegressionNormal.estimate_ood_reference_` stores. A
+rank of 0.99 means "more unfamiliar than 99 % of validation inputs", for every model and
+both heads; a typical validation input ranks about 0.5. Ties count half, so the inputs
+at the clamp of ``ood_score`` (0 or 1) get the middle of their range.
+
+.. code-block:: python
+
+    model.eval()
+    with torch.no_grad():
+        head.estimate_feature_density_(...)            # classification only, first
+        head.estimate_ood_reference_(backbone(x_val))  # held-out, not training data
+    flagged = head.ood_rank(model(x_new)) > 0.99
+
+* Use validation inputs: training features score more familiar than new inputs, and
+  every new input would rank high.
+* The rank has steps of :math:`1/1001`, and it saturates at 1: it says that an input is
+  more unfamiliar than all validation inputs, not by how much. Read ``ood_score`` or
+  ``feature_log_density`` for that.
+* Estimate the reference again whenever the model changes;
+  ``estimate_feature_density_`` drops it, since it ranked the old density.
+* ``epistemic_stddev`` (regression) is the uncertainty in the units of the target, and
+  ``stddev`` adds the noise: use them for intervals, and ``ood_rank`` for decisions
   about unfamiliar inputs.
 
 Costs and limits
