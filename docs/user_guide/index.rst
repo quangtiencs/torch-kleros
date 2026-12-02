@@ -14,5 +14,6 @@ User guide
    latent
    bayesian
    last_layer
+   spectral
    serving
    evaluation

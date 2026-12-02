@@ -3,8 +3,9 @@
 torch-kleros is a library of probabilistic layers for modelling predictive uncertainty
 in PyTorch. **Distribution heads** predict the conditional distribution `p(y | x)` rather
 than a point estimate (aleatoric uncertainty). **Bayesian layers** and **variational last
-layers** keep a posterior over the network's weights (epistemic uncertainty). The library
-provides:
+layers** keep a posterior over the network's weights (epistemic uncertainty). **Spectral
+layers** bound how far a backbone stretches distances, so that unfamiliar inputs keep
+unfamiliar features. The library provides:
 
 - 44 output distributions, from real values and counts to directions and correlated
   vectors;
@@ -13,7 +14,9 @@ provides:
   AOTInductor compilation;
 - Bayesian layers for any position in a network, and variational last layers, which
   integrate their posterior in closed form: one forward pass returns both kinds of
-  uncertainty.
+  uncertainty;
+- spectrally normalised drop-in replacements for linear, convolutional and batch
+  normalisation layers, for backbones whose features preserve distances.
 
 ## Uncertainty = aleatoric + epistemic
 
@@ -113,6 +116,13 @@ unconstrained raw outputs to valid values, in the units of `y`:
   `stddev² = noise_stddev² + epistemic_stddev²`. The discriminative classifier serves
   probabilities and an epistemic score of the logits. The generative classifier serves
   exact probabilities and a fitted feature density, for out-of-distribution detection.
+
+**Spectral layers.** `kleros.layers.SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`,
+`SpectralBatchNorm1d` and `SpectralBatchNorm2d` replace the plain layers and divide their
+weight by `max(1, σ / coeff)`, with `σ` their Lipschitz constant, estimated by power
+iteration in training. In residual blocks with `coeff < 1` they keep different inputs
+apart in the features, which a distance-aware head needs to recognise unfamiliar inputs.
+In `eval` mode they are deterministic and export like the plain layers.
 
 **Training.** `kleros.losses.NLLLoss` takes masks, which may cover NaN targets, and
 per-sample or per-element weights. It checks the support and the target scale eagerly.

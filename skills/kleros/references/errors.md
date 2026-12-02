@@ -38,6 +38,8 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `... owns its last layer, so there is no proj to initialise` | `init_bias_` on a last-layer head. | `head.estimate_target_stats_(y_train)`, or pass `target_loc=` and `target_scale=`. |
 | `... fixes its noise shape from num_train=... and kl_weight=..., but ELBOLoss got` | `VariationalRegressionStudentT` built for another training size than its `ELBOLoss`. | Pass the same `num_train` and `kl_weight` to both. |
 | `... does not support the summary 'feature_log_density'; ...; call head.estimate_feature_density_` | The generative head's density before it is fitted. | `head.estimate_feature_density_([(backbone(x_train), y_train)])` under `torch.no_grad()`, then predict in `eval` mode. |
+| `SpectralConv2d(input_size=...) bounds the operator norm on inputs of spatial size ...; build the layer with input_size=` | An input whose height or width differs from the `input_size` the convolution was built for. | Build it with `input_size=` the spatial size it receives (the error names it). |
+| `... needs a finite coeff > 0, the bound on its Lipschitz constant` | A spectral layer without a positive, finite `coeff`. | `coeff=0.95` in residual blocks, `coeff=3.0` in deep convolutional networks. |
 | `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
 
 ## Warnings

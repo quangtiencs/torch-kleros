@@ -11,6 +11,14 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`, `SpectralBatchNorm1d` and
+  `SpectralBatchNorm2d`: drop-in replacements for the plain layers that bound their
+  Lipschitz constant by `coeff` with soft spectral normalisation, so that a backbone keeps
+  distances between inputs in its features (design 0006). Convolutions bound the operator
+  norm on a fixed `input_size`.
+
 ## [0.5.0] - 2026-12-01
 
 ### Added

@@ -1,4 +1,4 @@
-"""Layers: distribution heads, Bayesian modules and their base classes.
+"""Layers: distribution heads, Bayesian modules, spectral layers and their base classes.
 
 Like :mod:`torch.nn`, this namespace re-exports names that live in private files below it,
 so files can be split without changing import paths.
@@ -61,6 +61,9 @@ from kleros.layers.last_layer.regression import (
     VariationalRegressionNormal,
     VariationalRegressionStudentT,
 )
+from kleros.layers.spectral.batchnorm import SpectralBatchNorm1d, SpectralBatchNorm2d
+from kleros.layers.spectral.conv import SpectralConv1d, SpectralConv2d
+from kleros.layers.spectral.linear import SpectralLinear
 
 __all__ = [
     "BayesianConv1d",
@@ -110,6 +113,11 @@ __all__ = [
     "IndependentZeroInflatedNegativeBinomial",
     "IndependentZeroInflatedPoisson",
     "ParamSpec",
+    "SpectralBatchNorm1d",
+    "SpectralBatchNorm2d",
+    "SpectralConv1d",
+    "SpectralConv2d",
+    "SpectralLinear",
     "VariationalDiscriminativeClassificationCategorical",
     "VariationalGenerativeClassificationCategorical",
     "VariationalRegressionNormal",

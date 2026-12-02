@@ -18,6 +18,8 @@ Kleros provides probabilistic layers for PyTorch:
   ONNX graphs.
 - **Bayesian modules** have a variational posterior over their own weights and are trained with
   the ELBO.
+- **Spectral layers** bound the Lipschitz constant of a backbone, so that distances between
+  inputs survive into the features that distance-aware heads use (design 0006).
 
 **Non-goals**: a general probabilistic programming language, MCMC, re-implementing
 `torch.distributions` (it is the test reference), frameworks other than PyTorch.
@@ -40,6 +42,7 @@ These words have one meaning everywhere in the code and docs.
 | **bound distribution** | `head.bind(params)`: a plain Python view pairing a head with params, so its methods need no `params` argument (§9). |
 | **noise** | Standard random draws that do not depend on params; `transform_noise` maps them to samples (§9). |
 | **Bayesian module** | A module with a posterior over its weights. Returns a plain tensor (or params, if it is also a head) and has `kl()` (§12). |
+| **spectral layer** | A drop-in replacement for `nn.Linear`, `nn.Conv*d` or `nn.BatchNorm*d` that divides its weight by `max(1, σ / coeff)`, with `σ` its Lipschitz constant, so that the layer never stretches distances by more than `coeff` (§13). Not a Bayesian module: it has no posterior. |
 | **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). |
 
 **Statistical reading.** A head is a generalised linear model on top of the network:
@@ -88,7 +91,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
 
    | Namespace | Contents |
    |---|---|
-   | `kleros.layers` | heads, Bayesian modules, last-layer heads, `DistributionHead`, `BayesianModule`, `ParamSpec` |
+   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, `DistributionHead`, `BayesianModule`, `ParamSpec` |
    | `kleros.losses` | `NLLLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
    | `kleros.serving` | `export_onnx`, `find_head` |
@@ -830,6 +833,22 @@ Notes:
 | `BayesianLinear(in_features=, out_features=, bias=True, prior_scale=None, init_scale=0.1)` | `nn.Linear` | `weight_loc`, `weight_rho` `[out, in]`; `bias_loc`, `bias_rho` `[out]` | local reparameterisation |
 | `BayesianConv1d`, `BayesianConv2d(in_channels=, out_channels=, kernel_size=, stride=1, padding=0, dilation=1, groups=1, bias=True, prior_scale=None, init_scale=0.1)` | `nn.Conv1d`, `nn.Conv2d` | `weight_*` `[out, in / groups, *kernel]`, `bias_*` `[out]`; `fan_in = in / groups · prod(kernel)` | local reparameterisation: `conv(x, μ)`, `conv(x², σ²)` |
 | `BayesianEmbedding(num_embeddings=, embedding_dim=, prior_scale=1.0, init_scale=0.1)` | `nn.Embedding` | `weight_loc`, `weight_rho` `[num, dim]`; means start from the prior | each looked-up row drawn, a new draw per index; KL over the whole table |
+
+**Spectral layers** (design 0006, D8; `layers/spectral/`). Each divides its weight by
+`max(1, σ̂ / coeff)`: weights whose Lipschitz constant `σ̂` is already below `coeff` are left
+unchanged (soft normalisation, as in DUE), unlike `torch.nn.utils.spectral_norm`, which always
+divides by `σ̂`. `coeff` is a finite float `> 0`, required. The power iteration that estimates
+`σ̂` runs in training mode only, without gradient, `n_power_iterations` steps per forward pass
+(default 1) and 15 when the layer is built or reset; `σ̂ = uᵀ A v` carries the gradient. In
+`eval` mode the stored vectors are used as they are, so the layer is deterministic and exports
+to ONNX and `.pt2` like the plain layer. `σ̂` is computed in at least float32 with autocast
+off (§8). The vectors are buffers, saved in the `state_dict`.
+
+| Layer | Replaces | Buffers | `σ̂` |
+|---|---|---|---|
+| `SpectralLinear(in_features=, out_features=, coeff=, bias=True, n_power_iterations=1)` | `nn.Linear` | `weight_u` `[out]`, `weight_v` `[in]` | spectral norm of `weight` |
+| `SpectralConv1d`, `SpectralConv2d(in_channels=, out_channels=, kernel_size=, input_size=, coeff=, stride=1, padding=0, dilation=1, groups=1, bias=True, n_power_iterations=1)` | `nn.Conv1d`, `nn.Conv2d` | `weight_u` `[1, out, *output_size]`, `weight_v` `[1, in, *input_size]` | operator norm of the convolution on inputs of spatial size `input_size`, by the convolution and its adjoint (`torch.nn.grad.conv*d_input`); another input size raises `ValueError` |
+| `SpectralBatchNorm1d`, `SpectralBatchNorm2d(num_features=, coeff=, eps=1e-5, momentum=0.1, affine=True)` | `nn.BatchNorm1d`, `nn.BatchNorm2d` | `running_mean`, `running_var`, `num_batches_tracked` | `max_j abs(γ_j) / sqrt(running_var_j + eps)`: the slope of the `eval`-mode map; `γ` is divided, the batch statistics still normalise in training; `momentum=None` is not supported |
 
 ## 14. Serving
 

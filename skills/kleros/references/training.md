@@ -281,6 +281,54 @@ assert interval.shape == (5, 1, 2) and epistemic.shape == (5, 1)
   `feature_log_density`, the best out-of-distribution score of design 0002. `probs` and
   `mode` work without it.
 
+## Spectral layers: distance-preserving backbones
+
+A network can map unfamiliar inputs onto familiar features (feature collapse); a head on
+those features is then confident everywhere. Spectral layers are drop-in replacements that
+divide their weight by `max(1, σ / coeff)`, `σ` being their Lipschitz constant. In residual
+blocks `x + f(x)` with `coeff < 1`, inputs far apart stay far apart in the features.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+
+class Block(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.linear = kleros.layers.SpectralLinear(in_features=width, out_features=width, coeff=0.95)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + torch.relu(self.linear(x))  # slope between 0.05 and 1.95
+
+
+torch.manual_seed(0)
+head = kleros.layers.IndependentNormal(event_shape=1)
+model = nn.Sequential(
+    kleros.layers.SpectralLinear(in_features=4, out_features=64, coeff=0.95),
+    Block(64),
+    Block(64),
+    nn.Linear(64, head.input_size),
+    head,
+)
+params = model(torch.randn(8, 4))  # training mode: one power-iteration step per layer
+model.eval()  # deterministic, exports like the plain layers
+assert params["loc"].shape == (8, 1)
+```
+
+- `coeff` is required: below 1 (0.95) in fully connected residual networks; deep
+  convolutional networks keep their accuracy with about 3, where the lower bound is only
+  empirical.
+- `kleros.layers.SpectralConv2d` (and `SpectralConv1d`) take the arguments of `nn.Conv2d` as
+  keywords plus `input_size=`, the spatial size of their inputs: the operator norm depends
+  on it, and other sizes raise.
+- `kleros.layers.SpectralBatchNorm2d(num_features=, coeff=)` bounds the slope of the
+  `eval`-mode map; `momentum=None` is not supported.
+- Spectral layers give no uncertainty on their own: they keep the features informative
+  for a head whose uncertainty grows with the distance from the training features.
+
 ## Latent variables (VAE)
 
 The encoder of a VAE ends in a head for the code `z`; the decoder ends in a head for the data.

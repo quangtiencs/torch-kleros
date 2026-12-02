@@ -244,11 +244,15 @@ and a mean, so it is ONNX-safe (`searchsorted` is forbidden, §8). For classific
     generative head, not copied (one private helper in `last_layer/_base.py`).
   - No `entropy` for regression: for a Normal it is `½ log(2πe·stddev²)`, nothing beyond
     `stddev`.
-- **D8 — Soft spectral normalisation** (Q1). A parametrization with
-  `coeff` and `n_power_iterations=1` that divides the weight by `max(1, σ/coeff)`:
+- **D8 — Soft spectral normalisation** (Q1). Drop-in classes `SpectralLinear`,
+  `SpectralConv1d`, `SpectralConv2d`, `SpectralBatchNorm1d`, `SpectralBatchNorm2d` (chosen
+  over a parametrization: one import, a `repr` that shows `coeff`, the input size of a
+  convolution checked in the constructor), with a required `coeff` and
+  `n_power_iterations=1`, that divide the weight by `max(1, σ/coeff)`:
   - `Linear`: matrix norm; `Conv1d`/`Conv2d`: the operator norm of the convolution, by power
-    iteration through the convolution and its transpose (needs the input shape, taken on
-    the first forward); `BatchNorm`: bounds `|γ|/√(running_var + eps)` by `coeff`.
+    iteration through the convolution and its adjoint, on a fixed `input_size` given to the
+    constructor (another size raises); `BatchNorm`: bounds `|γ|/√(running_var + eps)` by
+    `coeff`.
   - Power iteration only in training mode, so eval and exported graphs are deterministic.
   - Why not `torch.nn.utils.parametrizations.spectral_norm`: it forces `σ = 1` exactly (no
     `coeff`; DUE needs 3 on a WRN to keep accuracy), it normalises the reshaped weight of a

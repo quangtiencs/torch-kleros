@@ -66,6 +66,19 @@ Bayesian modules
    BayesianConv2d
    BayesianEmbedding
 
+Spectral layers
+---------------
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   SpectralLinear
+   SpectralConv1d
+   SpectralConv2d
+   SpectralBatchNorm1d
+   SpectralBatchNorm2d
+
 Last-layer heads
 ----------------
 

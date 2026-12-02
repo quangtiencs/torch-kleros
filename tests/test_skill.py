@@ -273,6 +273,15 @@ TRIGGERS = {
     "ELBOLoss found no Bayesian module in ...; use kleros.losses.NLLLoss": lambda t: (
         kleros.losses.ELBOLoss(_normal(), torch.nn.Linear(2, 2), num_train=10)
     ),
+    (
+        "SpectralConv2d(input_size=...) bounds the operator norm on inputs of spatial size ...; "
+        "build the layer with input_size="
+    ): lambda t: kleros.layers.SpectralConv2d(
+        in_channels=1, out_channels=1, kernel_size=3, input_size=8, coeff=1.0
+    )(torch.zeros(1, 1, 9, 9)),
+    "... needs a finite coeff > 0, the bound on its Lipschitz constant": lambda t: (
+        kleros.layers.SpectralLinear(in_features=2, out_features=2, coeff=0.0)
+    ),
     "mc_predict found no Bayesian module in ...": lambda t: kleros.infer.mc_predict(
         torch.nn.Linear(2, 2), torch.zeros(1, 2), num_samples=2
     ),
