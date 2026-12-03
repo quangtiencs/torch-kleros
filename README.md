@@ -245,3 +245,9 @@ The documentation has three parts:
   - serving;
   - the evaluation of every head.
 - **Gallery:** complete tasks, each comparing alternatives.
+
+## License
+
+torch-kleros is released under the Apache License 2.0 (`LICENSE`). The numerical
+embeddings in `src/kleros/layers/embeddings/` are ported from `rtdl_num_embeddings`,
+Copyright 2023 Yandex LLC, under the same licence; its copy ships next to them.

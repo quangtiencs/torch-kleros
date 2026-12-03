@@ -18,6 +18,7 @@ affected heads.
 
 ### Added
 
+- The Apache License 2.0 (`LICENSE`), declared in the package metadata.
 - `LinearEmbeddings`, `LinearReLUEmbeddings`, `PeriodicEmbeddings`,
   `PiecewiseLinearEncoding` and `PiecewiseLinearEmbeddings`: embeddings of numerical
   features for tabular backbones (design 0007), ported from `rtdl_num_embeddings` 0.0.12
