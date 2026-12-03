@@ -6,7 +6,9 @@ than a point estimate (aleatoric uncertainty). **Bayesian layers** and **variati
 layers** keep a posterior over the network's weights (epistemic uncertainty). **Sparse
 Gaussian-process last layers** also score how far an input lies from the training data,
 and **spectral layers** bound how far a backbone stretches distances, so that unfamiliar
-inputs keep unfamiliar features. The library provides:
+inputs keep unfamiliar features. **Numerical embeddings** turn each column of a table into
+a vector before the backbone, so that it fits what changes abruptly with one feature. The
+library provides:
 
 - 46 distribution heads, from real values and counts to directions and correlated
   vectors;
@@ -17,7 +19,9 @@ inputs keep unfamiliar features. The library provides:
   integrate their posterior in closed form: one forward pass returns both kinds of
   uncertainty, and with a Gaussian-process last layer an out-of-distribution score;
 - spectrally normalised drop-in replacements for linear, convolutional and batch
-  normalisation layers, for backbones whose features preserve distances.
+  normalisation layers, for backbones whose features preserve distances;
+- periodic and piecewise-linear embeddings of numerical features for tabular backbones,
+  ported from `rtdl_num_embeddings`.
 
 ## Uncertainty = aleatoric + epistemic
 
@@ -135,6 +139,15 @@ iteration in training. In residual blocks with `coeff < 1` they keep different i
 apart in the features, which a distance-aware head needs to recognise unfamiliar inputs.
 In `eval` mode they are deterministic and export like the plain layers.
 
+**Numerical embeddings** (design 0007). `kleros.layers.PeriodicEmbeddings`,
+`PiecewiseLinearEmbeddings`, `PiecewiseLinearEncoding`, `LinearReLUEmbeddings` and
+`LinearEmbeddings` map each numerical feature of a table to its own vector before an MLP
+or attention backbone mixes them, after Gorishniy et al. (2022): periodic functions with
+learned frequencies, or quantile bins with a learned vector per bin. `estimate_bins_` sets
+the bins from the training features and keeps them in the `state_dict`. Their parameters
+carry the names of `rtdl_num_embeddings`, so its weights load, and their graphs export to
+ONNX and `.pt2`.
+
 **Training.** `kleros.losses.NLLLoss` takes masks, which may cover NaN targets, and
 per-sample or per-element weights. It checks the support and the target scale eagerly.
 `estimate_target_stats_` standardises targets inside the head. Per-row statistics carry
@@ -228,6 +241,7 @@ The documentation has three parts:
   - training, quantiles and sampling;
   - Bayesian layers and last-layer heads;
   - latent variables;
+  - numerical embeddings;
   - serving;
   - the evaluation of every head.
 - **Gallery:** complete tasks, each comparing alternatives.

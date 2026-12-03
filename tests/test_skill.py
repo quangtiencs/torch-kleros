@@ -286,6 +286,16 @@ TRIGGERS = {
     "... needs a finite coeff > 0, the bound on its Lipschitz constant": lambda t: (
         kleros.layers.SpectralLinear(in_features=2, out_features=2, coeff=0.0)
     ),
+    "... has no bin edges yet; call estimate_bins_(x_train)": lambda t: (
+        kleros.layers.PiecewiseLinearEmbeddings(num_features=2, embedding_dim=4)(torch.zeros(3, 2))
+    ),
+    "PeriodicEmbeddings(num_features=3) expects x of shape [B..., num_features] = [B..., 3]": (
+        lambda t: kleros.layers.PeriodicEmbeddings(num_features=3, lite=True)(torch.zeros(4, 2))
+    ),
+    (
+        "PeriodicEmbeddings(lite=True) shares its linear layer between features and needs "
+        "activation=True"
+    ): lambda t: kleros.layers.PeriodicEmbeddings(num_features=3, lite=True, activation=False),
     (
         "SparseGPRegressionNormal.init_inducing_ draws num_inducing=... rows without "
         "replacement, got"

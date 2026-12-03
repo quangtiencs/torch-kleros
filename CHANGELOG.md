@@ -18,6 +18,13 @@ affected heads.
 
 ### Added
 
+- `LinearEmbeddings`, `LinearReLUEmbeddings`, `PeriodicEmbeddings`,
+  `PiecewiseLinearEncoding` and `PiecewiseLinearEmbeddings`: embeddings of numerical
+  features for tabular backbones (design 0007), ported from `rtdl_num_embeddings` 0.0.12
+  (Apache 2.0) with the same parameter names. `estimate_bins_` sets quantile bins from the
+  training features and keeps them in the `state_dict`; the piecewise-linear offsets are
+  centred, and the periodic phases computed in at least float32. All export to ONNX and
+  `.pt2`.
 - `ood_rank` and `estimate_ood_reference_` for both sparse GP heads: the raw OOD score
   (`ood_score` for regression, `-feature_log_density` for classification) ranked among
   1001 quantiles of it on held-out validation data, in `[0, 1]`, so that thresholds mean

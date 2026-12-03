@@ -79,6 +79,22 @@ Spectral layers
    SpectralBatchNorm1d
    SpectralBatchNorm2d
 
+Numerical embeddings
+--------------------
+
+Layers that map each numerical feature to a vector before the backbone. See
+:ref:`numerical-embeddings`.
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   LinearEmbeddings
+   LinearReLUEmbeddings
+   PeriodicEmbeddings
+   PiecewiseLinearEncoding
+   PiecewiseLinearEmbeddings
+
 Last-layer heads
 ----------------
 

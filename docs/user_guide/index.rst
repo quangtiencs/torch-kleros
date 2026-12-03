@@ -16,5 +16,6 @@ User guide
    last_layer
    sparse_gp
    spectral
+   numerical_embeddings
    serving
    evaluation

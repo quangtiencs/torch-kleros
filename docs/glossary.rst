@@ -57,3 +57,13 @@ These words have one meaning everywhere in the code and the documentation (``SPE
       A head that owns the last layer of the network and a posterior over its weights: a
       head and a Bayesian module at once. Its input is the features, not raw, and it
       integrates over its posterior in closed form instead of sampling.
+
+   numerical embedding
+      A layer that maps numerical features ``(*batch_shape, num_features)`` to one vector
+      per feature, ``(*batch_shape, num_features, embedding_dim)``, before the backbone
+      mixes the features. Deterministic. See :ref:`numerical-embeddings`.
+
+   bin edges
+      The quantiles of each training feature that split its range into the bins of a
+      piecewise-linear embedding: set by ``estimate_bins_`` and saved in the
+      ``state_dict``.

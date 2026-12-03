@@ -20,6 +20,9 @@ Kleros provides probabilistic layers for PyTorch:
   the ELBO.
 - **Spectral layers** bound the Lipschitz constant of a backbone, so that distances between
   inputs survive into the features that distance-aware heads use (design 0006).
+- **Numerical embeddings** map each scalar feature of a tabular input to a vector before the
+  backbone mixes the features, so that an MLP fits targets that vary quickly or irregularly
+  with a feature (design 0007, after `rtdl_num_embeddings`).
 - **Out-of-distribution scores**: the sparse Gaussian-process last layers (design 0006) serve,
   next to their prediction, a score of how far an input lies from the training data, from the
   same deterministic forward pass; the classification head also serves the entropy of its
@@ -47,6 +50,8 @@ These words have one meaning everywhere in the code and docs.
 | **noise** | Standard random draws that do not depend on params; `transform_noise` maps them to samples (§9). |
 | **Bayesian module** | A module with a posterior over its weights. Returns a plain tensor (or params, if it is also a head) and has `kl()` (§12). |
 | **spectral layer** | A drop-in replacement for `nn.Linear`, `nn.Conv*d` or `nn.BatchNorm*d` that divides its weight by `max(1, σ / coeff)`, with `σ` its Lipschitz constant, so that the layer never stretches distances by more than `coeff` (§13). Not a Bayesian module: it has no posterior. |
+| **numerical embedding** | A layer that maps numerical features `[B..., num_features]` to one vector per feature, `[B..., num_features, embedding_dim]`, before the backbone (§13). Deterministic: not a Bayesian module. |
+| **bin edges** | The quantiles of each training feature that split its range into the bins of a piecewise-linear embedding: set by `estimate_bins_`, saved in the `state_dict` (§11, §13). |
 | **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). The sparse GP heads are last-layer heads whose posterior is over the values of a Gaussian process at inducing points (design 0006). |
 | **inducing points** | The `M` points `Z` in feature space at which a sparse GP head keeps its posterior; variational parameters, not a model choice: more points never lower the optimal bound. `init_inducing_` sets them to training features (§11). |
 | **OOD score** | A summary that grows with the distance of an input from the training data: `ood_score = min(1, σ_f²/σ₀²)` of the sparse GP heads, 0 on well-covered training features and 1 where only the prior remains (§13). `feature_log_density` of the classification heads is one with the opposite sign: lower is further. |
@@ -98,7 +103,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
 
    | Namespace | Contents |
    |---|---|
-   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, `DistributionHead`, `BayesianModule`, `ParamSpec` |
+   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, `DistributionHead`, `BayesianModule`, `ParamSpec` |
    | `kleros.losses` | `NLLLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
    | `kleros.serving` | `export_onnx`, `find_head` |
@@ -328,8 +333,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   serving path takes part, so exported graphs are unaffected. Any new eager check belongs
   under `validate` or the exporters' check and must be listed here.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
-  quantiles use it): ONNX-safe ops only: arithmetic, `sqrt`, `pow`, `atan`, `sinh`, `cosh`,
-  `asinh`, `floor`, `exp`, `log`, `log1p`,
+  quantiles use it), and the `forward` of numerical embeddings: ONNX-safe ops only: arithmetic,
+  `sqrt`, `pow`, `atan`, `sin`, `cos`, `sinh`, `cosh`, `asinh`, `floor`, `exp`, `log`, `log1p`,
   `expm1`, `erf`, `sign`, `abs`, `softplus`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp`,
   `where`, `cumsum`, `gather`, `clamp`, `matmul`, `concat`, reductions. Not allowed: `lgamma`, `digamma`,
   `erfinv`, `erfc`, `gammainc`, `betainc`, `searchsorted`, `torch.distributions`, random
@@ -522,6 +527,12 @@ constraint's inverse.
   at the prior; it sets the buffer `inducing_initialised` and returns the head. Fewer rows
   than `num_inducing`, the wrong width, non-finite or all-equal features raise `ValueError`.
   Not k-means (design 0006, §6).
+- **Piecewise-linear embeddings** need `layer.estimate_bins_(x_train)` before training, under
+  `torch.no_grad()`: `x_train` is `[N, num_features]` with `N > num_bins`; the bin edges become
+  its quantiles (§13). It sets the buffer `bins_estimated` and returns the layer. The wrong
+  shape, too few rows, non-finite values or a feature with one distinct value raise
+  `ValueError`; a feature with a single bin warns. Their `forward` raises `ValueError` until
+  the bins are estimated or loaded, so an export without bins fails too.
 - `zero_weight=True` also zeroes the matching rows of `proj.weight`. For `num_components > 1`, at
   least one passed value must differ across components; otherwise `ValueError`, because identical
   components never separate.
@@ -901,6 +912,40 @@ off (§8). The vectors are buffers, saved in the `state_dict`.
 | `SpectralLinear(in_features=, out_features=, coeff=, bias=True, n_power_iterations=1)` | `nn.Linear` | `weight_u` `[out]`, `weight_v` `[in]` | spectral norm of `weight` |
 | `SpectralConv1d`, `SpectralConv2d(in_channels=, out_channels=, kernel_size=, input_size=, coeff=, stride=1, padding=0, dilation=1, groups=1, bias=True, n_power_iterations=1)` | `nn.Conv1d`, `nn.Conv2d` | `weight_u` `[1, out, *output_size]`, `weight_v` `[1, in, *input_size]` | operator norm of the convolution on inputs of spatial size `input_size`, by the convolution and its adjoint (`torch.nn.grad.conv*d_input`); another input size raises `ValueError` |
 | `SpectralBatchNorm1d`, `SpectralBatchNorm2d(num_features=, coeff=, eps=1e-5, momentum=0.1, affine=True)` | `nn.BatchNorm1d`, `nn.BatchNorm2d` | `running_mean`, `running_var`, `num_batches_tracked` | `max_j abs(γ_j) / sqrt(running_var_j + eps)`: the slope of the `eval`-mode map; `γ` is divided, the batch statistics still normalise in training; `momentum=None` is not supported |
+
+**Numerical embeddings** (design 0007; `layers/embeddings/`), ported from
+`rtdl_num_embeddings` 0.0.12 (Gorishniy et al., NeurIPS 2022; Apache 2.0, its licence next to
+the code). Input `[B..., num_features]`, any batch shape; output
+`[B..., num_features, embedding_dim]` (the encoding: `[B..., num_features · num_bins]`); the
+attribute `output_shape` is the output shape without the batch dims. Parameter names are
+those of `rtdl_num_embeddings`, so its weights load. The input is cast to the dtype of the
+weights; the periodic phase `2π c x`, its cosine and sine, and the piecewise-linear offsets
+are computed in `promote_types(x.dtype, weight or buffer dtype, float32)` with autocast off
+(§8). Deterministic: no mode changes the output.
+
+| Layer | Map of one feature `x_i` | Weights, start |
+|---|---|---|
+| `LinearEmbeddings(num_features=, embedding_dim=)` | `w_i x_i + b_i` | `weight`, `bias` `[F, d]`, uniform `±1/√d` |
+| `LinearReLUEmbeddings(num_features=, embedding_dim=32)` | `ReLU(w_i x_i + b_i)` | `linear` as above |
+| `PeriodicEmbeddings(num_features=, embedding_dim=24, num_frequencies=48, frequency_init_scale=0.01, activation=True, lite=)` | `ReLU(W_i [cos(2π c_i x_i), sin(2π c_i x_i)] + b_i)`; no ReLU with `activation=False`; `W, b` shared by every feature with `lite=True`, which needs `activation=True` | `periodic.weight` `c` `[F, k]`, `N(0, σ²)` truncated at `±3σ`; `linear` `[F, 2k, d]` and `[F, d]` (or `nn.Linear(2k, d)`), uniform `±1/√(2k)` |
+| `PiecewiseLinearEncoding(num_features=, num_bins=48)` | `ple(x_i) ∈ R^num_bins` below | none |
+| `PiecewiseLinearEmbeddings(num_features=, embedding_dim=, num_bins=48, activation=False, version="B")` | `"B"`: `w_i x_i + b_i + φ(V_i ple(x_i))`; `"A"`: `φ(V_i ple(x_i) + c_i)`; `φ` = ReLU if `activation` | `linear0` (`"B"`) as `LinearEmbeddings`; `linear.weight` `V` `[F, num_bins, d]`, zero for `"B"` (no bias), uniform `±1/√num_bins` for `"A"` (bias `c`) |
+
+- **Bin edges**: `estimate_bins_` (§11) sorts each feature in float64 and takes the quantiles
+  at levels `0, 1/num_bins, …, 1` by linear interpolation between order statistics (the
+  result of `torch.quantile`, without its limit of `2²⁴` rows), casts them to the buffer
+  dtype, and merges equal ones, so a feature has `T ≤ num_bins` bins. Buffers:
+  `bin_edges` `[F, num_bins + 1]` (the last edge repeated after the `T + 1` used),
+  `bin_counts` `[F]` (long), `bins_estimated` (bool). The affine map and the clamp bounds are
+  derived, not saved, and rebuilt by `load_state_dict`, so a new layer of the same
+  `num_bins` loads a trained one (§15). No tree-based bins: they would need scikit-learn.
+- **Encoding** `ple(x)`: component `t` of a feature with edges `b_0 < … < b_T` is
+  `clamp((x − b_{t−1}) / (b_t − b_{t−1}), l_t, u_t)`, centred, with `l = 0` and `u = 1` except
+  `l_1 = −∞` and `u_T = +∞`; a single bin is not clamped (min-max scaling). The first
+  `T − 1` bins fill the first components, the last bin the last component, and the
+  components between are 0 (padding). `rtdl_num_embeddings` drops the padding of the
+  encoding; here it is kept, so that the size is fixed. Exported with `Sub`, `Mul`, `Max`,
+  `Min`.
 
 ## 14. Serving
 

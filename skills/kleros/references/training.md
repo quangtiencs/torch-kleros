@@ -435,6 +435,53 @@ assert params["loc"].shape == (8, 1)
 - Spectral layers give no uncertainty on their own: they keep the features informative
   for a head whose uncertainty grows with the distance from the training features.
 
+## Numerical embeddings: tabular backbones
+
+For numerical columns of a table, an embedding in front of the MLP maps each feature to a
+vector, so that the MLP fits targets that change quickly or abruptly with one feature
+(Gorishniy et al. 2022, ported from `rtdl_num_embeddings`). Each layer takes
+`[B..., num_features]` and returns `[B..., num_features, embedding_dim]`; flatten it and
+size the next layer with `embeddings.output_shape.numel()`.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x_train = torch.rand(512, 3)
+y_train = torch.sin(12 * x_train[:, :1]) + 0.1 * torch.randn(512, 1)
+x_std = (x_train - x_train.mean(0)) / x_train.std(0)  # standardise inputs, as for any MLP
+
+embeddings = kleros.layers.PiecewiseLinearEmbeddings(num_features=3, embedding_dim=12)
+embeddings.estimate_bins_(x_std)  # quantile bins from training rows only, once
+head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y_train)
+model = nn.Sequential(
+    embeddings,  # [B, 3] -> [B, 3, 12]
+    nn.Flatten(),  # -> [B, 36]
+    nn.Linear(embeddings.output_shape.numel(), 64),
+    nn.ReLU(),
+    nn.Linear(64, head.input_size),
+    head,
+)
+loss = kleros.losses.NLLLoss(head)(model(x_std), y_train)
+
+fresh = kleros.layers.PiecewiseLinearEmbeddings(num_features=3, embedding_dim=12)
+fresh.load_state_dict(embeddings.state_dict())  # the bins are buffers: a new layer loads them
+assert torch.equal(fresh(x_std[:4]), embeddings(x_std[:4]))
+```
+
+- `kleros.layers.PiecewiseLinearEmbeddings` (defaults `version="B"`, `activation=False`) is
+  the first choice; its `forward` and any export raise until `estimate_bins_` has run or a
+  `state_dict` with bins is loaded. Only quantile bins: no tree-based bins.
+- `kleros.layers.PeriodicEmbeddings(num_features=, lite=)` needs no bins; `lite=True` is
+  lighter. Tune `frequency_init_scale` on a log scale from the default 0.01 up to about 1;
+  too large hurts more than too small.
+- `kleros.layers.LinearReLUEmbeddings` is the lightest; `kleros.layers.PiecewiseLinearEncoding`
+  has no weights and returns `[B..., num_features * num_bins]`.
+- Not for categorical or binary columns: embed only the numerical ones and concatenate.
+
 ## Latent variables (VAE)
 
 The encoder of a VAE ends in a head for the code `z`; the decoder ends in a head for the data.
