@@ -7,6 +7,6 @@ Bayesian modules learn a posterior over their own weights and train with the ELB
 
 from kleros import constraints, infer, layers, losses, serving
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = ["__version__", "constraints", "infer", "layers", "losses", "serving"]

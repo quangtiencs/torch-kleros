@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
 ### Fixed
 
 - `export_onnx` wrote an invalid model when a value of the backbone had the name of an
