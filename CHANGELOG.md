@@ -11,6 +11,11 @@ affected heads.
 
 ## [Unreleased]
 
+### Changed
+
+- The notices of the code based on `rtdl_num_embeddings` and `tabm` are in `LICENSE`,
+  after the licence of torch-kleros, instead of in separate files next to the code.
+
 ## [0.6.0] - 2026-12-05
 
 ### Fixed

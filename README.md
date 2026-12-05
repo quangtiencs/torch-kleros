@@ -259,8 +259,4 @@ The documentation has three parts:
 
 ## License
 
-torch-kleros is released under the Apache License 2.0 (`LICENSE`). Two parts are ported
-from Yandex Research packages under the same licence, whose copies ship next to them: the
-numerical embeddings in `src/kleros/layers/embeddings/` from `rtdl_num_embeddings`
-(Copyright 2023 Yandex LLC), and the ensemble layers in `src/kleros/layers/ensemble/` from
-`tabm` (Copyright 2024 Yandex LLC).
+Apache License 2.0; see `LICENSE`.

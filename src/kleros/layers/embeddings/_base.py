@@ -1,7 +1,7 @@
 """Shared code of the numerical embeddings: argument checks, per-feature linear layer.
 
 Ported from ``rtdl_num_embeddings`` 0.0.12 (Copyright 2023 Yandex LLC, Apache
-License 2.0; see ``LICENSE.rtdl-num-embeddings`` in this folder).
+License 2.0; see the ``LICENSE`` file of torch-kleros).
 Changes: keyword-only arguments with Kleros names, errors that name the fix, and a
 per-feature linear layer that accepts any batch shape instead of exactly one batch dim.
 """

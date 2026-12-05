@@ -47,11 +47,9 @@ src/kleros/
     embeddings/            # numerical feature embeddings (design 0007, rtdl_num_embeddings)
       _base.py             # argument checks, per-feature linear layer
       linear.py · periodic.py · piecewise_linear.py
-      LICENSE.rtdl-num-embeddings   # Apache 2.0 licence of the ported code
     ensemble/              # TabM ensemble backbone (design 0008, tabm)
       _base.py             # argument checks, scalings, BatchEnsemble layer
       tabm.py · linear.py · select.py
-      LICENSE.tabm         # Apache 2.0 licence of the ported code
   losses.py                # kleros.losses
   infer.py                 # kleros.infer
   serving.py               # kleros.serving

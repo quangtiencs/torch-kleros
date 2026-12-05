@@ -1,8 +1,8 @@
 """TabMBackbone: the MLP backbone of TabM, an ensemble of MLPs that share most weights.
 
 Ported from ``tabm`` 0.0.3 (``make_tabm_backbone``, ``MLPBackboneBatchEnsemble`` and
-``MLPBackboneMiniEnsemble``; Copyright 2024 Yandex LLC, Apache License 2.0; see
-``LICENSE.tabm`` in this folder). Changes: one class for the two variants with Kleros
+``MLPBackboneMiniEnsemble``; Copyright 2024 Yandex LLC, Apache License 2.0; see the
+``LICENSE`` file of torch-kleros). Changes: one class for the two variants with Kleros
 argument names, a closed set of activations, any batch shape, per-member training
 batches as a constructor flag tied to the training mode, and errors that name the fix.
 """
@@ -237,8 +237,8 @@ class TabMBackbone(nn.Module):
     def output_shape(self) -> torch.Size:
         """The output shape without the batch dims, ``(ensemble_size, hidden_size)``.
 
-        A property, so that it follows :func:`~kleros.layers.select_members_`, which lowers
-        ``ensemble_size``.
+        A property, so that it follows :func:`~kleros.layers.select_members_`, which
+        lowers ``ensemble_size``.
 
         See Also
         --------

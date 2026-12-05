@@ -1,7 +1,7 @@
 """Periodic embeddings of numerical features (PLR).
 
 Ported from ``rtdl_num_embeddings`` 0.0.12 (Copyright 2023 Yandex LLC, Apache
-License 2.0; see ``LICENSE.rtdl-num-embeddings`` in this folder).
+License 2.0; see the ``LICENSE`` file of torch-kleros).
 Changes: keyword-only arguments (``num_features``, ``embedding_dim``,
 ``num_frequencies``), the ``output_shape`` attribute in place of ``get_output_shape()``,
 phases and their cosine and sine computed in at least float32 with autocast off, any

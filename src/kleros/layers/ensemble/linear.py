@@ -1,7 +1,7 @@
 """LinearEnsemble: one linear layer per member, the output layer of an ensemble.
 
 Ported from ``tabm`` 0.0.3 (Copyright 2024 Yandex LLC, Apache License 2.0; see
-``LICENSE.tabm`` in this folder). Changes: keyword-only arguments, any batch shape
+the ``LICENSE`` file of torch-kleros). Changes: keyword-only arguments, any batch shape
 before the member dim, and errors that name the fix.
 """
 

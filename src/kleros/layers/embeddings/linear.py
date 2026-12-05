@@ -1,7 +1,7 @@
 """Linear and linear-ReLU embeddings of numerical features.
 
 Ported from ``rtdl_num_embeddings`` 0.0.12 (Copyright 2023 Yandex LLC, Apache
-License 2.0; see ``LICENSE.rtdl-num-embeddings`` in this folder).
+License 2.0; see the ``LICENSE`` file of torch-kleros).
 Changes: keyword-only arguments (``num_features``, ``embedding_dim``), the
 ``output_shape`` attribute in place of ``get_output_shape()``, inputs cast to the dtype
 of the weights, errors that name the fix.

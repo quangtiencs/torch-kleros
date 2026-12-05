@@ -1,7 +1,7 @@
 """Piecewise-linear encoding and embeddings of numerical features (PLE).
 
 Ported from ``rtdl_num_embeddings`` 0.0.12 (Copyright 2023 Yandex LLC, Apache
-License 2.0; see ``LICENSE.rtdl-num-embeddings`` in this folder).
+License 2.0; see the ``LICENSE`` file of torch-kleros).
 Changes: the bins are estimated into buffers by ``estimate_bins_`` instead of being
 passed to the constructor, so that the shapes, and the ``state_dict``, depend on
 ``num_bins`` only; quantiles in float64; the centred offset ``(x - left) / width``

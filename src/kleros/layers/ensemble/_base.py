@@ -1,7 +1,7 @@
 """Shared code of the ensemble layers: argument checks, scalings, BatchEnsemble layers.
 
-Ported from ``tabm`` 0.0.3 (Copyright 2024 Yandex LLC, Apache License 2.0; see
-``LICENSE.tabm`` in this folder). Changes: keyword-only arguments with Kleros names,
+Ported from ``tabm`` 0.0.3 (Copyright 2024 Yandex LLC, Apache License 2.0; see the
+``LICENSE`` file of torch-kleros). Changes: keyword-only arguments with Kleros names,
 errors that name the fix, any batch shape before the member dim, and only the
 initialisations that TabM uses.
 """

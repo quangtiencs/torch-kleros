@@ -931,8 +931,8 @@ off (§8). The vectors are buffers, saved in the `state_dict`.
 | `SpectralBatchNorm1d`, `SpectralBatchNorm2d(num_features=, coeff=, eps=1e-5, momentum=0.1, affine=True)` | `nn.BatchNorm1d`, `nn.BatchNorm2d` | `running_mean`, `running_var`, `num_batches_tracked` | `max_j abs(γ_j) / sqrt(running_var_j + eps)`: the slope of the `eval`-mode map; `γ` is divided, the batch statistics still normalise in training; `momentum=None` is not supported |
 
 **Numerical embeddings** (design 0007; `layers/embeddings/`), ported from
-`rtdl_num_embeddings` 0.0.12 (Gorishniy et al., NeurIPS 2022; Apache 2.0, its licence next to
-the code). Input `[B..., num_features]`, any batch shape; output
+`rtdl_num_embeddings` 0.0.12 (Gorishniy et al., NeurIPS 2022; Apache 2.0, its notice in
+`LICENSE`). Input `[B..., num_features]`, any batch shape; output
 `[B..., num_features, embedding_dim]` (the encoding: `[B..., num_features · num_bins]`); the
 attribute `output_shape` is the output shape without the batch dims. Parameter names are
 those of `rtdl_num_embeddings`, so its weights load. The input is cast to the dtype of the
@@ -965,7 +965,7 @@ are computed in `promote_types(x.dtype, weight or buffer dtype, float32)` with a
   `Min`.
 
 **Ensemble layers** (design 0008; `layers/ensemble/`), ported from `tabm` 0.0.3 (Gorishniy
-et al., ICLR 2025; Apache 2.0, its licence next to the code). The member dim is dim −2 (§6).
+et al., ICLR 2025; Apache 2.0, its notice in `LICENSE`). The member dim is dim −2 (§6).
 Parameter names are those of `tabm`, and a seed draws the same weights, so its backbone and
 output weights load. Deterministic in `eval` mode (dropout only in training).
 
