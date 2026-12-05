@@ -95,6 +95,20 @@ Layers that map each numerical feature to a vector before the backbone. See
    PiecewiseLinearEncoding
    PiecewiseLinearEmbeddings
 
+Ensemble layers
+---------------
+
+A backbone that holds an ensemble of MLPs, the output layer of each member, and the
+pruning of members after training. See :ref:`tabm`.
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   TabMBackbone
+   LinearEnsemble
+   select_members_
+
 Last-layer heads
 ----------------
 

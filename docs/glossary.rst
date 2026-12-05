@@ -63,6 +63,12 @@ These words have one meaning everywhere in the code and the documentation (``SPE
       per feature, ``(*batch_shape, num_features, embedding_dim)``, before the backbone
       mixes the features. Deterministic. See :ref:`numerical-embeddings`.
 
+   ensemble member
+      One of the ``k`` networks of an ensemble module, such as
+      :class:`~kleros.layers.TabMBackbone`. The member dim is dim −2,
+      ``(*batch_shape, k, features)``; a head on top treats it as one more batch dim, so
+      its distribution parameters are ``(*batch_shape, k, ...)``. See :ref:`tabm`.
+
    bin edges
       The quantiles of each training feature that split its range into the bins of a
       piecewise-linear embedding: set by ``estimate_bins_`` and saved in the

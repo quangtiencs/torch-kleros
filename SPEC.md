@@ -23,6 +23,10 @@ Kleros provides probabilistic layers for PyTorch:
 - **Numerical embeddings** map each scalar feature of a tabular input to a vector before the
   backbone mixes the features, so that an MLP fits targets that vary quickly or irregularly
   with a feature (design 0007, after `rtdl_num_embeddings`).
+- **Ensemble backbones**: `TabMBackbone` packs an ensemble of MLPs for tabular data into one
+  module whose members share most of their weights (design 0008, after `tabm`); a head on
+  each member gives an ensemble of predictive distributions, whose disagreement measures the
+  epistemic uncertainty, from one forward pass.
 - **Out-of-distribution scores**: the sparse Gaussian-process last layers (design 0006) serve,
   next to their prediction, a score of how far an input lies from the training data, from the
   same deterministic forward pass; the classification head also serves the entropy of its
@@ -51,6 +55,7 @@ These words have one meaning everywhere in the code and docs.
 | **Bayesian module** | A module with a posterior over its weights. Returns a plain tensor (or params, if it is also a head) and has `kl()` (§12). |
 | **spectral layer** | A drop-in replacement for `nn.Linear`, `nn.Conv*d` or `nn.BatchNorm*d` that divides its weight by `max(1, σ / coeff)`, with `σ` its Lipschitz constant, so that the layer never stretches distances by more than `coeff` (§13). Not a Bayesian module: it has no posterior. |
 | **numerical embedding** | A layer that maps numerical features `[B..., num_features]` to one vector per feature, `[B..., num_features, embedding_dim]`, before the backbone (§13). Deterministic: not a Bayesian module. |
+| **ensemble member** | One of the `k` networks of an ensemble module (`TabMBackbone`, `LinearEnsemble`). The member dim is dim −2 of their tensors, `[B..., k, features]`; a head on top treats it as one more batch dim, so params are `[B..., k, ...]` (§6, §13). |
 | **bin edges** | The quantiles of each training feature that split its range into the bins of a piecewise-linear embedding: set by `estimate_bins_`, saved in the `state_dict` (§11, §13). |
 | **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). The sparse GP heads are last-layer heads whose posterior is over the values of a Gaussian process at inducing points (design 0006). |
 | **inducing points** | The `M` points `Z` in feature space at which a sparse GP head keeps its posterior; variational parameters, not a model choice: more points never lower the optimal bound. `init_inducing_` sets them to training features (§11). |
@@ -103,7 +108,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
 
    | Namespace | Contents |
    |---|---|
-   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, `DistributionHead`, `BayesianModule`, `ParamSpec` |
+   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, ensemble layers and `select_members_`, `DistributionHead`, `BayesianModule`, `ParamSpec` |
    | `kleros.losses` | `NLLLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
    | `kleros.serving` | `export_onnx`, `find_head` |
@@ -212,6 +217,12 @@ A new constraint is added to this table together with its forward map, inverse a
 | `mean`, `stddev`, `quantile` | `[B..., *event_shape]` |
 | `quantiles` with `S` levels | `[B..., *event_shape, S]` |
 | noise, `sample`, `rsample`, `transform_noise` output | `[*sample_shape, B..., *event_shape]` |
+
+**Ensembles.** An ensemble module adds the member dim before the features:
+`TabMBackbone` maps `[B..., in_features]` to `[B..., k, hidden_size]`, and the head after a
+`LinearEnsemble` returns params `[B..., k, ...]`. The target is then exactly
+`[B..., k, *event_shape]`: expand it, `y[:, None].expand(-1, k, *y.shape[1:])`, or take one
+batch per member (§10, §13).
 
 **Joint heads** (`head.joint_ndims = 1`, the `Multivariate*` heads) model the last event dim as
 one random vector. `log_prob` and `pdf` are joint, of shape `[B..., *event_shape[:-1]]`, and `nll`
@@ -490,6 +501,11 @@ loss = loss_fn(params, y, weight=None, mask=None)
   the statistics, and says to call `estimate_target_stats_` or pass the statistics. Heads
   without statistics are not checked. The check uses the head's buffers, not per-row
   statistics passed to `forward`, which the loss never sees.
+- **Ensembles train their members, not the ensemble** (design 0008, D8): the loss is the mean
+  of the members' losses, each on its own prediction, never the loss of the averaged
+  prediction, which couples the members and removes their disagreement. `NLLLoss` with
+  `reduction="mean"` on params `[B, k, ...]` and the target `[B, k, ...]` is this mean. The
+  ensemble (the mixture of the members) is what is evaluated and early-stopped.
 - `NLLLoss` raises `TypeError` for a head that is a Bayesian module (a last-layer head): it
   trains with `ELBOLoss`, because without the KL divergence its posterior covariance collapses.
 - If `params` is not a dict with the head's names, raise `TypeError` explaining that heads
@@ -514,8 +530,9 @@ constraint's inverse.
 - Keywords are distribution-parameter names or the probs alias. Unknown keywords, out-of-constraint values and
   wrong shapes (§6) raise `ValueError`.
 - Distribution parameters not passed keep their current bias.
-- `proj` must be the `nn.Linear` or `nn.LazyLinear` feeding the head, with
-  `out_features == input_size`. An uninitialised `LazyLinear` raises
+- `proj` must be the `nn.Linear`, `nn.LazyLinear` or `LinearEnsemble` feeding the head, with
+  `out_features == input_size`. A `LinearEnsemble` gets the same bias in every member
+  (`zero_weight=True` zeroes the matching columns of every member's weight). An uninitialised `LazyLinear` raises
   `ValueError("proj is a LazyLinear that has not been initialised yet; run one forward pass first, e.g. model(x[:2])")`.
 - Last-layer heads have no `proj`: their `init_bias_` raises `TypeError`, pointing to
   `estimate_target_stats_`, which sets their starting point (`loc ≈ target_loc`,
@@ -947,6 +964,30 @@ are computed in `promote_types(x.dtype, weight or buffer dtype, float32)` with a
   encoding; here it is kept, so that the size is fixed. Exported with `Sub`, `Mul`, `Max`,
   `Min`.
 
+**Ensemble layers** (design 0008; `layers/ensemble/`), ported from `tabm` 0.0.3 (Gorishniy
+et al., ICLR 2025; Apache 2.0, its licence next to the code). The member dim is dim −2 (§6).
+Parameter names are those of `tabm`, and a seed draws the same weights, so its backbone and
+output weights load. Deterministic in `eval` mode (dropout only in training).
+
+| Name | Map | Weights, start |
+|---|---|---|
+| `TabMBackbone(in_features=, feature_sizes=1, ensemble_size=32, num_layers=3, hidden_size=512, dropout=0.1, activation="relu", sharing="batch", scaling_init="auto", per_member_batches=False)` | `[B..., in]` → `[B..., k, hidden]`: `num_layers` blocks `linear → activation → Dropout` per member. `sharing="batch"` (TabM): BatchEnsemble layers `s_i ⊙ (W (r_i ⊙ h)) + b_i`; `"mini"` (TabM-mini): `r_i ⊙ x`, then a shared MLP of `nn.Linear` | `"batch"`: `blocks.l.0.weight` `W` `[out, in]` and `bias` (equal in every member) uniform `±1/√in`, `r` `[k, in]` random in the first layer and 1 after, `s` `[k, out]` 1; `"mini"`: `affine.weight` `[k, in]` random, `nn.Linear` defaults |
+| `LinearEnsemble(in_features=, out_features=, ensemble_size=, bias=True)` | `[B..., k, in]` → `[B..., k, out]`, `x_i W_i + b_i`; the `proj` before a head | `weight` `[k, in, out]`, `bias` `[k, out]`, uniform `±1/√in` |
+| `select_members_(model, indices)` | keeps members `indices` (distinct, in `[0, k)`) of every `TabMBackbone` and `LinearEnsemble` of `model` at once, in place; returns `model` | — |
+
+- **First scaling**: one draw per member and feature block (`feature_sizes`: an int, or one
+  size per feature summing to `in_features`): `"random-signs"` (±1) or `"normal"`;
+  `scaling_init="auto"` takes `"normal"` when some feature size is above 1 (embeddings).
+  The members differ only there at the start (`tabm_init=True` of `tabm`).
+- **Activations**: `"relu"` (TabM), `"leaky_relu"` (slope 0.01), `"gelu"`, `"silu"`; all
+  export to ONNX. `tabm-packed`, other activations and normalisation layers are not
+  provided.
+- **Per-member batches**: with `per_member_batches=True` the input is `[B..., k, in]` in
+  training mode, row `i` of dim −2 for member `i`, and `[B..., in]` in `eval` mode. Dim −2
+  must equal `ensemble_size`, otherwise `ValueError`.
+- **Summaries are per member**: an exported model returns `[B..., k, ...]`; the mixture of
+  the members (its mean, its spread, its quantiles) is computed by the caller.
+
 ## 14. Serving
 
 ```python
@@ -1028,6 +1069,8 @@ served module with `torch.export.export` (`export_kwargs` go there).
 
 - Save weights with `state_dict` (safetensors, or `torch.save` loaded with `weights_only=True`).
   Never pickle modules.
+- `select_members_` replaces the parameters of the ensemble modules by smaller ones: the
+  `state_dict` of a pruned model loads into the same model built with `ensemble_size=m`.
 - The raw layout gives meaning to `proj`'s weights, so a layout change is a breaking change:
   update `tests/layers/heads/test_golden_layout.py` first, then the code, and note it in `CHANGELOG.md`.
 

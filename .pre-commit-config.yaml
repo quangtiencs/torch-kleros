@@ -9,7 +9,7 @@ repos:
         stages: [commit-msg]
         # Types and scopes of AGENTS.md "Commits"; keep both lists in sync with it.
         args:
-          - --scopes=heads,bayesian,last-layer,spectral,embeddings,constraints,losses,infer,serving,core,spec,agents,user-guide,api,gallery,skills
+          - --scopes=heads,bayesian,last-layer,spectral,embeddings,ensemble,constraints,losses,infer,serving,core,spec,agents,user-guide,api,gallery,skills
           - feat
           - fix
           - perf

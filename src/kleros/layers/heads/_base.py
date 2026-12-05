@@ -11,6 +11,7 @@ from torch import Tensor, nn
 
 from kleros import _math, constraints
 from kleros._typing import Noise, Params
+from kleros.layers.ensemble.linear import LinearEnsemble
 
 __all__ = ["BoundDistribution", "DistributionHead", "ParamSpec"]
 
@@ -1707,7 +1708,10 @@ default=None
 
     @torch.no_grad()
     def init_bias_(
-        self, proj: nn.Linear, zero_weight: bool = False, **values: float | Tensor
+        self,
+        proj: nn.Linear | LinearEnsemble,
+        zero_weight: bool = False,
+        **values: float | Tensor,
     ) -> None:
         """Set the bias of ``proj`` so that the head starts at given values.
 
@@ -1716,11 +1720,13 @@ default=None
 
         Parameters
         ----------
-        proj : torch.nn.Linear or torch.nn.LazyLinear
-            The projection feeding the head, with ``out_features == input_size``.
+        proj : torch.nn.Linear, torch.nn.LazyLinear or LinearEnsemble
+            The projection feeding the head, with ``out_features == input_size``. For a
+            :class:`~kleros.layers.LinearEnsemble`, every member gets the same bias.
         zero_weight : bool, default=False
-            Also zero the matching rows of ``proj.weight``, so the head starts exactly at
-            the values for every input.
+            Also zero the matching rows of ``proj.weight`` (the matching columns of every
+            member for a ``LinearEnsemble``), so the head starts exactly at the values for
+            every input.
         **values : float or Tensor
             Values in original units, keyed by distribution-parameter name (or the probs
             alias of a ``logits`` name). Each is a scalar, exactly ``event_shape`` (trailing
@@ -1750,8 +1756,12 @@ default=None
                 [0.5000]])
         """
         name = type(self).__name__
-        if not isinstance(proj, nn.Linear):
-            raise ValueError(f"proj must be the nn.Linear feeding the head, got {type(proj)}")
+        ensemble = isinstance(proj, LinearEnsemble)
+        if not (isinstance(proj, nn.Linear) or ensemble):
+            raise ValueError(
+                "proj must be the nn.Linear or kleros.layers.LinearEnsemble feeding the head, "
+                f"got {type(proj)}"
+            )
         if isinstance(proj.weight, nn.parameter.UninitializedParameter):
             raise ValueError(
                 "proj is a LazyLinear that has not been initialised yet; run one forward pass "
@@ -1761,6 +1771,7 @@ default=None
             raise ValueError(
                 f"proj has out_features={proj.out_features}, but {self._call_repr()} expects "
                 f"{self.input_size}; build it as nn.Linear(n, head.input_size)"
+                + (" or LinearEnsemble(..., out_features=head.input_size)" if ensemble else "")
             )
         if proj.bias is None:
             raise ValueError("proj has no bias; build it with bias=True")
@@ -1834,9 +1845,14 @@ default=None
         for target, raw in raws.items():
             _, offset, size = specs[target]
             flat = constraints.get(specs[target][0].constraint).flatten(raw, specs[target][0].shape)
-            proj.bias[offset : offset + size] = flat.to(proj.bias.dtype)
-            if zero_weight:
-                proj.weight[offset : offset + size] = 0
+            if ensemble:  # bias [k, out], weight [k, in, out]: the same start in every member
+                proj.bias[:, offset : offset + size] = flat.to(proj.bias.dtype)
+                if zero_weight:
+                    proj.weight[..., offset : offset + size] = 0
+            else:
+                proj.bias[offset : offset + size] = flat.to(proj.bias.dtype)
+                if zero_weight:
+                    proj.weight[offset : offset + size] = 0
 
     def _init_value(self, key: str, value: float | Tensor, spec: ParamSpec) -> Tensor:
         v = torch.as_tensor(value, dtype=torch.float64).detach().cpu()

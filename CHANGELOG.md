@@ -18,6 +18,12 @@ affected heads.
 
 ### Added
 
+- `TabMBackbone`, `LinearEnsemble` and `select_members_`: the TabM backbone for tabular
+  data, an ensemble of MLPs that share most of their weights, with the output layer of
+  each member and the pruning of members after training (design 0008), ported from `tabm`
+  0.0.3 (Apache 2.0) with the same parameter names and initialisation. Two variants
+  (`sharing="batch"`, `"mini"`), four activations, and one batch per member with
+  `per_member_batches=True`. `init_bias_` accepts a `LinearEnsemble`.
 - The Apache License 2.0 (`LICENSE`), declared in the package metadata.
 - `LinearEmbeddings`, `LinearReLUEmbeddings`, `PeriodicEmbeddings`,
   `PiecewiseLinearEncoding` and `PiecewiseLinearEmbeddings`: embeddings of numerical

@@ -482,6 +482,70 @@ assert torch.equal(fresh(x_std[:4]), embeddings(x_std[:4]))
   has no weights and returns `[B..., num_features * num_bins]`.
 - Not for categorical or binary columns: embed only the numerical ones and concatenate.
 
+## TabM: an ensemble backbone for tables
+
+`kleros.layers.TabMBackbone` holds `k` MLPs (members) that share most of their weights
+(TabM, Gorishniy et al. 2025, ported from `tabm`): `[B, in_features]` becomes
+`[B, k, hidden_size]`. `kleros.layers.LinearEnsemble` is the output layer of each member,
+so the head returns params `[B, k, ...]`: one distribution per member, whose disagreement is
+the epistemic uncertainty. Defaults (`ensemble_size=32`, `num_layers=3`, `hidden_size=512`,
+`dropout=0.1`, ReLU, `sharing="batch"`) are the authors'.
+
+**Train each member on its own loss: the loss is the mean of the member losses, never the
+loss of the averaged prediction** (averaged probabilities, mixture density, averaged mean).
+The latter makes the members compensate for each other and destroys their disagreement.
+Expand the target to `[B, k, ...]` and use `NLLLoss` with `reduction="mean"`; evaluate and
+early-stop the ensemble (the mixture), as below.
+
+```python
+import math
+
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x_train, y_train = torch.randn(256, 6), torch.randn(256, 1)
+k = 8
+head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y_train)
+backbone = kleros.layers.TabMBackbone(in_features=6, ensemble_size=k, hidden_size=32)
+proj = kleros.layers.LinearEnsemble(
+    in_features=backbone.hidden_size, out_features=head.input_size, ensemble_size=k
+)
+head.init_bias_(proj, loc=0.0, scale=1.0)  # the same start in every member
+model = nn.Sequential(backbone, proj, head)
+loss_fn = kleros.losses.NLLLoss(head)
+
+params = model(x_train)  # [B, k, 1] per distribution parameter
+y_k = y_train[:, None].expand(-1, k, -1)  # [B, k, 1]: the target of every member
+loss = loss_fn(params, y_k)  # RIGHT: the mean of the member losses
+loss.backward()
+
+model.eval()
+with torch.no_grad():  # evaluate the ensemble: NLL of the mixture of the members
+    log_p = head.log_prob(model(x_train), y_k)[..., 0]  # [B, k]
+    ensemble_nll = -(log_p.logsumexp(1) - math.log(k)).mean()
+    mean = head.mean(model(x_train))  # [B, k, 1]: combine the members yourself
+    prediction = mean.mean(1)  # mixture mean; variance = mean of variances + var of means
+
+kleros.layers.select_members_(model, [0, 3, 5])  # optional, after training: 3 members
+assert model(x_train)["loc"].shape == (256, 3, 1)
+```
+
+- Behind numerical embeddings: `nn.Flatten(-2)` and
+  `TabMBackbone(in_features=F * d, feature_sizes=d)`, so each feature gets one random start
+  scale per member.
+- `per_member_batches=True`: in training mode the input is `[B, k, in_features]`, one batch
+  per member (`idx = torch.stack([torch.randperm(N) for _ in range(k)], 1)`, then
+  `x[idx[i:i + B]]`, `y[idx[i:i + B]]`); in eval mode `[B, in_features]`.
+- `select_members_(model, indices)` slices every `TabMBackbone` and `LinearEnsemble` with the
+  same indices. Optional; pick the indices on held-out validation rows, never training rows.
+- `sharing="mini"` is lighter (TabM-mini); `activation` also takes `"leaky_relu"`, `"gelu"`,
+  `"silu"` for experiments.
+- The exported model returns per-member summaries `[B, k, ...]`; the mixture (mean, total
+  stddev, quantiles) is computed by the caller.
+
 ## Latent variables (VAE)
 
 The encoder of a VAE ends in a head for the code `z`; the decoder ends in a head for the data.

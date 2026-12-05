@@ -297,6 +297,26 @@ TRIGGERS = {
         "activation=True"
     ): lambda t: kleros.layers.PeriodicEmbeddings(num_features=3, lite=True, activation=False),
     (
+        "TabMBackbone(...) with per_member_batches=True in training mode expects x of shape "
+        "[B..., ensemble_size, in_features]"
+    ): lambda t: kleros.layers.TabMBackbone(in_features=3, per_member_batches=True)(
+        torch.zeros(4, 3)
+    ),
+    "LinearEnsemble(ensemble_size=...) expects x of shape [B..., ensemble_size, in_features]": (
+        lambda t: kleros.layers.LinearEnsemble(in_features=4, out_features=2, ensemble_size=3)(
+            torch.zeros(5, 2, 4)
+        )
+    ),
+    "select_members_ needs every ensemble module of the model to have the same ensemble_size": (
+        lambda t: kleros.layers.select_members_(
+            torch.nn.Sequential(
+                kleros.layers.TabMBackbone(in_features=3, ensemble_size=4),
+                kleros.layers.LinearEnsemble(in_features=512, out_features=2, ensemble_size=3),
+            ),
+            [0],
+        )
+    ),
+    (
         "SparseGPRegressionNormal.init_inducing_ draws num_inducing=... rows without "
         "replacement, got"
     ): lambda t: kleros.layers.SparseGPRegressionNormal(in_features=2).init_inducing_(

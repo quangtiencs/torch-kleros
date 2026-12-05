@@ -17,5 +17,6 @@ User guide
    sparse_gp
    spectral
    numerical_embeddings
+   tabm
    serving
    evaluation

@@ -21,6 +21,7 @@ from torch import Tensor, nn
 from kleros import _math, constraints
 from kleros._typing import Params
 from kleros.layers.bayesian._base import BayesianModule
+from kleros.layers.ensemble.linear import LinearEnsemble
 from kleros.layers.heads._base import DistributionHead, _dtype_of
 
 # Jitter of the fitted class covariances of the feature density, relative to the mean
@@ -191,7 +192,10 @@ class _LastLayerHead(DistributionHead, BayesianModule):
         return False
 
     def init_bias_(
-        self, proj: nn.Linear, zero_weight: bool = False, **values: float | Tensor
+        self,
+        proj: nn.Linear | LinearEnsemble,
+        zero_weight: bool = False,
+        **values: float | Tensor,
     ) -> None:
         """Raise ``TypeError``: a last-layer head has no projection to initialise.
 

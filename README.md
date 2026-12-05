@@ -7,8 +7,10 @@ layers** keep a posterior over the network's weights (epistemic uncertainty). **
 Gaussian-process last layers** also score how far an input lies from the training data,
 and **spectral layers** bound how far a backbone stretches distances, so that unfamiliar
 inputs keep unfamiliar features. **Numerical embeddings** turn each column of a table into
-a vector before the backbone, so that it fits what changes abruptly with one feature. The
-library provides:
+a vector before the backbone, so that it fits what changes abruptly with one feature, and
+an **ensemble backbone** packs several MLPs into one model, whose members disagree where
+the training data was sparse (epistemic uncertainty from one forward pass). The library
+provides:
 
 - 46 distribution heads, from real values and counts to directions and correlated
   vectors;
@@ -20,8 +22,8 @@ library provides:
   uncertainty, and with a Gaussian-process last layer an out-of-distribution score;
 - spectrally normalised drop-in replacements for linear, convolutional and batch
   normalisation layers, for backbones whose features preserve distances;
-- periodic and piecewise-linear embeddings of numerical features for tabular backbones,
-  ported from `rtdl_num_embeddings`.
+- periodic and piecewise-linear embeddings of numerical features for tabular backbones;
+- an ensemble backbone for tabular data, with a distribution head on each member.
 
 ## Uncertainty = aleatoric + epistemic
 
@@ -144,9 +146,17 @@ In `eval` mode they are deterministic and export like the plain layers.
 `LinearEmbeddings` map each numerical feature of a table to its own vector before an MLP
 or attention backbone mixes them, after Gorishniy et al. (2022): periodic functions with
 learned frequencies, or quantile bins with a learned vector per bin. `estimate_bins_` sets
-the bins from the training features and keeps them in the `state_dict`. Their parameters
-carry the names of `rtdl_num_embeddings`, so its weights load, and their graphs export to
-ONNX and `.pt2`.
+the bins from the training features and keeps them in the `state_dict`. Their graphs
+export to ONNX and `.pt2`.
+
+**Ensemble backbone** (design 0008). `kleros.layers.TabMBackbone` holds an ensemble of
+MLPs whose members share most of their weights, after TabM (Gorishniy et al., 2025);
+`LinearEnsemble` is the output layer of each member, so that a head returns one
+distribution per member. The members train in one forward pass, each on its own loss
+(the mean of the member losses, never the loss of their average), and their disagreement
+is an epistemic uncertainty. `select_members_` keeps a subset of the members after
+training for faster serving. The model exports to ONNX and `.pt2` with one output per
+member.
 
 **Training.** `kleros.losses.NLLLoss` takes masks, which may cover NaN targets, and
 per-sample or per-element weights. It checks the support and the target scale eagerly.
@@ -242,12 +252,15 @@ The documentation has three parts:
   - Bayesian layers and last-layer heads;
   - latent variables;
   - numerical embeddings;
+  - TabM ensembles;
   - serving;
   - the evaluation of every head.
 - **Gallery:** complete tasks, each comparing alternatives.
 
 ## License
 
-torch-kleros is released under the Apache License 2.0 (`LICENSE`). The numerical
-embeddings in `src/kleros/layers/embeddings/` are ported from `rtdl_num_embeddings`,
-Copyright 2023 Yandex LLC, under the same licence; its copy ships next to them.
+torch-kleros is released under the Apache License 2.0 (`LICENSE`). Two parts are ported
+from Yandex Research packages under the same licence, whose copies ship next to them: the
+numerical embeddings in `src/kleros/layers/embeddings/` from `rtdl_num_embeddings`
+(Copyright 2023 Yandex LLC), and the ensemble layers in `src/kleros/layers/ensemble/` from
+`tabm` (Copyright 2024 Yandex LLC).

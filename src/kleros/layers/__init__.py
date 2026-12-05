@@ -1,4 +1,4 @@
-"""Layers: distribution heads, Bayesian modules, spectral layers, numerical embeddings.
+"""Layers: heads, Bayesian modules, spectral layers, numerical embeddings, ensembles.
 
 Like :mod:`torch.nn`, this namespace re-exports names that live in private files below it,
 so files can be split without changing import paths.
@@ -14,6 +14,9 @@ from kleros.layers.embeddings.piecewise_linear import (
     PiecewiseLinearEmbeddings,
     PiecewiseLinearEncoding,
 )
+from kleros.layers.ensemble.linear import LinearEnsemble
+from kleros.layers.ensemble.select import select_members_
+from kleros.layers.ensemble.tabm import TabMBackbone
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.asymmetric_laplace import IndependentAsymmetricLaplace
 from kleros.layers.heads.bernoulli import IndependentBernoulli
@@ -121,6 +124,7 @@ __all__ = [
     "IndependentZeroInflatedNegativeBinomial",
     "IndependentZeroInflatedPoisson",
     "LinearEmbeddings",
+    "LinearEnsemble",
     "LinearReLUEmbeddings",
     "ParamSpec",
     "PeriodicEmbeddings",
@@ -133,8 +137,10 @@ __all__ = [
     "SpectralConv1d",
     "SpectralConv2d",
     "SpectralLinear",
+    "TabMBackbone",
     "VariationalDiscriminativeClassificationCategorical",
     "VariationalGenerativeClassificationCategorical",
     "VariationalRegressionNormal",
     "VariationalRegressionStudentT",
+    "select_members_",
 ]
