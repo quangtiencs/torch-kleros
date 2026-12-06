@@ -92,7 +92,7 @@ nothing else.
 
 With ``aoti=True``, AOTInductor compiles the program ahead of time into native kernels for
 the device of the example inputs. The package is faster than the eager model, also for
-heads whose quantiles bisect, and loads from C++ through ``AOTIModelPackageLoader``, whose
+heads whose quantiles need root finding, and loads from C++ through ``AOTIModelPackageLoader``, whose
 ``get_metadata()`` returns the metadata JSON under the key ``"kleros"``. Its costs: a C++
 compiler at export time, seconds to a minute of compilation, results that can differ from
 eager in the last digits (fused operations), and a package that runs only on the same kind
@@ -104,4 +104,4 @@ that exported them; export again after upgrading torch.
    :align: center
 
    Latency of the three formats and of the eager model, for a gamma head whose quantiles
-   bisect (:ref:`sphx_glr_auto_examples_plot_serving_formats.py`).
+   need root finding (:ref:`sphx_glr_auto_examples_plot_serving_formats.py`).

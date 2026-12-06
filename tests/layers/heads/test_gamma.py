@@ -19,3 +19,17 @@ def test_subnormal_targets_keep_a_finite_density() -> None:
     hurdle = kleros.layers.IndependentHurdleGamma(event_shape=1)
     gate = {"gate_logits": torch.zeros(3, 1), **p64}
     assert torch.isfinite(hurdle.log_prob({k: v.float() for k, v in gate.items()}, y)).all()
+
+
+def test_quantiles_reach_the_accuracy_of_the_cdf() -> None:
+    """Six Newton steps from Wilson-Hilferty, float64, shapes 0.05 to 299 (design 0009, D3)."""
+    import numpy as np
+    from scipy import special
+
+    rng = np.random.default_rng(0)
+    k = np.exp(rng.uniform(np.log(0.05), np.log(299.0), 20_000))
+    q = rng.uniform(1e-4, 1 - 1e-4, k.size)
+    head = kleros.layers.IndependentGamma()
+    p = {"concentration": torch.tensor(k), "scale": torch.ones(k.size, dtype=torch.float64)}
+    y = head._quantile_at(p, torch.tensor(q)[:, None])[:, 0].numpy()
+    assert np.max(np.abs(special.gammainc(k, y) - q)) <= 1e-11

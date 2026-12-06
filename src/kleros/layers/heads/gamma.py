@@ -14,6 +14,24 @@ __all__ = ["IndependentGamma"]
 
 
 SCORE_STEPS = 8
+# Safeguarded Newton steps of the quantiles: five reach the accuracy of the cdf from the
+# Wilson-Hilferty start, in float64 too, plus one (design 0009, D3).
+QUANTILE_STEPS = 6
+
+
+def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tensor:
+    """Return a start in ``log x`` for the quantile at level ``q`` of ``Gamma(k, 1)``.
+
+    Wilson-Hilferty, ``k (1 - 1/(9k) + z / (3 sqrt k))^3`` with the normal quantile ``z``
+    of ``q``, and the left-tail asymptote ``(q Gamma(k + 1))^(1/k)`` where the cube is not
+    positive (design 0009, D2). ``z`` is computed from ``q`` unless given.
+    """
+    if z is None:
+        z = _math.ndtri(q, 1 - q)
+    cube = 1 - 1 / (9 * k) + z / (3 * torch.sqrt(k))
+    positive = cube > 0
+    wh = torch.log(k) + 3 * torch.log(torch.where(positive, cube, torch.ones_like(cube)))
+    return torch.where(positive, wh, (torch.log(q) + _math.lgamma(k + 1)) / k)
 
 
 class IndependentGamma(DistributionHead):
@@ -36,14 +54,9 @@ class IndependentGamma(DistributionHead):
         of ``y``.
     min_positive : float, default=1e-6
         Floor of ``scale`` (relative to ``target_scale``) and of ``concentration``.
-    bisection_steps : int, default=30
-        Bisection iterations of the quantiles and of ``transform_noise``, unrolled in
-        exported graphs.
 
     Attributes
     ----------
-    bisection_steps : int
-        Bisection iterations of the quantiles.
     input_size : int
         Number of raw features the head expects, ``2 * prod(event_shape)``.
 
@@ -52,7 +65,7 @@ class IndependentGamma(DistributionHead):
     TypeError
         If ``target_loc`` is passed: the head is scale-only.
     ValueError
-        If ``bisection_steps < 1``, or another argument is invalid.
+        If an argument is invalid.
 
     See Also
     --------
@@ -75,11 +88,14 @@ class IndependentGamma(DistributionHead):
     :math:`r`, so no large terms cancel for large ``k``. The mean is :math:`k\theta` and
     the standard deviation :math:`\sqrt{k}\,\theta`.
 
-    The cdf is the ONNX-safe regularised incomplete gamma function. Quantiles bisect it in
-    ``log y`` for ``bisection_steps`` steps between :math:`\theta (q\,\Gamma(k + 1))^{1/k}`
-    (from :math:`P(k, x) \le x^k / \Gamma(k + 1)`) and the Cantelli bound
-    :math:`\theta (k + \sqrt{k}\sqrt{q / (1 - q)})`; they meet
-    :math:`|F(Q(q)) - q| \le 10^{-4}` (the "special" accuracy tier). Levels below
+    The cdf is the ONNX-safe regularised incomplete gamma function. Quantiles solve
+    :math:`F(y) = q` in ``log y`` by six steps of safeguarded Newton from the
+    Wilson-Hilferty approximation, inside the bracket from
+    :math:`\theta (q\,\Gamma(k + 1))^{1/k}` (from :math:`P(k, x) \le x^k / \Gamma(k + 1)`)
+    to the Cantelli bound :math:`\theta (k + \sqrt{k}\sqrt{q / (1 - q)})`; each step costs
+    one evaluation of the cdf. They reach the accuracy of the cdf, so they meet
+    :math:`|F(Q(q)) - q| \le 10^{-4}` (the "special" accuracy tier), and their gradients
+    follow the implicit function theorem. Levels below
     ``Q(1e-4)`` underflow float32 when ``concentration < 0.1``.
 
     ``rsample`` uses torch's implicit reparameterisation, so ``sample`` and ``rsample``
@@ -113,15 +129,7 @@ class IndependentGamma(DistributionHead):
         event_shape: int | Sequence[int] = (),
         target_scale: float | Tensor | None = None,
         min_positive: float = 1e-6,
-        bisection_steps: int = 30,
     ) -> None:
-        if (
-            isinstance(bisection_steps, bool)
-            or not isinstance(bisection_steps, int)
-            or (bisection_steps < 1)
-        ):
-            raise ValueError(f"bisection_steps must be an int >= 1, got {bisection_steps!r}")
-        self.bisection_steps = bisection_steps
         super().__init__(
             event_shape=event_shape, target_scale=target_scale, min_positive=min_positive
         )
@@ -152,9 +160,6 @@ class IndependentGamma(DistributionHead):
             "concentration": ParamSpec(e, "positive_exp"),
             "scale": ParamSpec(e, "positive", role="scale"),
         }
-
-    def _constructor_kwargs(self) -> dict[str, object]:
-        return {**super()._constructor_kwargs(), "bisection_steps": self.bisection_steps}
 
     def _in_support(self, y: Tensor) -> Tensor:
         return torch.isfinite(y) & (y > 0)
@@ -220,21 +225,38 @@ class IndependentGamma(DistributionHead):
     def _stddev(self, p: Params) -> Tensor:
         return torch.sqrt(p["concentration"]) * p["scale"]
 
-    def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
-        """Bisect the cdf in ``log y`` at levels ``q`` that broadcast against ``p[..., None]``."""
+    def _quantile_at(self, p: Params, q: Tensor, z: Tensor | None = None) -> Tensor:
+        """Solve the cdf in ``log y`` at levels ``q`` that broadcast against ``p[..., None]``.
+
+        ``z``, the normal quantiles of ``q`` for the start, is computed in the graph unless
+        given.
+        """
         k, scale = p["concentration"][..., None], p["scale"][..., None]
         log_scale = torch.log(scale)
         log_lo = log_scale + (torch.log(q) + _math.lgamma(k + 1)) / k + math.log1p(-1e-6)
         spread = torch.sqrt(k) * torch.sqrt(q / (1 - q))
         log_hi = log_scale + torch.log(k + spread)
         log_lo = torch.minimum(log_lo, log_hi)  # both have the shape of the levels
-        gammainc = _math.gammainc_at(k.expand_as(log_hi))  # hoisted out of the loop
-        cdf = lambda t: gammainc(torch.exp(t - log_scale))  # noqa: E731
-        return torch.exp(_math.bisect(cdf, log_lo, log_hi, q, self.bisection_steps))
+        k = k.expand_as(log_hi)
+        gammainc = _math.gammainc_at(k)  # hoisted out of the loop
+        # d F / d log y = x f(x) with x = y / scale, centred as the prefactor of the series.
+        log_norm = 0.5 * torch.log(k) - _math.LOG_SQRT_2PI - _math.stirling_rem(k)
+
+        def cdf(t: Tensor) -> Tensor:
+            return gammainc(torch.exp(t - log_scale))
+
+        def fn(t: Tensor) -> tuple[Tensor, Tensor]:
+            x = torch.exp(t - log_scale)
+            return gammainc(x) - q, torch.exp(log_norm - k * _math.phi_ratio(x, k))
+
+        start = log_scale + gamma_quantile_start(k, q, z)
+        log_y = _math.newton_root(fn, cdf, log_lo, log_hi, q, start, QUANTILE_STEPS)
+        return torch.exp(log_y)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["scale"]
-        return self._quantile_at(p, torch.tensor(levels, dtype=ref.dtype, device=ref.device))
+        q = torch.tensor(levels, dtype=ref.dtype, device=ref.device)
+        return self._quantile_at(p, q, _math.normal_quantiles(levels, ref))
 
     def _safe_value(self, p: Params) -> Tensor:
         return p["concentration"] * p["scale"]

@@ -34,14 +34,9 @@ class Dirichlet(DistributionHead):
         leading dims, if any, index independent compositions.
     min_positive : float, default=1e-6
         Floor of ``concentration``.
-    bisection_steps : int, default=30
-        Bisection iterations of each marginal quantile and of each of the ``E - 1`` steps of
-        ``transform_noise``, unrolled in exported graphs.
 
     Attributes
     ----------
-    bisection_steps : int
-        Bisection iterations of the quantiles.
     joint_ndims : int
         1: ``log_prob`` is the joint density of the composition.
     input_size : int
@@ -50,8 +45,8 @@ class Dirichlet(DistributionHead):
     Raises
     ------
     ValueError
-        If the last dim of ``event_shape`` is not at least 2, ``bisection_steps < 1``, or
-        another argument is invalid.
+        If the last dim of ``event_shape`` is not at least 2, or another argument is
+        invalid.
 
     See Also
     --------
@@ -85,8 +80,9 @@ class Dirichlet(DistributionHead):
     :class:`IndependentBeta` ("special" tier). ``transform_noise`` breaks the stick: it
     maps ``E - 1`` uniforms through the beta quantiles of
     :math:`\mathrm{Beta}(\alpha_i, \sum_{j > i} \alpha_j)`, so an exported graph holds
-    ``E - 1`` bisections. ``sample`` and ``rsample`` normalise gamma draws in log space
-    (implicit reparameterisation), so small concentrations do not underflow.
+    ``E - 1`` beta quantiles, each seven Halley steps. ``sample`` and ``rsample`` normalise
+    gamma draws in log space (implicit reparameterisation), so small concentrations do not
+    underflow.
     No standardisation applies. ``safe_value`` is the mean.
 
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
@@ -118,7 +114,6 @@ class Dirichlet(DistributionHead):
         *,
         event_shape: int | Sequence[int],
         min_positive: float = 1e-6,
-        bisection_steps: int = 30,
     ) -> None:
         shape = (event_shape,) if isinstance(event_shape, int) else tuple(event_shape)
         if not shape or not isinstance(shape[-1], int) or shape[-1] < 2:
@@ -126,17 +121,7 @@ class Dirichlet(DistributionHead):
                 "Dirichlet models compositions along the last dim: event_shape must end in "
                 f"E >= 2 shares, got {event_shape!r}"
             )
-        if (
-            isinstance(bisection_steps, bool)
-            or not isinstance(bisection_steps, int)
-            or bisection_steps < 1
-        ):
-            raise ValueError(f"bisection_steps must be an int >= 1, got {bisection_steps!r}")
-        self.bisection_steps = bisection_steps
         super().__init__(event_shape=event_shape, min_positive=min_positive)
-
-    def _constructor_kwargs(self) -> dict[str, object]:
-        return {**super()._constructor_kwargs(), "bisection_steps": self.bisection_steps}
 
     def param_specs(self) -> dict[str, ParamSpec]:
         """Declare ``concentration`` of shape ``(E,)``, with the ``"positive_exp"`` constraint.
@@ -283,15 +268,16 @@ class Dirichlet(DistributionHead):
         # Two square roots, as for IndependentBeta: the product underflows float32.
         return torch.sqrt(m * rest) * torch.rsqrt(1 + total)
 
-    def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
+    def _quantile_at(self, p: Params, q: Tensor, z: Tensor | None = None) -> Tensor:
         alpha = p["concentration"]
         zero = torch.zeros_like(q)
         a, b = alpha[..., None] + zero, self._others(alpha)[..., None] + zero
-        return beta_quantile(a, b, q, self.bisection_steps)[0]
+        return beta_quantile(a, b, q + torch.zeros_like(a), z)[0]
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["concentration"]
-        return self._quantile_at(p, torch.tensor(levels, dtype=ref.dtype, device=ref.device))
+        q = torch.tensor(levels, dtype=ref.dtype, device=ref.device)
+        return self._quantile_at(p, q, _math.normal_quantiles(levels, ref))
 
     def _safe_value(self, p: Params) -> Tensor:
         mean = self._mean(p)
@@ -321,9 +307,7 @@ class Dirichlet(DistributionHead):
         rest = torch.ones_like(noise[..., 0])
         shares = []
         for i in range(e - 1):
-            v, v_rest = beta_quantile(
-                alpha[..., i], after[..., i], noise[..., i], self.bisection_steps
-            )
+            v, v_rest = beta_quantile(alpha[..., i], after[..., i], noise[..., i])
             shares.append(rest * v)
             rest = rest * v_rest
         shares.append(rest)

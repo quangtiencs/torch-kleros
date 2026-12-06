@@ -204,8 +204,8 @@ Gamma
 :class:`~kleros.layers.IndependentGamma` is the usual GLM family for positive, right-skewed
 quantities whose spread grows with their level: amounts, durations, rainfall. It is
 scale-only, like the Weibull head. Its cdf is the ONNX-safe incomplete gamma function, and
-its quantiles bisect that cdf in ``log y`` between exact brackets, so they meet the
-"special" accuracy tier ``|F(Q(q)) - q| <= 1e-4``. ``rsample`` uses torch's implicit
+its quantiles solve that cdf by six steps of safeguarded Newton in ``log y`` between exact
+brackets, so they meet the "special" accuracy tier ``|F(Q(q)) - q| <= 1e-4``. ``rsample`` uses torch's implicit
 reparameterisation; the exported ``transform_noise`` is the inverse cdf of uniform noise,
 equal in distribution.
 
@@ -629,8 +629,8 @@ the observed shares and their remainder follow a Dirichlet distribution, so a ve
 a missing share still counts exactly. No standardisation applies.
 
 The log density uses a centred form, so concentrations of ``1e5`` and more keep float32
-accuracy. ``transform_noise`` breaks the stick with ``E - 1`` beta quantiles, each a
-bisection: an exported graph grows with ``E * bisection_steps``. ``sample`` and ``rsample``
+accuracy. ``transform_noise`` breaks the stick with ``E - 1`` beta quantiles, each seven
+Halley steps: an exported graph grows with ``E``. ``sample`` and ``rsample``
 draw gamma variables in log space, so small concentrations do not underflow before the
 float format itself does.
 
@@ -734,8 +734,8 @@ is off by 0.05 nats at :math:`\kappa = 10^5` and returns ``-inf`` near the oppos
 
 **Sampling and serving.** ``transform_noise`` is an exact map of noise for both heads.
 The power spherical head inverts the beta distribution of :math:`(1 + \mu^\top y)/2` by
-bisection, so its exported sampling graph holds about 5800 ONNX nodes with the default
-30 steps. The von Mises-Fisher head runs Wood's rejection sampler on 16 candidates at
+seven steps of safeguarded Halley, so its exported sampling graph holds about 3600 ONNX
+nodes. The von Mises-Fisher head runs Wood's rejection sampler on 16 candidates at
 once and keeps the first accepted one: about 880 nodes, and all 16 fail with probability
 below 1.2e-8. Neither needs a loop; ``rsample`` exists for the power spherical head only.
 

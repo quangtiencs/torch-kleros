@@ -107,7 +107,7 @@ unconstrained raw outputs to valid values, in the units of `y`:
 
 **Methods**, where the family defines them:
 - `log_prob`, `nll`, `cdf`, `mean`, `stddev`;
-- `quantile(s)`: closed form, or bisection with an implicit gradient;
+- `quantile(s)`: closed form, or root finding with an implicit gradient;
 - `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 16 families, and `kl_divergence_uniform` against the
   uniform prior on the sphere, for variational autoencoders;
@@ -214,7 +214,8 @@ records under `docs/design/`. How to work on the repository is in
   - 33 converge within 500 steps.
 
   Log densities are in closed form for every head. Quantiles are in closed form for 24
-  heads; the others bisect, with an implicit gradient.
+  heads; the others find the root of their cdf (safeguarded Newton for the gamma family,
+  Halley for the beta family, bisection otherwise), with an implicit gradient.
 - **Agent Skill.** `skills/kleros` documents the public API for coding agents. Its code
   blocks, catalog and error table are tested against the library.
 

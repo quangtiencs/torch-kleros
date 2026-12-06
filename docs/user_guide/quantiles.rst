@@ -5,29 +5,44 @@ Quantiles
 
 :meth:`~kleros.layers.DistributionHead.quantiles` returns one quantile per level, in a new
 last dim: ``[B..., *event_shape, S]``. Levels are Python floats in ``(0, 1)``; they become
-constants in exported graphs. Each head uses one of two strategies:
+constants in exported graphs. Each head uses one of three strategies:
 
 Closed form
    ``loc + scale * z``, or a monotone transform of it, with ``z`` computed once in Python.
    The graph contains a multiply and an add per level.
 
+Safeguarded Newton and Halley
+   For the gamma and beta families, whose cdf is an incomplete gamma or beta function:
+   solve :math:`F(y) = q` by Newton's method in ``log y`` (gamma) or by Halley's method
+   in ``logit y`` (beta), inside an exact bracket. Each step shrinks the bracket by the
+   sign of :math:`F(y) - q` and takes the Newton or Halley step when it stays inside,
+   the midpoint otherwise, so it never leaves the bracket and converges quadratically
+   (Newton) or cubically (Halley) near the root. Halley's step also needs the second
+   derivative of the cdf, which for the beta distribution follows from its density in
+   closed form, so a step costs one cdf evaluation either way. The steps start from
+   Wilson-Hilferty (gamma) or the start of Numerical Recipes' ``invbetai`` (beta), and
+   their number is fixed, 6 and 7, enough to reach the accuracy of the cdf. Each step
+   adds one cdf evaluation to an exported graph.
+
 Bisection
-   Bisect the ONNX-safe cdf between an exact bracket for ``bisection_steps`` iterations
+   For mixtures and the von Mises head, whose cdf may be multimodal in density: bisect
+   the ONNX-safe cdf between an exact bracket for ``bisection_steps`` iterations
    (default 30). Each step halves the bracket and adds one cdf evaluation to an exported
    graph, so the graph grows linearly with ``bisection_steps``.
 
-   Gradients do not pass through the loop, whose comparisons have no derivative. They
-   follow the implicit function theorem instead: :math:`F(Q(\theta); \theta) = q` gives
+Both root finders unroll their steps, so exported graphs have a fixed size. Gradients
+do not pass through the loop, whose comparisons have no derivative. They follow the
+implicit function theorem instead: :math:`F(Q(\theta); \theta) = q` gives
 
-   .. math::
+.. math::
 
-       \frac{\partial Q}{\partial \theta}
-       = -\frac{\partial F / \partial \theta}{f(Q)},
+    \frac{\partial Q}{\partial \theta}
+    = -\frac{\partial F / \partial \theta}{f(Q)},
 
-   with :math:`f` the density, evaluated once at the result. So a loss on bisected
-   quantiles, such as a pinball loss or an interval width, trains as one on closed-form
-   quantiles does. The extra cdf evaluation runs only while gradients are recorded;
-   exported graphs do not contain it.
+with :math:`f` the density, evaluated once at the result. So a loss on these quantiles,
+such as a pinball loss or an interval width, trains as one on closed-form quantiles
+does. The extra cdf evaluation runs only while gradients are recorded; exported graphs
+do not contain it.
 
 ===============================================================  =================  ========================================================================================
 Head                                                             Strategy           Notes
@@ -44,8 +59,8 @@ Head                                                             Strategy       
 :class:`~kleros.layers.IndependentJohnsonSU`                     closed form        ``loc + scale * sinh((z - skewness) / tailweight)``
 :class:`~kleros.layers.IndependentBernoulli`                     closed form        ``1`` if ``q > 1 - p`` else ``0``; no default levels
 :class:`~kleros.layers.IndependentWeibull`                       closed form        ``scale * (-log(1 - q))**(1 / concentration)``
-:class:`~kleros.layers.IndependentGamma`                         bisection          in ``log y``; bracket from ``P(k, x) <= x**k / Gamma(k + 1)`` and Cantelli; special tier
-:class:`~kleros.layers.IndependentBeta`                          bisection          in ``logit y`` down to the smallest subnormal; special tier
+:class:`~kleros.layers.IndependentGamma`                         Newton             in ``log y``; bracket from ``P(k, x) <= x**k / Gamma(k + 1)`` and Cantelli; special tier
+:class:`~kleros.layers.IndependentBeta`                          Halley             in ``logit y`` down to the smallest subnormal; special tier
 :class:`~kleros.layers.IndependentPoisson`                       integer bisection  ``min{k : F(k) >= q}`` between Cantelli brackets
 :class:`~kleros.layers.IndependentNegativeBinomial`              integer bisection  on ``betainc(r, k + 1, p, 1 - p)``, Cantelli brackets
 :class:`~kleros.layers.IndependentCategorical`                   none               labels have no order: ``NotImplementedError``
@@ -56,13 +71,13 @@ Head                                                             Strategy       
 :class:`~kleros.layers.IndependentMixtureLogNormal`              bisection          in ``log y``; bracket from the component quantiles
 :class:`~kleros.layers.IndependentMixtureStudentT`               bisection          on ``betainc``; special tier
 :class:`~kleros.layers.IndependentHurdleLogNormal`               closed form        0 below ``P(y = 0)``, else the log-normal ``ndtri`` form
-:class:`~kleros.layers.IndependentHurdleGamma`                   bisection          0 below ``P(y = 0)``, else the gamma bisection; special tier
+:class:`~kleros.layers.IndependentHurdleGamma`                   Newton             0 below ``P(y = 0)``, else the gamma quantile; special tier
 :class:`~kleros.layers.IndependentZeroInflatedPoisson`           integer bisection  on ``pi + (1 - pi) F_c(k)``
 :class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`  integer bisection  on ``pi + (1 - pi) F_c(k)``
 :class:`~kleros.layers.MultivariateNormalTriL`                   closed form        marginal, ``loc + norm(L_i) * ndtri(q)``
 :class:`~kleros.layers.MultivariateNormalLowRank`                closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * ndtri(q)``
 :class:`~kleros.layers.MixtureMultivariateNormalDiag`            bisection          marginal, as :class:`~kleros.layers.IndependentMixtureNormal`
-:class:`~kleros.layers.Dirichlet`                                bisection          marginal ``Beta(a_i, a_0 - a_i)``; special tier
+:class:`~kleros.layers.Dirichlet`                                Halley             marginal ``Beta(a_i, a_0 - a_i)``; special tier
 :class:`~kleros.layers.IndependentVonMises`                      bisection          centred on the mean direction, in ``(m - pi, m + pi]``; erf tier
 ===============================================================  =================  ========================================================================================
 
@@ -77,22 +92,25 @@ Tier       ``|F(Q(q)) - q|``            Heads
 =========  ===========================  ================================================
 exact      rounding only                closed forms: most location-scale heads, Weibull
 erf        ``<= 1e-5``                  normal mixtures, truncated normal (``ndtri``)
-special    ``<= 1e-4``                  gamma and beta (bisection on ``gammainc`` and
+special    ``<= 1e-4``                  gamma and beta (root finding on ``gammainc`` and
                                         ``betainc``)
 =========  ===========================  ================================================
 
-Count heads return integers, ``min{k : F(k) >= q}``; they may be off by one when ``q`` sits
-on a jump of the cdf. When a scale is near ``min_positive`` only the error in ``y`` is
-bounded, by the bracket width times ``2**-bisection_steps``. Where the exact quantile is not
-representable in the dtype (a beta quantile within ``6e-8`` of 1 in float32, say), the
-result is the nearest representable value. Levels outside ``[1e-4, 1 - 1e-4]`` are allowed
-but approximate: inside the mixture bisection the float32 normal cdf comes from ``erf``,
-which saturates about 5.3 standard deviations from the location. The ``cdf`` methods keep
-relative accuracy in the lower tail.
+Count heads return integers, ``min{k : F(k) >= q}``; they may be off by one when ``q``
+sits on a jump of the cdf. When a scale is near ``min_positive``, only the error in
+``y`` of a bisection is bounded, by the bracket width times ``2**-bisection_steps``.
+Where the exact quantile is not representable in the dtype (a beta quantile within
+``6e-8`` of 1 in float32, say), the result is the nearest representable value. Levels
+outside ``[1e-4, 1 - 1e-4]`` are allowed but approximate: inside the mixture bisection
+the float32 normal cdf comes from ``erf``, which saturates about 5.3 standard
+deviations from the location. The ``cdf`` methods keep relative accuracy in the lower
+tail.
 
-Every bisection step adds one cdf evaluation to an exported graph; ``gammainc`` and
-``betainc`` are vectors of 256 and 512 terms, so the graphs of the gamma, beta and count heads
-are large. Their ``sample`` draws directly and is much faster than ``transform_noise``.
+Every root-finding step adds one cdf evaluation to an exported graph. ``gammainc`` and
+``betainc`` sum series of 256 and 512 terms, ``betainc`` in blocks of 128 so that only 128
+terms per element exist at a time: the graphs of the gamma, beta and count heads are
+large, but their memory stays moderate. Their ``sample`` draws directly and is faster than
+``transform_noise``.
 
 The count heads bisect between Cantelli brackets about :math:`32\sigma` apart for levels in
 :math:`[10^{-3}, 1 - 10^{-3}]`, so their quantiles are exact with

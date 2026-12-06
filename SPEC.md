@@ -357,10 +357,10 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   |---|---|---|
   | `lgamma` | Lanczos (g = 7, n = 9) | relative 2e-6 (float32) |
   | `ndtr`, `ndtri(p, 1 − p)` | `erf` above −1.5, rational `erfc` approximations below (Cephes in float64, Numerical Recipes in float32); `ndtri`: Acklam's approximation and two log-space Newton steps | `ndtr` relative 1e-13 (float64) and 6e-7 (float32) in the lower tail; `ndtri` 1e-13 (float64), 2e-6 (float32) |
-  | `gammainc(a, x)` | centred prefactor and a 256-term series for `a < 300`, Wilson–Hilferty above | 2e-5 |
+  | `gammainc(a, x)` | centred prefactor and a 256-term series, summed in one block, for `a < 300`, Wilson–Hilferty above | 2e-5 |
   | `log_gammainc_pair(a, x)` | `log P` from the series of `gammainc` below `a + √a + 1`, `log Q` from Legendre's continued fraction above (16 steps in float32, 48 in float64), a small-`a` form of `Q`, `log1mexp` for the other log; Wilson–Hilferty from `a = 300` | either log 1e-11 (float64), 5e-5 (float32), for normal-float `x` |
   | `expm1(x)` | Taylor series for `abs(x) < 0.1` (to `x⁶` in float32, `x¹²` in float64), `exp(x) − 1` above | relative 3e-16 / 1e-15 (float64), 2e-7 / 6e-7 (float32), below / above the switch |
-  | `betainc(a, b, x, 1 − x)` | centred prefactor and a 512-term series (swap at `x > ½`) for `ab/(a + b) ≤ 1000`, Paulson's approximation above | 3e-5 (float32, `min(a, b) < 1e5`), 2e-6 (float64) |
+  | `betainc(a, b, x, 1 − x)` | centred prefactor and a 512-term series (swap at `x > ½`), summed in blocks of 128, for `ab/(a + b) ≤ 1000`, Paulson's approximation above | 3e-5 (float32, `min(a, b) < 1e5`), 2e-6 (float64) |
   | `weibull_moments(k)` | `lgamma`, and a zeta series for `k ≥ 4` | relative 3e-6 (float32) |
   | `student_t_ppf(q, df)` | pure Python, bisection on the float64 cdf | relative 1e-10 |
   | `log_ndtr_safe(x)` (serving path) | the log of `ndtr`'s `erfc` factors below `x = -1.5`, so it never underflows; `log1p(-ndtr(-x))` above | relative 2e-12 (float64), 2e-7 (float32) |
@@ -444,15 +444,28 @@ inside compiled or exported code, call the head methods directly.
   constant `[S]` tensor in the graph.
 - **Closed form** where possible: `loc + scale * z`, with `z` computed in Python (stdlib, or
   scipy behind the `[stats]` extra). Monotone transforms reuse the base quantile.
-- **Bisection** otherwise: an ONNX-safe `cdf` plus `quantile_bracket(p, qs) -> (lo, hi)`, then
-  `bisection_steps` iterations (default 30), unrolled in the graph.
+- **Root finding** otherwise: an ONNX-safe `cdf` plus a bracket `(lo, hi)`, unrolled in the
+  graph, with the implicit-function gradient (`_math.implicit_gradient`).
+  - **Safeguarded Newton or Halley** where the cdf is an incomplete gamma or beta function,
+    smooth and unimodal in density (design 0009): Gamma and HurdleGamma by Newton
+    (`_math.newton_root`) in `log y`, 6 steps from Wilson–Hilferty; Beta, Dirichlet and
+    PowerSpherical by Halley (`_math.halley_root`) in `logit y`, on the log of the smaller
+    tail, 7 steps from the start of Numerical Recipes' `invbetai`, in a bracket from the
+    least subnormal to its mirror. The normal quantile of a served level in the start comes
+    from Python (`ndtri` of a constant costs AOTInductor minutes of compilation). Each step
+    takes the Newton or Halley step when it stays inside the current bracket and the
+    midpoint otherwise, and costs one cdf evaluation; the slope is the centred prefactor of
+    the series, and Halley's second derivative follows from it in closed form. The step
+    counts are fixed: they reach the accuracy of the cdf.
+  - **Bisection** (`_math.bisect`) for mixtures and `IndependentVonMises` (multimodal or
+    piecewise targets): `bisection_steps` iterations (default 30).
   - Accuracy tiers, for `q ∈ [1e-4, 1 − 1e-4]` in float32 and float64 (design 0001, D8 and
     Q3): **exact** (closed forms: rounding only), **erf** (`|cdf(Q(q)) − q| ≤ 1e-5`: the
-    `ndtri` form and bisection on `erf`-based cdfs) and **special** (`≤ 1e-4`: bisection on
-    `gammainc` or `betainc`). Each head's Notes name its tier. When a scale is near
-    `min_positive` the error is bounded only in x, by `(hi − lo) · 2^−bisection_steps`; where
-    the exact quantile is not representable (it rounds to a bound of the dtype), the result is
-    the nearest representable value.
+    `ndtri` form and bisection on `erf`-based cdfs) and **special** (`≤ 1e-4`: root finding
+    on `gammainc` or `betainc`). Each head's Notes name its tier. When a scale is near
+    `min_positive` a bisection's error is bounded only in x, by
+    `(hi − lo) · 2^−bisection_steps`; where the exact quantile is not representable (it
+    rounds to a bound of the dtype), the result is the nearest representable value.
   - **Integer quantiles** (counts) are `min{k : F(k) ≥ q}` by integer bisection between
     Cantelli brackets; they may be off by one when `q` lies within the tier of a jump of `F`.
 
@@ -622,8 +635,8 @@ is `logits_softmax` with no role.
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
 | `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
-| `IndependentGamma(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role), `scale` (E) | bisection in `log y`, bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
-| `IndependentBeta(bisection_steps=30)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | bisection in `logit y` down to the dtype's smallest subnormal, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
+| `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
+| `IndependentBeta` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | safeguarded Halley in `logit y` (7 steps, `invbetai` start), bracket from the dtype's least subnormal to its mirror, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
 | `IndependentPoisson(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
 | `IndependentNegativeBinomial(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
 | `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
@@ -631,7 +644,7 @@ is `logits_softmax` with no role.
 | `IndependentCensoredNormal(low=, high=)` | `loc`, `scale` (E) of the latent normal | closed form, `clamp(loc + scale·z_q, low, high)` | `ε ~ N(0,1)`; `clamp(loc + scale·ε, low, high)` | yes |
 | `IndependentMixtureLaplace(num_components=K)`, `…Logistic`, `…LogNormal`, `…StudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
 | `IndependentHurdleLogNormal` | `gate_logits` (E, `logits_sigmoid`), `loc`, `scale` (E) of `log y` for `y > 0` | `q ≤ π`: 0, else `exp(loc + scale·ndtri((q − π)/(1 − π), (1 − q)/(1 − π)))` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
-| `IndependentHurdleGamma(bisection_steps=30)` | `gate_logits`, `concentration` (`positive_exp`), `scale` (E) | `q ≤ π`: 0, else the gamma quantile of `(q − π)/(1 − π)` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
+| `IndependentHurdleGamma` | `gate_logits`, `concentration` (`positive_exp`), `scale` (E) | `q ≤ π`: 0, else the gamma quantile of `(q − π)/(1 − π)` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
 | `IndependentZeroInflatedPoisson(bisection_steps=30)` | `gate_logits`, `rate` (E, `positive_exp`, `scale`) | integer bisection on `π + (1 − π)F(k)` | `u ~ U(0,1)`; inverse cdf. `sample` draws the gate and the base | no |
 | `IndependentZeroInflatedNegativeBinomial(bisection_steps=30)` | `gate_logits`, `rate` (`positive_exp`, `scale`), `concentration` (`positive_exp`) | integer bisection on `π + (1 − π)F(k)` | as the zero-inflated Poisson head | no |
 | `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, role `scale`: row `i` times `target_scale[i]`) | marginal closed form, `σ_i = ‖L_i·‖` | `ε ~ N(0, I)`; `loc + L ε` | yes |
@@ -640,7 +653,7 @@ is `logits_softmax` with no role.
 | `MultivariateStudentTLowRank(df=, rank=)` | as `MultivariateNormalLowRank` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`, `w` `()`; `loc + (W ε₁ + d ⊙ ε₂) / √w` | yes |
 | `GaussianCopulaLowRank(marginal=, rank=)` | the marginal's, then `cov_factor` (E, R, `real`, no role), `scale_diag` (E, `positive`, no role); `C` from the unit rows of `[W, d]` | the marginal's | noise parts `factor` `(R,)`, `diag` `(E,)`; `z = W̃ε₁ + d̃ ⊙ ε₂`, `y_i = F_i⁻¹(Φ(z_i))` | no |
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
-| `Dirichlet(bisection_steps=30)` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` bisection | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
+| `Dirichlet` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` quantile, as `IndependentBeta` | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
 | `IndependentVonMises(bisection_steps=30)` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | bisection of the centred cdf on `(m − π, m + π]`, `m = wrap(loc)` | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
 
 Notes:
@@ -820,7 +833,7 @@ directions.
 
 | Head | Params (shape) | Quantile | Noise → sample | `rsample` |
 |---|---|---|---|---|
-| `PowerSpherical(bisection_steps=30)` | `loc` (E, `unit_vector`), `concentration` (`event_shape[:-1]`, `positive_exp`); no roles | none: no order (`NotImplementedError`) | `{"u": U(0,1) (...), "v": N(0,I) (..., E − 1)}`; `s` and `1 − s` from the beta quantile of `Beta(β + κ, β)`, `β = (E − 1)/2`, `t = 2s − 1`, then the frame step. `sample`/`rsample`: `s` from log-space gamma draws | yes (implicit) |
+| `PowerSpherical` | `loc` (E, `unit_vector`), `concentration` (`event_shape[:-1]`, `positive_exp`); no roles | none: no order (`NotImplementedError`) | `{"u": U(0,1) (...), "v": N(0,I) (..., E − 1)}`; `s` and `1 − s` from the beta quantile of `Beta(β + κ, β)`, `β = (E − 1)/2`, `t = 2s − 1`, then the frame step. `sample`/`rsample`: `s` from log-space gamma draws | yes (implicit) |
 | `VonMisesFisher` | as `PowerSpherical` | none: no order | `{"z": Beta(β, β) (..., 16), "u": U(0,1) (..., 16), "v": N(0,I) (..., E − 1)}`; Wood's rejection on 16 candidates, the first accepted one (the last if none, probability < 1.2e-8), then the frame step | no |
 
 Notes:

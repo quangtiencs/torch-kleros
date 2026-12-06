@@ -5,6 +5,7 @@ Every function used on the serving path is built from ONNX-safe operations only 
 
 import functools
 import math
+import statistics
 from collections.abc import Callable
 
 import torch
@@ -118,13 +119,9 @@ def bisect(
     Gradients follow the implicit function theorem: ``cdf(x; theta) = levels(theta)``
     gives ``dx/dtheta = -(dcdf/dtheta - dlevels/dtheta) / cdf'(x)``. Autograd through the
     loop would only see the brackets, because the comparisons have no derivative. When
-    gradients are recorded, the loop therefore runs without them and the result is
-    ``x - (r - r.detach()) / cdf'(x)`` with the residual ``r = cdf(x) - levels``: the
-    same value, and that gradient. ``cdf'`` comes from forward-mode differentiation and
-    is treated as a constant; where it is 0 the gradient is 0. Without gradients (serving,
-    export) nothing is added to the graph.
+    gradients are recorded, the loop therefore runs without them and
+    :func:`implicit_gradient` attaches that gradient to the root.
     """
-    record = torch.is_grad_enabled()
     with torch.no_grad():
         for _ in range(steps):
             mid = (lo + hi) / 2
@@ -132,7 +129,19 @@ def bisect(
             lo = torch.where(below, mid, lo)
             hi = torch.where(below, hi, mid)
         x = (lo + hi) / 2
-    if not record:
+    return implicit_gradient(x, cdf, levels)
+
+
+def implicit_gradient(x: Tensor, cdf: Callable[[Tensor], Tensor], levels: Tensor) -> Tensor:
+    """Return the root ``x`` of ``cdf(x) = levels``, found without gradient, with its gradient.
+
+    The implicit function theorem gives ``dx/dtheta = -(dcdf/dtheta - dlevels/dtheta) /
+    cdf'(x)``. The result is ``x - (r - r.detach()) / cdf'(x)`` with the residual
+    ``r = cdf(x) - levels``: the same value, and that gradient. ``cdf'`` comes from
+    forward-mode differentiation and is treated as a constant; where it is 0 the gradient
+    is 0. Without gradients (serving, export) nothing is added to the graph.
+    """
+    if not torch.is_grad_enabled():
         return x
     residual = cdf(x) - levels
     if not residual.requires_grad:
@@ -167,6 +176,98 @@ def newton_bisect(
         inside = (newton >= lo) & (newton <= hi)
         x = torch.where(inside, newton, (lo + hi) / 2)
     return x.detach()
+
+
+def newton_root(
+    fn: Callable[[Tensor], tuple[Tensor, Tensor]],
+    cdf: Callable[[Tensor], Tensor],
+    lo: Tensor,
+    hi: Tensor,
+    levels: Tensor,
+    x0: Tensor,
+    steps: int,
+) -> Tensor:
+    """Solve ``cdf(x) = levels`` by safeguarded Newton from ``x0``, inside ``[lo, hi]``.
+
+    ``fn(x)`` returns an increasing function ``g(x)`` with the same root, for example
+    ``cdf(x) - levels`` or ``log cdf(x) - log levels``, and its slope, or a close
+    approximation of it: a step only needs it to point the right way, and the bracket
+    catches a poor one. The steps are those of :func:`newton_bisect`, run without gradient;
+    :func:`implicit_gradient` then attaches the gradient of the root from ``cdf`` itself, as
+    :func:`bisect` does. The quantiles of the gamma and beta families (design 0009, D1).
+    Unrolled into ONNX-safe operations.
+    """
+    with torch.no_grad():
+        x = newton_bisect(fn, lo, hi, x0, steps)
+    return implicit_gradient(x, cdf, levels)
+
+
+def halley_bisect(
+    fn: Callable[[Tensor], tuple[Tensor, Tensor, Tensor]],
+    lo: Tensor,
+    hi: Tensor,
+    x0: Tensor,
+    steps: int,
+) -> Tensor:
+    """Solve ``g(x) = 0`` for an increasing ``g`` with a root in ``[lo, hi]``, by Halley.
+
+    ``fn(x)`` returns ``g(x)``, its slope and its second derivative. Each step shrinks the
+    bracket by the sign of ``g`` and takes Halley's step ``(g / g') / (1 - g g'' / (2 g'^2))``
+    when it stays inside, the midpoint otherwise, so it converges cubically near the root
+    and never leaves the bracket. The denominator is kept in ``[1/2, 2]``: far from the
+    root, where the curvature term is unreliable, the step stays within a factor two of
+    Newton's. A step beyond an end of the bracket that no evaluation has replaced goes to
+    that end, so a root at the end, such as a quantile below the smallest float, is reached
+    in one step rather than by halving. The beta quantiles (design 0009, D8). No gradient.
+    Unrolled into ONNX-safe operations.
+    """
+    x = torch.minimum(torch.maximum(x0, lo), hi)
+    lo0, hi0 = lo, hi
+    for _ in range(steps):
+        g, slope, curvature = fn(x)
+        up = g < 0
+        lo = torch.where(up, x, lo)
+        hi = torch.where(up, hi, x)
+        newton = g / slope
+        halley = x - newton / (1 - newton * curvature / (2 * slope)).clamp(0.5, 2.0)
+        # Closed bounds: at the root the step lands on the bound it just set.
+        inside = (halley >= lo) & (halley <= hi)
+        # An end equal to its start value has not been replaced, unless x sits on it.
+        to_lo = (halley < lo) & (lo == lo0) & (x != lo0)
+        to_hi = (halley > hi) & (hi == hi0) & (x != hi0)
+        x = torch.where(inside, halley, (lo + hi) / 2)
+        x = torch.where(to_lo, lo0, torch.where(to_hi, hi0, x))
+    return x.detach()
+
+
+def halley_root(
+    fn: Callable[[Tensor], tuple[Tensor, Tensor, Tensor]],
+    cdf: Callable[[Tensor], Tensor],
+    lo: Tensor,
+    hi: Tensor,
+    levels: Tensor,
+    x0: Tensor,
+    steps: int,
+) -> Tensor:
+    """Solve ``cdf(x) = levels`` by safeguarded Halley from ``x0``, inside ``[lo, hi]``.
+
+    As :func:`newton_root`, with the steps of :func:`halley_bisect`: ``fn(x)`` also returns
+    the second derivative of ``g``. :func:`implicit_gradient` attaches the gradient of the
+    root from ``cdf`` itself. Unrolled into ONNX-safe operations.
+    """
+    with torch.no_grad():
+        x = halley_bisect(fn, lo, hi, x0, steps)
+    return implicit_gradient(x, cdf, levels)
+
+
+def normal_quantiles(levels: list[float], like: Tensor) -> Tensor:
+    """Return the standard normal quantiles of Python ``levels``, computed in Python.
+
+    For the starts of root finders at served levels: ``ndtri`` of a constant tensor costs
+    AOTInductor about a minute and 3 GB of compilation per level (design 0009, D2).
+    """
+    z = [statistics.NormalDist().inv_cdf(q) for q in levels]
+    return torch.tensor(z, dtype=like.dtype, device=like.device)
 
 
 def open_uniform(
@@ -544,6 +645,33 @@ def lgamma_bregman(b: Tensor, a: Tensor) -> Tensor:
     )
 
 
+def log_sum_exp_series_blocks(
+    like: Tensor, log_step: Callable[[Tensor], Tensor], terms: int, block: int
+) -> tuple[Tensor, Tensor]:
+    """Return ``log(1 + sum_n exp(L_n))`` and the last ``L_n``, ``L_n = sum_{j <= n} s_j``.
+
+    :func:`log_sum_exp_series` of ``cumsum(s)``, in blocks of ``block`` terms:
+    ``log_step(n)`` returns the increments ``s_n`` at the float indices ``n`` of one block,
+    of shape ``like.shape + (len(n),)``. Each block adds the last partial sum of the
+    previous one and rescales a running log-sum-exp, so only temporaries of ``block``
+    terms exist, however long the series. The same terms in the same
+    order: results differ from the full cumulative sum by a rounding at most.
+    """
+    carry = torch.zeros_like(like)
+    run_max = torch.zeros_like(like)  # the "1 +" of the series: exp(0)
+    run_sum = torch.ones_like(like)
+    for start in range(0, terms, block):
+        stop = min(start + block, terms)
+        n = torch.arange(start, stop, dtype=like.dtype, device=like.device)
+        partial = carry[..., None] + torch.cumsum(log_step(n), -1)
+        new_max = torch.maximum(run_max, partial.max(-1).values)
+        rescaled = run_sum * torch.exp(run_max - new_max)
+        run_sum = rescaled + torch.exp(partial - new_max[..., None]).sum(-1)
+        run_max = new_max
+        carry = partial[..., -1]
+    return run_max + torch.log(run_sum), carry
+
+
 def log_sum_exp_series(log_terms: Tensor) -> Tensor:
     """Return ``log(1 + sum(exp(log_terms), -1))``, stable when the terms grow before they decay."""
     m = log_terms.max(-1).values.clamp(min=0.0)
@@ -568,27 +696,38 @@ def wilson_hilferty(a: Tensor, x: Tensor) -> Tensor:
 
 GAMMAINC_TERMS = 256
 GAMMAINC_SWITCH = 300.0
+# Terms per block of the series (design 0009, D5). The 255 terms of gammainc fit in one
+# block: two blocks of 128 make the count heads, which evaluate gammainc many times per
+# quantile, up to 1.8 times slower at small batches than 0.6.0 (appendix B).
+GAMMAINC_BLOCK = 256
+
+
+def _gammainc_log_sum(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
+    """Return the log of ``sum_n x^n / ((a + 1) ... (a + n))`` and of its last term."""
+
+    def log_step(n: Tensor) -> Tensor:
+        return torch.log(x[..., None] / (a[..., None] + 1 + n))
+
+    return log_sum_exp_series_blocks(x, log_step, GAMMAINC_TERMS - 1, GAMMAINC_BLOCK)
 
 
 def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
     """Return ``x -> gammainc(a, x)`` with every term that depends only on ``a`` computed once.
 
-    Bisection calls the result once per step, so hoisting the Stirling remainder, the
+    Root finders call the result once per step, so hoisting the Stirling remainder, the
     normalisation and the Wilson-Hilferty constants keeps exported graphs small.
     """
     ac = a.clamp(max=GAMMAINC_SWITCH)
     log_norm = -0.5 * torch.log(2 * math.pi * ac) - stirling_rem(ac)
-    denom = ac[..., None] + torch.arange(1, GAMMAINC_TERMS, dtype=a.dtype, device=a.device)
     use_series = a < GAMMAINC_SWITCH
     wh_shift, wh_scale = 1 / (9 * a), 3 * torch.sqrt(a)
 
     def evaluate(x: Tensor) -> Tensor:
         log_pref = -ac * phi_ratio(x, ac) + log_norm
-        log_terms = torch.cumsum(torch.log(x[..., None] / denom), -1)
-        log_sum = log_sum_exp_series(log_terms)
+        log_sum, last = _gammainc_log_sum(ac, x)
         series = torch.exp(log_pref + log_sum).clamp(max=1.0)
         # Peak of the terms beyond the series: more than 10 standard deviations above.
-        truncated = (log_terms[..., -1] - log_sum) > math.log(1e-7)
+        truncated = (last - log_sum) > math.log(1e-7)
         series = torch.where(truncated, torch.ones_like(series), series)
         u = ((x - a) / a).clamp(min=-1.0)
         wh = normal_cdf((_cbrt1p_minus_1(u) + wh_shift) * wh_scale)
@@ -602,9 +741,10 @@ def gammainc(a: Tensor, x: Tensor) -> Tensor:
 
     For ``a < 300``: centred prefactor ``-a phi(x/a) - log(2 pi a)/2 - r(a)`` times the power
     series ``sum_n x^n / ((a + 1) ... (a + n))``, 256 terms with one ``log`` per term ratio,
-    summed in log space. When the last term is still significant the peak of the terms lies
-    beyond the series, which happens only more than 10 standard deviations above the mean,
-    so the result is 1. From ``a = 300``, Wilson-Hilferty. Absolute error <= 2e-5.
+    summed in log space (:func:`log_sum_exp_series_blocks`). When the last
+    term is still significant the peak of the terms lies beyond the series, which happens
+    only more than 10 standard deviations above the mean, so the result is 1. From
+    ``a = 300``, Wilson-Hilferty. Absolute error <= 2e-5.
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
     return gammainc_at(a)(x)
@@ -638,9 +778,7 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     # Series, used below the split; above, it gets the harmless x = split.
     xs = torch.where(lower, x, split).clamp(min=torch.finfo(x.dtype).tiny)
     log_norm = -0.5 * torch.log(2 * math.pi * ac) - stirling_rem(ac)
-    denom = ac[..., None] + torch.arange(1, GAMMAINC_TERMS, dtype=a.dtype, device=a.device)
-    log_terms = torch.cumsum(torch.log(xs[..., None] / denom), -1)
-    log_p_series = -ac * phi_ratio(xs, ac) + log_norm + log_sum_exp_series(log_terms)
+    log_p_series = -ac * phi_ratio(xs, ac) + log_norm + _gammainc_log_sum(ac, xs)[0]
     # Continued fraction, used where x > a + 1.
     xc = torch.where(lower, split, x)
     tiny = torch.finfo(a.dtype).tiny * 1e10
@@ -722,6 +860,10 @@ def log1mexp(x: Tensor) -> Tensor:
 # ---------------------------------------------------------------------- beta function
 
 BETAINC_TERMS = 512
+# The smallest block that keeps one beta quantile at N = 1 within 1.5 times the latency of
+# 0.6.0 in eager mode and .pt2 (design 0009, D5, appendix B). Smaller blocks need less
+# memory and more operations.
+BETAINC_BLOCK = 128
 BETAINC_SWITCH = 1000.0
 
 
@@ -740,15 +882,13 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
     """Return ``(x, y) -> betainc(a, b, x, y)`` with the terms of ``a`` and ``b`` computed once.
 
     Both orientations of the series symmetry are prepared, since the choice depends on
-    ``x``; bisection then evaluates only the terms that depend on ``x``.
+    ``x``; a root finder then evaluates only the terms that depend on ``x``. The series is
+    summed in blocks (:func:`log_sum_exp_series_blocks`).
     """
     big = a * b / (a + b) > BETAINC_SWITCH
     one = torch.ones_like(a)
     sa, sb = torch.where(big, one, a), torch.where(big, one, b)  # series shapes
     s = sa + sb
-    n = torch.arange(0, BETAINC_TERMS - 1, dtype=a.dtype, device=a.device)
-    num = s[..., None] + n
-    den_a, den_b = sa[..., None] + 1 + n, sb[..., None] + 1 + n
     rem = stirling_rem(sa) + stirling_rem(sb) - stirling_rem(s)
     half_log = 0.5 * (torch.log(sa) + torch.log(sb) - torch.log(s)) - LOG_SQRT_2PI - rem
     c1, c2 = 1 / (9 * a), 1 / (9 * b)  # Paulson
@@ -761,12 +901,14 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
         log_pref = (
             -(aa * phi_ratio(xx, aa / s) + bb * phi_ratio(yy, bb / s)) + half_log - torch.log(aa)
         )
-        den = torch.where(swap[..., None], den_b, den_a)
-        log_terms = torch.cumsum(torch.log(xx[..., None] * (num / den)), -1)
-        log_sum = log_sum_exp_series(log_terms)
+
+        def log_step(n: Tensor) -> Tensor:
+            return torch.log(xx[..., None] * ((s[..., None] + n) / (aa[..., None] + 1 + n)))
+
+        log_sum, last = log_sum_exp_series_blocks(xx, log_step, BETAINC_TERMS - 1, BETAINC_BLOCK)
         v = torch.exp(log_pref + log_sum).clamp(max=1.0)
         # Peak beyond the series: only more than 5 standard deviations above the mean.
-        truncated = (log_terms[..., -1] - log_sum) > math.log(1e-7)
+        truncated = (last - log_sum) > math.log(1e-7)
         v = torch.where(truncated, torch.ones_like(v), v)
         series = torch.where(swap, 1 - v, v)
         # I_x(a, b) = P(F(2a, 2b) <= b x / (a y)), with the cube-root normal approximation.
@@ -783,10 +925,10 @@ def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
 
     Passing ``1 - x`` separately keeps it exact when the caller knows it. For
     ``h = ab / (a + b) <= 1000``: the positive series ``2F1(a + b, 1; a + 1; x)`` after the
-    symmetry ``I_x(a, b) = 1 - I_{1-x}(b, a)`` at ``x > 1/2``, 512 terms, with the
-    truncation guard of :func:`gammainc`. Above: Paulson's normal approximation, centred
-    with ``expm1``. Absolute error <= 2.5e-5 in float32 for ``min(a, b) < 1e5`` and <= 2e-6
-    in float64.
+    symmetry ``I_x(a, b) = 1 - I_{1-x}(b, a)`` at ``x > 1/2``, 512 terms summed in blocks of
+    128, with the truncation guard of :func:`gammainc`. Above: Paulson's normal
+    approximation, centred with ``expm1``. Absolute error <= 2.5e-5 in float32 for
+    ``min(a, b) < 1e5`` and <= 2e-6 in float64.
     """
     a, b, x, y = torch.broadcast_tensors(a, b, x, y)  # type: ignore[no-untyped-call]
     return betainc_at(a, b)(x, y)

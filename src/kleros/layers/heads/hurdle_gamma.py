@@ -31,13 +31,9 @@ class IndependentHurdleGamma(_ZeroHead):
     min_positive : float, default=1e-6
         Floor of the positive distribution parameters (scales relative to
         ``target_scale``).
-    bisection_steps : int, default=30
-        Bisection iterations of the gamma quantiles and of ``transform_noise``.
 
     Attributes
     ----------
-    bisection_steps : int
-        Bisection iterations of the base quantiles.
     input_size : int
         Number of raw features the head expects.
 
@@ -46,7 +42,7 @@ class IndependentHurdleGamma(_ZeroHead):
     TypeError
         If ``target_loc`` is passed: the head is scale-only.
     ValueError
-        If ``bisection_steps < 1``, or another argument is invalid.
+        If an argument is invalid.
 
     See Also
     --------
@@ -74,7 +70,8 @@ class IndependentHurdleGamma(_ZeroHead):
 
     The quantile is 0 for :math:`q \le \pi`, otherwise the base quantile at
     :math:`(q - \pi) / (1 - \pi)`, given with its complement :math:`(1 - q) / (1 -
-    \pi)`; the base quantile bisects the incomplete gamma function ("special" tier).
+    \pi)`; the base quantile solves the incomplete gamma function by safeguarded Newton,
+    as :class:`IndependentGamma` does ("special" tier).
     ``sample`` draws the gate and the base directly; ``transform_noise`` is the
     ONNX-safe inverse cdf of ``U(0, 1)`` noise. ``rsample`` does not exist, because the
     gate is discrete. ``init_bias_`` accepts ``gate_probs=`` for ``gate_logits``.
@@ -98,20 +95,13 @@ class IndependentHurdleGamma(_ZeroHead):
         event_shape: int | Sequence[int] = (),
         target_scale: float | Tensor | None = None,
         min_positive: float = 1e-6,
-        bisection_steps: int = 30,
     ) -> None:
-        self.bisection_steps = bisection_steps
         super().__init__(
             event_shape=event_shape, target_scale=target_scale, min_positive=min_positive
         )
 
     def _make_base(self, event_shape: int | Sequence[int], min_positive: float) -> DistributionHead:
-        return IndependentGamma(
-            event_shape=event_shape, min_positive=min_positive, bisection_steps=self.bisection_steps
-        )
-
-    def _constructor_kwargs(self) -> dict[str, object]:
-        return {**super()._constructor_kwargs(), "bisection_steps": self.bisection_steps}
+        return IndependentGamma(event_shape=event_shape, min_positive=min_positive)
 
     def _base_quantile_at(self, base: Params, q: Tensor, q_upper: Tensor) -> Tensor:
         assert isinstance(self._base, IndependentGamma)

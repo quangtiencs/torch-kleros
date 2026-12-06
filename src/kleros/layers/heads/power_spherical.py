@@ -51,14 +51,9 @@ class PowerSpherical(_SphericalHead):
         vector; leading dims, if any, index independent directions.
     min_positive : float, default=1e-6
         Floor of ``concentration``.
-    bisection_steps : int, default=30
-        Bisection iterations of the beta quantile in ``transform_noise``, unrolled in
-        exported graphs.
 
     Attributes
     ----------
-    bisection_steps : int
-        Bisection iterations of ``transform_noise``.
     joint_ndims : int
         1: ``log_prob`` is the joint density of the unit vector.
     input_size : int
@@ -68,8 +63,8 @@ class PowerSpherical(_SphericalHead):
     Raises
     ------
     ValueError
-        If the last dim of ``event_shape`` is not at least 2, ``bisection_steps < 1``, or
-        another argument is invalid.
+        If the last dim of ``event_shape`` is not at least 2, or another argument is
+        invalid.
 
     See Also
     --------
@@ -103,7 +98,7 @@ class PowerSpherical(_SphericalHead):
     and ``stddev`` the standard deviation of each coordinate, from the beta moments of
     :math:`s`. The cdf and the quantiles raise ``NotImplementedError``: directions have no
     order. ``transform_noise`` maps ``U(0, 1)`` noise through the beta quantile
-    (bisection, "special" tier), which gives :math:`\mu^\top y`, and normal noise to a
+    (safeguarded Halley, "special" tier), which gives :math:`\mu^\top y`, and normal noise to a
     uniform direction orthogonal to :math:`\mu`, by a Householder reflection.
     ``sample`` and ``rsample`` draw :math:`s` from log-space gamma draws, with implicit
     reparameterisation. ``to_torch`` raises ``NotImplementedError``.
@@ -143,19 +138,8 @@ class PowerSpherical(_SphericalHead):
         *,
         event_shape: int | Sequence[int],
         min_positive: float = 1e-6,
-        bisection_steps: int = 30,
     ) -> None:
-        if (
-            isinstance(bisection_steps, bool)
-            or not isinstance(bisection_steps, int)
-            or bisection_steps < 1
-        ):
-            raise ValueError(f"bisection_steps must be an int >= 1, got {bisection_steps!r}")
-        self.bisection_steps = bisection_steps
         super().__init__(event_shape=event_shape, min_positive=min_positive)
-
-    def _constructor_kwargs(self) -> dict[str, object]:
-        return {**super()._constructor_kwargs(), "bisection_steps": self.bisection_steps}
 
     @property
     def _beta(self) -> float:
@@ -228,7 +212,7 @@ class PowerSpherical(_SphericalHead):
         assert isinstance(noise, dict)
         u = noise["u"]
         a = (self._beta + p["concentration"]).expand_as(u)
-        s, s_rest = beta_quantile(a, torch.full_like(a, self._beta), u, self.bisection_steps)
+        s, s_rest = beta_quantile(a, torch.full_like(a, self._beta), u)
         # t = 2 s - 1 and sqrt(1 - t^2) = 2 sqrt(s (1 - s)), from s and its complement.
         return frame(p["loc"], s - s_rest, 2 * torch.sqrt(s * s_rest), noise["v"])
 

@@ -352,7 +352,7 @@ def test_rsample(case: Case) -> None:
 
 
 def test_quantile_gradients_match_finite_differences(case: Case) -> None:
-    """Quantiles that bisect have implicit gradients, as closed forms have exact ones."""
+    """Quantiles found by a root finder have implicit gradients, as closed forms have exact ones."""
     if case.nominal or case.discrete or case.directional:
         pytest.skip("whole-number quantiles are piecewise constant; directions have none")
     head = case.make()
@@ -365,8 +365,8 @@ def test_quantile_gradients_match_finite_differences(case: Case) -> None:
     raw = raw0.clone().requires_grad_(True)
     q = head.quantiles(head(raw), levels)
     (grad,) = torch.autograd.grad(q.sum(), raw)
-    # eps = 1e-2: beta-type bisections resolve logit y to about 2e-7, so smaller steps
-    # measure their rounding rather than the derivative.
+    # eps = 1e-2: bisections (mixtures, von Mises) resolve their variable to about 2e-7, so
+    # smaller steps measure their rounding rather than the derivative.
     eps, fd = 1e-2, torch.zeros_like(raw0)
     with torch.no_grad():
         for j in range(head.input_size):

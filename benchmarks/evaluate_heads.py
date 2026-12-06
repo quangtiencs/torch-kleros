@@ -92,6 +92,10 @@ NOMINAL = {
 }
 # Unit vectors (design 0005): no order on the sphere, so no cdf and no quantiles either.
 NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher"}
+# Quantiles by safeguarded Newton (incomplete gamma function) or Halley (incomplete beta
+# function), design 0009.
+NEWTON = {"IndependentGamma", "IndependentHurdleGamma"}
+HALLEY = {"IndependentBeta", "Dirichlet"}
 
 # Verdict thresholds (documented in docs/user_guide/evaluation.rst).
 STABLE_LOGPROB = 1e-4  # float32 log_prob error, relative to 1 + |log_prob|
@@ -350,6 +354,10 @@ def inference(name: str, aoti: bool) -> dict[str, object]:
     bisects = "bisection_steps" in inspect.signature(type(head).__init__).parameters
     if name in NO_ORDER:
         method = "none"
+    elif name in NEWTON:
+        method = "Newton"
+    elif name in HALLEY:
+        method = "Halley"
     elif bisects:
         method = "integer bisection" if name in DISCRETE else "bisection"
     else:

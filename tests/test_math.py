@@ -100,6 +100,126 @@ def test_gammainc_far_tails(dtype) -> None:
         assert np.all(np.isfinite(got)) and err.max() <= 2e-5, a
 
 
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-14), (F32, 2e-6)])
+@pytest.mark.parametrize(
+    ("terms", "block"),
+    [(1, 128), (128, 128), (129, 128), (255, 128), (511, 128), (255, 256), (511, 256)],
+)
+def test_series_blocks_match_the_full_sum(dtype, rtol, terms, block) -> None:
+    """The block sums of design 0009 (D5) equal one cumulative sum, rounding aside."""
+    g = torch.Generator().manual_seed(0)
+    # Increments that grow, then decay: a peak inside the series, as in gammainc and betainc.
+    start = 3 * torch.rand(50, 1, generator=g, dtype=F64)
+    slope = 0.02 + 0.05 * torch.rand(50, 1, generator=g, dtype=F64)
+    steps = (start - slope * torch.arange(terms, dtype=F64)).to(dtype)
+
+    def log_step(n: torch.Tensor) -> torch.Tensor:
+        return steps[:, n.long()]
+
+    like = torch.zeros(50, dtype=dtype)
+    log_sum, last = _math.log_sum_exp_series_blocks(like, log_step, terms, block)
+    full = torch.cumsum(steps.double(), -1)
+    torch.testing.assert_close(last.double(), full[:, -1], rtol=rtol, atol=0)
+    torch.testing.assert_close(log_sum.double(), _math.log_sum_exp_series(full), rtol=rtol, atol=0)
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_newton_root_value_and_implicit_gradient(dtype) -> None:
+    """Normal quantiles from the cdf: the root and its gradient in the location, scale, level."""
+    loc = torch.tensor([-3.0, 0.0, 2.0, 50.0], dtype=dtype, requires_grad=True)
+    scale = torch.tensor([0.1, 1.0, 3.0, 20.0], dtype=dtype, requires_grad=True)
+    q = torch.tensor([1e-4, 0.3, 0.9, 1 - 1e-4], dtype=dtype, requires_grad=True)
+
+    def cdf(x: torch.Tensor) -> torch.Tensor:
+        return _math.ndtr((x - loc) / scale)
+
+    def fn(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        z = (x - loc) / scale
+        return cdf(x) - q, torch.exp(-0.5 * z * z) / (math.sqrt(2 * math.pi) * scale)
+
+    lo, hi = (loc - 10 * scale).detach(), (loc + 10 * scale).detach()
+    x = _math.newton_root(fn, cdf, lo, hi, q, (loc + 0 * q).detach(), 20)
+    z = torch.tensor(special.ndtri(q.detach().double().numpy()), dtype=dtype)
+    # float32: the cdf resolves q to an ulp, which moves x by 2e-6 relative at q = 1 - 1e-4.
+    torch.testing.assert_close(x, loc + scale * z, rtol=1e-5 if dtype == F32 else 1e-12, atol=0)
+    grads = torch.autograd.grad(x.sum(), (loc, scale, q))
+    density = torch.exp(-0.5 * z * z) / math.sqrt(2 * math.pi)
+    tol = {"rtol": 1e-4 if dtype == F32 else 1e-10, "atol": 0.0}
+    torch.testing.assert_close(grads[0], torch.ones_like(loc), **tol)
+    torch.testing.assert_close(grads[1], z, **tol)
+    torch.testing.assert_close(grads[2], scale.detach() / density, **tol)
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_halley_root_value_and_implicit_gradient(dtype) -> None:
+    """As with Newton: normal quantiles, and their gradients in location, scale and level."""
+    loc = torch.tensor([-3.0, 0.0, 2.0, 50.0], dtype=dtype, requires_grad=True)
+    scale = torch.tensor([0.1, 1.0, 3.0, 20.0], dtype=dtype, requires_grad=True)
+    q = torch.tensor([1e-4, 0.3, 0.9, 1 - 1e-4], dtype=dtype, requires_grad=True)
+
+    def cdf(x: torch.Tensor) -> torch.Tensor:
+        return _math.ndtr((x - loc) / scale)
+
+    def fn(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        z = (x - loc) / scale
+        density = torch.exp(-0.5 * z * z) / (math.sqrt(2 * math.pi) * scale)
+        return cdf(x) - q, density, -z / scale * density
+
+    lo, hi = (loc - 10 * scale).detach(), (loc + 10 * scale).detach()
+    x = _math.halley_root(fn, cdf, lo, hi, q, (loc + 0 * q).detach(), 20)
+    z = torch.tensor(special.ndtri(q.detach().double().numpy()), dtype=dtype)
+    # float32: near q = 1 - 1e-4 the cdf is flat to an ulp of q over 2.4e-5 of x = 124.
+    torch.testing.assert_close(x, loc + scale * z, rtol=3e-5 if dtype == F32 else 1e-12, atol=0)
+    grads = torch.autograd.grad(x.sum(), (loc, scale, q))
+    density = torch.exp(-0.5 * z * z) / math.sqrt(2 * math.pi)
+    # float32: that offset moves z by 1.5e-4 at z = 3.7, and the density by z * 1.5e-4.
+    tol = {"rtol": 1e-3 if dtype == F32 else 1e-10, "atol": 0.0}
+    torch.testing.assert_close(grads[0], torch.ones_like(loc), **tol)
+    torch.testing.assert_close(grads[1], z, **tol)
+    torch.testing.assert_close(grads[2], scale.detach() / density, **tol)
+
+
+def test_halley_converges_cubically() -> None:
+    """Three steps from 1 reach the root of x^3 - 2 to float64 precision; Newton needs five."""
+
+    def fn(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        return x**3 - 2, 3 * x**2, 6 * x
+
+    one, lo, hi = (torch.tensor([v], dtype=F64) for v in (1.0, 0.0, 4.0))
+    root = 2 ** (1 / 3)
+    assert abs(_math.halley_bisect(fn, lo, hi, one, 3).item() - root) <= 1e-15
+    newton = _math.newton_bisect(lambda x: fn(x)[:2], lo, hi, one, 4).item()
+    assert abs(newton - root) > 1e-15
+
+
+def test_halley_goes_to_an_unevaluated_end_of_the_bracket() -> None:
+    """A root at the end is reached in one step, not by halving towards it."""
+
+    def fn(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        return x + 100, torch.ones_like(x), torch.zeros_like(x)  # root at -100, beyond lo
+
+    lo, hi, x0 = (torch.tensor([v], dtype=F64) for v in (-50.0, 50.0, 10.0))
+    assert _math.halley_bisect(fn, lo, hi, x0, 1).item() == -50.0
+    assert _math.halley_bisect(fn, lo, hi, x0, 4).item() == -50.0
+
+
+def test_newton_root_adds_nothing_without_gradients() -> None:
+    """Serving and export: the root alone, no implicit-gradient term in the graph."""
+    k = torch.tensor([2.0], requires_grad=True)
+    with torch.no_grad():
+        x = _math.newton_root(
+            lambda t: (_math.ndtr(t - k) - 0.5, torch.ones_like(t)),
+            lambda t: _math.ndtr(t - k),
+            k - 9,
+            k + 9,
+            torch.tensor(0.5),
+            k,
+            30,
+        )
+    assert not x.requires_grad
+    torch.testing.assert_close(x, k.detach())
+
+
 def test_gammainc_edges() -> None:
     a = torch.tensor([0.5, 5.0, 500.0], dtype=F64)
     assert torch.all(_math.gammainc(a, torch.zeros(3, dtype=F64)) == 0)

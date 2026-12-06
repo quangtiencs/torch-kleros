@@ -65,8 +65,8 @@ Limits
 
 * Other families have no closed form; estimate the divergence by Monte Carlo with
   ``rsample`` where it exists.
-* Quantiles are differentiable, also those that bisect (see :ref:`quantiles`), so they
-  can enter a loss. Quantiles of counts are whole numbers and have no gradient.
+* Quantiles are differentiable, also those found by root finding (see :ref:`quantiles`),
+  so they can enter a loss. Quantiles of counts are whole numbers and have no gradient.
 * The encoder and the decoder export separately with :func:`kleros.serving.export_onnx` or
   :func:`kleros.serving.export_pt2`: the encoder serves the posterior's mean and quantiles, the
   decoder generates data from codes that the caller draws from the prior.

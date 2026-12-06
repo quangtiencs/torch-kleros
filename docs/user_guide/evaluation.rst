@@ -70,8 +70,8 @@ is limited by the 8000 training samples, the same for every head. Verdicts: **fa
 Inference support
 ~~~~~~~~~~~~~~~~~
 
-From the code: whether the cdf exists, how quantiles are computed (closed form, bisection, or
-integer bisection for counts) and whether ``rsample`` exists. Measured on a small model with a
+From the code: whether the cdf exists, how quantiles are computed (closed form, safeguarded
+Newton, bisection, or integer bisection for counts) and whether ``rsample`` exists. Measured on a small model with a
 batch of 1024 rows, serving the head's default summaries and quantiles: the median latency of
 the eager model, of the ONNX graph in onnxruntime (and its number of nodes), of the ``.pt2``
 program and of the AOTInductor package. Every head exports to all three formats; the
@@ -116,15 +116,16 @@ Reading the results
 * **Serving cost** follows the quantile method. Closed-form heads serve 1024 rows in under
   half a millisecond in every format, and onnxruntime is often the fastest; the truncated
   normal, whose quantiles work in log space so that a vanishing interval mass cannot
-  underflow, takes about 3 ms eager and 6 ms in onnxruntime. Heads whose quantiles bisect
-  evaluate the cdf at every step: most mixtures take 2 to 6 ms (the Student-t mixture, whose
-  cdf is an incomplete beta function, 140 ms), the gamma, hurdle gamma, beta, von Mises and
-  Poisson heads 8 to 50 ms, and the negative binomial, zero-inflated and Dirichlet heads 40
-  to 310 ms, with ONNX graphs of up to 32 000 nodes. For them onnxruntime is 1.2 to 3.7
-  times slower than eager PyTorch, and AOTInductor is faster than eager for every one: 1.6 to
-  5 times for mixtures, 2.3 times for the Dirichlet head, 1.3 to 1.9 times for the count
-  heads. Serve fewer levels, lower ``bisection_steps``, or serve ``mean`` and ``stddev`` only
-  when latency matters.
+  underflow, takes about 3 ms eager and 6 ms in onnxruntime. Heads whose quantiles are
+  found by root finding evaluate the cdf at every step. Newton's and Halley's methods
+  need few steps: the gamma and hurdle gamma heads take about 5 ms, the beta head 12 ms
+  and the Dirichlet head 27 ms. Bisection needs more: most mixtures take 2 to 6 ms (the Student-t mixture,
+  whose cdf is an incomplete beta function, 95 ms), the von Mises and Poisson heads 8 to
+  22 ms, and the negative binomial, binomial and zero-inflated heads 45 to 110 ms, with
+  ONNX graphs of up to 35 000 nodes. For them onnxruntime is 1.3 to 3.7 times slower than
+  eager PyTorch, and AOTInductor is faster than eager for every one: 1.9 to 5 times for
+  mixtures, 1.2 to 1.5 times for the gamma, beta, Dirichlet and count heads. Serve fewer
+  levels, or ``mean`` and ``stddev`` only, when latency matters.
 * A negative excess NLL at the end (beta) is sampling noise of the 4000 test targets, about
   0.02 nats.
 

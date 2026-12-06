@@ -6,7 +6,8 @@ A trained model can be served as an ONNX graph (:func:`kleros.serving.export_onn
 PyTorch program (:func:`kleros.serving.export_pt2`), or as a program compiled ahead of time
 by AOTInductor (``export_pt2(aoti=True)``). All three compute the same named outputs from
 the inputs. This example checks that they agree with the eager model and compares their
-latency for a gamma head, whose quantiles bisect the incomplete gamma function.
+latency for a gamma head, whose quantiles invert the incomplete gamma function by
+Newton's method.
 """
 
 # %%

@@ -14,22 +14,105 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 __all__ = ["IndependentBeta"]
 
 
-def beta_quantile(a: Tensor, b: Tensor, q: Tensor, steps: int) -> tuple[Tensor, Tensor]:
+# Safeguarded Halley steps of the quantiles: the first count with the accuracy of ten Newton
+# steps in float32 as in float64, below the smallest subnormal included (design 0009, D8).
+QUANTILE_STEPS = 7
+
+
+def _log1mexp(x: Tensor) -> Tensor:
+    """Return ``log(1 - exp(x))`` for ``x < 0``, ONNX-safe."""
+    return torch.log(-_math.expm1(x))
+
+
+def beta_quantile_start(a: Tensor, b: Tensor, q: Tensor, z: Tensor | None = None) -> Tensor:
+    """Return a start in ``logit y`` for the quantile at level ``q`` of ``Beta(a, b)``.
+
+    The start of Numerical Recipes' ``invbetai`` (design 0009, D2): for ``a, b >= 1``,
+    Abramowitz and Stegun 26.5.22 with the normal quantile; otherwise the tail power laws
+    ``y ~ (a w q)^(1/a)`` and ``1 - y ~ (b w (1 - q))^(1/b)``, ``w = t + u``,
+    ``t = (a / (a + b))^a / a``, ``u = (b / (a + b))^b / b``, on the side of ``t / w`` where
+    the level falls. Every branch in logs, so starts far in a tail keep their digits.
+    ``z``, the upper-tail normal quantile of ``q`` (A&S's), is computed unless given.
+    """
+    if z is None:
+        z = -_math.ndtri(q, 1 - q)
+    big = (a >= 1) & (b >= 1)
+    two = torch.full_like(a, 2.0)
+    ab, bb = torch.where(big, a, two), torch.where(big, b, two)  # 2a - 1, 2b - 1 > 0
+    inv_a, inv_b = 1 / (2 * ab - 1), 1 / (2 * bb - 1)
+    lam = (z * z - 3) / 6
+    h = 2 / (inv_a + inv_b)
+    w = z * torch.sqrt(h + lam) / h - (inv_b - inv_a) * (lam + 5 / 6 - 2 / (3 * h))
+    normal = torch.log(ab) - torch.log(bb) - 2 * w  # y = a / (a + b e^{2w})
+    log_s = torch.log(a + b)
+    log_t = a * (torch.log(a) - log_s) - torch.log(a)
+    log_u = b * (torch.log(b) - log_s) - torch.log(b)
+    m = torch.maximum(log_t, log_u)
+    log_w = m + _math.log1p(torch.exp(-torch.abs(log_t - log_u)))
+    lower = torch.log(q) < log_t - log_w
+    eps = torch.finfo(a.dtype).eps
+    log_y = ((torch.log(a) + log_w + torch.log(q)) / a).clamp(max=-eps)  # lower tail
+    log_ym = ((torch.log(b) + log_w + _math.log1p(-q)) / b).clamp(max=-eps)  # upper tail
+    tails = torch.where(lower, log_y - _log1mexp(log_y), _log1mexp(log_ym) - log_ym)
+    return torch.where(big, normal, tails)
+
+
+def beta_quantile(
+    a: Tensor, b: Tensor, q: Tensor, z: Tensor | None = None
+) -> tuple[Tensor, Tensor]:
     """Return the beta quantile ``y`` at levels ``q`` and its complement ``1 - y``.
 
-    Bisects the cdf in ``logit y``; ``a``, ``b`` and ``q`` have the same shape. Both
-    outputs keep their relative accuracy, also where ``y`` rounds to 0 or 1.
+    Solves the cdf in ``logit y`` by safeguarded Halley from :func:`beta_quantile_start`;
+    ``a``, ``b`` and ``q`` have the same shape. ``z``, the normal quantiles of ``q`` for the
+    start (broadcasting against ``q``), is computed in the graph unless given. Both outputs
+    keep their relative accuracy, also where ``y`` rounds to 0 or 1.
+
+    The steps work on the smaller tail, ``log F - log q`` for ``q <= 1/2`` and, through
+    ``Q(a, b, q) = 1 - Q(b, a, 1 - q)``, the same for ``1 - q`` above: in ``logit y`` the log
+    of a tail is concave and linear far out, where ``F`` grows like ``y^a``, so the steps
+    converge from any start and reach a quantile below the smallest float, whose nearest
+    representable value is the bracket's end. On ``F - q`` there, each step would move
+    ``logit y`` by only ``1 / a``. Both derivatives of ``g = log F - log q`` come without
+    another special function: ``g' = p / F`` with the density ``p = y^a (1 - y)^b / B(a, b)``
+    in ``logit y``, and ``g'' = g' (a (1 - y) - b y - g')`` (design 0009, D8).
     """
-    betainc = _math.betainc_at(a, b)  # hoisted out of the loop
+    mirror = q > 0.5
+    aa, bb = torch.where(mirror, b, a), torch.where(mirror, a, b)
+    tail = torch.where(mirror, 1 - q, q)  # exact for q >= 1/2
+    betainc = _math.betainc_at(aa, bb)  # hoisted out of the loop
+    log_tail = torch.log(tail)
+    # The terms of log B(a, b) in the centred density, computed once (log_beta_prefactor).
+    s = aa + bb
+    ra, rb = aa / s, bb / s
+    log_norm = (
+        0.5 * (torch.log(aa) + torch.log(bb) - torch.log(s))
+        - _math.LOG_SQRT_2PI
+        - (_math.stirling_rem(aa) + _math.stirling_rem(bb) - _math.stirling_rem(s))
+    )
 
     def cdf(t: Tensor) -> Tensor:
         return betainc(torch.exp(-F.softplus(-t)), torch.exp(-F.softplus(t)))
 
-    # Bracket in logit(y) down to the smallest subnormal of the dtype; the cdf receives
-    # y and 1 - y separately, so it stays exact where y itself rounds to 0 or 1.
+    def fn(t: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        # d log F / d logit y = y (1 - y) f(y) / F, from the centred prefactor of the series.
+        y, ym = torch.exp(-F.softplus(-t)), torch.exp(-F.softplus(t))
+        log_f = torch.log(betainc(y, ym))
+        log_p = log_norm - (aa * _math.phi_ratio(y, ra) + bb * _math.phi_ratio(ym, rb))
+        slope = torch.exp(log_p - log_f)
+        return log_f - log_tail, slope, slope * (aa * ym - bb * y - slope)
+
+    # Bracket in logit(y) from the least subnormal of the dtype to its mirror; the cdf
+    # receives y and 1 - y separately, so it stays exact where y itself rounds to 1. At the
+    # ends g is finite: below them y would round to 0 and g to -inf, which tells the steps
+    # nothing. A quantile below every float becomes the least subnormal, the positive float
+    # whose cdf is nearest the level, rather than 0, whose log density is -inf.
     info = torch.finfo(a.dtype)
-    lo = torch.full_like(a, math.log(info.tiny * info.eps) - 2)  # below the least subnormal
-    t = _math.bisect(cdf, lo, -lo, q, steps)
+    lo = torch.full_like(a, math.log(info.tiny * info.eps))
+    # The upper-tail normal quantile of the smaller tail is |Phi^-1(q)|.
+    z_tail = None if z is None else torch.abs(z).expand_as(tail)
+    start = beta_quantile_start(aa, bb, tail, z_tail)
+    t = _math.halley_root(fn, cdf, lo, -lo, tail, start, QUANTILE_STEPS)
+    t = torch.where(mirror, -t, t)  # back from the mirrored problem
     # 1 - exp(-softplus(t)) rounds correctly near 1, where sigmoid can be one ulp off and
     # one float32 ulp can move the cdf of a concentrated beta by more than 1e-3.
     upper, lower = torch.exp(-F.softplus(t)), torch.exp(-F.softplus(-t))
@@ -52,14 +135,9 @@ class IndependentBeta(DistributionHead):
         Shape of one target. ``()`` means one scalar target per sample.
     min_positive : float, default=1e-6
         Distance of ``proportion`` from 0 and 1, and floor of ``concentration``.
-    bisection_steps : int, default=30
-        Bisection iterations of the quantiles and of ``transform_noise``, unrolled in
-        exported graphs.
 
     Attributes
     ----------
-    bisection_steps : int
-        Bisection iterations of the quantiles.
     input_size : int
         Number of raw features the head expects, ``2 * prod(event_shape)``.
 
@@ -68,7 +146,7 @@ class IndependentBeta(DistributionHead):
     TypeError
         If ``target_loc`` or ``target_scale`` is passed: proportions are not standardised.
     ValueError
-        If ``bisection_steps < 1``, or another argument is invalid.
+        If an argument is invalid.
 
     See Also
     --------
@@ -94,8 +172,10 @@ class IndependentBeta(DistributionHead):
     e.g. ``(y * (n - 1) + 0.5) / n``.
 
     The cdf is the ONNX-safe regularised incomplete beta function, given ``y`` and
-    ``1 - y`` separately. Quantiles bisect it in ``logit(y)`` for ``bisection_steps``
-    steps, down to the smallest subnormal of the dtype; they meet
+    ``1 - y`` separately. Quantiles solve :math:`F(y) = q` in ``logit(y)`` by seven
+    steps of safeguarded Halley from the start of Numerical Recipes' ``invbetai`` [2]_,
+    inside a bracket down to the smallest subnormal of the dtype; each step costs one
+    evaluation of the cdf, and the gradients follow the implicit function theorem. They meet
     :math:`|F(Q(q)) - q| \le 10^{-4}` (the "special" tier) wherever the quantile is
     representable. Float32 cannot resolve ``y`` within ``6e-8`` of 1, and tiny shape values
     put low quantiles below the dtype's range, so quantiles there are rounding-limited.
@@ -112,6 +192,9 @@ class IndependentBeta(DistributionHead):
     .. [1] Ferrari, S. and Cribari-Neto, F. (2004). Beta regression for modelling rates
        and proportions. *Journal of Applied Statistics* 31(7), 799-815.
        :doi:`10.1080/0266476042000214501`
+    .. [2] Press, W. H., Teukolsky, S. A., Vetterling, W. T. and Flannery, B. P. (2007).
+       *Numerical Recipes: The Art of Scientific Computing*, 3rd ed., section 6.4.
+       Cambridge University Press. ISBN 978-0-521-88068-8.
 
     Examples
     --------
@@ -136,15 +219,7 @@ class IndependentBeta(DistributionHead):
         *,
         event_shape: int | Sequence[int] = (),
         min_positive: float = 1e-6,
-        bisection_steps: int = 30,
     ) -> None:
-        if (
-            isinstance(bisection_steps, bool)
-            or not isinstance(bisection_steps, int)
-            or (bisection_steps < 1)
-        ):
-            raise ValueError(f"bisection_steps must be an int >= 1, got {bisection_steps!r}")
-        self.bisection_steps = bisection_steps
         super().__init__(event_shape=event_shape, min_positive=min_positive)
 
     def param_specs(self) -> dict[str, ParamSpec]:
@@ -173,9 +248,6 @@ class IndependentBeta(DistributionHead):
             "proportion": ParamSpec(e, "unit_interval"),
             "concentration": ParamSpec(e, "positive_exp"),
         }
-
-    def _constructor_kwargs(self) -> dict[str, object]:
-        return {**super()._constructor_kwargs(), "bisection_steps": self.bisection_steps}
 
     @staticmethod
     def _shapes(p: Params) -> tuple[Tensor, Tensor]:
@@ -207,15 +279,16 @@ class IndependentBeta(DistributionHead):
         # large concentrations, which onnxruntime turns into NaN.
         return torch.sqrt(mu * (1 - mu)) * torch.rsqrt(1 + p["concentration"])
 
-    def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
-        """Bisect the cdf in ``logit y`` at levels ``q`` that broadcast against ``p[..., None]``."""
+    def _quantile_at(self, p: Params, q: Tensor, z: Tensor | None = None) -> Tensor:
+        """Solve the cdf in ``logit y`` at levels ``q`` that broadcast against ``p[..., None]``."""
         zero = torch.zeros_like(q)
         a, b = (t[..., None] + zero for t in self._shapes(p))  # the shape of the levels
-        return beta_quantile(a, b, q, self.bisection_steps)[0]
+        return beta_quantile(a, b, q + torch.zeros_like(a), z)[0]
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["proportion"]
-        return self._quantile_at(p, torch.tensor(levels, dtype=ref.dtype, device=ref.device))
+        q = torch.tensor(levels, dtype=ref.dtype, device=ref.device)
+        return self._quantile_at(p, q, _math.normal_quantiles(levels, ref))
 
     def _safe_value(self, p: Params) -> Tensor:
         return p["proportion"]

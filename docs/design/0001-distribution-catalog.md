@@ -202,6 +202,10 @@ Every head uses exactly one, stated in §13:
      variance, the Cantelli bound `hi = μ + σ·√(q/(1 − q))`; for Gamma, `lo = θ·(q·Γ(k + 1))^{1/k}`
      (from `P(k, x) ≤ x^k/Γ(k + 1)`), times `1 − 1e-6`; for `(0, 1)`, the fixed logit bracket
      `[logit(1e-30), logit(1 − 1e-7)]`.
+   - *Amended by design 0009*: the gamma family finds the root by safeguarded Newton and
+     the beta family by safeguarded Halley, inside the same brackets (the beta bracket now
+     ends at the least subnormal), with a fixed number of steps; mixtures and von Mises
+     still bisect.
 4. **Integer bisection** for counts: `Q(q) = min{k : F(k) ≥ q}`, bisection on integers between
    Cantelli brackets (floored and ceiled), `bisection_steps` iterations (30 covers ranges up to
    2³⁰). `F(k)` from `gammainc` (Poisson) or `betainc` (NegativeBinomial).

@@ -125,7 +125,7 @@ def test_errors(tmp_path) -> None:
     "head",
     [
         kleros.layers.IndependentNormal(event_shape=2),
-        kleros.layers.IndependentGamma(event_shape=2, bisection_steps=12),
+        kleros.layers.IndependentGamma(event_shape=2),
         kleros.layers.IndependentMixtureNormal(event_shape=2, num_components=2),
     ],
     ids=repr,

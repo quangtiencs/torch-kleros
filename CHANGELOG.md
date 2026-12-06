@@ -13,6 +13,18 @@ affected heads.
 
 ### Changed
 
+- **Breaking**: `IndependentGamma`, `IndependentHurdleGamma`, `IndependentBeta`, `Dirichlet`
+  and `PowerSpherical` no longer take `bisection_steps`. Their quantiles and
+  `transform_noise` solve the cdf with a fixed number of safeguarded steps (6 Newton steps
+  for the gamma family, 7 Halley steps for the beta family), which reaches the accuracy of
+  the cdf (design 0009). Remove the argument; the results are as accurate as with 30
+  bisection steps in float32 and more accurate in float64 (the beta quantiles to 1e-10
+  instead of 1e-5), and 1.4 to 5 times faster than 0.6.0. A beta quantile below every
+  float is now the least subnormal rather than 0, whose log density is `-inf`. Mixtures,
+  count heads and `IndependentVonMises` keep `bisection_steps`.
+- The 512-term series of the incomplete beta function is summed in blocks of 128 terms:
+  the beta-family heads and the count heads that use it need a fraction of the memory,
+  and their exported graphs are smaller (design 0009).
 - The notices of the code based on `rtdl_num_embeddings` and `tabm` are in `LICENSE`,
   after the licence of torch-kleros, instead of in separate files next to the code.
 
