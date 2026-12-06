@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
 ### Changed
 
 - **Breaking**: `IndependentGamma`, `IndependentHurdleGamma`, `IndependentBeta`, `Dirichlet`
