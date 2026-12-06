@@ -52,6 +52,18 @@ def _samples_directly(head: kleros.layers.DistributionHead) -> bool:
     return type(head)._sample_direct is not kleros.layers.DistributionHead._sample_direct
 
 
+# Draws through transform_noise in the statistical tests. Bisecting heads evaluate a series of
+# up to 511 terms per element and step there, so 40 000 draws of a (2, 3) event need gigabytes.
+SERVED_DRAWS = 4_000
+
+
+def _std_tol(x: torch.Tensor, std: torch.Tensor) -> torch.Tensor:
+    """Six standard errors of the sample standard deviation, from the fourth moment of ``x``."""
+    centred = x - x.mean(0)
+    var4 = (centred**2).var(0)  # Var((x - mean)^2), estimated
+    return 6 * torch.sqrt(var4 / len(x)) / (2 * std) + 1e-3
+
+
 def _batch_e(head: kleros.layers.DistributionHead, batch=(64,)) -> tuple[int, ...]:
     return batch + head.event_shape
 
@@ -273,7 +285,7 @@ def test_sample_shapes_and_determinism(case: Case) -> None:
 def test_sample_statistics(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(2,), spread=0.3)
-    n = 40_000
+    n = SERVED_DRAWS if case.root_finding_sampler else 40_000
     s = head.sample(p, (n,), generator=torch.Generator().manual_seed(0))
     if case.nominal or case.ordered_classes:
         k = head.num_categories
@@ -284,19 +296,21 @@ def test_sample_statistics(case: Case) -> None:
     if case.directional:  # unit vectors: the mean and stddev of every coordinate
         draws = {"sample": s}
         if _samples_directly(head):  # the serving path must have the same distribution
-            noise = head.base_noise(p, (n,), generator=torch.Generator().manual_seed(1))
+            m = SERVED_DRAWS
+            noise = head.base_noise(p, (m,), generator=torch.Generator().manual_seed(1))
             draws["transform_noise"] = head.transform_noise(p, noise)
         mean, std = head.mean(p), head.stddev(p)
         for path, x in draws.items():
             torch.testing.assert_close(x.norm(dim=-1), torch.ones(x.shape[:-1], dtype=x.dtype))
-            assert torch.all((x.mean(0) - mean).abs() <= 6 * std / math.sqrt(n)), path
-            assert torch.all((x.std(0) - std).abs() <= 0.05 * std + 1e-3), path
+            assert torch.all((x.mean(0) - mean).abs() <= 6 * std / math.sqrt(len(x))), path
+            std_tol = 0.05 * std + 1e-3 if path == "sample" else _std_tol(x, std)
+            assert torch.all((x.std(0) - std).abs() <= std_tol), path
         return
     if case.discrete:
         tol = 6 * head.stddev(p) / math.sqrt(n)
         assert torch.all((s.mean(0) - head.mean(p)).abs() <= tol)
         if _samples_directly(head):  # the serving path must have the same distribution
-            m = 4_000  # each served draw bisects the cdf, so fewer draws keep this fast
+            m = SERVED_DRAWS
             noise = head.base_noise(p, (m,), generator=torch.Generator().manual_seed(1))
             served = head.transform_noise(p, noise)
             served_tol = 6 * head.stddev(p) / math.sqrt(m)
@@ -312,9 +326,10 @@ def test_sample_statistics(case: Case) -> None:
     frac = (s <= q90).double().mean(0)
     assert torch.all((frac - target).abs() <= 6 * torch.sqrt(target * (1 - target) / n) + 1e-12)
     if _samples_directly(head):  # the serving path must have the same distribution
-        noise = head.base_noise(p, (n,), generator=torch.Generator().manual_seed(1))
+        m = SERVED_DRAWS
+        noise = head.base_noise(p, (m,), generator=torch.Generator().manual_seed(1))
         frac = (head.transform_noise(p, noise) <= q90).double().mean(0)
-        assert torch.all((frac - target).abs() <= 6 * torch.sqrt(target * (1 - target) / n))
+        assert torch.all((frac - target).abs() <= 6 * torch.sqrt(target * (1 - target) / m))
 
 
 def test_sample_has_no_gradient_even_from_trainable_params(case: Case) -> None:

@@ -44,6 +44,9 @@ class Case:
     # Elements whose float32 results the head documents as accurate (default: all).
     float32_valid: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
     quantile_tol: float = 1e-5  # |F(Q(q)) - q|: the "erf" tier, or 1e-4 for "special"
+    # sample() inverts a special-function cdf by root finding for every draw (design 0009):
+    # the statistical tests draw fewer samples, as for the served path.
+    root_finding_sampler: bool = False
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -685,6 +688,7 @@ def _cases() -> list[Case]:
                 True,
                 torch_equivalent=False,
                 positive_support=positive,
+                root_finding_sampler=True,
             )
         )
     for size, k in ((2, 1), (3, 3)):
