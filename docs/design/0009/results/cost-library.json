@@ -1,0 +1,250 @@
+{
+ "torch": "2.15.0",
+ "threads": 1,
+ "beta float32 library eager": {
+  "ms at N=1": 4.620312502083834,
+  "ms at N=256": 8.652124497530167,
+  "ms at N=16384": 248.42958399676718,
+  "peak bytes per element": 1148.25
+ },
+ "beta float32 library pt2": {
+  "export s": 4.292671540999436,
+  "fx nodes": 8763,
+  "ms at N=1": 7.474916499631945,
+  "ms at N=256": 11.40933349961415,
+  "ms at N=16384": 251.38362500001676,
+  "peak bytes per element": 1025.0
+ },
+ "beta float32 library onnx": {
+  "export s": 29.640157707999606,
+  "onnx nodes": 5029,
+  "onnx MB": 2.811809539794922,
+  "session s": 0.06498458300120546,
+  "ms at N=1": 0.7571039986942196,
+  "ms at N=256": 4.506395498538041,
+  "ms at N=16384": 249.39554199954728,
+  "peak bytes per element": 1858.5
+ },
+ "beta float32 library-b128 eager": {
+  "ms at N=1": 4.205562499919324,
+  "ms at N=256": 8.071041502262233,
+  "ms at N=16384": 256.19591700160527,
+  "peak bytes per element": 2180.5
+ },
+ "beta float32 library-b128 pt2": {
+  "export s": 3.8369872080002096,
+  "fx nodes": 7723,
+  "ms at N=1": 6.405416499546845,
+  "ms at N=256": 10.38591699943936,
+  "ms at N=16384": 258.55650000085006,
+  "peak bytes per element": 2049.0
+ },
+ "beta float32 library-b128 onnx": {
+  "export s": 25.216105374998733,
+  "onnx nodes": 4305,
+  "onnx MB": 2.3999433517456055,
+  "session s": 0.05250512500060722,
+  "ms at N=1": 0.6480839983851183,
+  "ms at N=256": 4.676375001508859,
+  "ms at N=16384": 270.25120799953584,
+  "peak bytes per element": 3430.75
+ },
+ "beta float32 library-b256 eager": {
+  "ms at N=1": 3.9277084997593192,
+  "ms at N=256": 7.884687498517451,
+  "ms at N=16384": 268.96320800005924,
+  "peak bytes per element": 4228.5
+ },
+ "beta float32 library-b256 pt2": {
+  "export s": 3.627786624998407,
+  "fx nodes": 7203,
+  "ms at N=1": 5.993520999254542,
+  "ms at N=256": 10.02002100176469,
+  "ms at N=16384": 269.3481669994071,
+  "peak bytes per element": 4093.0
+ },
+ "beta float32 library-b256 onnx": {
+  "export s": 22.678768249999848,
+  "onnx nodes": 3943,
+  "onnx MB": 2.1944169998168945,
+  "session s": 0.04979679199823295,
+  "ms at N=1": 0.6161045002954779,
+  "ms at N=256": 5.088291502033826,
+  "ms at N=16384": 295.010916001047,
+  "peak bytes per element": 4706.25
+ },
+ "beta float64 library eager": {
+  "ms at N=1": 4.307541999878595,
+  "ms at N=256": 11.994541500826017,
+  "ms at N=16384": 507.4975839997933,
+  "peak bytes per element": 2327.0
+ },
+ "beta float64 library pt2": {
+  "export s": 4.4007177089988545,
+  "fx nodes": 9053,
+  "ms at N=1": 7.488125000236323,
+  "ms at N=256": 15.72297900020203,
+  "ms at N=16384": 516.3166249985807,
+  "peak bytes per element": 2129.25
+ },
+ "beta float64 library onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0'"
+ },
+ "beta float64 library-b128 eager": {
+  "ms at N=1": 3.832145999695058,
+  "ms at N=256": 11.591353999392595,
+  "ms at N=16384": 520.6788329996925,
+  "peak bytes per element": 4375.0
+ },
+ "beta float64 library-b128 pt2": {
+  "export s": 3.9455152500013355,
+  "fx nodes": 8013,
+  "ms at N=1": 6.295854498603148,
+  "ms at N=256": 14.073979498789413,
+  "ms at N=16384": 521.0660410011769,
+  "peak bytes per element": 4182.0
+ },
+ "beta float64 library-b128 onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0'"
+ },
+ "beta float64 library-b256 eager": {
+  "ms at N=1": 3.6022500025865156,
+  "ms at N=256": 11.480853998364182,
+  "ms at N=16384": 535.4147920006653,
+  "peak bytes per element": 8463.0
+ },
+ "beta float64 library-b256 pt2": {
+  "export s": 3.7287320409996028,
+  "fx nodes": 7493,
+  "ms at N=1": 5.8845415005635004,
+  "ms at N=256": 13.682020498890779,
+  "ms at N=16384": 524.8828330004471,
+  "peak bytes per element": 8314.25
+ },
+ "beta float64 library-b256 onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0'"
+ },
+ "gamma float32 library eager": {
+  "ms at N=1": 1.1601040005189134,
+  "ms at N=256": 2.2472084983746754,
+  "ms at N=16384": 69.78491699919687,
+  "peak bytes per element": 1152.25
+ },
+ "gamma float32 library pt2": {
+  "export s": 1.2835124590019404,
+  "fx nodes": 2099,
+  "ms at N=1": 1.8434784997225506,
+  "ms at N=256": 2.961520998724154,
+  "ms at N=16384": 70.17270799769904,
+  "peak bytes per element": 769.0
+ },
+ "gamma float32 library onnx": {
+  "export s": 4.69636858299782,
+  "onnx nodes": 1845,
+  "onnx MB": 1.0702104568481445,
+  "session s": 0.02301649999935762,
+  "ms at N=1": 0.28316700081632007,
+  "ms at N=256": 2.008832998399157,
+  "ms at N=16384": 109.75791700184345,
+  "peak bytes per element": 2391.75
+ },
+ "gamma float32 library-b128 eager": {
+  "ms at N=1": 1.0373125005571637,
+  "ms at N=256": 2.1162500015634578,
+  "ms at N=16384": 70.18608400176163,
+  "peak bytes per element": 2172.25
+ },
+ "gamma float32 library-b128 pt2": {
+  "export s": 1.1612416250027309,
+  "fx nodes": 1823,
+  "ms at N=1": 1.6319795013259863,
+  "ms at N=256": 2.7208959982090164,
+  "ms at N=16384": 70.83099999726983,
+  "peak bytes per element": 1536.75
+ },
+ "gamma float32 library-b128 onnx": {
+  "export s": 4.096112792001804,
+  "onnx nodes": 1651,
+  "onnx MB": 0.9554338455200195,
+  "session s": 0.020665707997977734,
+  "ms at N=1": 0.2543125010561198,
+  "ms at N=256": 2.052166499197483,
+  "ms at N=16384": 114.08483400009573,
+  "peak bytes per element": 3316.75
+ },
+ "gamma float32 library-b256 eager": {
+  "ms at N=1": 0.9448749988223426,
+  "ms at N=256": 2.0591045013134135,
+  "ms at N=16384": 72.20533299914678,
+  "peak bytes per element": 3188.0
+ },
+ "gamma float32 library-b256 pt2": {
+  "export s": 1.0931219169979158,
+  "fx nodes": 1685,
+  "ms at N=1": 1.52083349894383,
+  "ms at N=256": 2.605749999929685,
+  "ms at N=16384": 73.0024999975285,
+  "peak bytes per element": 3072.75
+ },
+ "gamma float32 library-b256 onnx": {
+  "export s": 3.8632212090014946,
+  "onnx nodes": 1554,
+  "onnx MB": 0.8985633850097656,
+  "session s": 0.0204314170005091,
+  "ms at N=1": 0.24195850164687727,
+  "ms at N=256": 2.1739165003964445,
+  "ms at N=16384": 120.96283299979405,
+  "peak bytes per element": 4311.75
+ },
+ "gamma float64 library eager": {
+  "ms at N=1": 1.1576665001484798,
+  "ms at N=256": 3.317458498713677,
+  "ms at N=16384": 140.31854100176133,
+  "peak bytes per element": 2262.75
+ },
+ "gamma float64 library pt2": {
+  "export s": 1.3619797499995911,
+  "fx nodes": 2281,
+  "ms at N=1": 1.9088535009359475,
+  "ms at N=256": 4.043479500978719,
+  "ms at N=16384": 139.7118329987279,
+  "peak bytes per element": 1640.0
+ },
+ "gamma float64 library onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0'"
+ },
+ "gamma float64 library-b128 eager": {
+  "ms at N=1": 1.0435415006213589,
+  "ms at N=256": 3.207583500625333,
+  "ms at N=16384": 143.7192910016165,
+  "peak bytes per element": 4302.75
+ },
+ "gamma float64 library-b128 pt2": {
+  "export s": 1.2365319579985226,
+  "fx nodes": 2005,
+  "ms at N=1": 1.6709584997443017,
+  "ms at N=256": 3.8636460012639873,
+  "ms at N=16384": 144.38583299852326,
+  "peak bytes per element": 3163.75
+ },
+ "gamma float64 library-b128 onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0'"
+ },
+ "gamma float64 library-b256 eager": {
+  "ms at N=1": 0.9505830003035953,
+  "ms at N=256": 3.1568959984724643,
+  "ms at N=16384": 143.6412080001901,
+  "peak bytes per element": 6334.5
+ },
+ "gamma float64 library-b256 pt2": {
+  "export s": 1.1727839580016735,
+  "fx nodes": 1867,
+  "ms at N=1": 1.553812000565813,
+  "ms at N=256": 3.71079149954312,
+  "ms at N=16384": 144.6237909985939,
+  "peak bytes per element": 6211.75
+ },
+ "gamma float64 library-b256 onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0'"
+ }
+}

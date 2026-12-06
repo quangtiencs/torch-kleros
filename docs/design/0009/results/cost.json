@@ -1,0 +1,267 @@
+{
+ "torch": "2.15.0",
+ "threads": 1,
+ "beta float32 bisect-30-series eager": {
+  "ms at N=1": 2.8829790007876,
+  "ms at N=256": 14.72275050036842,
+  "ms at N=16384": 781.4010000001872,
+  "peak bytes per element": 14382.0
+ },
+ "beta float32 bisect-30-series pt2": {
+  "export s": 2.750249749999057,
+  "fx nodes": 5523,
+  "ms at N=1": 4.601041500791325,
+  "ms at N=256": 16.454353999506566,
+  "ms at N=16384": 783.9014160017541,
+  "peak bytes per element": 12294.0
+ },
+ "beta float32 bisect-30-series onnx": {
+  "export s": 15.883371584000997,
+  "onnx nodes": 5664,
+  "onnx MB": 3.26431941986084,
+  "session s": 0.06710187499993481,
+  "ms at N=1": 0.9112709994951729,
+  "ms at N=256": 13.914708000811515,
+  "ms at N=16384": 895.3229170001578,
+  "peak bytes per element": 12004.75
+ },
+ "beta float32 bisect-30-chunked eager": {
+  "ms at N=1": 5.51641649872181,
+  "ms at N=256": 16.83964549920347,
+  "ms at N=16384": 691.8186669972783,
+  "peak bytes per element": 1143.5
+ },
+ "beta float32 bisect-30-chunked pt2": {
+  "export s": 5.470336166999914,
+  "fx nodes": 11271,
+  "ms at N=1": 9.271770999475848,
+  "ms at N=256": 20.792666997294873,
+  "ms at N=16384": 709.0427500006626,
+  "peak bytes per element": 1021.25
+ },
+ "beta float32 bisect-30-chunked onnx": {
+  "export s": 46.92087616700155,
+  "onnx nodes": 9655,
+  "onnx MB": 5.690757751464844,
+  "session s": 0.13166533299954608,
+  "ms at N=1": 1.5448539998033084,
+  "ms at N=256": 12.876103499365854,
+  "ms at N=16384": 743.8548749996698,
+  "peak bytes per element": 0.0
+ },
+ "beta float32 newton-10-chunked eager": {
+  "ms at N=1": 4.744208501506364,
+  "ms at N=256": 8.763854499193258,
+  "ms at N=16384": 250.469124999654,
+  "peak bytes per element": 1160.5
+ },
+ "beta float32 newton-10-chunked pt2": {
+  "export s": 4.353263082997728,
+  "fx nodes": 9049,
+  "ms at N=1": 7.435604498823523,
+  "ms at N=256": 11.468270500699873,
+  "ms at N=16384": 253.81129199740826,
+  "peak bytes per element": 1025.0
+ },
+ "beta float32 newton-10-chunked onnx": {
+  "export s": 29.792488875002164,
+  "onnx nodes": 4933,
+  "onnx MB": 2.968888282775879,
+  "session s": 0.060937207999813836,
+  "ms at N=1": 0.7392290026473347,
+  "ms at N=256": 5.204167000556481,
+  "ms at N=16384": 250.13583400141215,
+  "peak bytes per element": 1672.75
+ },
+ "beta float64 bisect-30-series eager": {
+  "ms at N=1": 2.741624999544001,
+  "ms at N=256": 24.844875501003116,
+  "ms at N=16384": 1485.6559159998142,
+  "peak bytes per element": 28778.5
+ },
+ "beta float64 bisect-30-series pt2": {
+  "export s": 2.7846962500007066,
+  "fx nodes": 5523,
+  "ms at N=1": 4.414020999320201,
+  "ms at N=256": 26.949937500830856,
+  "ms at N=16384": 1474.6270840005309,
+  "peak bytes per element": 24633.75
+ },
+ "beta float64 bisect-30-series onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Softplus(1) node with name 'n3'"
+ },
+ "beta float64 bisect-30-chunked eager": {
+  "ms at N=1": 5.374478998419363,
+  "ms at N=256": 27.871479498571716,
+  "ms at N=16384": 1552.324165997561,
+  "peak bytes per element": 2310.75
+ },
+ "beta float64 bisect-30-chunked pt2": {
+  "export s": 5.540486709000106,
+  "fx nodes": 11271,
+  "ms at N=1": 9.053771000253619,
+  "ms at N=256": 31.274375000066357,
+  "ms at N=16384": 1461.2371670009452,
+  "peak bytes per element": 2154.75
+ },
+ "beta float64 bisect-30-chunked onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Softplus(1) node with name 'n3'"
+ },
+ "beta float64 newton-10-chunked eager": {
+  "ms at N=1": 4.475540999919758,
+  "ms at N=256": 12.15518749813782,
+  "ms at N=16384": 525.8064579975326,
+  "peak bytes per element": 2319.0
+ },
+ "beta float64 newton-10-chunked pt2": {
+  "export s": 4.494667124999978,
+  "fx nodes": 9123,
+  "ms at N=1": 7.272438000654802,
+  "ms at N=256": 15.079062501172302,
+  "ms at N=16384": 513.3743330006837,
+  "peak bytes per element": 2144.5
+ },
+ "beta float64 newton-10-chunked onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0'"
+ },
+ "beta float64 newton-10-cf eager": {
+  "ms at N=1": 10.86372899953858,
+  "ms at N=256": 12.185250001493841,
+  "ms at N=16384": 102.57116699722246,
+  "peak bytes per element": 4201.75
+ },
+ "beta float64 newton-10-cf pt2": {
+  "export s": 10.692801917000907,
+  "fx nodes": 22327,
+  "ms at N=1": 17.72608300052525,
+  "ms at N=256": 18.81912500175531,
+  "ms at N=16384": 111.25650000030873,
+  "peak bytes per element": 2109.75
+ },
+ "beta float64 newton-10-cf onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0'"
+ },
+ "gamma float32 bisect-30-series eager": {
+  "ms at N=1": 1.975625000341097,
+  "ms at N=256": 7.39422900005593,
+  "ms at N=16384": 333.90108400271856,
+  "peak bytes per element": 4159.5
+ },
+ "gamma float32 bisect-30-series pt2": {
+  "export s": 1.9387174579969724,
+  "fx nodes": 3597,
+  "ms at N=1": 3.1005620021460345,
+  "ms at N=256": 8.216729500418296,
+  "ms at N=16384": 332.965833000344,
+  "peak bytes per element": 4082.75
+ },
+ "gamma float32 bisect-30-series onnx": {
+  "export s": 8.6912012089997,
+  "onnx nodes": 3621,
+  "onnx MB": 2.109063148498535,
+  "session s": 0.04348624999693129,
+  "ms at N=1": 0.5747499999415595,
+  "ms at N=256": 6.160582999655162,
+  "ms at N=16384": 366.899166998337,
+  "peak bytes per element": 4270.0
+ },
+ "gamma float32 bisect-30-chunked eager": {
+  "ms at N=1": 3.0842920004943153,
+  "ms at N=256": 8.467958499750239,
+  "ms at N=16384": 331.6138750014943,
+  "peak bytes per element": 1103.5
+ },
+ "gamma float32 bisect-30-chunked pt2": {
+  "export s": 2.9560481250009616,
+  "fx nodes": 5964,
+  "ms at N=1": 5.169458499949542,
+  "ms at N=256": 10.590979001790402,
+  "ms at N=16384": 333.45004099828657,
+  "peak bytes per element": 751.75
+ },
+ "gamma float32 bisect-30-chunked onnx": {
+  "export s": 16.652132832998177,
+  "onnx nodes": 5245,
+  "onnx MB": 3.080784797668457,
+  "session s": 0.06053816599887796,
+  "ms at N=1": 0.7867704989621416,
+  "ms at N=256": 5.778749999080901,
+  "ms at N=16384": 327.18400000158,
+  "peak bytes per element": 2329.5
+ },
+ "gamma float32 newton-6-chunked eager": {
+  "ms at N=1": 1.0213750010734657,
+  "ms at N=256": 2.124896000168519,
+  "ms at N=16384": 68.16691700078081,
+  "peak bytes per element": 1125.5
+ },
+ "gamma float32 newton-6-chunked pt2": {
+  "export s": 1.199965208001231,
+  "fx nodes": 1951,
+  "ms at N=1": 1.7124379992310423,
+  "ms at N=256": 2.8109999984735623,
+  "ms at N=16384": 69.29983299778542,
+  "peak bytes per element": 771.5
+ },
+ "gamma float32 newton-6-chunked onnx": {
+  "export s": 4.221623291003198,
+  "onnx nodes": 1579,
+  "onnx MB": 0.9490013122558594,
+  "session s": 0.01958095800000592,
+  "ms at N=1": 0.2363954990869388,
+  "ms at N=256": 1.2878960005764384,
+  "ms at N=16384": 67.73750000138534,
+  "peak bytes per element": 2385.25
+ },
+ "gamma float64 bisect-30-series eager": {
+  "ms at N=1": 1.8301244999747723,
+  "ms at N=256": 11.964395998802502,
+  "ms at N=16384": 673.3247910015052,
+  "peak bytes per element": 8355.5
+ },
+ "gamma float64 bisect-30-series pt2": {
+  "export s": 2.0533756250006263,
+  "fx nodes": 3597,
+  "ms at N=1": 4.101437500139582,
+  "ms at N=256": 14.22789549906156,
+  "ms at N=16384": 763.3629590018245,
+  "peak bytes per element": 8230.75
+ },
+ "gamma float64 bisect-30-series onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0_2'"
+ },
+ "gamma float64 bisect-30-chunked eager": {
+  "ms at N=1": 2.956854497824679,
+  "ms at N=256": 13.359146001675981,
+  "ms at N=16384": 683.8537500007078,
+  "peak bytes per element": 2261.5
+ },
+ "gamma float64 bisect-30-chunked pt2": {
+  "export s": 2.945450958002766,
+  "fx nodes": 5964,
+  "ms at N=1": 4.998874999728287,
+  "ms at N=256": 15.57464549841825,
+  "ms at N=16384": 679.0655840013642,
+  "peak bytes per element": 1569.5
+ },
+ "gamma float64 bisect-30-chunked onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0_2'"
+ },
+ "gamma float64 newton-6-chunked eager": {
+  "ms at N=1": 1.006645999950706,
+  "ms at N=256": 3.1429999999090796,
+  "ms at N=16384": 140.00220899833948,
+  "peak bytes per element": 2244.75
+ },
+ "gamma float64 newton-6-chunked pt2": {
+  "export s": 1.231092042002274,
+  "fx nodes": 2025,
+  "ms at N=1": 1.6963540001597721,
+  "ms at N=256": 3.80162500005099,
+  "ms at N=16384": 140.24654099921463,
+  "peak bytes per element": 1622.0
+ },
+ "gamma float64 newton-6-chunked onnx": {
+  "error": "onnxruntime.capi.onnxruntime_pybind11_state.NotImplemented: [ONNXRuntimeError] : 9 : NOT_IMPLEMENTED : Could not find an implementation for Erf(13) node with name 'n0'"
+ }
+}

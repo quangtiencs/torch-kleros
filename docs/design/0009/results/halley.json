@@ -1,0 +1,287 @@
+{
+ "torch": "2.15.0",
+ "A6": {
+  "main torch.float32 seed 0": {
+   "newton 10": {
+    "max": 0.006424344013756245,
+    "p99.9": 3.5531446933230865e-05,
+    "p99": 1.5102513938449746e-05
+   },
+   "halley 7 (library)": {
+    "max": 0.006424344013756245,
+    "p99.9": 3.514947810428556e-05,
+    "p99": 1.5013507343281068e-05
+   },
+   "worse": 41,
+   "better": 20,
+   "halley 4 (prototype)": {
+    "max": 0.013677316292432184,
+    "p99.9": 3.521269786957026e-05,
+    "p99": 1.495664274445915e-05
+   },
+   "halley 5 (prototype)": {
+    "max": 0.008919936718645105,
+    "p99.9": 3.514947810428556e-05,
+    "p99": 1.498512084894263e-05
+   },
+   "halley 6 (prototype)": {
+    "max": 0.007118831930255531,
+    "p99.9": 3.5531446933230865e-05,
+    "p99": 1.5021129628156557e-05
+   },
+   "newton 6 (prototype)": {
+    "max": 0.007118831930255531,
+    "p99.9": 3.573016875202389e-05,
+    "p99": 1.5066722582831544e-05
+   }
+  },
+  "main torch.float32 seed 1": {
+   "newton 10": {
+    "max": 0.006760625253755204,
+    "p99.9": 3.519974048497153e-05,
+    "p99": 1.4674865085149132e-05
+   },
+   "halley 7 (library)": {
+    "max": 0.006760625253755204,
+    "p99.9": 3.51669788172327e-05,
+    "p99": 1.4945656937569417e-05
+   },
+   "worse": 36,
+   "better": 37
+  },
+  "main torch.float32 seed 2": {
+   "newton 10": {
+    "max": 0.005649843662390519,
+    "p99.9": 3.545205651542216e-05,
+    "p99": 1.4714449633083069e-05
+   },
+   "halley 7 (library)": {
+    "max": 0.005649843662390519,
+    "p99.9": 3.545205651542216e-05,
+    "p99": 1.4822181248811366e-05
+   },
+   "worse": 37,
+   "better": 37
+  },
+  "main torch.float32 seed 3": {
+   "newton 10": {
+    "max": 0.005111281014789748,
+    "p99.9": 3.443984777398439e-05,
+    "p99": 1.5131411689818739e-05
+   },
+   "halley 7 (library)": {
+    "max": 0.005111281014789748,
+    "p99.9": 3.4205260538208916e-05,
+    "p99": 1.5206331521225853e-05
+   },
+   "worse": 31,
+   "better": 31
+  },
+  "tiny shapes torch.float32 seed 0": {
+   "representable": 64884,
+   "newton 10": {
+    "max": 0.002384952770071058,
+    "p99.9": 0.0002972679413791635,
+    "p99": 3.2605829938836305e-06
+   },
+   "halley 7 (library)": {
+    "max": 0.002033093723610546,
+    "p99.9": 0.0002902629740329062,
+    "p99": 3.2076853981505207e-06
+   },
+   "worse": 85,
+   "better": 93,
+   "newton 10: below every float, answered 0": 264,
+   "newton 10: below every float, answered the least subnormal": 34790,
+   "halley 7 (library): below every float, answered 0": 0,
+   "halley 7 (library): below every float, answered the least subnormal": 35116,
+   "below every float": 35116
+  },
+  "tiny shapes torch.float32 seed 1": {
+   "representable": 64930,
+   "newton 10": {
+    "max": 0.0019993023414383027,
+    "p99.9": 0.00020645813612537111,
+    "p99": 2.8990608907830635e-06
+   },
+   "halley 7 (library)": {
+    "max": 0.002338897111565319,
+    "p99.9": 0.00023626174142151436,
+    "p99": 2.9033593156801907e-06
+   },
+   "worse": 78,
+   "better": 81,
+   "newton 10: below every float, answered 0": 251,
+   "newton 10: below every float, answered the least subnormal": 34763,
+   "halley 7 (library): below every float, answered 0": 0,
+   "halley 7 (library): below every float, answered the least subnormal": 35070,
+   "below every float": 35070
+  },
+  "main torch.float64 seed 0": {
+   "newton 10": {
+    "max": 4.599837296836995e-06,
+    "p99.9": 3.619533382166989e-06,
+    "p99": 1.8514933408242255e-06
+   },
+   "halley 7 (library)": {
+    "max": 4.599837296836995e-06,
+    "p99.9": 3.619533382166989e-06,
+    "p99": 1.8514933408242255e-06
+   },
+   "worse": 15,
+   "better": 11,
+   "halley 4 (prototype)": {
+    "max": 4.599837296836995e-06,
+    "p99.9": 3.619533382166989e-06,
+    "p99": 1.8514933408242255e-06
+   },
+   "halley 5 (prototype)": {
+    "max": 4.599837296836995e-06,
+    "p99.9": 3.619533382166989e-06,
+    "p99": 1.8514933408242255e-06
+   },
+   "halley 6 (prototype)": {
+    "max": 4.599837296836995e-06,
+    "p99.9": 3.619533382166989e-06,
+    "p99": 1.8514933408242255e-06
+   },
+   "newton 6 (prototype)": {
+    "max": 0.0008395277027239897,
+    "p99.9": 4.195693040835272e-06,
+    "p99": 1.9599203932313343e-06
+   }
+  },
+  "main torch.float64 seed 1": {
+   "newton 10": {
+    "max": 4.878687938636439e-06,
+    "p99.9": 3.7152203351503714e-06,
+    "p99": 1.889699327379809e-06
+   },
+   "halley 7 (library)": {
+    "max": 4.878687938636439e-06,
+    "p99.9": 3.7152203351503714e-06,
+    "p99": 1.8896993274353202e-06
+   },
+   "worse": 10,
+   "better": 20
+  },
+  "main torch.float64 seed 2": {
+   "newton 10": {
+    "max": 4.942387276635207e-06,
+    "p99.9": 3.815614885957282e-06,
+    "p99": 1.8403182140269646e-06
+   },
+   "halley 7 (library)": {
+    "max": 4.942387276635207e-06,
+    "p99.9": 3.815614885966609e-06,
+    "p99": 1.8403182140269646e-06
+   },
+   "worse": 16,
+   "better": 14
+  },
+  "main torch.float64 seed 3": {
+   "newton 10": {
+    "max": 4.72098206349969e-06,
+    "p99.9": 3.737239492195514e-06,
+    "p99": 1.8755829678962494e-06
+   },
+   "halley 7 (library)": {
+    "max": 4.72098206349969e-06,
+    "p99.9": 3.737239492195514e-06,
+    "p99": 1.8755829678962494e-06
+   },
+   "worse": 22,
+   "better": 16
+  },
+  "tiny shapes torch.float64 seed 0": {
+   "representable": 90328,
+   "newton 10": {
+    "max": 0.00010303848380519703,
+    "p99.9": 1.788136660466049e-08,
+    "p99": 5.773159728050814e-15
+   },
+   "halley 7 (library)": {
+    "max": 0.00016221946587977043,
+    "p99.9": 1.7838787742471058e-08,
+    "p99": 5.773159728050814e-15
+   },
+   "worse": 56,
+   "better": 71,
+   "newton 10: below every float, answered 0": 15,
+   "newton 10: below every float, answered the least subnormal": 9641,
+   "halley 7 (library): below every float, answered 0": 0,
+   "halley 7 (library): below every float, answered the least subnormal": 9672,
+   "below every float": 9672
+  },
+  "tiny shapes torch.float64 seed 1": {
+   "representable": 90466,
+   "newton 10": {
+    "max": 0.0001366522104836454,
+    "p99.9": 3.0172253313518993e-08,
+    "p99": 5.773159728050814e-15
+   },
+   "halley 7 (library)": {
+    "max": 8.537303958251752e-05,
+    "p99.9": 2.8494368584654627e-08,
+    "p99": 5.773159728050814e-15
+   },
+   "worse": 57,
+   "better": 62,
+   "newton 10: below every float, answered 0": 17,
+   "newton 10: below every float, answered the least subnormal": 9497,
+   "halley 7 (library): below every float, answered 0": 0,
+   "halley 7 (library): below every float, answered the least subnormal": 9533,
+   "below every float": 9534
+  }
+ },
+ "B6": {
+  "torch.float32 N=1": {
+   "newton 10": 4.315354504797142,
+   "newton 10, hoisted": 2.3712085021543317,
+   "library (halley 7)": 1.8984580019605346,
+   "halley 5, hoisted": 1.48237549001351,
+   "halley 6, hoisted": 1.6651044934405945,
+   "halley 7, hoisted": 1.8593540007714182
+  },
+  "torch.float32 N=256": {
+   "newton 10": 8.348146002390422,
+   "newton 10, hoisted": 6.216604495421052,
+   "library (halley 7)": 4.634124990843702,
+   "halley 5, hoisted": 3.466062495135702,
+   "halley 6, hoisted": 3.9779585058568045,
+   "halley 7, hoisted": 4.547229007584974
+  },
+  "torch.float32 N=16384": {
+   "newton 10": 283.9758749905741,
+   "newton 10, hoisted": 250.87637500837445,
+   "library (halley 7)": 182.96266699326225,
+   "halley 5, hoisted": 138.92904098611325,
+   "halley 6, hoisted": 149.75733400206082,
+   "halley 7, hoisted": 173.88429200218525
+  },
+  "torch.float64 N=1": {
+   "newton 10": 4.014270998595748,
+   "newton 10, hoisted": 2.344437496503815,
+   "library (halley 7)": 1.8638539913808927,
+   "halley 5, hoisted": 1.457458500226494,
+   "halley 6, hoisted": 1.6387915020459332,
+   "halley 7, hoisted": 1.8131670003640465
+  },
+  "torch.float64 N=256": {
+   "newton 10": 11.783458001445979,
+   "newton 10, hoisted": 10.02679200610146,
+   "library (halley 7)": 7.302500504010823,
+   "halley 5, hoisted": 5.286395993607584,
+   "halley 6, hoisted": 6.293791506323032,
+   "halley 7, hoisted": 7.474041500245221
+  },
+  "torch.float64 N=16384": {
+   "newton 10": 533.7538750027306,
+   "newton 10, hoisted": 508.9497080043657,
+   "library (halley 7)": 357.51558300398756,
+   "halley 5, hoisted": 280.9152499976335,
+   "halley 6, hoisted": 309.83520799782127,
+   "halley 7, hoisted": 361.2422080041142
+  }
+ }
+}
