@@ -1,0 +1,178 @@
+# Techniques implemented in torch-kleros
+
+The methods from papers and books that the library implements: what each one solves, where
+it comes from, where it lives in the code, and the design record that measured it. A row is
+here because code implements the method, not because a text cites the paper; work that a
+design only compared against is listed at the end.
+
+`SPEC.md` holds the rules every layer follows and `docs/design/` the measurements behind
+each choice. This file is the index from a published method to both.
+
+**Keeping it current.** A change that implements a method from a paper or a book adds its
+row in the same commit, with the reference in the docstring of the public name
+(`AGENTS.md`, "Documentation"). A row names a public path, or a function of `_math.py` for
+numerical methods. A method that is removed loses its row.
+
+## Distributions of the target
+
+| Technique | Problem it solves | Source | In kleros | Design |
+|---|---|---|---|---|
+| Mixture density network | A conditional distribution with several modes, which no single location and scale describes | Bishop (1994) | `kleros.layers.IndependentMixtureNormal` and the other `IndependentMixture*` heads, `MixtureMultivariateNormalDiag` | 0001 |
+| Mean–precision beta regression | A target in (0, 1) whose mean and spread are predicted separately | Ferrari and Cribari-Neto (2004) | `kleros.layers.IndependentBeta` (`proportion`, `concentration`) | 0001, Q1 |
+| Cumulative-link (proportional odds) model | Ordered categories: one latent location per row and increasing cutpoints shared by all rows | McCullagh (1980) | `kleros.layers.IndependentOrdinalLogistic` | 0003 |
+| Low-rank Gaussian copula | Dependence between many targets whose marginals are not normal, with a covariance of `O(E · rank)` parameters | Salinas et al. (2019) | `kleros.layers.GaussianCopulaLowRank` | 0004 |
+| Power spherical distribution | Directions on the unit sphere with a reparameterised sample and no Bessel function | De Cao and Aziz (2020) | `kleros.layers.PowerSpherical` | 0005 |
+| Rejection sampler of the von Mises–Fisher distribution | Draws on the sphere in any dimension from a one-dimensional proposal | Wood (1994) | `kleros.layers.VonMisesFisher.transform_noise`, `sample` | 0005 |
+| Algorithm 518 for the von Mises cdf | The cdf of an angle, from a series for small concentrations and a normal approximation for large ones | Hill (1977) | `kleros.layers.IndependentVonMises.cdf` and its quantiles | 0001 |
+| Mean scaling of positive targets | One scale statistic for positive and count targets that is defined with zeros and constant data | Salinas et al. (2020) | scale-only standardisation, `estimate_target_stats_` (`SPEC.md` §7) | 0001, Q2 |
+
+## Uncertainty about the weights
+
+| Technique | Problem it solves | Source | In kleros | Design |
+|---|---|---|---|---|
+| Local reparameterisation trick | Lower-variance gradients for a Gaussian posterior over weights: sample the pre-activation, not the weight | Kingma, Salimans and Welling (2015) | `kleros.layers.BayesianLinear`, `BayesianConv1d`, `BayesianConv2d` (`SPEC.md` §12) | — |
+| Variational Bayesian last layers | Epistemic uncertainty from one deterministic pass: a Gaussian posterior over the last layer only, integrated in closed form | Harrison, Willes and Snoek (2024) | `kleros.layers.VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical` | 0002 |
+| Mean-field approximation of the Gaussian-softmax integral | Class probabilities under Gaussian logits without sampling | Lu, Ie and Sha (2020); for two classes the probit approximation of MacKay (1992) | `probs` and `log_prob` of the discriminative and sparse GP classification heads | 0002, 0006 |
+| Feature density by Gaussian discriminant analysis | Telling unfamiliar inputs from ambiguous ones: a class-conditional Gaussian density of the features, fitted after training | Mukhoti et al. (2023) | `feature_log_density` of `VariationalGenerativeClassificationCategorical` and `SparseGPClassificationCategorical` | 0002, 0006 |
+| Sparse variational Gaussian process, whitened | A Gaussian process over the features at a cost set by the number of inducing points, trained on minibatches | Hensman, Fusi and Lawrence (2013); Hensman, Matthews and Ghahramani (2015) | `kleros.layers.SparseGPRegressionNormal`, `SparseGPClassificationCategorical` | 0006 |
+| Deep kernel learning with a bi-Lipschitz feature extractor (DUE) | Uncertainty that grows with the distance from the training data, from one pass | van Amersfoort et al. (2021) | the sparse GP heads on a backbone of spectral layers; `ood_score` | 0006 |
+| BatchEnsemble | An ensemble that shares one weight matrix and keeps a rank-one scaling per member | Wen, Tran and Ba (2020) | the layers of `kleros.layers.TabMBackbone` (`sharing="batch"`) | 0008 |
+| TabM | An ensemble of MLPs for tabular data trained in one forward pass, whose members disagree where the data was sparse | Gorishniy, Kotelnikov and Babenko (2025) | `kleros.layers.TabMBackbone`, `LinearEnsemble`, `select_members_` | 0008 |
+
+## Layers of the backbone
+
+| Technique | Problem it solves | Source | In kleros | Design |
+|---|---|---|---|---|
+| Spectral normalisation by power iteration | A bound on how far a layer stretches distances, at the cost of one matrix–vector product per step | Miyato et al. (2018) | `kleros.layers.SpectralLinear`, `SpectralConv1d`, `SpectralConv2d` | 0006 |
+| Soft Lipschitz bound, operator norm of a convolution, bounded batch normalisation | The same bound applied only when exceeded, on the convolution as an operator on its whole input, and on the scale of batch normalisation | Gouk et al. (2021); van Amersfoort et al. (2021) | `max(1, σ / coeff)` in every spectral layer, `SpectralBatchNorm1d`, `SpectralBatchNorm2d` | 0006 |
+| Periodic embeddings of numerical features | An MLP that fits targets varying quickly with one feature: learned frequencies, then a linear layer per feature | Gorishniy, Rubachev and Babenko (2022); Fourier features, Tancik et al. (2020); the shared "lite" layer of Gorishniy et al. (2024) | `kleros.layers.PeriodicEmbeddings` | 0007 |
+| Piecewise-linear encoding and embeddings | The same, from bins at the quantiles of each feature and a learned vector per bin | Gorishniy, Rubachev and Babenko (2022); version "B" of Gorishniy, Kotelnikov and Babenko (2025) | `kleros.layers.PiecewiseLinearEncoding`, `PiecewiseLinearEmbeddings`, `estimate_bins_` | 0007 |
+| Linear embeddings of numerical features | One vector per feature for attention backbones and as the base of the others | Gorishniy, Rubachev and Babenko (2022) | `kleros.layers.LinearEmbeddings`, `LinearReLUEmbeddings` | 0007 |
+
+## Numerical methods
+
+The special functions that ONNX lacks, with one implementation for eager code and exported
+graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
+
+| Technique | Problem it solves | Source | In kleros | Design |
+|---|---|---|---|---|
+| Wilson–Hilferty approximation | The incomplete gamma function for large shapes, and the start of the gamma quantile | Wilson and Hilferty (1931) | `_math.wilson_hilferty`, `_math.gammainc` from `a = 300`; `IndependentGamma` quantiles | 0001, D7; 0009, D2 |
+| Paulson's approximation | The incomplete beta function for large shapes | Paulson (1942) | `_math.betainc` when `ab / (a + b) > 1000` | 0001, Q7 |
+| Start of the inverse incomplete beta function | A first guess of a beta quantile that a few Halley steps refine | Press et al. (2007), §6.4 (`invbetai`); Abramowitz and Stegun (1964), 26.5.22 | `IndependentBeta`, `Dirichlet`, `PowerSpherical` quantiles | 0009, D2 |
+| Complementary error function for single precision | A normal cdf accurate in the lower tail in float32 | Press et al. (2007), §6.2 (`erfcc`) | `_math.ndtr`, `_math.log_ndtr_safe` in float32 | 0001, D7 |
+| Uniform asymptotic expansion of Bessel functions | `log I_ν(κ)` for large orders and arguments without overflow | Olver (1954) | `_math.log_bessel_iv_scaled`, `_math.bessel_ratio_moments`; `VonMisesFisher` | 0005 |
+| Safeguarded Newton and Halley iterations with an implicit gradient | Quantiles of a cdf that has no closed-form inverse, in a fixed number of steps that an exported graph can unroll | measured in the design; the implicit-function gradient is `SPEC.md` §9 | `_math.newton_root`, `_math.halley_root`, `_math.bisect`, `_math.implicit_gradient` | 0009 |
+
+## Implemented, no source recorded
+
+The code implements these, but neither a docstring nor a design cites where they come
+from. Add the reference when the file is next changed, then move the row up.
+
+| Technique | In kleros |
+|---|---|
+| Mean-field Gaussian posterior over weights with a `softplus` scale, trained with the ELBO | `kleros.layers.BayesianLinear`, `BayesianConv*`, `BayesianEmbedding`, `kleros.losses.ELBOLoss` |
+| Hurdle and zero-inflated models | `IndependentHurdleGamma`, `IndependentHurdleLogNormal`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial` |
+| Johnson's S_U distribution | `IndependentJohnsonSU` |
+| Censored and truncated normal regression | `IndependentCensoredNormal`, `IndependentTruncatedNormal` |
+| Implicit reparameterisation of gamma, beta and Dirichlet samples | `rsample` of `IndependentGamma`, `IndependentBeta`, `Dirichlet` (design 0001, Q4) |
+| Lanczos approximation of `lgamma` (g = 7, n = 9) | `_math.lgamma` |
+| Rational approximations of `erfc` from Cephes | `_math.ndtr` in float64 |
+| Acklam's approximation of the normal quantile | `_math.ndtri`, `_math.ndtri_log` |
+
+## Compared against, not implemented
+
+Cited by a design or the user guide for a comparison or a limit; no code implements them.
+
+- Spectral-normalised neural Gaussian process (Liu et al., 2020): the alternative to DUE
+  considered in design 0006.
+- Non-conjugate variational message passing (Knowles and Minka, 2011): the bound of the
+  reference implementation of variational last layers; kleros uses a Jensen bound (design
+  0002).
+- Regression quantiles (Koenker and Bassett, 1978) and Bayesian quantile regression (Yu
+  and Moyeed, 2001): a fixed-level asymmetric Laplace head, not adopted (design 0001, Q5).
+- Generalised Pareto (Pickands, 1975), blended generalised extreme value (Castro-Camilo,
+  Huser and Rue, 2022) and Tweedie (Dunn and Smyth, 2005) heads: prototypes kept, deferred
+  (design 0003).
+- "In-between" uncertainty (Foong et al., 2019): why a mean-field posterior understates
+  the uncertainty between clusters of data (user guide, Bayesian layers).
+
+## References
+
+- Abramowitz, M. and Stegun, I. A. (1964). *Handbook of Mathematical Functions*. National
+  Bureau of Standards.
+- Bishop, C. M. (1994). Mixture density networks. Technical report NCRG/94/004, Aston
+  University.
+- Castro-Camilo, D., Huser, R. and Rue, H. (2022). Practical strategies for generalized
+  extreme value-based regression models for extremes. *Environmetrics* 33(6).
+- De Cao, N. and Aziz, W. (2020). The power spherical distribution. arXiv:2006.04437
+- Dunn, P. K. and Smyth, G. K. (2005). Series evaluation of Tweedie exponential dispersion
+  model densities. *Statistics and Computing* 15(4), 267–280.
+- Ferrari, S. and Cribari-Neto, F. (2004). Beta regression for modelling rates and
+  proportions. *Journal of Applied Statistics* 31(7), 799–815.
+  doi:10.1080/0266476042000214501
+- Foong, A. Y. K., Li, Y., Hernández-Lobato, J. M. and Turner, R. E. (2019). "In-between"
+  uncertainty in Bayesian neural networks. arXiv:1906.11537
+- Gorishniy, Y., Kotelnikov, A. and Babenko, A. (2025). TabM: Advancing tabular deep
+  learning with parameter-efficient ensembling. *ICLR*. arXiv:2410.24210
+- Gorishniy, Y., Rubachev, I. and Babenko, A. (2022). On embeddings for numerical features
+  in tabular deep learning. *NeurIPS*. arXiv:2203.05556
+- Gorishniy, Y., Rubachev, I., Kartashev, N., Shlenskii, D., Kotelnikov, A. and Babenko, A.
+  (2024). TabR: Tabular deep learning meets nearest neighbors. *ICLR*. arXiv:2307.14338
+- Gouk, H., Frank, E., Pfahringer, B. and Cree, M. J. (2021). Regularisation of neural
+  networks by enforcing Lipschitz continuity. *Machine Learning* 110, 393–416.
+  arXiv:1804.04368
+- Harrison, J., Willes, J. and Snoek, J. (2024). Variational Bayesian last layers. *ICLR*.
+  arXiv:2404.11599
+- Hensman, J., Fusi, N. and Lawrence, N. D. (2013). Gaussian processes for big data. *UAI*.
+  arXiv:1309.6835
+- Hensman, J., Matthews, A. and Ghahramani, Z. (2015). Scalable variational Gaussian process
+  classification. *AISTATS*. arXiv:1411.2005
+- Hill, G. W. (1977). Algorithm 518: Incomplete Bessel function I0. The von Mises
+  distribution. *ACM Transactions on Mathematical Software* 3(3), 279–284.
+  doi:10.1145/355744.355753
+- Kingma, D. P., Salimans, T. and Welling, M. (2015). Variational dropout and the local
+  reparameterization trick. *NeurIPS*. arXiv:1506.02557
+- Knowles, D. A. and Minka, T. (2011). Non-conjugate variational message passing for
+  multinomial and binary regression. *Advances in Neural Information Processing Systems* 24.
+- Koenker, R. and Bassett, G. (1978). Regression quantiles. *Econometrica* 46(1), 33–50.
+  doi:10.2307/1913643
+- Liu, J. Z., Lin, Z., Padhy, S., Tran, D., Bedrax-Weiss, T. and Lakshminarayanan, B.
+  (2020). Simple and principled uncertainty estimation with deterministic deep learning via
+  distance awareness. *NeurIPS*. arXiv:2006.10108
+- Lu, Z., Ie, E. and Sha, F. (2020). Mean-field approximation to Gaussian-softmax integral
+  with application to uncertainty estimation. arXiv:2006.07584
+- MacKay, D. J. C. (1992). The evidence framework applied to classification networks.
+  *Neural Computation* 4(5), 720–736. doi:10.1162/neco.1992.4.5.720
+- McCullagh, P. (1980). Regression models for ordinal data. *Journal of the Royal
+  Statistical Society, Series B* 42(2), 109–142.
+- Miyato, T., Kataoka, T., Koyama, M. and Yoshida, Y. (2018). Spectral normalization for
+  generative adversarial networks. *ICLR*. arXiv:1802.05957
+- Mukhoti, J., Kirsch, A., van Amersfoort, J., Torr, P. H. S. and Gal, Y. (2023). Deep
+  deterministic uncertainty: a new simple baseline. *CVPR*. arXiv:2102.11582
+- Olver, F. W. J. (1954). The asymptotic expansion of Bessel functions of large order.
+  *Philosophical Transactions of the Royal Society A* 247(930), 328–368.
+  doi:10.1098/rsta.1954.0021
+- Paulson, E. (1942). An approximate normalization of the analysis of variance distribution.
+  *Annals of Mathematical Statistics* 13(2), 233–235. doi:10.1214/aoms/1177731608
+- Pickands, J. (1975). Statistical inference using extreme order statistics. *The Annals of
+  Statistics* 3(1), 119–131.
+- Press, W. H., Teukolsky, S. A., Vetterling, W. T. and Flannery, B. P. (2007). *Numerical
+  Recipes: The Art of Scientific Computing*, 3rd ed. Cambridge University Press.
+- Salinas, D., Bohlke-Schneider, M., Callot, L., Medico, R. and Gasthaus, J. (2019).
+  High-dimensional multivariate forecasting with low-rank Gaussian copula processes.
+  *NeurIPS*. arXiv:1910.03002
+- Salinas, D., Flunkert, V., Gasthaus, J. and Januschowski, T. (2020). DeepAR: probabilistic
+  forecasting with autoregressive recurrent networks. *International Journal of
+  Forecasting* 36(3), 1181–1191. doi:10.1016/j.ijforecast.2019.07.001
+- Tancik, M. et al. (2020). Fourier features let networks learn high frequency functions in
+  low dimensional domains. *NeurIPS*. arXiv:2006.10739
+- van Amersfoort, J., Smith, L., Jesson, A., Key, O. and Gal, Y. (2021). On feature collapse
+  and deep kernel learning for single forward pass uncertainty. arXiv:2102.11409
+- Wen, Y., Tran, D. and Ba, J. (2020). BatchEnsemble: an alternative approach to efficient
+  ensemble and lifelong learning. *ICLR*. arXiv:2002.06715
+- Wilson, E. B. and Hilferty, M. M. (1931). The distribution of chi-square. *Proceedings of
+  the National Academy of Sciences* 17(12), 684–688. doi:10.1073/pnas.17.12.684
+- Wood, A. T. A. (1994). Simulation of the von Mises Fisher distribution. *Communications in
+  Statistics - Simulation and Computation* 23(1), 157–164. doi:10.1080/03610919408813161
+- Yu, K. and Moyeed, R. A. (2001). Bayesian quantile regression. *Statistics & Probability
+  Letters* 54(4), 437–447. doi:10.1016/S0167-7152(01)00124-9

@@ -75,6 +75,7 @@ docs/
 examples/                  # sphinx-gallery scripts, plot_<topic>.py (each must always run)
 skills/kleros/             # Agent Skill for users of the library: SKILL.md + references/
 README.md                  # goal, what is implemented, principles, non-goals
+TECHNIQUES.md              # the methods from papers and books that the code implements
 benchmarks/
   evaluate_heads.py        # stability, convergence and inference of every head
   results/head_evaluation.json
@@ -94,6 +95,11 @@ benchmarks/
   the example, compares the head table and the counts with the code, checks
   every `kleros.*` path and the non-goals of `SPEC.md` §1, and fails while "Not yet
   implemented" lists something that exists.
+- `TECHNIQUES.md` lists the methods from papers and books that the code implements: the
+  problem each solves, its source, where it lives and its design record. A change that
+  implements such a method adds its row in the same commit, next to the reference in the
+  docstring; a method that is removed loses its row. Work that was only compared against
+  goes in its last section.
 - Mark slow ONNX round-trips with `@pytest.mark.onnx`, `.pt2` round-trips with `@pytest.mark.pt2`
   and AOTInductor compilations with `@pytest.mark.aoti`.
 
@@ -139,7 +145,8 @@ One change contains all of:
 3. For heads: an entry in `tests/layers/heads/cases.py` (so the contract and golden layout tests
    cover it), plus `test_<family>.py` for formulas specific to it and its restrictions.
 4. A full docstring, its entry in `docs/api/`, and a section in `docs/user_guide/`
-   ("Documentation" below).
+   ("Documentation" below). If it implements a method from a paper or a book, a row in
+   `TECHNIQUES.md`.
 5. For heads: a row in the catalog and in the target table of
    `skills/kleros/references/choosing-a-head.md` (`tests/test_skill.py` checks both), and
    in the head table of `README.md`, with its count (`tests/test_readme.py`).
