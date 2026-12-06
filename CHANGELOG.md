@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
 ### Added
 
 - `kleros.layers.IndependentSplineQuantile`, a head that assumes no family: it predicts the
