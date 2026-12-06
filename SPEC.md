@@ -358,6 +358,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   | `lgamma` | Lanczos (g = 7, n = 9) | relative 2e-6 (float32) |
   | `ndtr`, `ndtri(p, 1 − p)` | `erf` above −1.5, rational `erfc` approximations below (Cephes in float64, Numerical Recipes in float32); `ndtri`: Acklam's approximation and two log-space Newton steps | `ndtr` relative 1e-13 (float64) and 6e-7 (float32) in the lower tail; `ndtri` 1e-13 (float64), 2e-6 (float32) |
   | `gammainc(a, x)` | centred prefactor and a 256-term series for `a < 300`, Wilson–Hilferty above | 2e-5 |
+  | `log_gammainc_pair(a, x)` | `log P` from the series of `gammainc` below `a + √a + 1`, `log Q` from Legendre's continued fraction above (16 steps in float32, 48 in float64), a small-`a` form of `Q`, `log1mexp` for the other log; Wilson–Hilferty from `a = 300` | either log 1e-11 (float64), 5e-5 (float32), for normal-float `x` |
+  | `expm1(x)` | Taylor series for `abs(x) < 0.1` (to `x⁶` in float32, `x¹²` in float64), `exp(x) − 1` above | relative 3e-16 / 1e-15 (float64), 2e-7 / 6e-7 (float32), below / above the switch |
   | `betainc(a, b, x, 1 − x)` | centred prefactor and a 512-term series (swap at `x > ½`) for `ab/(a + b) ≤ 1000`, Paulson's approximation above | 3e-5 (float32, `min(a, b) < 1e5`), 2e-6 (float64) |
   | `weibull_moments(k)` | `lgamma`, and a zeta series for `k ≥ 4` | relative 3e-6 (float32) |
   | `student_t_ppf(q, df)` | pure Python, bisection on the float64 cdf | relative 1e-10 |

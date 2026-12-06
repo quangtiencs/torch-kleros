@@ -16,6 +16,15 @@ affected heads.
 - The notices of the code based on `rtdl_num_embeddings` and `tabm` are in `LICENSE`,
   after the licence of torch-kleros, instead of in separate files next to the code.
 
+### Fixed
+
+- In float64, the log tail probabilities of the gamma marginal of `GaussianCopulaLowRank`
+  (its normal scores) were off by up to 3.5e-6 just above `concentration + sqrt(concentration)
+  + 1`, and `expm1` on the serving path by 2e-10 relative, which reached the float64 cdf of
+  `IndependentWeibull`, the standard deviations of `IndependentLogNormal` and
+  `IndependentJohnsonSU`, and the truncated and ordinal heads. Both are now accurate to
+  1e-11 or better; float32 results are unchanged.
+
 ## [0.6.0] - 2026-12-05
 
 ### Fixed

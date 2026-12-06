@@ -105,6 +105,46 @@ def test_gammainc_edges() -> None:
     assert torch.all(_math.gammainc(a, torch.zeros(3, dtype=F64)) == 0)
 
 
+@pytest.mark.parametrize(("dtype", "below", "above"), [(F64, 3e-16, 1e-15), (F32, 2e-7, 6e-7)])
+def test_expm1_relative_accuracy(dtype, below, above) -> None:
+    """The bounds of the docstring, on both sides of the switch at |x| = 0.1."""
+    x = np.concatenate([-np.logspace(-30, 0.5, 4000), np.logspace(-30, 0.5, 4000)])
+    x = x.astype(np.float32 if dtype == F32 else np.float64).astype(np.float64)
+    ref = np.array([math.expm1(v) for v in x])
+    rel = np.abs(_math.expm1(_t(x, dtype)).double().numpy() / ref - 1)
+    small = np.abs(x) < 0.1
+    assert rel[small].max() <= below and rel[~small].max() <= above
+
+
+def test_expm1_float32_is_unchanged() -> None:
+    """The float32 series stops at x**6 (design 0009, F1): its graphs keep their size."""
+    t = _t(np.linspace(-0.099, 0.099, 999), F32)
+    old = t * (1 + t / 2 * (1 + t / 3 * (1 + t / 4 * (1 + t / 5 * (1 + t / 6)))))
+    assert torch.equal(_math.expm1(t), old)
+
+
+def _gamma_pair_points(dtype) -> tuple[np.ndarray, np.ndarray]:
+    """Shapes in [0.05, 299]: x at uniform levels, and x packed just above the split."""
+    rng = np.random.default_rng(0)
+    a = np.exp(rng.uniform(math.log(0.05), math.log(299.0), 20_000))
+    x = special.gammaincinv(a, rng.uniform(1e-4, 1 - 1e-4, a.size))
+    a2 = np.exp(rng.uniform(math.log(0.05), math.log(299.0), 20_000))
+    x2 = a2 + np.sqrt(a2) + 1 + rng.uniform(0, 0.5, a2.size) * np.sqrt(a2)
+    npdt = np.float32 if dtype == F32 else np.float64
+    a, x = np.concatenate([a, a2]).astype(npdt), np.concatenate([x, x2]).astype(npdt)
+    keep = x >= np.finfo(npdt).tiny  # normal floats, as documented
+    return a[keep].astype(np.float64), x[keep].astype(np.float64)
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-11), (F32, 5e-5)])
+def test_log_gammainc_pair(dtype, tol) -> None:
+    """Both logs, also where the continued fraction starts (design 0009, F1)."""
+    a, x = _gamma_pair_points(dtype)
+    log_p, log_q = (v.double().numpy() for v in _math.log_gammainc_pair(_t(a, dtype), _t(x, dtype)))
+    assert np.max(np.abs(log_p - np.log(special.gammainc(a, x)))) <= tol
+    assert np.max(np.abs(log_q - np.log(special.gammaincc(a, x)))) <= tol
+
+
 # ---------------------------------------------------------------- incomplete beta
 
 

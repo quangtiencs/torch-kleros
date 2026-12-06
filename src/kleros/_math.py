@@ -30,17 +30,27 @@ def inverse_softplus(v: Tensor) -> Tensor:
     return v + torch.log(-torch.expm1(-v))
 
 
+# Last power of the Taylor series of expm1 below |x| = 0.1, by dtype: the first omitted term,
+# 0.1**n / (n + 1)!, is below 2e-9 for float32 (n = 6) and 1e-21 for float64 (n = 12).
+EXPM1_ORDER = {torch.float64: 12}
+
+
 def expm1(x: Tensor) -> Tensor:
     """Return ``exp(x) - 1`` with relative accuracy near 0, from ONNX-safe operations.
 
     ONNX has no ``Expm1``: the exporter writes ``exp(x) - 1``, which returns 0 for
     ``|x| < 6e-8`` in float32. Below ``|x| = 0.1`` this uses the Taylor series to ``x**6``
-    (relative error below 2e-9); above, ``exp(x) - 1`` is accurate to about 6e-7.
+    in float32 (truncation below 2e-9) and to ``x**12`` in float64 (below 1e-21); above,
+    ``exp(x) - 1``, whose rounding is amplified by at most ``e^x / (e^x - 1) <= 11``.
+    Relative error below 3e-16 (float64) and 2e-7 (float32) under ``|x| = 0.1``, below
+    1e-15 and 6e-7 above.
     """
     small = x.abs() < 0.1
     t = torch.where(small, x, torch.zeros_like(x))
-    series = t * (1 + t / 2 * (1 + t / 3 * (1 + t / 4 * (1 + t / 5 * (1 + t / 6)))))
-    return torch.where(small, series, torch.exp(x) - 1)
+    s = torch.ones_like(t)
+    for k in range(EXPM1_ORDER.get(x.dtype, 6), 1, -1):
+        s = 1 + t / k * s
+    return torch.where(small, t * s, torch.exp(x) - 1)
 
 
 # Below these, log_ndtr uses its asymptotic series. In float32 its next term, 105 / x**8 <=
@@ -600,7 +610,10 @@ def gammainc(a: Tensor, x: Tensor) -> Tensor:
     return gammainc_at(a)(x)
 
 
-GAMMAINCC_CF_STEPS = 16
+# Steps of Legendre's continued fraction in log_gammainc_pair, by dtype. Just above the
+# split it converges slowest, in about sqrt(a) steps: 16 hold float32 to 6e-6 up to a = 299,
+# float64 needs 48 (16 left 3e-6 there; design 0009, F1).
+GAMMAINCC_CF_STEPS = {torch.float32: 16, torch.float64: 48}
 
 
 def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
@@ -613,8 +626,10 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     the centred prefactor ``-a phi(x/a) + log(a)/2 - log(2 pi)/2 - r(a)`` plus the log of
     Legendre's continued fraction, ``GAMMAINCC_CF_STEPS`` steps of the modified Lentz
     method, and ``log P = log1p(-Q)``. From ``a = 300``, the Wilson-Hilferty score in
-    :func:`log_ndtr`. Error of either log below 3e-5 in float32 and 3e-13 in float64 for
-    ``a`` from 0.05 to 299 (design 0004, P2). ONNX-safe.
+    :func:`log_ndtr`. Error of either log below 5e-5 in float32 and 1e-11 in float64 for
+    ``a`` from 0.05 to 299 and ``x`` a normal float (design 0004, P2; design 0009, F1): the
+    sum of 255 log terms keeps ``log P`` to about 1e-12, and ``1 - P`` near the split
+    multiplies that by ``P / Q``. ONNX-safe.
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
     ac = a.clamp(max=GAMMAINC_SWITCH)
@@ -633,7 +648,7 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     c = torch.full_like(b, 1 / tiny)
     d = 1 / b
     h = d
-    for i in range(1, GAMMAINCC_CF_STEPS + 1):
+    for i in range(1, GAMMAINCC_CF_STEPS.get(a.dtype, 16) + 1):
         an = -i * (i - ac)
         b = b + 2
         d = an * d + b
