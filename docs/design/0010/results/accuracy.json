@@ -1,0 +1,346 @@
+{
+ "A1 closed forms against quadrature (float64)": {
+  "raw_scale=1": {
+   "crps_relative": {
+    "max": 6.630719263557542e-16,
+    "p99": 4.95502591298258e-16,
+    "median": 1.5032415431828261e-16,
+    "n": 360
+   },
+   "mean_over_stddev": {
+    "max": 1.6343380246457506e-15,
+    "p99": 1.2626767468628485e-15,
+    "median": 2.7587718123859344e-16,
+    "n": 360
+   },
+   "variance_relative": {
+    "max": 5.755737499504428e-14,
+    "p99": 2.9428382135264227e-14,
+    "median": 3.559378146520972e-15,
+    "n": 360
+   }
+  },
+  "raw_scale=3": {
+   "crps_relative": {
+    "max": 1.6323421949443292e-14,
+    "p99": 7.69069673076305e-15,
+    "median": 1.7426960537133082e-16,
+    "n": 360
+   },
+   "mean_over_stddev": {
+    "max": 6.176933031413592e-15,
+    "p99": 3.1392834367512974e-15,
+    "median": 1.6143023700364307e-16,
+    "n": 360
+   },
+   "variance_relative": {
+    "max": 2.4444140463303126e-13,
+    "p99": 1.0339506202494976e-13,
+    "median": 8.59590354012876e-16,
+    "n": 360
+   }
+  }
+ },
+ "A2 round trips": {
+  "float64, raw_scale=1": {
+   "level": {
+    "max": 1.1213252548714081e-14,
+    "p99": 7.771561172376096e-16,
+    "median": 5.551115123125783e-17,
+    "n": 50000
+   },
+   "value_over_stddev_or_ulp": {
+    "max": 8.030633097708687e-15,
+    "p99": 1.6307687072703956e-15,
+    "median": 0.0,
+    "n": 50000
+   }
+  },
+  "float64, raw_scale=10": {
+   "level": {
+    "max": 3.5602846226723273e-09,
+    "p99": 5.646220962995956e-10,
+    "median": 2.498001805406602e-16,
+    "n": 50000
+   },
+   "value_over_stddev_or_ulp": {
+    "max": 2.185397414931376e-14,
+    "p99": 2.2846105500758164e-15,
+    "median": 0.0,
+    "n": 50000
+   }
+  },
+  "float64, raw_scale=30": {
+   "level": {
+    "max": 1.0490514568139986e-08,
+    "p99": 3.0978050324925736e-09,
+    "median": 7.771561172376096e-16,
+    "n": 50000
+   },
+   "value_over_stddev_or_ulp": {
+    "max": 7.284465599221006e-14,
+    "p99": 2.3386333833243262e-15,
+    "median": 0.0,
+    "n": 50000
+   }
+  },
+  "float32, raw_scale=1": {
+   "level": {
+    "max": 5.185604095458984e-06,
+    "p99": 3.5762786865234375e-07,
+    "median": 2.9802322387695312e-08,
+    "n": 50000
+   },
+   "value_over_stddev_or_ulp": {
+    "max": 1.7230761386599625e-06,
+    "p99": 4.646800621799237e-07,
+    "median": 0.0,
+    "n": 50000
+   }
+  },
+  "float32, raw_scale=10": {
+   "level": {
+    "max": 0.4043211340904236,
+    "p99": 0.1379919713735581,
+    "median": 1.1920928955078125e-07,
+    "n": 50000
+   },
+   "value_over_stddev_or_ulp": {
+    "max": 9.755133942235261e-05,
+    "p99": 6.777695887194593e-07,
+    "median": 0.0,
+    "n": 50000
+   }
+  },
+  "float32, raw_scale=30": {
+   "level": {
+    "max": 0.7846277356147766,
+    "p99": 0.37460402905941026,
+    "median": 4.172325134277344e-07,
+    "n": 50000
+   },
+   "value_over_stddev_or_ulp": {
+    "max": 7.43445298212464e-06,
+    "p99": 6.611174677573236e-07,
+    "median": 0.0,
+    "n": 50000
+   }
+  },
+  "density vs d cdf/dy (float64, relative)": {
+   "max": 1.6071450242221165e-06,
+   "p99": 4.85848699147705e-07,
+   "median": 1.564445746153173e-09,
+   "n": 4517
+  }
+ },
+ "A3 float32 against float64": {
+  "raw_scale=1": {
+   "crps_over_stddev": {
+    "max": 1.299567754890373e-06,
+    "p99": 4.2396140889347647e-07,
+    "median": 4.731796596162856e-08,
+    "n": 50000
+   },
+   "crps_relative": {
+    "max": 3.3768019474287e-07,
+    "p99": 1.937678907716078e-07,
+    "median": 4.825811522142913e-08,
+    "n": 50000
+   },
+   "log_prob_absolute (same piece)": {
+    "max": 3.2910294813781604e-06,
+    "p99": 7.621631703535996e-07,
+    "median": 7.559325876371759e-08,
+    "n": 49417
+   },
+   "log_prob_other_piece_fraction": 0.01166,
+   "log_prob_finite": true,
+   "mean_over_stddev_or_ulp": {
+    "max": 2.982113862126628e-07,
+    "p99": 1.3067384261266886e-07,
+    "median": 2.330081955939195e-08,
+    "n": 50000
+   },
+   "stddev_relative": {
+    "max": 1.82479184562725e-07,
+    "p99": 9.77028563710799e-08,
+    "median": 2.6861660163674013e-08,
+    "n": 50000
+   },
+   "first version (gaps from knots): crps not finite, fraction": 0.0
+  },
+  "raw_scale=10": {
+   "crps_over_stddev": {
+    "max": 2.7409959283034696e-06,
+    "p99": 7.429970085785895e-07,
+    "median": 4.720865814844613e-08,
+    "n": 50000
+   },
+   "crps_relative": {
+    "max": 5.0696047728950035e-06,
+    "p99": 2.1233963056655073e-07,
+    "median": 4.798992629962906e-08,
+    "n": 50000
+   },
+   "log_prob_absolute (same piece)": {
+    "max": 2.5417454115913447,
+    "p99": 7.978364516958404e-07,
+    "median": 1.1810583289140197e-07,
+    "n": 49678
+   },
+   "log_prob_other_piece_fraction": 0.00644,
+   "log_prob_finite": true,
+   "mean_over_stddev_or_ulp": {
+    "max": 0.00014209366617805194,
+    "p99": 4.6636874733563746e-07,
+    "median": 3.816188674894725e-08,
+    "n": 50000
+   },
+   "stddev_relative": {
+    "max": 1.872623688825069e-07,
+    "p99": 1.0415202453146693e-07,
+    "median": 2.8175751160018103e-08,
+    "n": 50000
+   },
+   "first version (gaps from knots): crps not finite, fraction": 0.0035
+  },
+  "raw_scale=30": {
+   "crps_over_stddev": {
+    "max": 3.237143866490756e-06,
+    "p99": 7.377122788657383e-07,
+    "median": 4.5832512402086455e-08,
+    "n": 50000
+   },
+   "crps_relative": {
+    "max": 4.742952912936391e-06,
+    "p99": 2.0747945718335338e-07,
+    "median": 4.649359156287301e-08,
+    "n": 50000
+   },
+   "log_prob_absolute (same piece)": {
+    "max": 6.354366201694082,
+    "p99": 8.831111362184174e-07,
+    "median": 1.464372969550709e-07,
+    "n": 49696
+   },
+   "log_prob_other_piece_fraction": 0.00608,
+   "log_prob_finite": true,
+   "mean_over_stddev_or_ulp": {
+    "max": 0.13609277966217828,
+    "p99": 5.014826812451099e-07,
+    "median": 3.8882236042982514e-08,
+    "n": 50000
+   },
+   "stddev_relative": {
+    "max": 1.752670767208062e-07,
+    "p99": 1.0497147926939206e-07,
+    "median": 2.830613497197354e-08,
+    "n": 50000
+   },
+   "first version (gaps from knots): crps not finite, fraction": 0.03426
+  }
+ },
+ "A4 large location in float32": {
+  "stddev_relative": {
+   "max": 1.5333201221434034e-07,
+   "p99": 9.769366671470216e-08,
+   "median": 2.6621973178762306e-08,
+   "n": 50000
+  },
+  "mean_absolute_over_ulp_of_loc": {
+   "max": 0.524250013671875,
+   "p99": 0.5190167492578125,
+   "median": 0.261483267578125,
+   "n": 50000
+  },
+  "crps_relative": {
+   "max": 3.362270677368788e-07,
+   "p99": 1.8141057591708932e-07,
+   "median": 4.371329614629224e-08,
+   "n": 50000
+  },
+  "first version (gaps from knots): crps not finite, fraction": 8e-05,
+  "first version: crps_relative where finite": {
+   "max": 0.04327014147448222,
+   "p99": 0.015244369593051902,
+   "median": 0.0020486008872514037,
+   "n": 49996
+  },
+  "uncentred E[y^2] - mean^2: stddev_relative": {
+   "max": 741.1296100357308,
+   "p99": 304.41407007559,
+   "median": 1.0,
+   "n": 50000
+  }
+ },
+ "A5 gradients at large raw values": {
+  "float32, raw_scale=10": {
+   "crps": {
+    "finite_loss": true,
+    "finite_grad": true,
+    "max_abs_grad": 1.0
+   },
+   "nll": {
+    "finite_loss": true,
+    "finite_grad": true,
+    "max_abs_grad": 58158440448.0
+   }
+  },
+  "float32, raw_scale=30": {
+   "crps": {
+    "finite_loss": true,
+    "finite_grad": true,
+    "max_abs_grad": 1.0
+   },
+   "nll": {
+    "finite_loss": true,
+    "finite_grad": true,
+    "max_abs_grad": 40041754624.0
+   }
+  },
+  "float64, raw_scale=10": {
+   "crps": {
+    "finite_loss": true,
+    "finite_grad": true,
+    "max_abs_grad": 1.0
+   },
+   "nll": {
+    "finite_loss": true,
+    "finite_grad": true,
+    "max_abs_grad": 40299617686.97515
+   }
+  },
+  "float64, raw_scale=30": {
+   "crps": {
+    "finite_loss": true,
+    "finite_grad": true,
+    "max_abs_grad": 1.0
+   },
+   "nll": {
+    "finite_loss": true,
+    "finite_grad": true,
+    "max_abs_grad": 45827942560.10503
+   }
+  }
+ },
+ "A6 CRPS against the GluonTS formula": {
+  "pieces=2": {
+   "max": 1.5805507139961124e-14,
+   "p99": 1.5150215296447275e-15,
+   "median": 1.5874866435235822e-16,
+   "n": 20000
+  },
+  "pieces=5": {
+   "max": 1.2776753662140472e-14,
+   "p99": 2.727235099919256e-15,
+   "median": 2.1756378475049196e-16,
+   "n": 20000
+  },
+  "pieces=10": {
+   "max": 1.5293700251228952e-14,
+   "p99": 3.979476263021261e-15,
+   "median": 3.398430109979195e-16,
+   "n": 20000
+  }
+ }
+}

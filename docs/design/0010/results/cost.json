@@ -1,0 +1,58 @@
+{
+ "candidate, K=5": {
+  "raw_size": 7,
+  "onnx_nodes": 79,
+  "onnxruntime_us_n=1": 17.875000139611075,
+  "eager_us_n=1": 68.62500003990135,
+  "onnxruntime_us_n=4096": 558.9790000612993,
+  "eager_us_n=4096": 391.70800005194906
+ },
+ "candidate, K=9": {
+  "raw_size": 11,
+  "onnx_nodes": 80,
+  "onnxruntime_us_n=1": 17.583000044396613,
+  "eager_us_n=1": 69.2500002514862,
+  "onnxruntime_us_n=4096": 739.4374997602426,
+  "eager_us_n=4096": 364.3749998900603
+ },
+ "candidate, K=19": {
+  "raw_size": 21,
+  "onnx_nodes": 80,
+  "onnxruntime_us_n=1": 17.95799971660017,
+  "eager_us_n=1": 71.37500006137998,
+  "onnxruntime_us_n=4096": 1136.166499918545,
+  "eager_us_n=4096": 631.6670001069724
+ },
+ "IndependentNormal": {
+  "raw_size": 2,
+  "onnx_nodes": 16,
+  "onnxruntime_us_n=1": 7.083000127749983,
+  "eager_us_n=1": 26.70899993972853,
+  "onnxruntime_us_n=4096": 102.83350002282532,
+  "eager_us_n=4096": 78.2499996603292
+ },
+ "IndependentJohnsonSU": {
+  "raw_size": 4,
+  "onnx_nodes": 72,
+  "onnxruntime_us_n=1": 15.582999822072452,
+  "eager_us_n=1": 67.4579996484681,
+  "onnxruntime_us_n=4096": 227.39600012755545,
+  "eager_us_n=4096": 175.2709997617785
+ },
+ "IndependentAsymmetricLaplace": {
+  "raw_size": 3,
+  "onnx_nodes": 50,
+  "onnxruntime_us_n=1": 13.374999980442226,
+  "eager_us_n=1": 48.12499992112862,
+  "onnxruntime_us_n=4096": 364.7500000170112,
+  "eager_us_n=4096": 171.33349979303603
+ },
+ "IndependentMixtureNormal(3)": {
+  "raw_size": 9,
+  "onnx_nodes": 454,
+  "onnxruntime_us_n=1": 93.25000019089202,
+  "eager_us_n=1": 349.5829998882982,
+  "onnxruntime_us_n=4096": 23989.478999965286,
+  "eager_us_n=4096": 9193.228999947678
+ }
+}
