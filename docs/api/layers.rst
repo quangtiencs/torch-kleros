@@ -20,6 +20,7 @@ Distribution heads
    IndependentCauchy
    IndependentAsymmetricLaplace
    IndependentJohnsonSU
+   IndependentSplineQuantile
    IndependentBernoulli
    IndependentCategorical
    IndependentOrdinalLogistic

@@ -196,3 +196,115 @@ def test_scale_warning_names_the_calling_line() -> None:
     with pytest.warns(UserWarning, match="standardised units") as caught:
         loss_fn(head(torch.zeros(64, 2)), 1e6 * torch.randn(64, dtype=torch.float64))
     assert caught[0].filename == __file__  # not torch's nn.Module dispatch
+
+
+# ---------------------------------------------------------------- CRPSLoss (design 0010)
+
+
+def _crps_setup(batch=4, **stats):
+    head = kleros.layers.IndependentSplineQuantile(event_shape=2, num_knots=5, **stats)
+    g = torch.Generator().manual_seed(0)
+    raw = torch.randn(batch, head.input_size, dtype=torch.float64, generator=g).requires_grad_()
+    y = torch.randn((batch, 2), dtype=torch.float64, generator=g)
+    return head, raw, y
+
+
+def test_crps_loss_reductions() -> None:
+    head, raw, y = _crps_setup()
+    p = head(raw)
+    per_sample = head.crps(p, y).sum(-1)
+    assert torch.allclose(kleros.losses.CRPSLoss(head, "none")(p, y), per_sample)
+    assert torch.allclose(kleros.losses.CRPSLoss(head, "sum")(p, y), per_sample.sum())
+    assert torch.allclose(kleros.losses.CRPSLoss(head)(p, y), per_sample.mean())
+    with pytest.raises(ValueError, match="reduction"):
+        kleros.losses.CRPSLoss(head, "avg")  # type: ignore[arg-type]
+
+
+def test_crps_loss_is_in_standardised_units() -> None:
+    scale = torch.tensor([2.0, 500.0])
+    head, raw, y = _crps_setup(target_loc=torch.tensor([1.0, -300.0]), target_scale=scale)
+    p = head(raw)
+    y = 1.0 + scale.double() * y
+    y[:, 1] -= 301.0
+    # Each element divided by its own target_scale; head.crps stays in original units.
+    expected = (head.crps(p, y) / scale.double()).sum(-1)
+    assert torch.allclose(kleros.losses.CRPSLoss(head, "none")(p, y), expected)
+    ratio = (head.crps(p, y)[:, 1] / head.crps(p, y)[:, 0]).detach()
+    assert float(ratio.median()) > 20  # in original units the second element dominates
+
+
+def test_crps_loss_mask_removes_nan_targets_and_keeps_gradients_finite() -> None:
+    head, raw, y = _crps_setup()
+    y = y.clone()
+    y[0, 1] = float("nan")
+    y[2] = float("nan")
+    mask = ~torch.isnan(y)
+    loss = kleros.losses.CRPSLoss(head)(head(raw), y, mask=mask)
+    loss.backward()
+    assert torch.isfinite(loss) and torch.isfinite(raw.grad).all()
+    term = head.crps(head(raw), torch.nan_to_num(y))
+    expected = torch.where(mask, term, 0).sum() / 4  # divided by samples, not by the count
+    assert torch.allclose(loss, expected)
+    per_sample = kleros.losses.CRPSLoss(head, "none")(
+        head(raw), y, mask=torch.tensor([False, True, False, True])
+    )
+    assert per_sample[0] == 0 and per_sample[2] == 0
+    assert torch.allclose(per_sample[1], term[1].sum())
+
+
+def test_crps_loss_weights() -> None:
+    head, raw, y = _crps_setup()
+    p = head(raw)
+    term = head.crps(p, y)
+    w = torch.tensor([1.0, 2.0, 0.0, 0.5], dtype=torch.float64)
+    assert torch.allclose(kleros.losses.CRPSLoss(head)(p, y, weight=w), (term.sum(-1) * w).mean())
+    we = torch.ones(4, 2, dtype=torch.float64)
+    we[:, 1] = 3
+    loss_e = kleros.losses.CRPSLoss(head, "none")(p, y, weight=we)
+    assert torch.allclose(loss_e, term[:, 0] + 3 * term[:, 1])
+
+
+def test_crps_loss_validates_and_names_itself() -> None:
+    head = kleros.layers.IndependentSplineQuantile(event_shape=1, num_knots=3)
+    p = head(torch.zeros(3, head.input_size))
+    y = torch.tensor([[1.0], [float("inf")], [3.0]])
+    with pytest.raises(ValueError, match=r"CRPSLoss found observed targets.*\[\(1, 0\)\]"):
+        kleros.losses.CRPSLoss(head)(p, y)
+    kleros.losses.CRPSLoss(head)(p, y, mask=torch.isfinite(y))
+    assert kleros.losses.CRPSLoss(head, validate=False)(p, y) == math.inf
+    with pytest.raises(ValueError, match="CRPSLoss expects y of shape"):
+        kleros.losses.CRPSLoss(head)(p, y[:, 0])
+    with pytest.raises(TypeError, match=r"CRPSLoss takes the head object, e.g. CRPSLoss\(head\)"):
+        kleros.losses.CRPSLoss(nn.Linear(2, 2))  # type: ignore[arg-type]
+    loss_fn = kleros.losses.CRPSLoss(head)
+    assert loss_fn.state_dict() == {} and list(loss_fn.children()) == []
+    assert "IndependentSplineQuantile(event_shape=1, num_knots=3)" in repr(loss_fn)
+
+
+def test_crps_loss_needs_a_head_with_a_closed_form() -> None:
+    with pytest.raises(NotImplementedError, match=r"has none; train it with .*NLLLoss\(head\)"):
+        kleros.losses.CRPSLoss(kleros.layers.IndependentNormal())
+    last_layer = kleros.layers.VariationalRegressionNormal(in_features=3)
+    with pytest.raises(NotImplementedError, match="ELBOLoss"):
+        kleros.losses.CRPSLoss(last_layer)
+
+
+def test_nll_loss_refuses_a_head_that_the_likelihood_does_not_train() -> None:
+    head = kleros.layers.IndependentSplineQuantile()
+    with pytest.raises(TypeError, match=r"maximum likelihood does not train.*CRPSLoss\(head\)"):
+        kleros.losses.NLLLoss(head)
+
+
+def test_crps_loss_warns_once_for_targets_far_from_standardised_units() -> None:
+    torch.manual_seed(0)
+    head = kleros.layers.IndependentSplineQuantile(event_shape=1, num_knots=3)
+    y = 2e6 + 3e5 * torch.randn(256, 1, dtype=torch.float64)
+    loss_fn = kleros.losses.CRPSLoss(head)
+    params = head(torch.zeros(256, head.input_size, dtype=torch.float64))
+    with pytest.warns(UserWarning, match=r"^CRPSLoss: the targets.*CRPSLoss\(validate=False\)"):
+        loss_fn(params, y)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loss_fn(params, y)  # the check runs once per loss
+        head.estimate_target_stats_(y)
+        kleros.losses.CRPSLoss(head)(head(torch.zeros(256, 5, dtype=torch.float64)), y)

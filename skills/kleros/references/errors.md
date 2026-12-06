@@ -48,6 +48,10 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `select_members_ needs every ensemble module of the model to have the same ensemble_size` | The backbone and the output layer were built with different `ensemble_size`. | Build every ensemble module with one `ensemble_size`. |
 | `SparseGPRegressionNormal.init_inducing_ draws num_inducing=... rows without replacement, got` | Fewer feature rows than inducing points. | Pass more training features, or a smaller `num_inducing=`. |
 | `SparseGPClassificationCategorical.estimate_ood_reference_ ranks feature_log_density, which is not fitted yet` | `estimate_ood_reference_` before `estimate_feature_density_`. | `head.estimate_feature_density_([(features, labels)])` on the training features, then `estimate_ood_reference_` on validation features. |
+| `... has a piecewise-constant density, which maximum likelihood does not train ...; train it with kleros.losses.CRPSLoss(head)` | `NLLLoss` or `ELBOLoss` on `IndependentSplineQuantile`. | `kleros.losses.CRPSLoss(head)`; it takes the same `weight` and `mask`. |
+| `CRPSLoss needs a head with a closed-form CRPS (head.has_crps), and ... has none; train it with kleros.losses.NLLLoss(head)` | `CRPSLoss` on a head of a family. | `kleros.losses.NLLLoss(head)`, or `ELBOLoss` for a last-layer head, as the message says. |
+| `... has no closed-form CRPS. Estimate it from samples` | `head.crps` on a head of a family. | `z = head.sample(params, (2, n))`, then `(z[0] - y).abs().mean(0) - (z[0] - z[1]).abs().mean(0) / 2`. |
+| `IndependentSplineQuantile needs an odd int num_knots >= 3, so that the median is a knot` | An even or too small `num_knots`. | An odd number, or `levels=(...)` for any increasing levels inside (0, 1). |
 | `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
 
 ## Warnings

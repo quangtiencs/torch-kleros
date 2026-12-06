@@ -14,7 +14,7 @@ from kleros.infer import _bayesian_modules, kl_divergence
 from kleros.layers.bayesian._base import BayesianModule
 from kleros.layers.heads._base import DistributionHead, _expand_per_element, _shape_str
 
-__all__ = ["ELBOLoss", "NLLLoss"]
+__all__ = ["CRPSLoss", "ELBOLoss", "NLLLoss"]
 
 _REDUCTIONS = ("mean", "sum", "none")
 
@@ -41,7 +41,9 @@ def _user_stacklevel() -> int:
     return level
 
 
-def _target_scale_message(head: DistributionHead, y: Tensor, observed: Tensor) -> str | None:
+def _target_scale_message(
+    head: DistributionHead, y: Tensor, observed: Tensor, label: str
+) -> str | None:
     """Describe targets whose standardised scale is far from 1, or return ``None``."""
     moments = head._standardised_moments(y, observed)
     if moments is None:
@@ -86,14 +88,138 @@ def _target_scale_message(head: DistributionHead, y: Tensor, observed: Tensor) -
         effect = "so the network must output large values and training is slow"
     fix = "target_scale" if head._scale_only else "target_loc and target_scale"
     return (
-        f"NLLLoss: the targets of {head._call_repr()}{where} have {found} in standardised "
+        f"{label}: the targets of {head._call_repr()}{where} have {found} in standardised "
         f"units, expected {expected}, with {stats}, {effect}. Call "
         f"head.estimate_target_stats_(y_train) before training, or pass {fix} to the "
-        "constructor. NLLLoss(validate=False) skips this check"
+        f"constructor. {label}(validate=False) skips this check"
     )
 
 
-class NLLLoss(nn.Module):
+class _HeadLoss(nn.Module):
+    """The masks, weights, reductions and checks that the losses of a head share (SPEC §10).
+
+    A subclass names itself in ``_label``, rejects the heads it does not train in
+    ``_check_head`` and returns its per-element loss from ``_element_loss``.
+    """
+
+    head: DistributionHead
+    _label: ClassVar[str]
+
+    def __init__(
+        self,
+        head: DistributionHead,
+        reduction: Literal["mean", "sum", "none"] = "mean",
+        validate: bool = True,
+    ) -> None:
+        super().__init__()
+        label = self._label
+        if not isinstance(head, DistributionHead):
+            raise TypeError(
+                f"{label} takes the head object, e.g. {label}(head), got {type(head).__name__}"
+            )
+        if reduction not in _REDUCTIONS:
+            raise ValueError(f"reduction must be one of {_REDUCTIONS}, got {reduction!r}")
+        self._check_head(head)
+        object.__setattr__(self, "head", head)
+        self.reduction = reduction
+        self.validate = bool(validate)
+        self._scale_checked = False
+
+    def _check_head(self, head: DistributionHead) -> None:
+        """Raise for a head that this loss does not train."""
+
+    def _element_loss(self, params: Params, y: Tensor) -> Tensor:
+        """Return the loss per element (per vector for a joint head)."""
+        raise NotImplementedError
+
+    def _reduce(
+        self,
+        params: Params,
+        y: Tensor,
+        weight: Tensor | None,
+        mask: Tensor | None,
+    ) -> Tensor:
+        """Check the inputs, mask, weight and reduce the per-element loss."""
+        head, label = self.head, self._label
+        _, batch = head._check_params(params)
+        full = batch + head.event_shape
+        e = len(head.event_shape)
+        if tuple(y.shape) != full:
+            head._check_y(y, batch, y.dtype, label)
+        observed = (
+            torch.ones(full, dtype=torch.bool, device=y.device)
+            if mask is None
+            else _expand_per_element(mask, full, e, "mask").to(y.device)
+        )
+        if self.validate:
+            bad = observed & ~head._in_support_given(params, y, observed)
+            if bool(bad.any()):
+                where = [tuple(int(i) for i in idx) for idx in bad.nonzero()[:5].tolist()]
+                raise ValueError(
+                    f"{label} found observed targets outside the support of "
+                    f"{head._call_repr()} at positions {where}"
+                    f"{' (first 5)' if int(bad.sum()) > 5 else ''}; fix y, or set those "
+                    "entries to False in mask"
+                )
+            if not self._scale_checked and not torch.compiler.is_compiling():
+                # One eager check on the first call (SPEC §8, §10): it costs one sync.
+                self._scale_checked = True
+                message = _target_scale_message(head, y, observed, label)
+                if message is not None:
+                    warnings.warn(message, UserWarning, stacklevel=_user_stacklevel())
+                for message in head._loss_warnings(params, y, observed):
+                    warnings.warn(message, UserWarning, stacklevel=_user_stacklevel())
+        safe = head.safe_value(params).to(y.dtype)
+        y_safe = torch.where(observed, y, safe)
+        joint = head.joint_ndims
+        if joint:
+            # Joint heads: one term per vector. With a mask the head returns the exact
+            # marginal of the observed elements; weights must be constant within a vector.
+            per_element_mask = mask is not None and not bool(observed.all())
+            if per_element_mask:
+                term = -head._log_prob_observed(params, y_safe, observed)
+            else:
+                term = self._element_loss(params, y_safe)
+            any_observed = observed
+            for _ in range(joint):
+                any_observed = any_observed.any(-1)
+            if weight is not None:
+                w = _expand_per_element(weight, full, e, "weight")
+                w_vec = w[(...,) + (0,) * joint]
+                if not bool((w == w_vec[(...,) + (None,) * joint]).all()):
+                    raise ValueError(
+                        f"{head._call_repr()} is a joint head, so weight must be constant within "
+                        "a vector: pass one weight per sample or per vector"
+                    )
+                term = term * w_vec.to(term.dtype)
+            term = torch.where(any_observed, term, torch.zeros_like(term))
+            rest = e - joint
+        else:
+            term = self._element_loss(params, y_safe)
+            if weight is not None:
+                w = _expand_per_element(weight, full, e, "weight").to(term.dtype)
+                term = term * w
+            term = torch.where(observed, term, torch.zeros_like(term))
+            rest = e
+        per_sample = term.sum(tuple(range(term.ndim - rest, term.ndim))) if rest else term
+        if self.reduction == "none":
+            return per_sample
+        total = per_sample.sum()
+        if self.reduction == "sum":
+            return total
+        n = per_sample.numel()
+        if n == 0:
+            raise ValueError(f"{label} got an empty batch {_shape_str(batch)}")
+        return total / n
+
+    def extra_repr(self) -> str:
+        """Return the head, reduction and validation flag shown by ``repr``."""
+        return (
+            f"head={self.head._call_repr()}, reduction={self.reduction!r}, validate={self.validate}"
+        )
+
+
+class NLLLoss(_HeadLoss):
     r"""Negative log likelihood of a distribution head, with masks and weights.
 
     Computes the head's per-element training loss (``head.train_nll``, which is
@@ -126,15 +252,18 @@ class NLLLoss(nn.Module):
     Raises
     ------
     TypeError
-        If ``head`` is not a :class:`~kleros.layers.DistributionHead`, or is also a
+        If ``head`` is not a :class:`~kleros.layers.DistributionHead`, is also a
         :class:`~kleros.layers.BayesianModule` (a last-layer head), which trains with
-        :class:`ELBOLoss`.
+        :class:`ELBOLoss`, or is a head that maximum likelihood does not train
+        (:class:`~kleros.layers.IndependentSplineQuantile`), which trains with
+        :class:`CRPSLoss`.
     ValueError
         If ``reduction`` is unknown.
 
     See Also
     --------
     kleros.layers.DistributionHead.nll : The unmasked, unweighted NLL per sample.
+    CRPSLoss : The loss for heads trained with the CRPS.
 
     Notes
     -----
@@ -173,34 +302,22 @@ class NLLLoss(nn.Module):
     tensor(0.5524)
     """
 
-    head: DistributionHead
-
+    _label = "NLLLoss"
     # Last-layer heads are Bayesian modules: only ELBOLoss, which adds their KL, takes them.
     _allows_bayesian_head: ClassVar[bool] = False
 
-    def __init__(
-        self,
-        head: DistributionHead,
-        reduction: Literal["mean", "sum", "none"] = "mean",
-        validate: bool = True,
-    ) -> None:
-        super().__init__()
-        if not isinstance(head, DistributionHead):
-            raise TypeError(
-                f"NLLLoss takes the head object, e.g. NLLLoss(head), got {type(head).__name__}"
-            )
-        if reduction not in _REDUCTIONS:
-            raise ValueError(f"reduction must be one of {_REDUCTIONS}, got {reduction!r}")
+    def _check_head(self, head: DistributionHead) -> None:
         if isinstance(head, BayesianModule) and not self._allows_bayesian_head:
             raise TypeError(
                 f"{type(head).__name__} is a Bayesian module: train it with "
                 "kleros.losses.ELBOLoss(head, model, num_train=N); without the KL divergence "
                 "its posterior covariance collapses to 0"
             )
-        object.__setattr__(self, "head", head)
-        self.reduction = reduction
-        self.validate = bool(validate)
-        self._scale_checked = False
+        if head._nll_error is not None:
+            raise TypeError(f"{type(head).__name__} {head._nll_error}")
+
+    def _element_loss(self, params: Params, y: Tensor) -> Tensor:
+        return self.head.train_nll(params, y)
 
     def forward(
         self,
@@ -260,83 +377,174 @@ default=None
         >>> loss_fn(head(torch.zeros(3, 2)), torch.zeros(3)).shape
         torch.Size([3])
         """
-        head = self.head
-        _, batch = head._check_params(params)
-        full = batch + head.event_shape
-        e = len(head.event_shape)
-        if tuple(y.shape) != full:
-            head._check_y(y, batch, y.dtype, "NLLLoss")
-        observed = (
-            torch.ones(full, dtype=torch.bool, device=y.device)
-            if mask is None
-            else _expand_per_element(mask, full, e, "mask").to(y.device)
-        )
-        if self.validate:
-            bad = observed & ~head._in_support_given(params, y, observed)
-            if bool(bad.any()):
-                where = [tuple(int(i) for i in idx) for idx in bad.nonzero()[:5].tolist()]
-                raise ValueError(
-                    f"NLLLoss found observed targets outside the support of "
-                    f"{head._call_repr()} at positions {where}"
-                    f"{' (first 5)' if int(bad.sum()) > 5 else ''}; fix y, or set those "
-                    "entries to False in mask"
-                )
-            if not self._scale_checked and not torch.compiler.is_compiling():
-                # One eager check on the first call (SPEC §8, §10): it costs one sync.
-                self._scale_checked = True
-                message = _target_scale_message(head, y, observed)
-                if message is not None:
-                    warnings.warn(message, UserWarning, stacklevel=_user_stacklevel())
-                for message in head._loss_warnings(params, y, observed):
-                    warnings.warn(message, UserWarning, stacklevel=_user_stacklevel())
-        safe = head.safe_value(params).to(y.dtype)
-        y_safe = torch.where(observed, y, safe)
-        joint = head.joint_ndims
-        if joint:
-            # Joint heads: one term per vector. With a mask the head returns the exact
-            # marginal of the observed elements; weights must be constant within a vector.
-            per_element_mask = mask is not None and not bool(observed.all())
-            if per_element_mask:
-                term = -head._log_prob_observed(params, y_safe, observed)
-            else:
-                term = head.train_nll(params, y_safe)
-            any_observed = observed
-            for _ in range(joint):
-                any_observed = any_observed.any(-1)
-            if weight is not None:
-                w = _expand_per_element(weight, full, e, "weight")
-                w_vec = w[(...,) + (0,) * joint]
-                if not bool((w == w_vec[(...,) + (None,) * joint]).all()):
-                    raise ValueError(
-                        f"{head._call_repr()} is a joint head, so weight must be constant within "
-                        "a vector: pass one weight per sample or per vector"
-                    )
-                term = term * w_vec.to(term.dtype)
-            term = torch.where(any_observed, term, torch.zeros_like(term))
-            rest = e - joint
-        else:
-            term = head.train_nll(params, y_safe)
-            if weight is not None:
-                w = _expand_per_element(weight, full, e, "weight").to(term.dtype)
-                term = term * w
-            term = torch.where(observed, term, torch.zeros_like(term))
-            rest = e
-        per_sample = term.sum(tuple(range(term.ndim - rest, term.ndim))) if rest else term
-        if self.reduction == "none":
-            return per_sample
-        total = per_sample.sum()
-        if self.reduction == "sum":
-            return total
-        n = per_sample.numel()
-        if n == 0:
-            raise ValueError(f"NLLLoss got an empty batch {_shape_str(batch)}")
-        return total / n
+        return self._reduce(params, y, weight, mask)
 
-    def extra_repr(self) -> str:
-        """Return the head, reduction and validation flag shown by ``repr``."""
-        return (
-            f"head={self.head._call_repr()}, reduction={self.reduction!r}, validate={self.validate}"
-        )
+
+class CRPSLoss(_HeadLoss):
+    r"""Continuous ranked probability score of a distribution head, with masks and weights.
+
+    Computes the head's per-element score (``head.crps``), divides it by the head's
+    ``target_scale``, removes masked elements, sums over event dims, applies weights and
+    reduces over the batch, exactly as :class:`NLLLoss` does for the likelihood. It trains
+    the heads whose density maximum likelihood cannot fit, such as
+    :class:`~kleros.layers.IndependentSplineQuantile`.
+
+    Read more in the :ref:`User Guide <training-crps>`.
+
+    Parameters
+    ----------
+    head : DistributionHead
+        A head with a closed-form score (``head.has_crps``). Stored, not registered as a
+        submodule, so the loss has no state and ``loss_fn.to(...)`` does not touch it.
+    reduction : {"mean", "sum", "none"}, default="mean"
+        ``"mean"`` divides the weighted sum by the number of samples, even with ``weight``
+        (unlike torch's weighted mean). ``"sum"`` returns the total and ``"none"`` the loss
+        per sample.
+    validate : bool, default=True
+        Check eagerly that observed targets are finite and raise otherwise, and, on the
+        first call only, that they are of order one in standardised units. Both checks
+        sync the device. Pass ``False`` under ``torch.compile``.
+
+    Attributes
+    ----------
+    head : DistributionHead
+        The head.
+
+    Raises
+    ------
+    TypeError
+        If ``head`` is not a :class:`~kleros.layers.DistributionHead`.
+    NotImplementedError
+        If the head has no closed-form score (``head.has_crps`` is ``False``).
+    ValueError
+        If ``reduction`` is unknown.
+
+    See Also
+    --------
+    NLLLoss : The likelihood, the loss of every other head.
+    kleros.layers.DistributionHead.crps : The score per element, in original units.
+
+    Notes
+    -----
+    The score has the units of the target, unlike the likelihood. A sum over elements in
+    original units would be dominated by the element with the largest unit, so the loss
+    is in standardised units: with :math:`s_e` the head's ``target_scale``, :math:`m` the
+    mask, :math:`w` the weight and :math:`N` the number of samples, ``reduction="mean"``
+    gives
+
+    .. math::
+
+        L = \frac{1}{N} \sum_{n} \sum_{e} m_{ne} \, w_{ne} \,
+            \frac{\mathrm{CRPS}(F_{ne}, y_{ne})}{s_e}
+
+    The loss sees the head's buffers only, never :term:`per-row statistics` passed to the
+    head's ``forward``: with those, pass ``weight = 1 / target_scale`` of each row. For
+    the score in original units call ``head.crps``.
+
+    The score is a proper scoring rule [1]_: its expectation is smallest at the true
+    distribution. Its gradient in ``y`` is bounded by 1, so one distant target moves the
+    fit less than under the likelihood. Masked targets may be NaN, as in :class:`NLLLoss`.
+
+    References
+    ----------
+    .. [1] T. Gneiting and A. E. Raftery, "Strictly proper scoring rules, prediction, and
+       estimation", Journal of the American Statistical Association 102(477), 359-378,
+       2007. :doi:`10.1198/016214506000001437`
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentSplineQuantile(event_shape=2, num_knots=5)
+    >>> loss_fn = kleros.losses.CRPSLoss(head)
+    >>> params = head(torch.zeros(4, head.input_size))
+    >>> y = torch.tensor([[0.0, float("nan")]] * 4)
+    >>> mask = ~torch.isnan(y)
+    >>> loss_fn(params, y, mask=mask)
+    tensor(0.3530)
+    """
+
+    _label = "CRPSLoss"
+
+    def _check_head(self, head: DistributionHead) -> None:
+        if not head.has_crps:
+            other = (
+                "kleros.losses.ELBOLoss(head, model, num_train=N)"
+                if isinstance(head, BayesianModule)
+                else "kleros.losses.NLLLoss(head)"
+            )
+            raise NotImplementedError(
+                f"CRPSLoss needs a head with a closed-form CRPS (head.has_crps), and "
+                f"{type(head).__name__} has none; train it with {other}"
+            )
+
+    def _element_loss(self, params: Params, y: Tensor) -> Tensor:
+        head = self.head
+        term = head.crps(params, y)
+        if not head._has_buffers:
+            return term
+        return term / head._buffers_in(term.dtype, term.device)[1]
+
+    def forward(
+        self,
+        params: Params,
+        y: Tensor,
+        weight: Tensor | None = None,
+        mask: Tensor | None = None,
+    ) -> Tensor:
+        """Compute the loss.
+
+        Masked targets are replaced by an in-support value before the head sees them, so
+        NaNs at masked positions never reach the loss or its gradients.
+
+        Parameters
+        ----------
+        params : dict of str to Tensor
+            Distribution parameters returned by the head.
+        y : Tensor of shape (*batch_shape, *event_shape)
+            Targets in original units. Masked entries may be NaN.
+        weight : Tensor of shape batch_shape or (*batch_shape, *event_shape), default=None
+            Per-sample or per-element weights. ``None`` means 1.
+        mask : Tensor of shape batch_shape or (*batch_shape, *event_shape), dtype=bool, \
+default=None
+            ``True`` marks observed targets. ``None`` means all observed.
+
+        Returns
+        -------
+        Tensor
+            A scalar for ``"mean"`` and ``"sum"``, shape ``batch_shape`` for ``"none"``,
+            in standardised units.
+
+        Raises
+        ------
+        TypeError
+            If ``params`` is not the dict returned by the head, or ``mask`` is not bool.
+        ValueError
+            If a shape does not match, or (with ``validate=True``) an observed target is
+            not finite.
+
+        Warns
+        -----
+        UserWarning
+            With ``validate=True``, on the first call only, if the observed targets are
+            far from order one in standardised units, which usually means that
+            :meth:`~kleros.layers.DistributionHead.estimate_target_stats_` was not
+            called.
+
+        See Also
+        --------
+        kleros.layers.DistributionHead.crps : The per-element score.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentSplineQuantile()
+        >>> loss_fn = kleros.losses.CRPSLoss(head, reduction="none")
+        >>> loss_fn(head(torch.zeros(3, head.input_size)), torch.zeros(3)).shape
+        torch.Size([3])
+        """
+        return self._reduce(params, y, weight, mask)
 
 
 class ELBOLoss(nn.Module):
@@ -375,7 +583,9 @@ class ELBOLoss(nn.Module):
     Raises
     ------
     TypeError
-        If ``head`` is not a :class:`~kleros.layers.DistributionHead` or ``model`` is not an
+        If ``head`` is not a :class:`~kleros.layers.DistributionHead`, is a head that
+        maximum likelihood does not train
+        (:class:`~kleros.layers.IndependentSplineQuantile`), or ``model`` is not an
         :class:`torch.nn.Module`.
     ValueError
         If ``num_train`` is not a positive int, ``kl_weight`` is negative or not finite,

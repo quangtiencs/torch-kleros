@@ -109,7 +109,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
    | Namespace | Contents |
    |---|---|
    | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, ensemble layers and `select_members_`, `DistributionHead`, `BayesianModule`, `ParamSpec` |
-   | `kleros.losses` | `NLLLoss`, `ELBOLoss` |
+   | `kleros.losses` | `NLLLoss`, `CRPSLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
    | `kleros.serving` | `export_onnx`, `find_head` |
    | `kleros.constraints` | the constraint registry (§5) |
@@ -402,6 +402,7 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 | `bind(p)` | a bound distribution | research, training; never returned by `forward` or exported |
 | `to_torch(p)` | a `torch.distributions.Distribution` whose `log_prob(y)` equals `-nll` | research only, never exported |
 | `kl_divergence(p, q)` | `KL(p ‖ q)` between two parameter sets of the head, shape of `log_prob`; heads with `has_kl` only, otherwise `NotImplementedError` | training |
+| `crps(p, y)` | the continuous ranked probability score per element, `[B..., *event_shape]`, in original units; heads with `has_crps` only, otherwise `NotImplementedError` | training |
 
 - `pdf = exp(log_prob)`. Every head implements `cdf` (needed for calibration), except nominal
   heads (categorical), whose labels have no order, and directional heads (design 0005), whose
@@ -417,6 +418,11 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   real line, from `torch.finfo`), so `log_prob` of every sample is finite.
 - `train_nll` is overridden only when a head trains with a different objective than its
   predictive NLL; §13 documents every override.
+- **CRPS** (`has_crps`, design 0010): `CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx`, a proper
+  scoring rule in the units of `y`, in closed form and as a sum of non-negative terms, so
+  that it keeps its accuracy when the distribution is narrow or far from 0. Heads:
+  `IndependentSplineQuantile`. For the other heads the error message gives the estimate
+  from samples, `E|X − y| − ½E|X − X'|`.
 - **KL divergence** (`has_kl`): closed forms within a family, for the encoder of a variational
   autoencoder against its prior. `p` and `q` must have the same batch shape (no broadcasting,
   §6). The formulas are centred, so they keep their accuracy when `p` is close to `q` and at large
@@ -523,8 +529,29 @@ loss = loss_fn(params, y, weight=None, mask=None)
   ensemble (the mixture of the members) is what is evaluated and early-stopped.
 - `NLLLoss` raises `TypeError` for a head that is a Bayesian module (a last-layer head): it
   trains with `ELBOLoss`, because without the KL divergence its posterior covariance collapses.
+- `NLLLoss` and `ELBOLoss` raise `TypeError` for a head that maximum likelihood does not
+  train (`IndependentSplineQuantile`, whose density is piecewise constant): it trains with
+  `CRPSLoss`. The message says why and names the loss; the objective is never switched
+  silently.
 - If `params` is not a dict with the head's names, raise `TypeError` explaining that heads
   return params and that `head.to_torch(params)` gives a distribution.
+
+**CRPS** for heads with `has_crps` (design 0010):
+
+```python
+loss_fn = kleros.losses.CRPSLoss(head, reduction="mean", validate=True)
+loss = loss_fn(params, y, weight=None, mask=None)
+```
+
+- The same storage of the head, masks, weights, reductions and checks as `NLLLoss`, with
+  its own name in every message. The per-element loss is `head.crps(params, y)` divided by
+  the head's `target_scale` (1 for a head without statistics): the score has the units of
+  `y`, so a sum over elements in original units would be dominated by the element with
+  the largest unit. `head.crps` itself is in original units (§4).
+- The loss sees the head's buffers only. With per-row statistics (§7), pass
+  `weight = 1 / target_scale` of each row.
+- A head without `has_crps` raises `NotImplementedError` when the loss is built; the
+  message names the loss that trains it.
 
 **ELBO** for models with Bayesian modules:
 
@@ -633,6 +660,7 @@ is `logits_softmax` with no role.
 | `IndependentCauchy` | `loc`, `scale` (E) | closed form, `loc + scale·tan(π(q − ½))`, tan in Python | `ε ~ Cauchy(0,1)`; `loc + scale·ε` | yes |
 | `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E; `asymmetry` is `positive_exp`, no role) | closed form, piecewise around `p₀ = κ²/(1 + κ²)` | `{"neg": Exp(1), "pos": Exp(1)}`; `loc + scale·(pos/κ − κ·neg)` | yes |
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
+| `IndependentSplineQuantile(num_knots=19, levels=None)` | `loc` (E), `gaps` (E, K − 1; `positive`, `scale`), `left_scale`, `right_scale` (E; `positive`, `scale`) | closed form: the piece of each level is found in Python, `loc + offset_i + gaps_i·share`, or a tail with the logarithm of a constant | `u ~ U(0,1)` kept in the open interval; `Q(u)`, every piece adding its clamped share | yes |
 | `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
@@ -687,6 +715,36 @@ Notes:
   float32 the moments overflow when `tailweight < 0.107`; quantiles overflow only when the
   quantile itself exceeds the float32 range. `to_torch` raises
   `NotImplementedError`.
+- **`IndependentSplineQuantile`** (design 0010): a piecewise-linear quantile function with
+  an exponential tail on each side, `Q(a) = k_1 + s_l·log(a/a_1)` below the first level,
+  linear between the knots `k_i` at the levels `a_i`, `Q(a) = k_K − s_r·log((1 − a)/(1 − a_K))`
+  above the last. The levels are constants of the head: `i/(K + 1)` for an odd
+  `num_knots = K ≥ 3` (default 19), or `levels=`, at least 2, increasing, inside (0, 1).
+  `loc` is the knot at the level nearest to 0.5 (`loc_level`; the lower one of a tie),
+  `gaps` are the differences of consecutive knots, and `left_scale`, `right_scale` the
+  tail scales: `K + 2` raw values per element, in the layout `loc`, `gaps` (row-major, the
+  piece index fastest), `left_scale`, `right_scale`.
+  - Every formula works with `y − loc` and the offsets of the knots from `loc`, sums of
+    the gaps outwards from the anchor, never with differences of knots, which are `0/0`
+    in float32 when a gap is at `min_positive`.
+  - **Trained with `CRPSLoss`**: `has_crps`; `NLLLoss` raises `TypeError` (§10), because
+    the gradient of a piecewise-constant density only narrows the piece that holds `y`.
+    The CRPS splits each piece at `y` clamped into it, with `t = clamp((y − k_i)/g_i, 0, 1)`
+    and `f = a_i + (a_{i+1} − a_i)·t`:
+    `g_i·[t·(a_i² + a_i·f + f²) + (1 − t)·((1 − f)² + (1 − f)(1 − a_{i+1}) + (1 − a_{i+1})²)]/3`,
+    and a tail adds `a_1²·s_l/2 + d + 2·a_1·s_l·expm1(−d/s_l)` with `d ≥ 0` the distance of
+    `y` beyond the outer knot. Its gradient in `y` is bounded by 1.
+  - `log_prob` (for evaluation) reads a table of `K + 1` values, the two tails and
+    `log((a_{i+1} − a_i)/g_i)`, at the number of knots at or below `y` (`gather`); the
+    density at a knot is that of the piece to its right. The cdf sums the left tail, the
+    clamped share of every piece and the right tail, without a branch.
+  - `mean = loc + a_1·(o_1 − s_l) + Σ (a_{i+1} − a_i)(o_i + g_i/2) + (1 − a_K)(o_K + s_r)`
+    with `o_i` the offsets; the variance is a sum of non-negative terms around the mean,
+    `(a_{i+1} − a_i)(u² + uv + v²)/3` per piece with `u, v` its ends minus the mean and
+    `a_1·((o_1 − s_l − mean)² + s_l²)` per tail. Both always exist.
+  - Quantiles are of the exact tier and cannot cross: a level inside a piece starts from
+    the knot nearer to `loc` and is clamped to the other one. `safe_value` is `loc`.
+    `to_torch` and `kl_divergence` raise `NotImplementedError`.
 - **`IndependentBernoulli`**: no standardisation (no role). `y` in any real, integer or bool
   dtype; values other than 0 and 1 have `log_prob = −inf`. `log_prob` is
   `−binary_cross_entropy_with_logits`; `p = exp(−softplus(−logits))` and `1 − p` likewise, so

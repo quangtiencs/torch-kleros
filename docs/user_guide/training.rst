@@ -4,7 +4,8 @@ Training
 ========
 
 Train a head with :class:`kleros.losses.NLLLoss`, the negative log likelihood of the targets
-under the predicted distribution:
+under the predicted distribution (:class:`~kleros.layers.IndependentSplineQuantile` trains
+with :class:`kleros.losses.CRPSLoss` instead, see :ref:`training-crps`):
 
 .. code-block:: python
 
@@ -41,6 +42,49 @@ check one sync per loss. Pass ``validate=False`` under :func:`torch.compile` or 
 every millisecond counts; the head methods then contain no Python branch on tensor
 values.
 
+.. _training-crps:
+
+Training with the CRPS
+----------------------
+
+The likelihood judges a prediction by the density at the target. The continuous ranked
+probability score (CRPS) judges it by the whole cdf:
+
+.. math::
+
+    \mathrm{CRPS}(F, y) = \int_{-\infty}^{\infty}
+        \bigl(F(x) - \mathbf{1}\{x \ge y\}\bigr)^2 \, dx .
+
+It is zero for a point prediction on the target, grows with the distance of the predicted
+mass from it, and is the absolute error when the prediction is a single point. Like the
+likelihood it is a proper scoring rule [1]_: on average it is smallest for the true
+distribution. It is in the units of the target.
+
+:class:`kleros.losses.CRPSLoss` is used exactly as ``NLLLoss``, with the same masks,
+weights, reductions and checks:
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentSplineQuantile(event_shape=1)
+    loss_fn = kleros.losses.CRPSLoss(head)
+    loss = loss_fn(model(x), y)
+
+**When to use it.** It is the loss of :class:`~kleros.layers.IndependentSplineQuantile`,
+whose step density maximum likelihood cannot fit (:ref:`heads-spline-quantile`). It needs
+a head with a closed-form score, ``head.has_crps``; for any other head the loss raises
+``NotImplementedError`` and names the loss that trains it.
+
+**Units.** Because the score has the units of the target, a sum over target elements in
+original units would be dominated by the element with the largest unit. The loss therefore
+divides the score of each element by the head's ``target_scale``;
+:meth:`~kleros.layers.DistributionHead.crps` itself returns original units, for
+reporting. With :term:`per-row statistics` the loss does not see the scale of a row:
+pass ``weight=1 / target_scale`` of each row.
+
+**Limits.** The gradient of the score in the target is bounded by 1, so one distant target
+moves the fit less than under the likelihood. The price is that the score is less
+sensitive to the far tails: a tail that is too light costs little.
+
 Initialising the head
 ---------------------
 
@@ -57,3 +101,10 @@ head starts at given values, in original units:
 exact for every input. For mixtures it then needs component values that differ, because
 identical components receive identical gradients and never separate. Logits also accept
 probabilities through their probs alias: ``probs=`` for ``logits``.
+
+References
+----------
+
+.. [1] Gneiting, T. and Raftery, A. E. (2007). Strictly proper scoring rules, prediction,
+   and estimation. Journal of the American Statistical Association 102(477), 359-378.
+   :doi:`10.1198/016214506000001437`

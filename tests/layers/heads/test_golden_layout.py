@@ -58,6 +58,24 @@ def test_asymmetric_laplace_layout() -> None:
     assert _positions(head) == {"loc": [0, 1], "scale": [2, 3], "asymmetry": [4, 5]}
 
 
+def test_spline_quantile_layout() -> None:
+    head = kleros.layers.IndependentSplineQuantile(event_shape=2, num_knots=3)
+    assert list(head.param_specs()) == ["loc", "gaps", "left_scale", "right_scale"]
+    assert _positions(head) == {
+        "loc": [0, 1],
+        "gaps": [2, 3, 4, 5],
+        "left_scale": [6, 7],
+        "right_scale": [8, 9],
+    }
+    raw = torch.arange(10, dtype=torch.float64)[None]
+    p = head(raw)
+    # Row-major: element 0 holds the gaps of pieces 0 and 1, element 1 those at 4 and 5.
+    softplus = torch.nn.functional.softplus
+    expected = softplus(torch.tensor([[[2.0, 3.0], [4.0, 5.0]]], dtype=torch.float64)) + 1e-6
+    assert torch.equal(p["gaps"], expected)
+    assert p["loc"].tolist() == [[0.0, 1.0]]
+
+
 def test_johnson_su_layout() -> None:
     head = kleros.layers.IndependentJohnsonSU(event_shape=2)
     assert list(head.param_specs()) == ["loc", "scale", "skewness", "tailweight"]

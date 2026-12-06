@@ -39,6 +39,7 @@ real, light tails                       :class:`~kleros.layers.IndependentNormal
 real, with outliers                     :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`, :class:`~kleros.layers.IndependentCauchy`
 positive, multiplicative errors         :class:`~kleros.layers.IndependentLogNormal`
 several modes per element               :class:`~kleros.layers.IndependentMixtureNormal`, :class:`~kleros.layers.IndependentMixtureLaplace`
+real, a shape that no family fits       :class:`~kleros.layers.IndependentSplineQuantile`
 real, skewed to the right (maxima)      :class:`~kleros.layers.IndependentGumbel`
 real, skewed                            :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
 binary, 0 or 1                          :class:`~kleros.layers.IndependentBernoulli`
@@ -453,6 +454,81 @@ outlier from creating a component of its own. The Student's t mixture bisects th
 beta function, so its quantiles meet the "special" tier and its graphs are larger.
 
 
+.. _heads-spline-quantile:
+
+Spline quantile function
+------------------------
+
+Every other head fixes a family, and a family fixes the shapes it can take. When the
+conditional distribution is outside the family, the quantiles stay biased however long the
+network trains. :class:`~kleros.layers.IndependentSplineQuantile` assumes no family: it
+predicts the quantiles themselves at fixed levels, the *knots*, joins them with straight
+lines, and adds an exponential tail beyond the first and the last level. This is the spline
+quantile function of [2]_ with fixed levels, the incremental form of [3]_.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentSplineQuantile(event_shape=1)  # 19 knots
+    head.estimate_target_stats_(y_train)
+    proj = nn.Linear(64, head.input_size)                           # 21 raw values
+    loss_fn = kleros.losses.CRPSLoss(head)                          # not NLLLoss
+
+**When to use it.** The shape is unknown or changes with the input: skewed here and
+symmetric there, or one mode that splits into two. Quantiles are what is served, and they
+must be closed form and must not cross. Prefer a family when one fits: it is at least as
+accurate with fewer raw values. Prefer a mixture when a smooth density matters more than
+the cost of its quantiles.
+
+**The distribution parameters.** With ``K`` knots at the levels ``head.levels``, by
+default ``i / (K + 1)``: 0.05, 0.10, ..., 0.95 for the 19 knots. ``loc`` is the knot at
+the level nearest to 0.5 (``head.loc_level``), the median by default. ``gaps``, of shape
+``(*event_shape, K - 1)``, are the positive distances between consecutive knots, so the
+quantiles cannot cross. ``left_scale`` and ``right_scale`` are the scales of the two
+tails. The knots themselves are ``head.quantiles(params, head.levels)``. Pass ``levels=``
+for other levels, for example closer together where the shape matters most.
+
+**Training.** The density of this distribution is a step function, and maximum likelihood
+does not train it: the gradient of one target only narrows the piece that holds it.
+:class:`~kleros.losses.NLLLoss` therefore raises ``TypeError``, and the head trains with
+:class:`~kleros.losses.CRPSLoss` (:ref:`training-crps`), whose score has a closed form
+here. ``log_prob`` and ``nll`` remain, to compare models on held-out data.
+
+**The math.** With levels :math:`a_1 < \dots < a_K`, knots :math:`k_i` and tail scales
+:math:`s_l, s_r`,
+
+.. math::
+
+    Q(a) = \begin{cases}
+        k_1 + s_l \log(a / a_1) & a < a_1 \\
+        k_i + (k_{i+1} - k_i) \dfrac{a - a_i}{a_{i+1} - a_i} & a_i \le a \le a_{i+1} \\
+        k_K - s_r \log\dfrac{1 - a}{1 - a_K} & a > a_K
+    \end{cases}
+
+The cdf, the mean, the standard deviation and the samples :math:`Q(u)` of a uniform
+:math:`u` follow in closed form, so ``rsample`` is available.
+
+**Costs and limits.**
+
+* 21 raw values per target element by default, against 2 to 4 for a family. The exported
+  graph has the same number of nodes for any ``K``; the mean and the standard deviation
+  sum over the pieces, so a large batch costs in proportion to ``K``.
+* A jump of the quantile function, such as the gap between two modes, is spread over one
+  piece. More knots make the piece narrower.
+* Beyond the outer levels the tails are exponential: a power-law tail is underestimated
+  far out. Levels closer to 0 and 1 move the tails further out.
+* The density is a step function. Use it to compare models, not to plot a smooth curve.
+* In float32 every formula works on ``y - loc`` and on sums of the gaps, so a large
+  location or a gap at ``min_positive`` costs no accuracy.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_spline_quantile_001.png
+   :target: ../auto_examples/plot_spline_quantile.html
+   :align: center
+
+   Two modes whose distance changes with the input: the normal and Johnson SU heads put
+   their median between the modes; the spline quantile head follows the true quantiles as
+   closely as a mixture (:ref:`sphx_glr_auto_examples_plot_spline_quantile.py`).
+
+
 .. _heads-zeros:
 
 Zeros: hurdle and zero-inflated heads
@@ -752,3 +828,9 @@ References
 
 .. [1] Bishop, C. M. (1994). Mixture density networks. Technical report NCRG/94/004,
    Aston University.
+.. [2] Gasthaus, J., Benidis, K., Wang, Y., Rangapuram, S. S., Salinas, D., Flunkert, V.
+   and Januschowski, T. (2019). Probabilistic forecasting with spline quantile function
+   RNNs. AISTATS 2019, PMLR 89, 1901-1910.
+.. [3] Park, Y., Maddix, D., Aubet, F.-X., Kan, K., Gasthaus, J. and Wang, Y. (2022).
+   Learning quantile functions without quantile crossing for distribution-free time
+   series forecasting. AISTATS 2022. :arxiv:`2111.06581`

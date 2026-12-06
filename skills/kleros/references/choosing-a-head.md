@@ -11,6 +11,7 @@ of one target; `()` means a scalar per sample.
 | real, roughly symmetric | `IndependentNormal` | `IndependentLogistic` |
 | real, with outliers or heavy tails | `IndependentStudentT` | `IndependentLaplace`, `IndependentCauchy` |
 | real, skewed | `IndependentJohnsonSU` | `IndependentAsymmetricLaplace`, `IndependentGumbel` (maxima) |
+| real, a shape that no family fits or that changes with the input | `IndependentSplineQuantile` (trains with `CRPSLoss`) | `IndependentJohnsonSU` (one mode), `IndependentMixtureNormal` (smooth density) |
 | real, several modes per element | `IndependentMixtureNormal` | `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureStudentT` |
 | positive, multiplicative errors | `IndependentLogNormal` | `IndependentGamma`, `IndependentMixtureLogNormal` (regimes) |
 | positive, lifetimes or waiting times | `IndependentWeibull` | `IndependentGamma` |
@@ -43,6 +44,14 @@ How to decide between close candidates:
   (`df=4` is a robust default) keeps them from inflating `scale` everywhere.
 - **Poisson vs negative binomial**: if the variance of the counts exceeds their mean, use the
   negative binomial. Counts are almost always overdispersed.
+- **A family vs `IndependentSplineQuantile`**: a family that fits is at least as accurate
+  with 2 to 4 raw values per element. The spline quantile head assumes none: it predicts
+  19 quantiles and joins them, with closed-form quantiles that cannot cross, at 21 raw
+  values per element. Use it when residuals are skewed here and symmetric there, have
+  several modes, or no candidate family calibrates. It trains with
+  `kleros.losses.CRPSLoss(head)`, never `NLLLoss`; see "The CRPS loss" in
+  [training.md](training.md). Its density is a step function: fine for comparing models,
+  not for a smooth plot.
 - **Hurdle vs zero-inflated**: hurdle heads are continuous (zeros come only from the gate);
   zero-inflated heads are counts (zeros come from the gate or the count family).
 - **Independent vs joint**: when a prediction combines elements (a sum, a difference, a joint
@@ -66,7 +75,10 @@ How to decide between close candidates:
   outside the training data.
 
 Compare candidates by **test NLL** (`kleros.losses.NLLLoss(head)` on held-out data) only between
-heads of the same kind of target: a density and a mass are not comparable.
+heads of the same kind of target: a density and a mass are not comparable. For
+`IndependentSplineQuantile` use `head.nll(params, y).mean()`, or compare every candidate by
+the calibration of its quantiles: the step density costs it some NLL against a family with
+equally good quantiles.
 
 ## Catalog
 
@@ -86,6 +98,7 @@ Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log
 | `IndependentCauchy` | | `loc`, `scale` | affine | none: quantiles only | yes | yes |
 | `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev | yes | no |
 | `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes | no |
+| `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev | yes | no |
 | `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev | yes | yes |
 | `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev | yes | yes |
 | `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev | yes | yes |
@@ -127,6 +140,12 @@ Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log
 
 Notes that change how a head is used:
 
+- `IndependentSplineQuantile(num_knots=19)` has knots at the levels `i / (num_knots + 1)`
+  (`head.levels`); `levels=(0.1, 0.5, 0.9)` sets them freely. `loc` is the quantile at
+  `head.loc_level` (the median by default), `gaps` the positive distances between
+  consecutive knots, `left_scale` and `right_scale` the scales of the exponential tails
+  beyond the outer knots. The knots are `head.quantiles(params, head.levels)`.
+  `head.crps(params, y)` is its score per element, in original units.
 - `gate_logits` gives `P(y = 0) = sigmoid(gate_logits)`; `init_bias_(proj, gate_probs=...)` starts
   it at the share of zeros.
 - `IndependentBeta` targets must lie strictly in (0, 1); `Dirichlet` targets must be positive and

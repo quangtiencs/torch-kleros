@@ -176,6 +176,8 @@ class DistributionHead(nn.Module):
         Whether :meth:`rsample` exists for this head.
     has_kl : bool
         Whether :meth:`kl_divergence` has a closed form for this head.
+    has_crps : bool
+        Whether :meth:`crps` has a closed form for this head.
     target_loc, target_scale : Tensor of shape event_shape
         Standardisation buffers, float32 by default. Only on heads with a role; scale-only
         heads have ``target_scale`` only.
@@ -216,6 +218,10 @@ class DistributionHead(nn.Module):
     has_rsample: ClassVar[bool] = False
     # Whether kl_divergence has a closed form for this head.
     has_kl: ClassVar[bool] = False
+    # Whether crps has a closed form for this head (design 0010).
+    has_crps: ClassVar[bool] = False
+    # Why NLLLoss does not train this head and what does, or None when it does (§10).
+    _nll_error: ClassVar[str | None] = None
     # Trailing event dims that form one random vector (joint heads: 1). log_prob, nll and
     # train_nll are per vector; cdf, mean, stddev and quantiles stay marginal (design D5).
     joint_ndims: ClassVar[int] = 0
@@ -1631,6 +1637,78 @@ default=None
             {k: v.to(dtype) for k, v in p.items()}, {k: v.to(dtype) for k, v in q.items()}
         )
 
+    @_no_autocast
+    def crps(self, p: Params, y: Tensor) -> Tensor:
+        r"""Compute the continuous ranked probability score of ``y`` per element.
+
+        The CRPS compares the whole predicted cdf with the target. It is a proper scoring
+        rule in the units of ``y``, lower is better, and for a point prediction it is the
+        absolute error. :class:`~kleros.losses.CRPSLoss` trains a head with it; the
+        :ref:`User Guide <training-crps>` says when to prefer it to the likelihood.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        y : Tensor of shape (*batch_shape, *event_shape)
+            Targets in original units.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            The score per element, non-negative, in original units.
+
+        Raises
+        ------
+        NotImplementedError
+            If the head has no closed-form score (``has_crps`` is ``False``).
+        ValueError
+            If the shape of ``y`` does not match.
+
+        See Also
+        --------
+        kleros.losses.CRPSLoss : The training loss built on it.
+        log_prob : The log density, the other proper score of a head.
+
+        Notes
+        -----
+        With :math:`F` the predicted cdf,
+
+        .. math::
+
+            \mathrm{CRPS}(F, y) = \int_{-\infty}^{\infty}
+                \bigl(F(x) - \mathbf{1}\{x \ge y\}\bigr)^2 \, dx
+                = \mathbb{E}|X - y| - \tfrac{1}{2} \mathbb{E}|X - X'|
+
+        with :math:`X, X'` independent draws from :math:`F` [1]_. The second form gives
+        the Monte Carlo estimate that the error message of a head without a closed form
+        names.
+
+        References
+        ----------
+        .. [1] T. Gneiting and A. E. Raftery, "Strictly proper scoring rules, prediction,
+           and estimation", Journal of the American Statistical Association 102(477),
+           359-378, 2007. :doi:`10.1198/016214506000001437`
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentSplineQuantile(event_shape=2)
+        >>> params = head(torch.zeros(4, head.input_size))
+        >>> head.crps(params, torch.zeros(4, 2)).shape
+        torch.Size([4, 2])
+        """
+        if not self.has_crps:
+            raise NotImplementedError(
+                f"{type(self).__name__} has no closed-form CRPS. Estimate it from samples: "
+                "z = head.sample(p, (2, n)); "
+                "(z[0] - y).abs().mean(0) - (z[0] - z[1]).abs().mean(0) / 2"
+            )
+        p, batch = self._check_params(p)
+        y = self._check_y(y, batch, _dtype_of(p), "crps")
+        return self._crps(p, y)
+
     def bind(self, p: Params) -> "BoundDistribution":
         """Pair the head with distribution parameters.
 
@@ -1903,6 +1981,10 @@ default=None
         """Return ``KL(p || q)``; heads with ``has_kl`` override it."""
         raise NotImplementedError
 
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        """Return the CRPS per element; heads with ``has_crps`` override it."""
+        raise NotImplementedError
+
     def _normal_score(self, p: Params, y: Tensor) -> Tensor:
         """Return ``Phi^-1(F(y))`` per element, accurate in both tails (design 0004, C1).
 
@@ -2013,6 +2095,10 @@ class BoundDistribution:
     def cdf(self, y: Tensor) -> Tensor:
         """Compute the cdf; see :meth:`DistributionHead.cdf`."""
         return self.head.cdf(self.params, y)
+
+    def crps(self, y: Tensor) -> Tensor:
+        """Compute the CRPS per element; see :meth:`DistributionHead.crps`."""
+        return self.head.crps(self.params, y)
 
     @property
     def mean(self) -> Tensor:

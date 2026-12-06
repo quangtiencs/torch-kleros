@@ -11,6 +11,20 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `kleros.layers.IndependentSplineQuantile`, a head that assumes no family: it predicts the
+  quantiles at fixed levels (19 by default, at 0.05, 0.10, ..., 0.95), joins them with
+  straight lines and adds an exponential tail on each side (design 0010). Quantiles, cdf,
+  mean, standard deviation and samples are closed form, and quantiles cannot cross.
+- `kleros.losses.CRPSLoss`, the continuous ranked probability score with the masks,
+  weights, reductions and checks of `NLLLoss`, in standardised units. It trains
+  `IndependentSplineQuantile`, which `NLLLoss` and `ELBOLoss` refuse with a `TypeError`
+  that names it: maximum likelihood does not fit a step density.
+- `DistributionHead.crps(params, y)` and the flag `has_crps`: the score per element, in
+  original units, for the heads with a closed form (`IndependentSplineQuantile`). Other
+  heads raise `NotImplementedError` with the estimate from samples.
+
 ## [0.7.0] - 2026-12-06
 
 ### Changed

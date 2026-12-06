@@ -79,6 +79,51 @@ loss = loss_fn(params, y, weight=weight, mask=mask)
 - **Joint heads**: one term per vector. A per-element mask gives the exact marginal of the
   observed elements; weights must be constant within a vector.
 
+## The CRPS loss: `kleros.losses.CRPSLoss`
+
+`IndependentSplineQuantile` predicts quantiles, and its density is a step function that
+maximum likelihood cannot fit: `NLLLoss(head)` raises `TypeError`. Train it with the
+continuous ranked probability score, a proper scoring rule on the whole cdf:
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x = torch.randn(512, 3)
+y = 100 + 10 * (x[:, :1] + torch.randn(512, 1).exp())  # skewed noise, shape [N, 1]
+
+head = kleros.layers.IndependentSplineQuantile(event_shape=1)  # 19 knots, 21 raw values
+head.estimate_target_stats_(y)
+model = nn.Sequential(nn.Linear(3, 32), nn.SiLU(), nn.Linear(32, head.input_size), head)
+
+loss_fn = kleros.losses.CRPSLoss(head)  # same reduction, weight, mask, validate as NLLLoss
+optimizer = torch.optim.Adam(model.parameters(), lr=1e-2)
+for _ in range(200):
+    optimizer.zero_grad()
+    loss_fn(model(x), y).backward()
+    optimizer.step()
+
+with torch.no_grad():
+    params = model(x[:5])
+    interval = head.quantiles(params, (0.05, 0.5, 0.95))  # closed form, never crossing
+    score = head.crps(params, y[:5])  # per element, in the units of y
+assert interval.shape == (5, 1, 3) and bool((interval.diff(dim=-1) > 0).all())
+assert score.shape == (5, 1)
+```
+
+- The loss is in **standardised units**: each element's score is divided by the head's
+  `target_scale`, so elements with large units do not dominate. `head.crps` returns original
+  units. With per-row statistics pass `weight=1 / target_scale` of each row.
+- Only heads with `head.has_crps` take it (`IndependentSplineQuantile`); for the others it
+  raises `NotImplementedError` and names `NLLLoss` or `ELBOLoss`.
+- There is no ELBO with the CRPS: `ELBOLoss` refuses this head, so do not combine it with
+  Bayesian layers.
+- Evaluate with `head.crps(params, y).mean()` or the coverage of its quantiles; `head.nll`
+  works too, but penalises the step density.
+
 ## Per-row statistics: exposure, history, groups
 
 When a row's scale or offset is **known before its target**, pass it to the head's `forward`

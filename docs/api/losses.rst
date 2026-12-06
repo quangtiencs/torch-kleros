@@ -11,4 +11,5 @@
    :nosignatures:
 
    NLLLoss
+   CRPSLoss
    ELBOLoss

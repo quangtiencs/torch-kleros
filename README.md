@@ -12,8 +12,8 @@ an **ensemble backbone** packs several MLPs into one model, whose members disagr
 the training data was sparse (epistemic uncertainty from one forward pass). The library
 provides:
 
-- 46 distribution heads, from real values and counts to directions and correlated
-  vectors;
+- 47 distribution heads, from real values and counts to directions and correlated
+  vectors, and one that assumes no family;
 - numerically stable formulations, accurate in float32 as well as float64;
 - deterministic export to ONNX and `.pt2`, tested for every head, with optional
   AOTInductor compilation;
@@ -44,7 +44,7 @@ kleros models each term with its own component:
 
 | Term | Model | kleros |
 |---|---|---|
-| aleatoric | `p(y \| x, θ)`, a distribution family | 46 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
+| aleatoric | `p(y \| x, θ)`, a distribution family | 47 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
 | epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
 | epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
 | epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` and `ood_rank` exported |
@@ -88,7 +88,7 @@ alone. That is maximum likelihood, and enough when the model is well determined.
 
 ## Components
 
-**Distribution heads (46).** Each head declares its distribution parameters and maps
+**Distribution heads (47).** Each head declares its distribution parameters and maps
 unconstrained raw outputs to valid values, in the units of `y`:
 
 | Target | Heads |
@@ -103,6 +103,7 @@ unconstrained raw outputs to valid values, in the units of `y`:
 | Compositions | `Dirichlet` |
 | Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `GaussianCopulaLowRank`, `MixtureMultivariateNormalDiag` |
 | Multimodal | `IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT` |
+| No assumed family | `IndependentSplineQuantile` |
 | Aleatoric and epistemic | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical`, `SparseGPRegressionNormal`, `SparseGPClassificationCategorical` |
 
 **Methods**, where the family defines them:
@@ -111,6 +112,8 @@ unconstrained raw outputs to valid values, in the units of `y`:
 - `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 16 families, and `kl_divergence_uniform` against the
   uniform prior on the sphere, for variational autoencoders;
+- `crps`, the continuous ranked probability score, in closed form for the spline quantile
+  head;
 - `to_torch`, to a `torch.distributions` object.
 
 **Epistemic uncertainty.**
@@ -160,7 +163,11 @@ member.
 
 **Training.** `kleros.losses.NLLLoss` takes masks, which may cover NaN targets, and
 per-sample or per-element weights. It checks the support and the target scale eagerly.
-`estimate_target_stats_` standardises targets inside the head. Per-row statistics carry
+`kleros.losses.CRPSLoss` does the same with the continuous ranked probability score, for
+`kleros.layers.IndependentSplineQuantile`: that head predicts the quantile function
+itself, piecewise linear with exponential tails, and its step density cannot be fitted by
+maximum likelihood (design 0010). `estimate_target_stats_` standardises targets inside
+the head. Per-row statistics carry
 a known exposure, a series' history or a group's scale. `init_bias_` sets the starting
 distribution in original units.
 
@@ -209,11 +216,11 @@ records under `docs/design/`. How to work on the repository is in
   - the steps needed to converge;
   - latency in each serving format.
 
-  The table is part of the documentation. Of the 46 heads:
-  - 35 keep finite losses and gradients at scale 30;
-  - 33 converge within 500 steps.
+  The table is part of the documentation. Of the 47 heads:
+  - 36 keep finite losses and gradients at scale 30;
+  - 34 converge within 500 steps.
 
-  Log densities are in closed form for every head. Quantiles are in closed form for 24
+  Log densities are in closed form for every head. Quantiles are in closed form for 25
   heads; the others find the root of their cdf (safeguarded Newton for the gamma family,
   Halley for the beta family, bisection otherwise), with an implicit gradient.
 - **Agent Skill.** `skills/kleros` documents the public API for coding agents. Its code

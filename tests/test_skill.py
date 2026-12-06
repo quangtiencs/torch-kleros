@@ -73,9 +73,11 @@ def test_named_api_exists() -> None:
         for part in parts[1:]:
             assert hasattr(obj, part), f"{path} does not exist"
             obj = getattr(obj, part)
-    # Classes for methods; an instance for buffers such as target_loc.
+    # Classes for methods; instances for buffers such as target_loc and for attributes
+    # set by a constructor, such as the levels of the spline quantile head.
     head_classes: list[object] = [getattr(kleros.layers, n) for n in _heads()]
     head_classes.append(kleros.layers.IndependentNormal())
+    head_classes.append(kleros.layers.IndependentSplineQuantile())
     for method in sorted(set(re.findall(r"(?<![\w/-])head\.(?!md\b)(\w+)", text))):
         assert any(hasattr(cls, method) for cls in head_classes), f"head.{method} does not exist"
     for name in sorted(
@@ -388,6 +390,20 @@ TRIGGERS = {
     "... has no closed-form KL divergence": lambda t: kleros.layers.IndependentStudentT(
         df=4.0
     ).kl_divergence(*[{"loc": torch.zeros(2), "scale": torch.ones(2)}] * 2),
+    (
+        "... has a piecewise-constant density, which maximum likelihood does not train ...; "
+        "train it with kleros.losses.CRPSLoss(head)"
+    ): lambda t: kleros.losses.NLLLoss(kleros.layers.IndependentSplineQuantile()),
+    (
+        "CRPSLoss needs a head with a closed-form CRPS (head.has_crps), and ... has none; "
+        "train it with kleros.losses.NLLLoss(head)"
+    ): lambda t: kleros.losses.CRPSLoss(_normal()),
+    "... has no closed-form CRPS. Estimate it from samples": lambda t: _normal().crps(
+        _normal()(torch.zeros(3, 2)), _y
+    ),
+    "IndependentSplineQuantile needs an odd int num_knots >= 3, so that the median is a knot": (
+        lambda t: kleros.layers.IndependentSplineQuantile(num_knots=4)
+    ),
 }
 
 

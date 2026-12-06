@@ -59,7 +59,10 @@ testing (draws that float32 rounds out of the support, such as a Dirichlet share
 SiLU) ending in the same head, with ``estimate_target_stats_`` where the head has
 statistics, trains with Adam (learning rate :math:`3 \cdot 10^{-3}`, batch 256) for 2000
 steps. Every 25 steps the **excess test NLL**, the student's test NLL minus the
-teacher's per target element, is recorded, for three seeds.
+teacher's per target element, is recorded, for three seeds. A head that trains with
+:class:`~kleros.losses.CRPSLoss` (:class:`~kleros.layers.IndependentSplineQuantile`) is
+trained and measured with it instead: the table then gives the excess test CRPS, in
+standardised units.
 
 The table gives the median number of steps until 90 % of the initial excess is gone, the
 initial excess and the excess left after 2000 steps. A relative criterion is used because the
@@ -128,6 +131,11 @@ Reading the results
   levels, or ``mean`` and ``stddev`` only, when latency matters.
 * A negative excess NLL at the end (beta) is sampling noise of the 4000 test targets, about
   0.02 nats.
+* The spline quantile head removes 90 % of its excess in 25 steps partly because it starts
+  wide: at raw outputs of 0 its 19 knots span 12.5 standardised units, so the first steps
+  only pull the knots in. Its ``wide`` quantile error, 3e-4, comes from gaps about
+  a millionth of the spread wide: the cdf is nearly a jump there, so rounding a quantile
+  next to it to float32 changes its level, while the quantile itself is right to rounding.
 
 Reproducing the numbers
 -----------------------

@@ -53,6 +53,7 @@ from kleros.layers.heads.normal import IndependentNormal
 from kleros.layers.heads.ordinal_logistic import IndependentOrdinalLogistic
 from kleros.layers.heads.poisson import IndependentPoisson
 from kleros.layers.heads.power_spherical import PowerSpherical
+from kleros.layers.heads.spline_quantile import IndependentSplineQuantile
 from kleros.layers.heads.student_t import IndependentStudentT
 from kleros.layers.heads.truncated_normal import IndependentTruncatedNormal
 from kleros.layers.heads.von_mises_fisher import VonMisesFisher
@@ -115,6 +116,7 @@ __all__ = [
     "IndependentNormal",
     "IndependentOrdinalLogistic",
     "IndependentPoisson",
+    "IndependentSplineQuantile",
     "IndependentStudentT",
     "IndependentTruncatedNormal",
     "IndependentVonMises",

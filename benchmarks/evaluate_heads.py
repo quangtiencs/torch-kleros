@@ -138,8 +138,15 @@ def bayesian(head: kleros.layers.DistributionHead) -> bool:
     return isinstance(head, kleros.layers.BayesianModule)
 
 
+def crps_trained(head: kleros.layers.DistributionHead) -> bool:
+    """Whether the head trains with CRPSLoss because NLLLoss refuses it (design 0010)."""
+    return head.has_crps and head._nll_error is not None
+
+
 def per_sample_loss(head: kleros.layers.DistributionHead):
-    """Return the per-sample training loss: NLLLoss, or the bound of a last-layer head."""
+    """Return the per-sample training loss: NLLLoss, CRPSLoss or a last-layer head's bound."""
+    if crps_trained(head):
+        return kleros.losses.CRPSLoss(head, reduction="none", validate=False)
     if not bayesian(head):
         return kleros.losses.NLLLoss(head, reduction="none", validate=False)
     e = len(head.event_shape)
@@ -237,10 +244,18 @@ def stability(name: str) -> dict[str, object]:
 # ---------------------------------------------------------------- convergence
 
 
-def _excess(model, head, x: torch.Tensor, y: torch.Tensor, true_nll: float) -> float:
-    """Return the test NLL (predictive) above the true model's, per target element."""
+def _score(head, p, y: torch.Tensor) -> float:
+    """Return the mean test loss in the head's objective: the NLL, or the standardised CRPS."""
     with torch.no_grad():
-        return (float(head.nll(model(x), y).mean()) - true_nll) / elements(head)
+        if crps_trained(head):
+            return float(kleros.losses.CRPSLoss(head, validate=False)(p, y))
+        return float(head.nll(p, y).mean())
+
+
+def _excess(model, head, x: torch.Tensor, y: torch.Tensor, true_score: float) -> float:
+    """Return the test loss (predictive) above the true model's, per target element."""
+    with torch.no_grad():
+        return (_score(head, model(x), y) - true_score) / elements(head)
 
 
 def _sparse_gp_teacher(head, features: torch.Tensor) -> None:
@@ -256,7 +271,7 @@ def _sparse_gp_teacher(head, features: torch.Tensor) -> None:
 
 
 def convergence(name: str) -> dict[str, object]:
-    """Train a student on a teacher of the same family; record the excess test NLL."""
+    """Train a student on a teacher of the same family; record the excess test loss."""
     curves, steps_to, dropped = [], [], []
     for seed in SEEDS:
         torch.manual_seed(seed)
@@ -280,11 +295,12 @@ def convergence(name: str) -> dict[str, object]:
         p_true = {k: v[keep][: N_TRAIN + N_TEST] for k, v in p_true.items()}
         x_train, x_test, y_train, y_test = x[:N_TRAIN], x[N_TRAIN:], y[:N_TRAIN], y[N_TRAIN:]
         p_test = {k: v[N_TRAIN:] for k, v in p_true.items()}
-        with torch.no_grad():
-            true_nll = float(teacher_head.nll(p_test, y_test).mean())
         head = make(name)
         if head._has_buffers:
             head.estimate_target_stats_(y_train)
+        # The CRPS is in the student's standardised units, so the student's head scores
+        # the teacher's distribution parameters too.
+        true_score = _score(head if crps_trained(head) else teacher_head, p_test, y_test)
         model = nn.Sequential(
             nn.Linear(4, 64),
             nn.SiLU(),
@@ -296,15 +312,16 @@ def convergence(name: str) -> dict[str, object]:
         if hasattr(head, "init_inducing_"):  # a sparse GP head (design 0006)
             with torch.no_grad():
                 head.init_inducing_(model[:-1](x_train))
-        loss_fn = (
-            kleros.losses.ELBOLoss(head, model, num_train=N_TRAIN)
-            if bayesian(head)
-            else kleros.losses.NLLLoss(head)
-        )
+        if bayesian(head):
+            loss_fn = kleros.losses.ELBOLoss(head, model, num_train=N_TRAIN)
+        elif crps_trained(head):
+            loss_fn = kleros.losses.CRPSLoss(head)
+        else:
+            loss_fn = kleros.losses.NLLLoss(head)
         optimizer = torch.optim.Adam(model.parameters(), lr=3e-3)
         gen = torch.Generator().manual_seed(seed)
 
-        test = (model, head, x_test, y_test, true_nll)
+        test = (model, head, x_test, y_test, true_score)
         curve, reached = [_excess(*test)], None
         for step in range(1, STEPS + 1):
             idx = torch.randint(0, N_TRAIN, (BATCH,), generator=gen)
@@ -319,6 +336,7 @@ def convergence(name: str) -> dict[str, object]:
         steps_to.append(reached)
     done = [s for s in steps_to if s is not None]
     return {
+        "metric": "CRPS" if crps_trained(make(name)) else "NLL",
         "steps_to_threshold": steps_to,
         "median_steps": statistics.median(done) if len(done) == len(SEEDS) else None,
         "excess_at_start": statistics.median(c[0] for c in curves),
@@ -475,7 +493,8 @@ def write_table(results: dict[str, dict]) -> None:
             f"     - **{v['stability']}**. Finite gradients at raw x30: "
             f"{s['finite_grad_x30']:.1%}. log_prob {s['logprob_f32_error_typical']:.0e} "
             f"(wide {s['logprob_f32_error_wide']:.0e}); {_quantile_cell(s)}",
-            f"     - **{v['convergence']}**. Steps to remove 90% of the excess NLL: {steps}. "
+            f"     - **{v['convergence']}**. Steps to remove 90% of the excess "
+            f"{c.get('metric', 'NLL')}: {steps}. "
             f"Excess at start "
             f"{c['excess_at_start']:.2f}, at 2000 steps {c['excess_at_2000']:.3f}",
             f"     - Quantiles: {i['quantiles']}; rsample: {'yes' if i['rsample'] else 'no'}. "

@@ -24,6 +24,8 @@ numerical methods. A method that is removed loses its row.
 | Power spherical distribution | Directions on the unit sphere with a reparameterised sample and no Bessel function | De Cao and Aziz (2020) | `kleros.layers.PowerSpherical` | 0005 |
 | Rejection sampler of the von Mises–Fisher distribution | Draws on the sphere in any dimension from a one-dimensional proposal | Wood (1994) | `kleros.layers.VonMisesFisher.transform_noise`, `sample` | 0005 |
 | Algorithm 518 for the von Mises cdf | The cdf of an angle, from a series for small concentrations and a normal approximation for large ones | Hill (1977) | `kleros.layers.IndependentVonMises.cdf` and its quantiles | 0001 |
+| Spline quantile function, with fixed levels and exponential tails | A conditional distribution outside every family: the quantile function itself is predicted, piecewise linear, with closed-form quantiles that cannot cross | Gasthaus et al. (2019); the incremental form of Park et al. (2022) | `kleros.layers.IndependentSplineQuantile` | 0010 |
+| Continuous ranked probability score as a training loss | A proper score of the whole cdf, in closed form, for a distribution whose density maximum likelihood cannot fit; its gradient in the target is bounded | Gneiting and Raftery (2007) | `kleros.losses.CRPSLoss`, `kleros.layers.DistributionHead.crps` | 0010 |
 | Mean scaling of positive targets | One scale statistic for positive and count targets that is defined with zeros and constant data | Salinas et al. (2020) | scale-only standardisation, `estimate_target_stats_` (`SPEC.md` §7) | 0001, Q2 |
 
 ## Uncertainty about the weights
@@ -112,6 +114,12 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   doi:10.1080/0266476042000214501
 - Foong, A. Y. K., Li, Y., Hernández-Lobato, J. M. and Turner, R. E. (2019). "In-between"
   uncertainty in Bayesian neural networks. arXiv:1906.11537
+- Gasthaus, J., Benidis, K., Wang, Y., Rangapuram, S. S., Salinas, D., Flunkert, V. and
+  Januschowski, T. (2019). Probabilistic forecasting with spline quantile function RNNs.
+  *AISTATS*, PMLR 89, 1901–1910.
+- Gneiting, T. and Raftery, A. E. (2007). Strictly proper scoring rules, prediction, and
+  estimation. *Journal of the American Statistical Association* 102(477), 359–378.
+  doi:10.1198/016214506000001437
 - Gorishniy, Y., Kotelnikov, A. and Babenko, A. (2025). TabM: Advancing tabular deep
   learning with parameter-efficient ensembling. *ICLR*. arXiv:2410.24210
 - Gorishniy, Y., Rubachev, I. and Babenko, A. (2022). On embeddings for numerical features
@@ -152,6 +160,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Olver, F. W. J. (1954). The asymptotic expansion of Bessel functions of large order.
   *Philosophical Transactions of the Royal Society A* 247(930), 328–368.
   doi:10.1098/rsta.1954.0021
+- Park, Y., Maddix, D., Aubet, F.-X., Kan, K., Gasthaus, J. and Wang, Y. (2022). Learning
+  quantile functions without quantile crossing for distribution-free time series
+  forecasting. *AISTATS*. arXiv:2111.06581
 - Paulson, E. (1942). An approximate normalization of the analysis of variance distribution.
   *Annals of Mathematical Statistics* 13(2), 233–235. doi:10.1214/aoms/1177731608
 - Pickands, J. (1975). Statistical inference using extreme order statistics. *The Annals of
