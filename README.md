@@ -199,9 +199,11 @@ with named inputs and outputs.
 6. **Errors state the fix.** Each says what was expected, what was received, and how to
    correct it.
 
-The rules are in [`SPEC.md`](SPEC.md); the measurements behind them are in the design
-records under `docs/design/`. How to work on the repository is in
-[`AGENTS.md`](AGENTS.md).
+The rules are in
+[`SPEC.md`](https://github.com/quangtiencs/torch-kleros/blob/main/SPEC.md); the
+measurements behind them are in the design records under `docs/design/`. How to work on
+the repository is in
+[`AGENTS.md`](https://github.com/quangtiencs/torch-kleros/blob/main/AGENTS.md).
 
 ## Validation
 
