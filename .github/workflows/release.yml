@@ -1,0 +1,21 @@
+# Publishes to PyPI when a version tag is pushed. Authentication is PyPI Trusted
+# Publishing (OIDC): PyPI must list this repository, this file name and the
+# environment "pypi" as a publisher of the project torch-kleros. No token is stored.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv build
+      - run: uv publish
