@@ -11,6 +11,15 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-07
+
+The first release on PyPI: `pip install torch-kleros`. The library is the same as in 0.8.0.
+
+### Changed
+
+- The source distribution holds only the library, `README.md`, `LICENSE` and
+  `CHANGELOG.md`. The tests, the documentation and the examples stay in the repository.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

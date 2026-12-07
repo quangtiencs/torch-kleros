@@ -238,12 +238,17 @@ the repository is in
 
 ## Installation
 
-Not yet on PyPI. Before 1.0 a minor version may break the API; `CHANGELOG.md` lists every
-break and how to migrate. From a clone (Python 3.11 or later, `torch >= 2.14`):
+From PyPI (Python 3.11 or later, `torch >= 2.14`):
 
 ```bash
-pip install -e .              # the library
-pip install -e ".[export]"    # onnx, onnxscript, onnxruntime and scipy, for ONNX export
+pip install torch-kleros              # the library
+pip install "torch-kleros[export]"    # onnx, onnxscript, onnxruntime and scipy, for ONNX export
+```
+
+Before 1.0 a minor version may break the API; `CHANGELOG.md` lists every break and how to
+migrate. To work on the library, install it from a clone:
+
+```bash
 pip install -e ".[dev]"       # every extra, plus the test, lint and docs tools
 ```
 
