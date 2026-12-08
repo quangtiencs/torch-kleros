@@ -385,11 +385,16 @@ class CRPSLoss(_HeadLoss):
 
     Computes the head's per-element score (``head.crps``), divides it by the head's
     ``target_scale``, removes masked elements, sums over event dims, applies weights and
-    reduces over the batch, exactly as :class:`NLLLoss` does for the likelihood. It trains
-    the heads whose density maximum likelihood cannot fit, such as
-    :class:`~kleros.layers.IndependentSplineQuantile`.
+    reduces over the batch, exactly as :class:`NLLLoss` does for the likelihood. It is the
+    only loss of :class:`~kleros.layers.IndependentSplineQuantile`, whose density maximum
+    likelihood cannot fit, and an alternative to the likelihood for the other heads with a
+    closed-form score: one distant target moves the fit less.
 
     Read more in the :ref:`User Guide <training-crps>`.
+
+    .. versionchanged:: 0.9.0
+        Trains eleven more heads; before, :class:`~kleros.layers.IndependentSplineQuantile`
+        only.
 
     Parameters
     ----------
@@ -401,9 +406,10 @@ class CRPSLoss(_HeadLoss):
         (unlike torch's weighted mean). ``"sum"`` returns the total and ``"none"`` the loss
         per sample.
     validate : bool, default=True
-        Check eagerly that observed targets are finite and raise otherwise, and, on the
-        first call only, that they are of order one in standardised units. Both checks
-        sync the device. Pass ``False`` under ``torch.compile``.
+        Check eagerly that observed targets are finite and inside the support of the head,
+        and raise otherwise, and, on the first call only, that they are of order one in
+        standardised units. Both checks sync the device. Pass ``False`` under
+        ``torch.compile``.
 
     Attributes
     ----------
@@ -421,7 +427,7 @@ class CRPSLoss(_HeadLoss):
 
     See Also
     --------
-    NLLLoss : The likelihood, the loss of every other head.
+    NLLLoss : The likelihood: every head has it, and it weighs the tails more.
     kleros.layers.DistributionHead.crps : The score per element, in original units.
 
     Notes
@@ -439,11 +445,18 @@ class CRPSLoss(_HeadLoss):
 
     The loss sees the head's buffers only, never :term:`per-row statistics` passed to the
     head's ``forward``: with those, pass ``weight = 1 / target_scale`` of each row. For
-    the score in original units call ``head.crps``.
+    the score in original units call ``head.crps``. The statistics of
+    :class:`~kleros.layers.IndependentLogNormal` describe ``log y``, so its unit of ``y``
+    is ``exp(target_loc) * target_scale``.
 
-    The score is a proper scoring rule [1]_: its expectation is smallest at the true
-    distribution. Its gradient in ``y`` is bounded by 1, so one distant target moves the
-    fit less than under the likelihood. Masked targets may be NaN, as in :class:`NLLLoss`.
+    The score is a proper scoring rule [1]_, as the likelihood is: the expectation of
+    either is smallest at the true distribution, so both recover it when the head's
+    family contains it. They differ when it does not, and in what one target can do. The
+    gradient of the score in ``y`` is bounded by 1, while that of the likelihood grows
+    with the distance of ``y``, so a few distant targets widen a fit by the likelihood
+    much more. In return the likelihood weighs the tails more and fits extreme quantiles
+    slightly better on clean data. The :ref:`User Guide <training-crps>` gives the
+    measured differences. Masked targets may be NaN, as in :class:`NLLLoss`.
 
     References
     ----------
@@ -479,11 +492,9 @@ class CRPSLoss(_HeadLoss):
             )
 
     def _element_loss(self, params: Params, y: Tensor) -> Tensor:
-        head = self.head
-        term = head.crps(params, y)
-        if not head._has_buffers:
-            return term
-        return term / head._buffers_in(term.dtype, term.device)[1]
+        term = self.head.crps(params, y)
+        unit = self.head._crps_unit(term.dtype, term.device)
+        return term if unit is None else term / unit
 
     def forward(
         self,
@@ -521,7 +532,8 @@ default=None
             If ``params`` is not the dict returned by the head, or ``mask`` is not bool.
         ValueError
             If a shape does not match, or (with ``validate=True``) an observed target is
-            not finite.
+            not finite or outside the support of the head. The score of a target outside
+            the support is finite, but such a target usually is an error in the data.
 
         Warns
         -----

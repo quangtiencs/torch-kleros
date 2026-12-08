@@ -327,7 +327,7 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   `include_params=True` with float64 post-processing.
 - **Out-of-support `y`**: `log_prob` returns `-inf`, never NaN, and never raises. The eager check
   is in `NLLLoss(validate=True)` (§10).
-- **Training path** (`log_prob`, `nll`, `train_nll`, `safe_value`, `rsample`, `kl`): any
+- **Training path** (`log_prob`, `nll`, `train_nll`, `safe_value`, `rsample`, `kl`, `crps`): any
   differentiable op. No `.item()` and no Python `if` on tensor values, so
   `torch.compile(fullgraph=True)` works.
 - **Exception: the eager checks of `NLLLoss(validate=True)`** (§10). They read tensor values on
@@ -368,6 +368,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 | `log_bessel_iv_scaled(ν, κ)` (design 0005) | `log I_ν(κ) − ν log κ − κ`: power series (40 terms) for `√(ν² + κ²) < 15`, Debye's uniform expansion (8 terms, in `s = √(ν² + κ²)` and `ν/s`, regular at `ν = 0`) above | relative 1e-9 (float64), 3e-7 (float32), `ν <= 511.5`, `κ <= 1e6` |
 | `bessel_ratio_moments(ν, κ)` | `log A` and `A' = Var(μᵀy)` for `A = I_{ν+1}/I_ν`: the term-by-term difference of two Debye expansions and its derivative, or the ratio of the series | relative 5e-7 (float64), 5e-5 (float32) for `1 − A` and `A'` |
 | `log_ndtr(x)` (training path) | the asymptotic series below `x = -10` (float32) or `-40` (float64), so that float32 gradients stay correct (torch's are 0 at `x = -1e6`); `log1p(-ndtr(-x))` above `x = 5`, where torch's value loses its relative accuracy (8 % at `x = 15` in float64); `torch.special.log_ndtr` in between | relative 2e-6 (float32) for values and gradients |
+| `ein_exp(t)` (training path, design 0011) | `Ein(e^t)`, the entire exponential integral `∫₀^x (1 − e^{−u})/u du`: its power series (30 terms) up to `t = 1.375`, `t + γ + E₁(e^t)` from 20 steps of the continued fraction of `E₁` above, which never forms `log(e^t)` | relative 1e-15 (float64), 3e-7 (float32); 1e-6 for the derivative |
+| `erf_small(x)` (training path) | the Maclaurin series of `erf` (13 terms) for `abs(x) <= ½`; `torch.erf` is accurate in absolute terms only, 1e-4 of `erf(0.003)` in float32 | relative 5e-16 (float64), 2e-7 (float32) |
 
   Truncated series return 1 when their terms peak beyond the series length, which happens
   only far above the mean. `tests/test_math.py` checks every bound against scipy.
@@ -418,11 +420,47 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   real line, from `torch.finfo`), so `log_prob` of every sample is finite.
 - `train_nll` is overridden only when a head trains with a different objective than its
   predictive NLL; §13 documents every override.
-- **CRPS** (`has_crps`, design 0010): `CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx`, a proper
-  scoring rule in the units of `y`, in closed form and as a sum of non-negative terms, so
-  that it keeps its accuracy when the distribution is narrow or far from 0. Heads:
-  `IndependentSplineQuantile`. For the other heads the error message gives the estimate
-  from samples, `E|X − y| − ½E|X − X'|`.
+- **CRPS** (`has_crps`, designs 0010 and 0011): `CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx
+  = E|X − y| − ½E|X − X'|`, a proper scoring rule in the units of `y`, in closed form. It
+  is non-negative, finite wherever `E|X|` is, and its derivative in `y` is `2F(y) − 1`. A
+  head without a closed form raises `NotImplementedError`, whose message gives the estimate
+  from samples.
+  - **Centred forms.** The published formulas subtract terms of the size of `y` or of the
+    mean to leave a score of the size of the spread. The library's forms are written in
+    `d = |y − loc|` and `z = d / scale`, with every term of the size of the result (§8),
+    and are clamped at 0 where rounding could leave a few ulp below it:
+
+    | Head | `crps(p, y)` |
+    |---|---|
+    | `IndependentNormal` | `A(y − loc, scale) − scale/√π`, with `A(m, s) = m·erf(m/(s√2)) + 2s·φ(m/s)`, the mean of `abs(N(m, s²))` (`_math.normal_abs_mean`) |
+    | `IndependentLaplace` | `d + scale·(expm1(−z) + ¼)` |
+    | `IndependentLogistic` | `d + scale·(2·softplus(−z) − 1)` |
+    | `IndependentCauchy` | `(2/π)·d·atan(z) + scale·(2 log 2 − log1p(z²))/π`; finite although the mean is not |
+    | `IndependentGumbel` | `scale·(u − γ − log 2 + 2·Ein(e^{−u}))`, `u = (y − loc)/scale` signed, `Ein` the entire exponential integral (`_math.ein_exp`) |
+    | `IndependentStudentT(df=ν)`, `ν > ½` | `d·(1 − 2T(−z)) + scale·(K₁·expm1(−(ν − 1)·L/2) + K₀)`, `T` the standard cdf, `L = log1p(z²/ν)`, `c` the standard density at 0, `K₁ = 2νc/(ν − 1)` and `scale·K₀` the score at `y = loc`. At `ν = 1` the middle term is its limit `−νc·L` and `K₀ = 2νc·log 2` (the Cauchy score). `1 − 2T(−z)` is its series `2cz(1 − (ν + 1)z²/(6ν))` below `z = 1e-3`, where the incomplete beta function has no finite gradient. `ν <= ½`: the score is infinite and `crps` raises `ValueError` |
+    | `IndependentAsymmetricLaplace` | `d + 2·w·s·expm1(−d/s) + ½(s₁p₀² + s₂(1 − p₀)²)`, with `s₁ = scale·κ` and `p₀ = κ²/(1 + κ²)` below `loc`, `s₂ = scale/κ` above, and `s`, `w` the scale and the probability of the side of `y` |
+    | `IndependentLogNormal` | with `w = (log y − loc)/scale`, `M = exp(loc + scale²/2)`: for `scale >= 1`, `y·erf(w/√2) − 2M·Φ(w − scale) + 2M·Φ(−scale/√2)`, the products with `M` formed in log space; below, where those three terms are `1/scale` times their sum, `2y·(Φ(w) − Φ(w − scale)) − (M − y)·erf((w − scale)/√2) − M·erf(scale/2)`, the difference of cdfs by quadrature over the known width below `scale = 1e-3`, `M − y = y·expm1(log M − log y)` and `erf(scale/2)` from its series (`_math.erf_small`). `y <= 0`: `2M·Φ(−scale/√2) − y` |
+    | `IndependentCensoredNormal` | `∫ Φ²` of the latent normal from `low` to `y` plus `∫ (1 − Φ)²` from `y` to `high`. With `R(x) = ∫_{−∞}^x Φ² − max(x, 0)`, which is bounded, each integral is a difference in original units plus `scale·(R(z) − R(α))`; a target beyond a bound adds its distance to it |
+    | `IndependentGamma` | with `x = y/scale`, `k` the concentration: `scale·((x − k)(2P(k, x) − 1) + 2x·f(x) − 1/B(½, k))`, with `x·f(x) = exp(½ log k − log √(2π) − stirling_rem(k) − k·φ(x/k))` and `log(1/B(½, k))` from Stirling's formula from `k = 10`. `y <= 0`: `scale·(k − 1/B(½, k)) − y` |
+    | `IndependentMixtureNormal` | `Σᵢ wᵢ·A(y − locᵢ, scaleᵢ) − ½ Σᵢⱼ wᵢwⱼ·A(locᵢ − locⱼ, hypot(scaleᵢ, scaleⱼ))`: every argument is a difference, at a cost of `K²` terms |
+    | `IndependentSplineQuantile` | a sum of non-negative terms per piece and per tail, §13 |
+
+  - **A target outside the support** gets the score that the definition gives it: the
+    score at the bound plus the distance to it, finite where the NLL is `+inf`.
+    `CRPSLoss(validate=True)` still rejects it, as `NLLLoss` does (§10): it usually is an
+    error in the data.
+  - **Limits**, measured in design 0011. The score overflows where the mean does
+    (`IndependentLogNormal`: `exp(loc + scale²/2)`; `IndependentGamma`: a concentration
+    above 1e32). `IndependentLogNormal` and `IndependentGamma` keep their relative accuracy
+    down to the spread that their inputs resolve, the same floor as `log_prob`: a relative
+    spread of `eps·|log y|` and `eps` respectively. The derivative of the
+    `IndependentGamma` score in `y` loses its accuracy for `y` below 1e-7 of the mean,
+    where its two terms cancel; the gradients in the distribution parameters do not.
+  - **No closed form here**: `IndependentTruncatedNormal`, `IndependentWeibull`,
+    `IndependentBeta` and the count heads have published forms, not yet implemented
+    (design 0011 says what each needs); `IndependentJohnsonSU` and the mixtures of other
+    families have none. The CRPS is a score of one real variable: joint, directional and
+    nominal heads have none by definition.
 - **KL divergence** (`has_kl`): closed forms within a family, for the encoder of a variational
   autoencoder against its prior. `p` and `q` must have the same batch shape (no broadcasting,
   §6). The formulas are centred, so they keep their accuracy when `p` is close to `q` and at large
@@ -545,13 +583,21 @@ loss = loss_fn(params, y, weight=None, mask=None)
 
 - The same storage of the head, masks, weights, reductions and checks as `NLLLoss`, with
   its own name in every message. The per-element loss is `head.crps(params, y)` divided by
-  the head's `target_scale` (1 for a head without statistics): the score has the units of
-  `y`, so a sum over elements in original units would be dominated by the element with
-  the largest unit. `head.crps` itself is in original units (§4).
+  the unit of `y` that the head's buffers define (1 for a head without statistics): the
+  score has the units of `y`, so a sum over elements in original units would be dominated
+  by the element with the largest unit. The unit is `target_scale`, and
+  `exp(target_loc)·target_scale` for `IndependentLogNormal`, whose statistics describe
+  `log y`: a relative spread times the typical size of `y`. `head.crps` itself is in
+  original units (§4).
+- `NLLLoss` and `CRPSLoss` are both proper, so both recover the true distribution when the
+  head's family contains it. They differ in what one target can do to the fit: the
+  gradient of the CRPS in `y` is bounded by 1, that of the NLL grows with the distance of
+  `y` (for the normal, as its square). The user guide gives the measured differences.
 - The loss sees the head's buffers only. With per-row statistics (§7), pass
   `weight = 1 / target_scale` of each row.
 - A head without `has_crps` raises `NotImplementedError` when the loss is built; the
-  message names the loss that trains it.
+  message names the loss that trains it. `IndependentStudentT` with `df <= 1/2`, whose
+  score is infinite, raises `ValueError` at the first call.
 
 **ELBO** for models with Bayesian modules:
 

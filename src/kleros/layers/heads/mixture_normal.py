@@ -2,9 +2,11 @@
 
 from collections.abc import Sequence
 
+import torch
 from torch import Tensor
 
 from kleros import _math
+from kleros._typing import Params
 from kleros.layers.heads._location_scale import _LocationScaleHead
 from kleros.layers.heads._mixture import _MixtureHead
 from kleros.layers.heads.normal import IndependentNormal
@@ -77,10 +79,26 @@ class IndependentMixtureNormal(_MixtureHead):
     scale is near ``min_positive``. Every step adds one cdf evaluation to an exported
     graph. ``rsample`` does not exist, because the component choice is discrete.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has the closed form [2]_
+
+    .. math::
+
+        \mathrm{CRPS} = \sum_i \pi_i A(y - \mu_i, \sigma_i^2)
+            - \frac12 \sum_{i, j} \pi_i \pi_j A(\mu_i - \mu_j, \sigma_i^2 + \sigma_j^2)
+
+    with :math:`A(m, s^2) = m \, (2 \Phi(m / s) - 1) + 2 s \varphi(m / s)` the mean of
+    :math:`|N(m, s^2)|`, at a cost of :math:`K^2` terms.
+    :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
+    likelihood; the gradient of the score in ``y`` is bounded by 1.
+
     References
     ----------
     .. [1] Bishop, C. M. (1994). Mixture density networks. Technical report
        NCRG/94/004, Aston University.
+    .. [2] Grimit, E. P., Gneiting, T., Berrocal, V. J. and Johnson, N. A. (2006). The
+       continuous ranked probability score for circular variables and its application
+       to mesoscale forecast ensemble verification. Quarterly Journal of the Royal
+       Meteorological Society, 132(621C), 2925-2942. :doi:`10.1256/qj.05.235`
 
     Examples
     --------
@@ -96,6 +114,8 @@ class IndependentMixtureNormal(_MixtureHead):
     >>> head.quantiles(params, (0.1, 0.9)).shape
     torch.Size([4, 1, 2])
     """
+
+    has_crps = True
 
     def __init__(
         self,
@@ -115,6 +135,19 @@ class IndependentMixtureNormal(_MixtureHead):
             min_positive=min_positive,
             bisection_steps=bisection_steps,
         )
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # sum_i w_i E|X_i - y| - sum_ij w_i w_j E|X_i - X_j| / 2, each expectation the
+        # absolute mean of a normal: of N(y - loc_i, scale_i^2) and of the difference
+        # N(loc_i - loc_j, scale_i^2 + scale_j^2). Every argument is a difference.
+        w = torch.softmax(p["logits"], -1)
+        loc, scale = p["loc"], p["scale"]
+        first = (w * _math.normal_abs_mean(y[..., None] - loc, scale)).sum(-1)
+        pair_mean = loc[..., :, None] - loc[..., None, :]
+        pair_std = torch.hypot(scale[..., :, None], scale[..., None, :])
+        pairs = w[..., :, None] * w[..., None, :] * _math.normal_abs_mean(pair_mean, pair_std)
+        # Non-negative; rounding may leave it a few ulp of a far location below 0.
+        return (first - 0.5 * pairs.sum((-2, -1))).clamp(min=0)
 
     def _make_component(self) -> tuple[_LocationScaleHead, _LocationScaleHead]:
         normal = IndependentNormal()

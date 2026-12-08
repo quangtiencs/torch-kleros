@@ -112,8 +112,9 @@ unconstrained raw outputs to valid values, in the units of `y`:
 - `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 16 families, and `kl_divergence_uniform` against the
   uniform prior on the sphere, for variational autoencoders;
-- `crps`, the continuous ranked probability score, in closed form for the spline quantile
-  head;
+- `crps`, the continuous ranked probability score, in closed form for 12 heads: the
+  location and scale families, the log-normal, gamma and censored normal heads, the normal
+  mixture and the spline quantile head;
 - `to_torch`, to a `torch.distributions` object.
 
 **Epistemic uncertainty.**
@@ -164,9 +165,12 @@ member.
 **Training.** `kleros.losses.NLLLoss` takes masks, which may cover NaN targets, and
 per-sample or per-element weights. It checks the support and the target scale eagerly.
 `kleros.losses.CRPSLoss` does the same with the continuous ranked probability score, for
-`kleros.layers.IndependentSplineQuantile`: that head predicts the quantile function
-itself, piecewise linear with exponential tails, and its step density cannot be fitted by
-maximum likelihood (design 0010). `estimate_target_stats_` standardises targets inside
+the heads with a closed-form score. It is the only loss of
+`kleros.layers.IndependentSplineQuantile`, which predicts the quantile function itself,
+piecewise linear with exponential tails, and whose step density cannot be fitted by
+maximum likelihood (design 0010). For the other heads it is an alternative to the
+likelihood whose gradient in the target is bounded, so a few distant targets widen the
+fit much less (design 0011). `estimate_target_stats_` standardises targets inside
 the head. Per-row statistics carry
 a known exposure, a series' history or a group's scale. `init_bias_` sets the starting
 distribution in original units.

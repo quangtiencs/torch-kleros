@@ -8,9 +8,13 @@ from torch import Tensor
 
 from kleros import _math
 from kleros._typing import Noise, Params
+from kleros.layers.heads import _bounds
 from kleros.layers.heads._location_scale import _LocationScaleHead
 
 __all__ = ["IndependentLogNormal"]
+
+# Below this scale of log y the CRPS uses its centred form (design 0011, D4).
+_NARROW_CRPS = 1.0
 
 
 class IndependentLogNormal(_LocationScaleHead):
@@ -68,6 +72,28 @@ class IndependentLogNormal(_LocationScaleHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has the closed form [1]_
+
+    .. math::
+
+        \mathrm{CRPS} = y \, (2 \Phi(w) - 1) - 2 e^{\mu + \sigma^2 / 2}
+            \left( \Phi(w - \sigma) + \Phi(\sigma / \sqrt{2}) - 1 \right),
+            \qquad w = \frac{\log y - \mu}{\sigma}
+
+    whose terms are :math:`1 / \sigma` times their sum. Below :math:`\sigma = 1` the
+    library uses a centred form of it, accurate to 1e-6 at :math:`\sigma = 10^{-6}` in
+    float32, where the formula above is wrong by a factor of 4. The score is in the units
+    of ``y``, and overflows where the mean does. A target ``y <= 0`` gets the score at 0
+    plus its distance to 0. :class:`~kleros.losses.CRPSLoss` trains the head with it and
+    divides it by ``exp(target_loc) * target_scale``, the unit of ``y``.
+
+    References
+    ----------
+    .. [1] Baran, S. and Lerch, S. (2015). Log-normal distribution based ensemble model
+       output statistics models for probabilistic wind-speed forecasting. Quarterly
+       Journal of the Royal Meteorological Society, 141(691), 2289-2299.
+       :doi:`10.1002/qj.2521`
+
     Examples
     --------
     >>> import torch
@@ -84,6 +110,7 @@ class IndependentLogNormal(_LocationScaleHead):
     """
 
     has_kl = True
+    has_crps = True
 
     def __init__(
         self,
@@ -141,6 +168,57 @@ class IndependentLogNormal(_LocationScaleHead):
             [NormalDist().inv_cdf(q) for q in levels], dtype=loc.dtype, device=loc.device
         )
         return torch.exp(loc[..., None] + p["scale"][..., None] * z)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        loc, scale = p["loc"], p["scale"]
+        positive = y > 0
+        y_safe = torch.where(positive, y, torch.ones_like(y))
+        log_y = torch.log(y_safe)
+        log_mean = loc + 0.5 * scale * scale
+        w = (log_y - loc) / scale
+        # Wide (scale >= 1): y (2 Phi(w) - 1) - 2 M Phi(w - s) + 2 M Phi(-s / sqrt 2), the
+        # products with the mean M formed in log space, where Phi(w - s) is tiny.
+        log_ndtr = _math.log_ndtr
+        wide = (
+            y_safe * torch.erf(w / _math.SQRT_2)
+            - 2 * torch.exp(log_mean + log_ndtr(w - scale))
+            + 2 * torch.exp(log_mean + log_ndtr(-scale / _math.SQRT_2))
+        )
+        # Narrow: those three terms are of the order of M and their sum of the order of
+        # s M. Centred, with D = 2 (Phi(w) - Phi(w - s)) from a quadrature when s is
+        # small and M - y = y expm1(log M - log y):
+        # y D - (M - y) erf((w - s) / sqrt 2) - M erf(s / 2), each of the order of s M.
+        s = scale.clamp(max=_NARROW_CRPS)
+        ws = (log_y - loc) / s
+        low = ws - s
+        tiny = s < _bounds.NARROW
+        mass = torch.where(
+            tiny,
+            _bounds.integrate_around(_bounds.pdf, ws - s / 2, s / 2),
+            _bounds.mass(low, ws),
+        )
+        log_mean_s = loc + 0.5 * s * s
+        mean_s = torch.exp(log_mean_s)
+        t = log_mean_s - log_y
+        near = t.abs() < 1
+        gap = torch.where(
+            near, y_safe * torch.expm1(torch.where(near, t, torch.zeros_like(t))), mean_s - y_safe
+        )
+        narrow = (
+            2 * y_safe * mass
+            - gap * torch.erf(low / _math.SQRT_2)
+            - mean_s * _math.erf_small(s / 2)
+        )
+        inside = torch.where(scale < _NARROW_CRPS, narrow, wide)
+        # At or below 0 the score is the distance to 0 plus the score at 0, M erfc(s / 2).
+        outside = 2 * torch.exp(log_mean + log_ndtr(-scale / _math.SQRT_2)) - y
+        return torch.where(positive, inside, outside)
+
+    def _crps_unit(self, dtype: torch.dtype, device: torch.device) -> Tensor | None:
+        # The statistics describe log y: to first order y has the standard deviation
+        # exp(target_loc) target_scale, its geometric mean times the spread of log y.
+        loc, scale = self._buffers_in(dtype, device)
+        return torch.exp(loc) * scale
 
     def _safe_value(self, p: Params) -> Tensor:
         return torch.exp(p["loc"].clamp(-80, 80))

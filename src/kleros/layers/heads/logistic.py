@@ -64,6 +64,18 @@ class IndependentLogistic(_LocationScaleHead):
     Quantiles are closed form, ``loc + scale * log(q / (1 - q))``, and need no extra.
     ``rsample`` is available.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has the closed form [1]_
+    :math:`s \, (z - 2 \log F(z) - 1)` with :math:`F` the cdf, computed as
+    :math:`|y - \mu| + s \, (2 \operatorname{softplus}(-|z|) - 1)`.
+    :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
+    likelihood; the gradient of the score in ``y`` is bounded by 1.
+
+    References
+    ----------
+    .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
+       forecasts with scoringRules. Journal of Statistical Software, 90(12), 1-37.
+       :doi:`10.18637/jss.v090.i12`
+
     Examples
     --------
     >>> import torch
@@ -74,6 +86,8 @@ class IndependentLogistic(_LocationScaleHead):
     >>> head.cdf(params, torch.zeros(8, 1))[0]
     tensor([0.5000])
     """
+
+    has_crps = True
 
     def __init__(
         self,
@@ -108,6 +122,12 @@ class IndependentLogistic(_LocationScaleHead):
 
     def _stddev(self, p: Params) -> Tensor:
         return p["scale"] * (math.pi / math.sqrt(3.0))
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # z - 2 log F(z) - 1 = |z| + 2 softplus(-|z|) - 1, at least 2 log 2 - 1 at z = 0.
+        scale = p["scale"]
+        d = (y - p["loc"]).abs()
+        return d + scale * (2 * F.softplus(-d / scale) - 1)
 
     def _draw_noise(
         self,

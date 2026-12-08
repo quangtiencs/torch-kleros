@@ -34,6 +34,70 @@ def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tenso
     return torch.where(positive, wh, (torch.log(q) + _math.lgamma(k + 1)) / k)
 
 
+# k log1p(1 / (2 k)) - 1/2 = (-v / 2 + v^2 / 3 - ...) / 2 with v = 1 / (2 k) <= 0.05.
+_HALF_STEP_TERMS = 10
+_STIRLING_FROM = 10.0
+
+
+def log_inverse_beta_half(k: Tensor) -> Tensor:
+    """Return ``log(1 / B(1/2, k)) = lgamma(k + 1/2) - lgamma(k) - log(pi) / 2``.
+
+    ``scale / B(1/2, k)`` is half the mean absolute difference of two draws, the constant
+    of the CRPS. From ``k = 10`` the two ``lgamma`` terms are written with Stirling's
+    formula, ``k log1p(1 / (2 k)) + log(k) / 2 - 1/2`` plus a difference of remainders, so
+    that they never cancel; the first and the last term together are a series in
+    ``1 / (2 k)``, whose gradient stays finite at any ``k``. Below 10, torch's ``lgamma``
+    (training path).
+    """
+    # Not clamp: its gradient is 0 at the bound itself, here at k = 10 exactly.
+    large = k >= _STIRLING_FROM
+    big = torch.where(large, k, torch.full_like(k, _STIRLING_FROM))
+    v = 0.5 / big
+    series = torch.zeros_like(v)
+    for m in range(_HALF_STEP_TERMS, 0, -1):  # sum_m (-1)^m v^m / (m + 1)
+        series = ((-1) ** m / (m + 1) + series) * v
+    stirling = (
+        0.5 * series
+        + 0.5 * torch.log(big)
+        + (_math.stirling_rem(big + 0.5) - _math.stirling_rem(big))
+    )
+    small = torch.where(large, torch.full_like(k, _STIRLING_FROM), k)
+    direct = torch.lgamma(small + 0.5) - torch.lgamma(small)
+    return torch.where(large, stirling, direct) - 0.5 * math.log(math.pi)
+
+
+# psi(u) = (u - log1p(u)) / u^2 from its series below this |u|: 1 - log1p(u) / u cancels
+# to u / 2, which costs float32 a digit at 0.1 and two at 0.01.
+_PSI_SERIES = 0.1
+_PSI_TERMS = 18
+
+
+def _scaled_phi(x: Tensor, k: Tensor) -> Tensor:
+    """Return ``k phi(x / k)``, ``phi(r) = r - 1 - log r``, with gradients finite at any ``k``.
+
+    The exponent of ``x f(x)``. ``k * phi_ratio(x, k)`` has the same value, but its
+    gradient multiplies ``k`` by the incoming gradient before the tiny derivative of
+    ``phi``, which overflows from about ``k = 1e25`` in float32. Here it is
+    ``(x - k) u psi(u)`` with ``u = (x - k) / k`` and ``psi(u) = (u - log1p(u)) / u^2``,
+    which is 1/2 at 0: every factor is of the order of the result.
+    """
+    d = x - k
+    u = (d / k).clamp(max=1e30)  # x / k may overflow; d u psi(u) is d either way
+    small = u.abs() < _PSI_SERIES
+    us = torch.where(small, u, torch.zeros_like(u))
+    series = torch.zeros_like(us)
+    for m in range(_PSI_TERMS - 1, -1, -1):  # sum_m (-1)^m u^m / (m + 2)
+        series = (-1) ** m / (m + 2) + us * series
+    ub = torch.where(small, torch.ones_like(u), u)
+    # log(x / k): from the two logs where x / k is far below 1, as phi_ratio does.
+    low = ub < -0.5
+    log_r = torch.where(
+        low, torch.log(x) - torch.log(k), torch.log1p(torch.where(low, torch.zeros_like(ub), ub))
+    )
+    direct = (1 - log_r / ub) / ub
+    return d * u * torch.where(small, series, direct)
+
+
 class IndependentGamma(DistributionHead):
     r"""Gamma distribution head for positive targets.
 
@@ -105,6 +169,29 @@ class IndependentGamma(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has the closed form [1]_
+
+    .. math::
+
+        \mathrm{CRPS} = y \, (2 P(k, x) - 1) - k \theta \, (2 P(k + 1, x) - 1)
+            - \frac{\theta}{B(\tfrac12, k)}, \qquad x = \frac{y}{\theta}
+
+    with :math:`P` the regularised incomplete gamma function. The library writes it as
+    :math:`\theta \, ((x - k)(2 P(k, x) - 1) + 2 x f(x) - 1 / B(\tfrac12, k))` with
+    :math:`f` the standard density, which keeps its accuracy at large concentrations
+    (7e-6 at a relative spread of 0.01 in float32, where the formula above is wrong by
+    2e-2). Its accuracy ends where float32 no longer resolves the spread of ``y``, the
+    same floor as ``log_prob``, and its derivative in ``y`` is unreliable for ``y`` below
+    1e-7 of the mean; the gradients in the distribution parameters are not affected.
+    :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
+    likelihood; the gradient of the score in ``y`` is bounded by 1.
+
+    References
+    ----------
+    .. [1] Scheuerer, M. and Moeller, D. (2015). Probabilistic wind speed forecasting on
+       a grid based on ensemble model output statistics. The Annals of Applied
+       Statistics, 9(3), 1328-1349. :doi:`10.1214/15-AOAS843`
+
     Examples
     --------
     >>> import torch
@@ -120,6 +207,7 @@ class IndependentGamma(DistributionHead):
     """
 
     has_kl = True
+    has_crps = True
 
     has_rsample = True
 
@@ -181,6 +269,26 @@ class IndependentGamma(DistributionHead):
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         k, scale = p["concentration"], p["scale"]
         return _math.gammainc(k, y.clamp(min=0) / scale)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # With x = y / scale: x (2 P(k, x) - 1) - k (2 P(k + 1, x) - 1) - 1 / B(1/2, k),
+        # and P(k + 1, x) = P(k, x) - x f(x) / k:
+        # (x - k) (2 P(k, x) - 1) + 2 x f(x) - 1 / B(1/2, k). Every term is of the order
+        # of sqrt(k), as the score is, where the first form subtracts terms of the order
+        # of k.
+        k, scale = p["concentration"], p["scale"]
+        positive = y > 0
+        x = (torch.where(positive, y, scale * k) / scale).clamp(min=torch.finfo(y.dtype).tiny)
+        odd = 2 * _math.gammainc(k, x) - 1
+        log_norm = 0.5 * torch.log(k) - _math.LOG_SQRT_2PI - _math.stirling_rem(k)
+        density = torch.exp(log_norm - _scaled_phi(x, k))  # x f(x)
+        spread = torch.exp(log_inverse_beta_half(k))
+        # Rounding may leave the score a few ulp of the mean below 0, where y is far
+        # below a mean that the distribution almost never reaches (the smallest k).
+        inside = (scale * ((x - k) * odd + 2 * density - spread)).clamp(min=0)
+        # At or below 0 the score is the distance to 0 plus the score at 0.
+        outside = (scale * (k - spread)).clamp(min=0) - y
+        return torch.where(positive, inside, outside)
 
     def _normal_score(self, p: Params, y: Tensor) -> Tensor:
         k, scale = p["concentration"], p["scale"]

@@ -1,5 +1,6 @@
 """Censored normal (Tobit) distribution head."""
 
+import math
 from collections.abc import Callable, Sequence
 from statistics import NormalDist
 
@@ -12,6 +13,21 @@ from kleros.layers.heads import _bounds
 from kleros.layers.heads._location_scale import _LocationScaleHead
 
 __all__ = ["IndependentCensoredNormal"]
+
+
+def _squared_cdf_excess(x: Tensor) -> Tensor:
+    """Return the integral of ``Phi(t)^2`` up to ``x``, minus ``max(x, 0)``.
+
+    The integral is ``x Phi(x)^2 + 2 Phi(x) pdf(x) - Phi(sqrt(2) x) / sqrt(pi)``; it grows
+    as ``x``. Without that part the function is bounded, between ``-1 / sqrt(pi)`` and
+    0.11, so that two values far above 0 subtract without losing the difference of their
+    arguments, which the CRPS takes in original units instead.
+    """
+    tail = _math.ndtr(-x.abs())
+    positive = x > 0
+    cdf = torch.where(positive, 1 - tail, tail)
+    square = torch.where(positive, -tail * (2 - tail), tail * tail)  # Phi^2 - [x > 0]
+    return x * square + 2 * cdf * _bounds.pdf(x) - _math.ndtr(_math.SQRT_2 * x) / math.sqrt(math.pi)
 
 
 class IndependentCensoredNormal(_LocationScaleHead):
@@ -80,6 +96,22 @@ class IndependentCensoredNormal(_LocationScaleHead):
     use Gauss-Legendre quadrature. Samples are ``clip(loc + scale * eps, low, high)``, so
     ``rsample`` is available. ``to_torch`` raises ``NotImplementedError``.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has a closed form [1]_: with :math:`F`
+    the cdf of the latent normal, the integral of :math:`F^2` from ``low`` to :math:`y`
+    plus that of :math:`(1 - F)^2` from :math:`y` to ``high``, each from
+    :math:`\int_{-\infty}^{x} \Phi^2 = x \Phi(x)^2 + 2 \Phi(x) \varphi(x)
+    - \Phi(\sqrt{2} x) / \sqrt{\pi}`. The library subtracts the bounded part of that
+    integral only, and takes the rest as a difference in original units, so the score is
+    never negative and keeps its accuracy when the latent normal is far beyond a bound.
+    :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
+    likelihood; the gradient of the score in ``y`` is bounded by 1.
+
+    References
+    ----------
+    .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
+       forecasts with scoringRules. Journal of Statistical Software, 90(12), 1-37.
+       :doi:`10.18637/jss.v090.i12`
+
     Examples
     --------
     >>> import torch
@@ -92,6 +124,8 @@ class IndependentCensoredNormal(_LocationScaleHead):
             [-0.8126],
             [   -inf]])
     """
+
+    has_crps = True
 
     def __init__(
         self,
@@ -143,6 +177,29 @@ class IndependentCensoredNormal(_LocationScaleHead):
         c = _math.ndtr((y - p["loc"]) / p["scale"])
         c = torch.where(y < self._lo, torch.zeros_like(c), c)
         return torch.where(y >= self._hi, torch.ones_like(c), c)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # The integral of F^2 from low to y, plus that of (1 - F)^2 from y to high, with F
+        # the latent normal cdf. Each is a difference of the integral A of Phi^2 (or of
+        # its mirror), and A(x) = max(x, 0) + R(x) with R bounded: the linear parts are
+        # differences taken in original units, the rest is R(z) - R(alpha) below y and
+        # R(-z) - R(-beta) above.
+        loc, scale = p["loc"], p["scale"]
+        inside = y.clamp(self._lo, self._hi)
+        z = (inside - loc) / scale
+        below, above = _squared_cdf_excess(z), _squared_cdf_excess(-z)
+        rise_from, fall_from = loc, loc
+        if self.low is not None:
+            below = below - _squared_cdf_excess((self._lo - loc) / scale)
+            rise_from = loc.clamp(min=self._lo)
+        if self.high is not None:
+            above = above - _squared_cdf_excess((loc - self._hi) / scale)
+            fall_from = loc.clamp(max=self._hi)
+        # Each integral is non-negative; rounding may leave one a few ulp below 0.
+        lower = ((inside - rise_from).clamp(min=0) + scale * below).clamp(min=0)
+        upper = ((fall_from - inside).clamp(min=0) + scale * above).clamp(min=0)
+        # A target beyond a bound adds its distance to the bound.
+        return lower + upper + (y - inside).abs()
 
     def _moments(self, p: Params) -> tuple[Tensor, Tensor]:
         loc, scale = p["loc"], p["scale"]

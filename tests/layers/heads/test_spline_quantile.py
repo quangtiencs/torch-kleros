@@ -285,7 +285,7 @@ def test_crps_of_an_infinite_target_is_infinite_not_nan() -> None:
 
 
 def test_heads_without_a_closed_form_have_no_crps() -> None:
-    head = kleros.layers.IndependentNormal()
+    head = kleros.layers.IndependentWeibull()
     assert not head.has_crps and Spline.has_crps
     p = head(torch.zeros(2, 2))
     with pytest.raises(NotImplementedError, match=r"no closed-form CRPS.*sample\(p, \(2, n\)\)"):

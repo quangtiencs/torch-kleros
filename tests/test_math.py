@@ -583,6 +583,60 @@ def test_ndtri_log_inverts_the_log_cdf(dtype, rtol) -> None:
         assert float(_math.ndtri_log(torch.log(-torch.expm1(t)), t)[0]) == -z
 
 
+# ---------------------------------------------------------------- CRPS helpers (design 0011)
+
+
+def _ein_exp_reference(t: float) -> float:
+    x = mpmath.exp(mpmath.mpf(t))
+    # Below exp(-30) the first two terms of the series are exact to 1e-26.
+    return float(mpmath.e1(x) + mpmath.mpf(t) + mpmath.euler) if t > -30 else float(x - x * x / 4)
+
+
+@pytest.mark.parametrize(("dtype", "rtol", "grad_rtol"), [(F64, 1e-14, 1e-13), (F32, 3e-7, 1e-6)])
+def test_ein_exp_values_and_gradients(dtype, rtol, grad_rtol) -> None:
+    # Both branches, the switch itself and its neighbours, and t where exp(t) overflows.
+    mpmath.mp.dps = 40
+    switch = _math.EIN_LOG_SWITCH
+    edge = [switch, switch - 1e-6, switch + 1e-6, 20.0, 80.0, 500.0]
+    t = _t(np.concatenate([np.linspace(-40, 6, 921), edge]), dtype).requires_grad_()
+    value = _math.ein_exp(t)
+    (grad,) = torch.autograd.grad(value.sum(), t)
+    exact = t.detach().double().numpy()
+    want = np.array([_ein_exp_reference(float(v)) for v in exact])
+    np.testing.assert_allclose(value.detach().double().numpy(), want, rtol=rtol)
+    # d Ein(exp(t)) / dt = 1 - exp(-x).
+    np.testing.assert_allclose(grad.double().numpy(), -np.expm1(-np.exp(exact)), rtol=grad_rtol)
+
+
+@pytest.mark.parametrize(
+    ("dtype", "rtol"),
+    [
+        (
+            F64,
+            1e-15,
+        ),
+        (F32, 3e-7),
+    ],
+)
+def test_erf_small_keeps_the_relative_accuracy(dtype, rtol) -> None:
+    # torch.erf is accurate in absolute terms only: 1e-4 of erf(0.003) in float32.
+    x = _t(np.concatenate([np.linspace(-0.5, 0.5, 2001), [1e-3, 1e-6, 1e-20, 0.0]]), dtype)
+    want = special.erf(x.double().numpy())
+    np.testing.assert_allclose(_math.erf_small(x).double().numpy(), want, rtol=rtol, atol=0)
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-13), (F32, 2e-6)])
+def test_normal_abs_mean_is_the_expected_absolute_value(dtype, rtol) -> None:
+    rng = np.random.default_rng(0)
+    mean, std = 5 * rng.standard_normal(500), np.exp(rng.standard_normal(500))
+    want = stats.foldnorm.mean(np.abs(mean) / std, scale=std)
+    got = _math.normal_abs_mean(_t(mean, dtype), _t(std, dtype))
+    np.testing.assert_allclose(got.double().numpy(), want, rtol=rtol)
+    # Far from 0 it is |mean|, and at 0 the mean absolute deviation std * sqrt(2 / pi).
+    far = _math.normal_abs_mean(_t(np.array([-1e6, 0.0]), dtype), _t(np.array([1.0, 2.0]), dtype))
+    np.testing.assert_allclose(far.double().numpy(), [1e6, 2 * math.sqrt(2 / math.pi)], rtol=rtol)
+
+
 def test_stirling_remainder_has_its_gradient_at_the_switch() -> None:
     # clamp passes no gradient at its bound: at a = 10 exactly the derivative was 0.
     a = torch.tensor([9.5, 10.0, 10.5], dtype=F64, requires_grad=True)
@@ -594,3 +648,21 @@ def test_stirling_remainder_has_its_gradient_at_the_switch() -> None:
     (second,) = torch.autograd.grad(_math._stirling_rem_derivative(a).sum(), a)
     want = torch.polygamma(1, x) - 1 / x - 0.5 / (x * x)
     torch.testing.assert_close(second, want, rtol=1e-5, atol=0)
+
+
+def test_log_inverse_beta_half() -> None:
+    from kleros.layers.heads.gamma import log_inverse_beta_half
+
+    mpmath.mp.dps = 40
+    ks = [1e-6, 0.3, 1.0, 9.5, 10.0, 10.5, 1e3, 1e8, 1e20, 1e35]
+    want = [float(-mpmath.log(mpmath.beta(0.5, k))) if k < 1e9 else None for k in ks]
+    # Above, log Gamma(k + 1/2) - log Gamma(k) = log(k) / 2 - 1 / (8 k) + O(k^-3).
+    want = [0.5 * math.log(k / math.pi) if w is None else w for k, w in zip(ks, want, strict=True)]
+    for dtype, rtol in ((F64, 1e-12), (F32, 2e-6)):
+        k = _t(np.array(ks), dtype).requires_grad_()
+        value = log_inverse_beta_half(k)
+        (grad,) = torch.autograd.grad(value.sum(), k)
+        np.testing.assert_allclose(value.detach().double().numpy(), want, rtol=rtol, atol=rtol)
+        x = k.detach().double()
+        slope = torch.where(x < 1e6, torch.digamma(x + 0.5) - torch.digamma(x), 0.5 / x)
+        np.testing.assert_allclose(grad.double().numpy(), slope.numpy(), rtol=max(rtol, 1e-5))

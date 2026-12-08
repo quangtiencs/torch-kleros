@@ -23,7 +23,8 @@ tensors. Pass ``generator=`` for reproducible draws:
     g = torch.Generator().manual_seed(0)
     samples = head.sample(params, (100,), generator=g)  # [100, B, *event_shape]
 
-``rsample`` makes losses that need differentiable samples, such as a CRPS estimate, work.
+``rsample`` makes losses that need differentiable samples work, such as an estimate of
+the CRPS for a head without a closed form (:ref:`training-crps`).
 Heads whose samples are not differentiable in their distribution parameters raise
 ``NotImplementedError``.
 

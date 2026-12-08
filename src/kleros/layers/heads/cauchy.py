@@ -69,6 +69,23 @@ class IndependentCauchy(_LocationScaleHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.crps` is finite although the mean is not: the
+    score needs :math:`\mathbb{E}|X|^{1/2}` only [1]_. It is
+
+    .. math::
+
+        \mathrm{CRPS} = \frac{2}{\pi} |y - x_0| \arctan |z|
+            + \frac{\gamma}{\pi} \left( 2 \log 2 - \log(1 + z^2) \right)
+
+    the limit of the Student's t score at one degree of freedom, and grows as
+    :math:`|y - x_0|`. :class:`~kleros.losses.CRPSLoss` trains the head with it.
+
+    References
+    ----------
+    .. [1] Gneiting, T. and Raftery, A. E. (2007). Strictly proper scoring rules,
+       prediction, and estimation. Journal of the American Statistical Association,
+       102(477), 359-378. :doi:`10.1198/016214506000001437`
+
     Examples
     --------
     >>> import torch
@@ -83,6 +100,7 @@ class IndependentCauchy(_LocationScaleHead):
     """
 
     has_kl = True
+    has_crps = True
 
     def __init__(
         self,
@@ -179,6 +197,15 @@ class IndependentCauchy(_LocationScaleHead):
             else (-1 / math.tan(math.pi * q) if q < 0.5 else 1 / math.tan(math.pi * (1 - q)))
             for q in levels
         ]
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # The score at the median, 2 log 2 / pi, plus the integral of 2 F - 1 from 0 to z:
+        # (2 / pi) (z atan z - log(1 + z^2) / 2). Finite although the mean is not.
+        scale = p["scale"]
+        d = y - p["loc"]
+        z = d / scale
+        spread = (2 * math.log(2.0) - torch.log1p(z * z)) / math.pi
+        return (2 / math.pi) * d * torch.atan(z) + scale * spread
 
     def _draw_noise(
         self,

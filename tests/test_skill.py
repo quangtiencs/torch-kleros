@@ -150,7 +150,7 @@ def _build(name: str) -> kleros.layers.DistributionHead:
 
 @pytest.mark.parametrize("name", sorted(_heads()))
 def test_catalog_row_matches_the_head(name: str) -> None:
-    required, specs, standardisation, summaries, rsample, kl = _catalog()[name]
+    required, specs, standardisation, summaries, rsample, kl, crps = _catalog()[name]
     head = _build(name)
     cls = type(head)
     # Required arguments: every argument without a default is named, and nothing else is invented.
@@ -174,6 +174,7 @@ def test_catalog_row_matches_the_head(name: str) -> None:
         assert head.default_summaries() == ("mean",), name
     assert rsample == ("yes" if head.has_rsample else "no"), name
     assert kl == ("yes" if head.has_kl else "no"), name
+    assert crps.split()[0] == ("yes" if head.has_crps else "no"), name
 
 
 def test_every_head_has_a_row_in_the_target_table() -> None:
@@ -397,9 +398,17 @@ TRIGGERS = {
     (
         "CRPSLoss needs a head with a closed-form CRPS (head.has_crps), and ... has none; "
         "train it with kleros.losses.NLLLoss(head)"
-    ): lambda t: kleros.losses.CRPSLoss(_normal()),
-    "... has no closed-form CRPS. Estimate it from samples": lambda t: _normal().crps(
-        _normal()(torch.zeros(3, 2)), _y
+    ): lambda t: kleros.losses.CRPSLoss(kleros.layers.IndependentWeibull(event_shape=1)),
+    "... has no closed-form CRPS. Estimate it from samples": lambda t: (
+        kleros.layers.IndependentWeibull(event_shape=1).crps(
+            kleros.layers.IndependentWeibull(event_shape=1)(torch.zeros(3, 2)), _y
+        )
+    ),
+    (
+        "the CRPS of IndependentStudentT is infinite for df <= 1/2, got df=...; use df > 1/2, "
+        "or train with kleros.losses.NLLLoss(head)"
+    ): lambda t: kleros.layers.IndependentStudentT(event_shape=1, df=0.5).crps(
+        {"loc": torch.zeros(3, 1), "scale": torch.ones(3, 1)}, _y
     ),
     "IndependentSplineQuantile needs an odd int num_knots >= 3, so that the median is a knot": (
         lambda t: kleros.layers.IndependentSplineQuantile(num_knots=4)

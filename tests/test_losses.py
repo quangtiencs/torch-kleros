@@ -283,7 +283,7 @@ def test_crps_loss_validates_and_names_itself() -> None:
 
 def test_crps_loss_needs_a_head_with_a_closed_form() -> None:
     with pytest.raises(NotImplementedError, match=r"has none; train it with .*NLLLoss\(head\)"):
-        kleros.losses.CRPSLoss(kleros.layers.IndependentNormal())
+        kleros.losses.CRPSLoss(kleros.layers.IndependentWeibull())
     last_layer = kleros.layers.VariationalRegressionNormal(in_features=3)
     with pytest.raises(NotImplementedError, match="ELBOLoss"):
         kleros.losses.CRPSLoss(last_layer)

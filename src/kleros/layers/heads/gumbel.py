@@ -69,6 +69,19 @@ class IndependentGumbel(_LocationScaleHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has the closed form [1]_
+    :math:`\beta \, (z - \gamma - \log 2 + 2 \operatorname{Ein}(e^{-z}))`, with
+    :math:`\operatorname{Ein}(x) = \int_0^x (1 - e^{-u}) / u \, du` the entire exponential
+    integral, from a series and a continued fraction (relative error 3e-7 in float32).
+    :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
+    likelihood; the gradient of the score in ``y`` is bounded by 1.
+
+    References
+    ----------
+    .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
+       forecasts with scoringRules. Journal of Statistical Software, 90(12), 1-37.
+       :doi:`10.18637/jss.v090.i12`
+
     Examples
     --------
     >>> import torch
@@ -81,6 +94,7 @@ class IndependentGumbel(_LocationScaleHead):
     """
 
     has_kl = True
+    has_crps = True
 
     def __init__(
         self,
@@ -128,6 +142,13 @@ class IndependentGumbel(_LocationScaleHead):
 
     def _stddev(self, p: Params) -> Tensor:
         return p["scale"] * (math.pi / math.sqrt(6.0))
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # -z - 2 Ei(-exp(-z)) + gamma - log 2, with Ei(-x) = -E1(x) and the regular part
+        # Ein(x) = E1(x) + log x + gamma: z - gamma - log 2 + 2 Ein(exp(-z)).
+        scale = p["scale"]
+        z = (y - p["loc"]) / scale
+        return scale * (z - (_EULER_GAMMA + math.log(2.0)) + 2 * _math.ein_exp(-z))
 
     def _draw_noise(
         self,

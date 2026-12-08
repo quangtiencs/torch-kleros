@@ -143,12 +143,20 @@ def integrate(f: Callable[[Tensor], Tensor], a: Tensor, b: Tensor, pieces: int =
     total = torch.zeros_like(a)
     for k in range(pieces):
         lo = a + k * width
-        mid, half = lo + width / 2, width / 2
-        part = torch.zeros_like(mid)
-        for x, w in zip(_GL_NODES, _GL_WEIGHTS, strict=True):
-            part = part + w * f(mid + half * x)
-        total = total + part * half
+        total = total + integrate_around(f, lo + width / 2, width / 2)
     return total
+
+
+def integrate_around(f: Callable[[Tensor], Tensor], mid: Tensor, half: Tensor) -> Tensor:
+    """Return the integral of ``f`` over ``[mid - half, mid + half]``, by the same quadrature.
+
+    For an interval whose width is known: ``b - a`` of two rounded ends loses the digits
+    of a width far below their size (1e-3 of a width of 5e-5 around 0.5, in float32).
+    """
+    part = torch.zeros_like(mid)
+    for x, w in zip(_GL_NODES, _GL_WEIGHTS, strict=True):
+        part = part + w * f(mid + half * x)
+    return part * half
 
 
 def narrow_moments(alpha: Tensor, beta: Tensor) -> tuple[Tensor, Tensor, Tensor]:

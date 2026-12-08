@@ -69,21 +69,96 @@ weights, reductions and checks:
     loss_fn = kleros.losses.CRPSLoss(head)
     loss = loss_fn(model(x), y)
 
-**When to use it.** It is the loss of :class:`~kleros.layers.IndependentSplineQuantile`,
-whose step density maximum likelihood cannot fit (:ref:`heads-spline-quantile`). It needs
-a head with a closed-form score, ``head.has_crps``; for any other head the loss raises
-``NotImplementedError`` and names the loss that trains it.
+**Which heads.** The loss needs a head with a closed-form score, ``head.has_crps``:
+:class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLaplace`,
+:class:`~kleros.layers.IndependentLogistic`, :class:`~kleros.layers.IndependentCauchy`,
+:class:`~kleros.layers.IndependentGumbel`, :class:`~kleros.layers.IndependentStudentT`
+(for ``df > 1/2``), :class:`~kleros.layers.IndependentAsymmetricLaplace`,
+:class:`~kleros.layers.IndependentLogNormal`, :class:`~kleros.layers.IndependentGamma`,
+:class:`~kleros.layers.IndependentCensoredNormal`,
+:class:`~kleros.layers.IndependentMixtureNormal` and
+:class:`~kleros.layers.IndependentSplineQuantile`. For any other head the loss raises
+``NotImplementedError`` and names the loss that trains it. The score is that of one real
+variable, so joint, directional and nominal heads have none.
+
+**When to use it.** It is the only loss of
+:class:`~kleros.layers.IndependentSplineQuantile`, whose step density maximum likelihood
+cannot fit (:ref:`heads-spline-quantile`). For the other heads it is an alternative to the
+likelihood. Both are proper, so both recover the true distribution when the head's family
+contains it; they differ in what one target can do to the fit. The derivative of the
+score in the target is :math:`2 F(y) - 1`, between -1 and 1, while that of the negative
+log likelihood grows with the distance of the target (for the normal, as its square). So
+a few distant targets widen a fit by the likelihood, and hardly move a fit by the score.
+
+The table gives the error of the fitted quantiles at the levels 0.05 to 0.95, in units of
+the interquartile range of the true distribution, on synthetic tasks whose conditional
+quantiles are known (the same network, 2000 steps, three seeds):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 18 18
+
+   * - Training data and head
+     - ``NLLLoss``
+     - ``CRPSLoss``
+   * - Drawn from the head's own family (mean ratio over 10 heads)
+     - 1
+     - 1.05
+   * - 5 % of the targets replaced by distant ones, ``IndependentNormal``
+     - 1.02
+     - 0.065
+   * - The same, ``IndependentLaplace``
+     - 0.33
+     - 0.14
+   * - The same, ``IndependentStudentT(df=3)``
+     - 0.11
+     - 0.11
+   * - Noise with heavier tails than the head's, ``IndependentNormal``
+     - 0.22
+     - 0.093
+
+- *The family fits*: use the likelihood. It is the efficient estimator: the quantiles of
+  the score are 5 % further off after 2000 steps and 20 % after 250.
+- *A few distant targets, and a family with light tails*: the score keeps the fit, where
+  the likelihood widens every interval (its 90 % interval then covers 99.7 % of clean
+  targets). A family with heavier tails absorbs them under either loss, and is the first
+  choice when the head can be changed.
+- *The family does not fit*: the score fits the centre and gives up the tails. In the last
+  row its quantiles at 0.01 and 0.99 are twice as far off as the likelihood's, and its
+  90 % interval covers 87 %. Check the coverage of the intervals that are served.
+
+The score is also less sensitive to the learning rate: at a rate ten times larger the
+likelihood of the second row no longer converges, and the score is unchanged.
 
 **Units.** Because the score has the units of the target, a sum over target elements in
 original units would be dominated by the element with the largest unit. The loss therefore
 divides the score of each element by the head's ``target_scale``;
 :meth:`~kleros.layers.DistributionHead.crps` itself returns original units, for
 reporting. With :term:`per-row statistics` the loss does not see the scale of a row:
-pass ``weight=1 / target_scale`` of each row.
+pass ``weight=1 / target_scale`` of each row. The statistics of
+:class:`~kleros.layers.IndependentLogNormal` describe ``log y``; its unit of ``y`` is
+``exp(target_loc) * target_scale``. The values of the two losses are not comparable:
+compare models by one score on held-out data.
 
-**Limits.** The gradient of the score in the target is bounded by 1, so one distant target
-moves the fit less than under the likelihood. The price is that the score is less
-sensitive to the far tails: a tail that is too light costs little.
+**Accuracy and cost.** The published formulas of the score subtract terms of the size of
+the target to leave a result of the size of the spread, which costs float32 its digits
+when the distribution is narrow: the published log-normal score is wrong by 7 % at a
+relative spread of 1e-4, and negative for some targets at 1e-6. The library uses centred
+forms, accurate to 1e-6 there. Two limits remain. The score of
+:class:`~kleros.layers.IndependentLogNormal` and of
+:class:`~kleros.layers.IndependentGamma` loses its digits where float32 no longer
+resolves the spread of the target, as their ``log_prob`` does, and overflows where their
+mean does. And the cost differs by head: per 4000 elements on one thread, the loss and
+its gradient take 0.1 ms for the normal, Laplace, logistic, Cauchy and asymmetric Laplace
+heads, as the likelihood does; 0.5 to 2.4 ms for the Gumbel, mixture, censored normal and
+log-normal heads; 7 ms for the gamma head and 10 ms for the Student's t head, which need
+an incomplete gamma or beta function per element.
+
+**Without a closed form.** For a head without ``has_crps``, the score can be estimated
+from two sets of draws of ``rsample``, :math:`\mathbb{E}|X - y| - \tfrac12
+\mathbb{E}|X - X'|`. With 16 draws per set its quantiles are 8 % further off than those
+of the closed form, at 7 to 18 times its cost for the normal, Laplace, logistic, Cauchy
+and asymmetric Laplace heads, and it does not converge for a distribution without a mean.
 
 Initialising the head
 ---------------------

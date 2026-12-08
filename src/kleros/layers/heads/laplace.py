@@ -68,6 +68,17 @@ class IndependentLaplace(_LocationScaleHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has the closed form [1]_
+    :math:`|y - \mu| + b \, (e^{-|y - \mu| / b} - \tfrac34)`, computed with ``expm1``.
+    :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
+    likelihood; the gradient of the score in ``y`` is bounded by 1.
+
+    References
+    ----------
+    .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
+       forecasts with scoringRules. Journal of Statistical Software, 90(12), 1-37.
+       :doi:`10.18637/jss.v090.i12`
+
     Examples
     --------
     >>> import torch
@@ -80,6 +91,7 @@ class IndependentLaplace(_LocationScaleHead):
     """
 
     has_kl = True
+    has_crps = True
 
     def __init__(
         self,
@@ -118,6 +130,13 @@ class IndependentLaplace(_LocationScaleHead):
 
     def _stddev(self, p: Params) -> Tensor:
         return math.sqrt(2.0) * p["scale"]
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # |d| + scale exp(-|d| / scale) - 3 scale / 4, as |d| + scale expm1(-|d| / scale)
+        # (at least 0, and 0 at d = 0) plus scale / 4.
+        scale = p["scale"]
+        d = (y - p["loc"]).abs()
+        return d + scale * (torch.expm1(-d / scale) + 0.25)
 
     def _draw_noise(
         self,

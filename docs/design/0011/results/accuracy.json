@@ -1,0 +1,729 @@
+{
+ "IndependentNormal": {
+  "A1": 6.922134253182598e-16,
+  "A2": {
+   "1": {
+    "log_prob": 2.8546185497256425e-07,
+    "relative": 8.340128973922568e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 4.956096019202563e-07,
+    "relative": 8.607284756244487e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 4.7574850250276713e-07,
+    "relative": 8.255016828357462e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 7.783638395311898e-07,
+    "published": 7.400500881748505e-07,
+    "published_negative": 0.0
+   },
+   "0.0001": {
+    "library": 8.535964283606202e-07,
+    "published": 7.631005544763354e-07,
+    "published_negative": 0.0
+   },
+   "1e-06": {
+    "library": 7.772907977905883e-07,
+    "published": 7.607082782287614e-07,
+    "published_negative": 0.0
+   }
+  },
+  "A4": 8.892155685021122e-07,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 0.9999815225601196,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9999815225601196,
+   "nll_max_raw_gradient": 3814697.25,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 4.3973712580593045e-07
+ },
+ "IndependentLaplace": {
+  "A1": 5.590879344351324e-16,
+  "A2": {
+   "1": {
+    "log_prob": 2.749414427318096e-07,
+    "relative": 1.7684760265204518e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 3.5738372664706e-07,
+    "relative": 1.7789603401714663e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 4.312261724104504e-07,
+    "relative": 1.5979878745443107e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 1.5649167720481502e-07,
+    "published": 4.0210331464357705e-07,
+    "published_negative": 0.0
+   },
+   "0.0001": {
+    "library": 1.5952351170130018e-07,
+    "published": 4.044938715132574e-07,
+    "published_negative": 0.0
+   },
+   "1e-06": {
+    "library": 1.589211075996102e-07,
+    "published": 3.9582897786084696e-07,
+    "published_negative": 0.0
+   }
+  },
+  "A4": 1.4988937939007135e-07,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 0.9999684691429138,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9999684691429138,
+   "nll_max_raw_gradient": 1000000.0,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 1.2144768493425241e-07
+ },
+ "IndependentLogistic": {
+  "A1": 4.413192969496951e-16,
+  "A2": {
+   "1": {
+    "log_prob": 2.999662101208155e-07,
+    "relative": 3.045151127923024e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 4.399779268693766e-07,
+    "relative": 2.996418344420767e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 6.812929788330267e-07,
+    "relative": 2.9232781183885344e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 2.937651774645918e-07,
+    "published": 8.331275091781153e-07,
+    "published_negative": 0.0
+   },
+   "0.0001": {
+    "library": 2.9781472748511465e-07,
+    "published": 8.967342184844602e-07,
+    "published_negative": 0.0
+   },
+   "1e-06": {
+    "library": 3.0098752325838085e-07,
+    "published": 8.112458381926568e-07,
+    "published_negative": 0.0
+   }
+  },
+  "A4": 2.978479694720606e-07,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 0.9999643564224243,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9999643564224243,
+   "nll_max_raw_gradient": 999524.8125,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 1.3431084344578037e-07
+ },
+ "IndependentCauchy": {
+  "A1": 3.532949136906038e-16,
+  "A2": {
+   "1": {
+    "log_prob": 2.6586128556006007e-07,
+    "relative": 2.7109903387359783e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 6.286331799876477e-07,
+    "relative": 2.3083045843392236e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 4.855172672908192e-07,
+    "relative": 2.3586788318693467e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 2.2100141235531867e-07,
+    "published": null
+   },
+   "0.0001": {
+    "library": 2.2870517837009246e-07,
+    "published": null
+   },
+   "1e-06": {
+    "library": 2.385793493777219e-07,
+    "published": null
+   }
+  },
+  "A4": 2.2329847623210362e-07,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 5.463318347930908,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9999402761459351,
+   "nll_max_raw_gradient": 999958.5625,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 1.5683994956202226e-07
+ },
+ "IndependentGumbel": {
+  "A1": 1.0640390649643719e-15,
+  "A2": {
+   "1": {
+    "log_prob": 3.189114239944438e-07,
+    "relative": 7.800969964665391e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 5.309589802812978e-07,
+    "relative": 8.380061459563958e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 1.2466098285830307e-06,
+    "relative": 7.605566744365368e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 7.672554009111658e-07,
+    "published": null
+   },
+   "0.0001": {
+    "library": 7.956221600263384e-07,
+    "published": null
+   },
+   "1e-06": {
+    "library": 9.064690457591769e-07,
+    "published": null
+   }
+  },
+  "A4": 7.688653678210059e-07,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 1.2685585021972656,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 1.0,
+   "nll_max_raw_gradient": 44363020.0,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 1.8187590583051595e-06
+ },
+ "IndependentStudentT(df=3)": {
+  "A1": 2.9894111294894465e-15,
+  "A2": {
+   "1": {
+    "log_prob": 2.7598342566840534e-07,
+    "relative": 1.11545372794157e-06,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 5.601919564918754e-07,
+    "relative": 1.0950365694961632e-06,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 3.854698216345193e-07,
+    "relative": 1.1773323256802172e-06,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 1.0805816908728492e-06,
+    "published": null
+   },
+   "0.0001": {
+    "library": 1.1491505605962025e-06,
+    "published": null
+   },
+   "1e-06": {
+    "library": 1.1104226019660833e-06,
+    "published": null
+   }
+  },
+  "A4": 1.1350866937650356e-06,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 0.9999698400497437,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9999698400497437,
+   "nll_max_raw_gradient": 1154695.25,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 6.700646445413165e-07
+ },
+ "IndependentStudentT(df=1)": {
+  "A1": 5.779367437053434e-16,
+  "A2": {
+   "1": {
+    "log_prob": 2.682163731405207e-07,
+    "relative": 3.502667195471957e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 7.044620012422208e-07,
+    "relative": 3.303215492780655e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 6.615301492798108e-07,
+    "relative": 3.4705696412960746e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 3.3649277294528926e-07,
+    "published": null
+   },
+   "0.0001": {
+    "library": 3.273912257362484e-07,
+    "published": null
+   },
+   "1e-06": {
+    "library": 3.467740026249607e-07,
+    "published": null
+   }
+  },
+  "A4": 3.434532991804174e-07,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 5.92784309387207,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9999712109565735,
+   "nll_max_raw_gradient": 999887.0,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 3.207875866691838e-07
+ },
+ "IndependentStudentT(df=0.8)": {
+  "A1": 4.4405254317883606e-14,
+  "A2": {
+   "1": {
+    "log_prob": 3.2348068167615995e-07,
+    "relative": 6.294024845298155e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 1.2383417258230476e-06,
+    "relative": 6.195527054871735e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 8.83888985433875e-07,
+    "relative": 6.075198335282081e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 6.460962090611036e-07,
+    "published": null
+   },
+   "0.0001": {
+    "library": 6.211308345226415e-07,
+    "published": null
+   },
+   "1e-06": {
+    "library": 6.197696625668652e-07,
+    "published": null
+   }
+  },
+  "A4": 6.44845376341031e-07,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 26.312286376953125,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9999678730964661,
+   "nll_max_raw_gradient": 1006230.5,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 5.158241514630767e-07
+ },
+ "IndependentAsymmetricLaplace": {
+  "A1": 7.110735909639401e-16,
+  "A2": {
+   "1": {
+    "log_prob": 2.2734006146176772e-07,
+    "relative": 7.480619685843578e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 1.1751207606400326e-06,
+    "relative": 6.913693499782143e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 9.39783433730523e-07,
+    "relative": 6.601794072309472e-07,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 153
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 6.576839012305126e-07,
+    "published": 7.264013701935854e-07,
+    "published_negative": 0.0
+   },
+   "0.0001": {
+    "library": 5.297307874663998e-07,
+    "published": 8.311127007681502e-07,
+    "published_negative": 0.0
+   },
+   "1e-06": {
+    "library": 6.322098565928806e-07,
+    "published": 8.699779173725195e-07,
+    "published_negative": 0.0
+   }
+  },
+  "A4": 6.475114174319356e-07,
+  "A5": {
+   "rows_left_out": 137,
+   "crps_max_raw_gradient": 1.4513432517412135e+30,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9999566078186035,
+   "nll_max_raw_gradient": 317935648.0,
+   "nll_non_finite_gradients": 41
+  },
+  "A6": 2.0943738210842125e-06
+ },
+ "IndependentLogNormal": {
+  "A1": 2.0244243592940186e-13,
+  "A2": {
+   "1": {
+    "log_prob": 1.080372825031747e-06,
+    "relative": 4.786463010161174e-06,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 0.42290284680363477,
+    "relative": 1.3133246399428602,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 956
+   },
+   "30": {
+    "log_prob": 0.6524190691798614,
+    "relative": 1.4098714160819774,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 5878
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 9.357675395474228e-07,
+    "published": 0.0007023827345922031,
+    "published_negative": 0.0
+   },
+   "0.0001": {
+    "library": 8.87832342983597e-07,
+    "published": 0.06500338668781352,
+    "published_negative": 0.0
+   },
+   "1e-06": {
+    "library": 8.924350591895806e-07,
+    "published": 4.503046006044088,
+    "published_negative": 0.0165
+   }
+  },
+  "A4": null,
+  "A5": {
+   "rows_left_out": 5878,
+   "crps_max_raw_gradient": 4.77466095029737e+34,
+   "crps_non_finite_gradients": 16,
+   "crps_max_y_gradient": 1.0,
+   "nll_max_raw_gradient": 38629170741248.0,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 7.640773741320028e-06
+ },
+ "IndependentCensoredNormal(low=-0.5, high=1.5)": {
+  "A1": 5.722614721274622e-15,
+  "A2": {
+   "1": {
+    "log_prob": 2.8546185497256425e-07,
+    "relative": 3.0658727734362135e-05,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 4.9170619904655e-07,
+    "relative": 5.403548023050548e-05,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 1.3939764302702982e-07,
+    "relative": 8.975809668749184e-05,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 1.4197451464066963e-05,
+    "published": 0.000715305599103069,
+    "published_negative": 0.00485
+   },
+   "0.0001": {
+    "library": 7.701169296087643e-07,
+    "published": 0.0002384614154521927,
+    "published_negative": 5e-05
+   },
+   "1e-06": {
+    "library": 7.292858396479867e-07,
+    "published": 7.132051248952013e-07,
+    "published_negative": 0.0
+   }
+  },
+  "A4": null,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 0.9998547434806824,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9998547434806824,
+   "nll_max_raw_gradient": 3695488.0,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 5.529649877537606e-07
+ },
+ "IndependentCensoredNormal(low=0)": {
+  "A1": 4.809624662313472e-15,
+  "A2": {
+   "1": {
+    "log_prob": 2.119331446747681e-07,
+    "relative": 4.1575790891875504e-05,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 4.9170619904655e-07,
+    "relative": 5.165449681926378e-05,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 4.7574850250276713e-07,
+    "relative": 4.28452896556089e-05,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 1.3609395074666856e-05,
+    "published": 0.0005416362844027675,
+    "published_negative": 0.00395
+   },
+   "0.0001": {
+    "library": 1.2616897704855086e-06,
+    "published": 0.0002491492408252365,
+    "published_negative": 0.0002
+   },
+   "1e-06": {
+    "library": 7.292858396479867e-07,
+    "published": 7.09093662864946e-07,
+    "published_negative": 0.0
+   }
+  },
+  "A4": null,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 0.9998721480369568,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.9998721480369568,
+   "nll_max_raw_gradient": 3814697.25,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 5.888179211485309e-07
+ },
+ "IndependentGamma": {
+  "A1": 1.6306623390566218e-14,
+  "A2": {
+   "1": {
+    "log_prob": 2.550401988638437e-06,
+    "relative": 1.2436535447588668e-05,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 0.8079788994563476,
+    "relative": 0.882200184209679,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 13.728881551685589,
+    "relative": 1.3486480692937524,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 7.085978658136064e-06,
+    "published": 0.0203570465999096,
+    "published_negative": 0.0
+   },
+   "0.0001": {
+    "library": 0.0008280712975427312,
+    "published": 1.0003244735034311,
+    "published_negative": 0.0074
+   },
+   "1e-06": {
+    "library": 0.07811692943879225,
+    "published": 1.0000035000701366,
+    "published_negative": 0.05455
+   }
+  },
+  "A4": null,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 2.4003691429853405e+36,
+   "crps_non_finite_gradients": 45,
+   "crps_max_y_gradient": 3.575102668457181e+27,
+   "nll_max_raw_gradient": 6.594573467427351e+27,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 2.3834448250071686e-05
+ },
+ "IndependentMixtureNormal(3)": {
+  "A1": 1.1633166337301913e-15,
+  "A2": {
+   "1": {
+    "log_prob": 4.1247633099272073e-07,
+    "relative": 1.7974354745686925e-06,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "10": {
+    "log_prob": 5.593313982959355e-07,
+    "relative": 0.0010585170307099503,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   },
+   "30": {
+    "log_prob": 4.2928979382032954e-07,
+    "relative": 0.0016623927182549372,
+    "non_finite": 0,
+    "negative": 0,
+    "overflow": 0
+   }
+  },
+  "A3": {
+   "0.01": {
+    "library": 4.110019785066716e-06,
+    "published": 4.110019785066716e-06,
+    "published_negative": 0.0
+   },
+   "0.0001": {
+    "library": 1.1093523663332583e-05,
+    "published": 1.1093523663332583e-05,
+    "published_negative": 0.0
+   },
+   "1e-06": {
+    "library": 1.1516713741681893e-05,
+    "published": 1.1516713741681893e-05,
+    "published_negative": 0.0
+   }
+  },
+  "A4": 1.784418704840557e-06,
+  "A5": {
+   "rows_left_out": 0,
+   "crps_max_raw_gradient": 30.83737564086914,
+   "crps_non_finite_gradients": 0,
+   "crps_max_y_gradient": 0.999944806098938,
+   "nll_max_raw_gradient": 3814697.25,
+   "nll_non_finite_gradients": 0
+  },
+  "A6": 4.332913287004719e-07
+ }
+}

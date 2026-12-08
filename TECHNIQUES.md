@@ -25,7 +25,11 @@ numerical methods. A method that is removed loses its row.
 | Rejection sampler of the von Mises–Fisher distribution | Draws on the sphere in any dimension from a one-dimensional proposal | Wood (1994) | `kleros.layers.VonMisesFisher.transform_noise`, `sample` | 0005 |
 | Algorithm 518 for the von Mises cdf | The cdf of an angle, from a series for small concentrations and a normal approximation for large ones | Hill (1977) | `kleros.layers.IndependentVonMises.cdf` and its quantiles | 0001 |
 | Spline quantile function, with fixed levels and exponential tails | A conditional distribution outside every family: the quantile function itself is predicted, piecewise linear, with closed-form quantiles that cannot cross | Gasthaus et al. (2019); the incremental form of Park et al. (2022) | `kleros.layers.IndependentSplineQuantile` | 0010 |
-| Continuous ranked probability score as a training loss | A proper score of the whole cdf, in closed form, for a distribution whose density maximum likelihood cannot fit; its gradient in the target is bounded | Gneiting and Raftery (2007) | `kleros.losses.CRPSLoss`, `kleros.layers.DistributionHead.crps` | 0010 |
+| Continuous ranked probability score as a training loss | A proper score of the whole cdf, in closed form, whose gradient in the target is bounded: it trains a distribution whose density maximum likelihood cannot fit, and keeps a fit of any family from widening when a few targets are far out | Gneiting and Raftery (2007) | `kleros.losses.CRPSLoss`, `kleros.layers.DistributionHead.crps` | 0010, 0011 |
+| Closed-form CRPS of location and scale families | The score of the normal, Laplace, logistic, Student's t, Gumbel and two-piece exponential distributions without sampling; continued to the Student's t below one degree of freedom, where the mean does not exist | Gneiting and Raftery (2007), normal; Jordan et al. (2019), the others | `crps` of `kleros.layers.IndependentNormal`, `IndependentLaplace`, `IndependentLogistic`, `IndependentStudentT`, `IndependentCauchy`, `IndependentGumbel`, `IndependentAsymmetricLaplace`, `IndependentCensoredNormal` | 0011, D1, D4 |
+| Closed-form CRPS of the log-normal distribution | The score of a positive target with a multiplicative spread; in a centred form that keeps its digits when the spread is small | Baran and Lerch (2015) | `kleros.layers.IndependentLogNormal.crps` | 0011, D3 |
+| Closed-form CRPS of the gamma distribution | The score of a positive target from one incomplete gamma function; in a centred form for large concentrations | Scheuerer and Möller (2015) | `kleros.layers.IndependentGamma.crps` | 0011, D3 |
+| Closed-form CRPS of a mixture of normals | The score of a distribution with several modes as a double sum over its components | Grimit et al. (2006) | `kleros.layers.IndependentMixtureNormal.crps` | 0011 |
 | Mean scaling of positive targets | One scale statistic for positive and count targets that is defined with zeros and constant data | Salinas et al. (2020) | scale-only standardisation, `estimate_target_stats_` (`SPEC.md` §7) | 0001, Q2 |
 
 ## Uncertainty about the weights
@@ -102,6 +106,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 
 - Abramowitz, M. and Stegun, I. A. (1964). *Handbook of Mathematical Functions*. National
   Bureau of Standards.
+- Baran, S. and Lerch, S. (2015). Log-normal distribution based ensemble model output
+  statistics models for probabilistic wind-speed forecasting. *Quarterly Journal of the
+  Royal Meteorological Society* 141(691), 2289–2299. doi:10.1002/qj.2521
 - Bishop, C. M. (1994). Mixture density networks. Technical report NCRG/94/004, Aston
   University.
 - Castro-Camilo, D., Huser, R. and Rue, H. (2022). Practical strategies for generalized
@@ -129,6 +136,10 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Gouk, H., Frank, E., Pfahringer, B. and Cree, M. J. (2021). Regularisation of neural
   networks by enforcing Lipschitz continuity. *Machine Learning* 110, 393–416.
   arXiv:1804.04368
+- Grimit, E. P., Gneiting, T., Berrocal, V. J. and Johnson, N. A. (2006). The continuous
+  ranked probability score for circular variables and its application to mesoscale
+  forecast ensemble verification. *Quarterly Journal of the Royal Meteorological Society*
+  132(621C), 2925–2942. doi:10.1256/qj.05.235
 - Harrison, J., Willes, J. and Snoek, J. (2024). Variational Bayesian last layers. *ICLR*.
   arXiv:2404.11599
 - Hensman, J., Fusi, N. and Lawrence, N. D. (2013). Gaussian processes for big data. *UAI*.
@@ -138,6 +149,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Hill, G. W. (1977). Algorithm 518: Incomplete Bessel function I0. The von Mises
   distribution. *ACM Transactions on Mathematical Software* 3(3), 279–284.
   doi:10.1145/355744.355753
+- Jordan, A., Krüger, F. and Lerch, S. (2019). Evaluating probabilistic forecasts with
+  scoringRules. *Journal of Statistical Software* 90(12). doi:10.18637/jss.v090.i12
 - Kingma, D. P., Salimans, T. and Welling, M. (2015). Variational dropout and the local
   reparameterization trick. *NeurIPS*. arXiv:1506.02557
 - Knowles, D. A. and Minka, T. (2011). Non-conjugate variational message passing for
@@ -175,6 +188,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Salinas, D., Flunkert, V., Gasthaus, J. and Januschowski, T. (2020). DeepAR: probabilistic
   forecasting with autoregressive recurrent networks. *International Journal of
   Forecasting* 36(3), 1181–1191. doi:10.1016/j.ijforecast.2019.07.001
+- Scheuerer, M. and Möller, D. (2015). Probabilistic wind speed forecasting on a grid based
+  on ensemble model output statistics. *The Annals of Applied Statistics* 9(3), 1328–1349.
+  doi:10.1214/15-AOAS843
 - Tancik, M. et al. (2020). Fourier features let networks learn high frequency functions in
   low dimensional domains. *NeurIPS*. arXiv:2006.10739
 - van Amersfoort, J., Smith, L., Jesson, A., Key, O. and Gal, Y. (2021). On feature collapse

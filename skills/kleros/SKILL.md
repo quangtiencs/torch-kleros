@@ -21,8 +21,9 @@ pip install "torch-kleros[export]"  # adds onnx, onnxscript, onnxruntime for exp
 2. **Estimate the standardisation statistics** from training targets: `head.estimate_target_stats_(y_train)`.
 3. **Size the projection from the head**: `proj = nn.Linear(n, head.input_size)`, then put the
    head last: `nn.Sequential(..., proj, head)`. Optionally `head.init_bias_(proj, ...)`.
-4. **Train** with `kleros.losses.NLLLoss(head)` (`kleros.losses.CRPSLoss(head)` for
-   `IndependentSplineQuantile`): see [training.md](references/training.md).
+4. **Train** with `kleros.losses.NLLLoss(head)`, or with `kleros.losses.CRPSLoss(head)`
+   for `IndependentSplineQuantile` and, optionally, the other heads with a closed-form
+   CRPS: see [training.md](references/training.md).
 5. **Predict** with head methods on the params: see [predicting.md](references/predicting.md).
 6. **Serve** with `kleros.serving.export_onnx` (any ONNX runtime) or
    `kleros.serving.export_pt2` (PyTorch, optionally compiled by AOTInductor): see

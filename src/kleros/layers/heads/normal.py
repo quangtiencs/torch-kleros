@@ -1,5 +1,6 @@
 """Normal distribution head."""
 
+import math
 from collections.abc import Sequence
 from statistics import NormalDist
 
@@ -69,6 +70,23 @@ class IndependentNormal(_LocationScaleHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has the closed form [1]_
+
+    .. math::
+
+        \mathrm{CRPS} = \sigma \left( z \, (2 \Phi(z) - 1) + 2 \varphi(z)
+            - \frac{1}{\sqrt{\pi}} \right), \qquad z = \frac{y - \mu}{\sigma}
+
+    computed from :math:`y - \mu`, so it keeps its accuracy far from 0.
+    :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
+    likelihood; the gradient of the score in ``y`` is bounded by 1.
+
+    References
+    ----------
+    .. [1] Gneiting, T. and Raftery, A. E. (2007). Strictly proper scoring rules,
+       prediction, and estimation. Journal of the American Statistical Association,
+       102(477), 359-378. :doi:`10.1198/016214506000001437`
+
     Examples
     --------
     >>> import torch
@@ -83,6 +101,7 @@ class IndependentNormal(_LocationScaleHead):
     """
 
     has_kl = True
+    has_crps = True
 
     def __init__(
         self,
@@ -116,6 +135,12 @@ class IndependentNormal(_LocationScaleHead):
 
     def _stddev(self, p: Params) -> Tensor:
         return p["scale"]
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # E|X - y| - E|X - X'| / 2, with E|X - X'| / 2 = scale / sqrt(pi). In z it is
+        # z erf(z / sqrt 2) + 2 pdf(z) - 1 / sqrt(pi), at least 0.2337 at z = 0.
+        scale = p["scale"]
+        return _math.normal_abs_mean(y - p["loc"], scale) - scale / math.sqrt(math.pi)
 
     def _draw_noise(
         self,

@@ -75,6 +75,25 @@ class IndependentAsymmetricLaplace(DistributionHead):
     exponentials, so ``rsample`` is available. ``to_torch`` raises
     ``NotImplementedError``: torch has no asymmetric Laplace distribution.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has the closed form of a two-piece
+    exponential distribution [1]_: with :math:`s_1 = b \kappa` below ``loc``,
+    :math:`s_2 = b / \kappa` above, and :math:`s`, :math:`w` the scale and the
+    probability of the side of :math:`y`,
+
+    .. math::
+
+        \mathrm{CRPS} = |y - \mu| + 2 w s \, (e^{-|y - \mu| / s} - 1)
+            + \tfrac12 \left( s_1 p_0^2 + s_2 (1 - p_0)^2 \right)
+
+    :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
+    likelihood; the gradient of the score in ``y`` is bounded by 1.
+
+    References
+    ----------
+    .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
+       forecasts with scoringRules. Journal of Statistical Software, 90(12), 1-37.
+       :doi:`10.18637/jss.v090.i12`
+
     Examples
     --------
     >>> import torch
@@ -89,6 +108,7 @@ class IndependentAsymmetricLaplace(DistributionHead):
     """
 
     has_rsample = True
+    has_crps = True
     _noise_names = ("neg", "pos")
 
     def __init__(
@@ -171,6 +191,22 @@ class IndependentAsymmetricLaplace(DistributionHead):
         lower = loc + scale * k * (log_q - log_p0)
         upper = loc - scale / k * (log_1mq - log_1mp0)
         return torch.where(log_q <= log_p0, lower, upper)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # The two-piece exponential with scales s1 = scale k below loc (probability p0)
+        # and s2 = scale / k above: |d| + 2 w s expm1(-|d| / s) on the side of y, with w
+        # its probability, plus (s1 p0^2 + s2 (1 - p0)^2) / 2, the score at loc.
+        scale, k = p["scale"], p["asymmetry"]
+        log_k = torch.log(k)
+        p0, q0 = torch.sigmoid(2 * log_k), torch.sigmoid(-2 * log_k)
+        left, right = scale * k, scale / k
+        d = y - p["loc"]
+        below = d < 0
+        side = torch.where(below, left, right)
+        weight = torch.where(below, p0, q0)
+        a = d.abs()
+        at_loc = 0.5 * (left * p0 * p0 + right * q0 * q0)
+        return a + 2 * weight * side * torch.expm1(-a / side) + at_loc
 
     def _draw_noise(
         self,

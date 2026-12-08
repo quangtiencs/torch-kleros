@@ -11,6 +11,26 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `DistributionHead.crps` in closed form for eleven more heads (design 0011):
+  `IndependentNormal`, `IndependentLaplace`, `IndependentLogistic`, `IndependentCauchy`,
+  `IndependentGumbel`, `IndependentStudentT` (for `df > 1/2`),
+  `IndependentAsymmetricLaplace`, `IndependentLogNormal`, `IndependentCensoredNormal`,
+  `IndependentGamma` and `IndependentMixtureNormal`. `has_crps` is `True` for them, and
+  `kleros.losses.CRPSLoss` trains them as an alternative to `NLLLoss`. The formulas are
+  centred forms of the published ones: they keep their relative accuracy in float32 when
+  the distribution is narrow or far from 0.
+- `CRPSLoss` divides the score of `IndependentLogNormal` by
+  `exp(target_loc) * target_scale`, the unit of its target, because that head's statistics
+  describe `log y`.
+
+### Changed
+
+- `kleros.losses.CRPSLoss(head)` and `head.crps` no longer raise `NotImplementedError`
+  for the eleven heads above. `IndependentStudentT` with `df <= 1/2`, whose score is
+  infinite, raises `ValueError` from `crps`.
+
 ### Fixed
 
 - The gradient of the formulas built on the Stirling remainder (the log densities and KL

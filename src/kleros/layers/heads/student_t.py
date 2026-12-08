@@ -32,6 +32,26 @@ def standard_tail(t: Tensor, df: float) -> Tensor:
 
 
 STUDENT_T_SCORE_STEPS = 8
+# Below this |z| the CRPS takes 2 F(z) - 1 from its series: the incomplete beta function
+# has no finite gradient at z = 0, where a masked target sits.
+_CRPS_SERIES = 1e-3
+
+
+def crps_constants(df: float) -> tuple[float | None, float]:
+    """Return ``K1`` and ``K0`` of the CRPS, ``|z| (2 F(|z|) - 1) + K1 expm1(...) + K0``.
+
+    ``K1 = 2 df c / (df - 1)`` with ``c`` the density at 0, and ``K0`` the score at
+    ``z = 0``, ``K1 (1 - B(1/2, df - 1/2) / B(1/2, df / 2))``. Both have a removable
+    singularity at ``df = 1``, where ``K1`` is ``None`` and ``K0`` is ``2 log 2 / pi``.
+    """
+    log_c = math.lgamma((df + 1) / 2) - math.lgamma(df / 2) - 0.5 * math.log(df * math.pi)
+    if abs(df - 1) < 1e-8:
+        return None, 2 * df * math.exp(log_c) * math.log(2.0)
+    k1 = 2 * df * math.exp(log_c) / (df - 1)
+    log_ratio = (
+        math.lgamma(df - 0.5) + math.lgamma((df + 1) / 2) - math.lgamma(df) - math.lgamma(df / 2)
+    )
+    return k1, -k1 * math.expm1(log_ratio)
 
 
 def standard_from_log_tail(log_tail: Tensor, df: float) -> Tensor:
@@ -123,6 +143,31 @@ class IndependentStudentT(_LocationScaleHead):
     ``rsample`` is available. ``df`` is fixed: a learned ``df`` would need the gradient of
     the incomplete beta function with respect to ``df``.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has a closed form for
+    :math:`\nu > \tfrac12`:
+
+    .. math::
+
+        \mathrm{CRPS} = \sigma \left( z \, (2 T(z) - 1)
+            + \frac{2 \, t(z) \, (\nu + z^2)}{\nu - 1}
+            - \frac{2 \sqrt{\nu} \, B(\tfrac12, \nu - \tfrac12)}
+                   {(\nu - 1) \, B(\tfrac12, \tfrac{\nu}{2})^2} \right)
+
+    with :math:`T` and :math:`t` the standard cdf and density [1]_. The source states it
+    for :math:`\nu > 1`; it continues to :math:`\tfrac12 < \nu \le 1`, where the mean
+    does not exist but the score does, with the Cauchy score as its limit at
+    :math:`\nu = 1`. The library writes the last two terms as one ``expm1``, so that
+    nothing cancels near 1. For :math:`\nu \le \tfrac12` the score is infinite and
+    ``crps`` raises ``ValueError``. :class:`~kleros.losses.CRPSLoss` trains the head with
+    it. The score costs one incomplete beta function per element: 10 ms for 4000
+    elements on one thread, against 0.13 ms for the likelihood.
+
+    References
+    ----------
+    .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
+       forecasts with scoringRules. Journal of Statistical Software, 90(12), 1-37.
+       :doi:`10.18637/jss.v090.i12`
+
     Examples
     --------
     >>> import torch
@@ -135,6 +180,8 @@ class IndependentStudentT(_LocationScaleHead):
     >>> head.log_prob(params, torch.zeros(8, 1)).shape
     torch.Size([8, 1])
     """
+
+    has_crps = True
 
     def __init__(
         self,
@@ -153,6 +200,7 @@ class IndependentStudentT(_LocationScaleHead):
         self._log_norm = (
             math.lgamma((nu + 1) / 2) - math.lgamma(nu / 2) - 0.5 * math.log(nu * math.pi)
         )
+        self._crps_constants = crps_constants(nu) if nu > 0.5 else None
         super().__init__(
             event_shape=event_shape,
             target_loc=target_loc,
@@ -233,6 +281,33 @@ class IndependentStudentT(_LocationScaleHead):
 
     def _stddev(self, p: Params) -> Tensor:
         return p["scale"] * math.sqrt(self.df / (self.df - 2))
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        nu = self.df
+        if self._crps_constants is None:
+            raise ValueError(
+                f"the CRPS of IndependentStudentT is infinite for df <= 1/2, got df={nu!r}; "
+                "use df > 1/2, or train with kleros.losses.NLLLoss(head)"
+            )
+        k1, k0 = self._crps_constants
+        scale = p["scale"]
+        d = (y - p["loc"]).abs()
+        z = d / scale
+        # |z| (2 F(|z|) - 1), with 2 F - 1 = 1 - 2 F(-|z|) from the incomplete beta
+        # function, and from its series 2 c z (1 - (nu + 1) z^2 / (6 nu)) next to 0.
+        small = z < _CRPS_SERIES
+        zs = torch.where(small, torch.ones_like(z), z)
+        density = math.exp(self._log_norm)
+        series = 2 * density * z * (1 - (nu + 1) / (6 * nu) * z * z)
+        odd = torch.where(small, series, 1 - 2 * standard_tail(zs, nu))
+        # 2 f(z) (nu + z^2) / (nu - 1) minus the same at 0, so that nothing cancels as
+        # nu goes to 1: K1 expm1(-(nu - 1) L / 2), whose limit at nu = 1 is -c L.
+        log_term = torch.log1p(z * z / nu)
+        if k1 is None:
+            spread = -nu * density * log_term
+        else:
+            spread = k1 * torch.expm1(-(nu - 1) / 2 * log_term)
+        return d * odd + scale * (spread + k0)
 
     def _draw_noise(
         self,

@@ -1,0 +1,67 @@
+{
+ "IndependentNormal": {
+  "NLL": 0.11741599973902339,
+  "CRPS": 0.13568800000030024,
+  "CRPS from 2 x 16 draws": 1.237958000274375,
+  "pinball, 19 levels": 0.2724164999108325
+ },
+ "IndependentLaplace": {
+  "NLL": 0.11304149961688381,
+  "CRPS": 0.11350000022503082,
+  "CRPS from 2 x 16 draws": 2.059228999996776,
+  "pinball, 19 levels": 0.2698544999475416
+ },
+ "IndependentLogistic": {
+  "NLL": 0.13989599960950727,
+  "CRPS": 0.1193334999243234,
+  "CRPS from 2 x 16 draws": 0.9176670000670129,
+  "pinball, 19 levels": 0.2692709999791987
+ },
+ "IndependentStudentT": {
+  "NLL": 0.1272499998776766,
+  "CRPS": 9.688041999879715,
+  "CRPS from 2 x 16 draws": 3.1068754999523662,
+  "pinball, 19 levels": 0.2721870000641502
+ },
+ "IndependentGumbel": {
+  "NLL": 0.11958350000895734,
+  "CRPS": 0.5294795000736485,
+  "CRPS from 2 x 16 draws": 0.9172084999136132,
+  "pinball, 19 levels": 0.26874999980464054
+ },
+ "IndependentCauchy": {
+  "NLL": 0.12037499982398003,
+  "CRPS": 0.12849999984609894,
+  "CRPS from 2 x 16 draws": 1.595395999856919,
+  "pinball, 19 levels": 0.2858960001503874
+ },
+ "IndependentAsymmetricLaplace": {
+  "NLL": 0.19570849985939276,
+  "CRPS": 0.21479199995155795,
+  "CRPS from 2 x 16 draws": 2.1915420002187602,
+  "pinball, 19 levels": 0.5800415001431247
+ },
+ "IndependentLogNormal": {
+  "NLL": 0.1368749999528518,
+  "CRPS": 2.4385209999309154,
+  "CRPS from 2 x 16 draws": 1.3214580001204013,
+  "pinball, 19 levels": 0.32477099989591807
+ },
+ "IndependentGamma": {
+  "NLL": 0.5996875001983426,
+  "CRPS": 7.009416499840881,
+  "CRPS from 2 x 16 draws": 5.902187499941647,
+  "pinball, 19 levels": 540.8460839998952
+ },
+ "IndependentCensoredNormal": {
+  "NLL": 0.4603125003086461,
+  "CRPS": 1.325208000253042,
+  "CRPS from 2 x 16 draws": 1.3891040000544308,
+  "pinball, 19 levels": 0.3605210001751402
+ },
+ "IndependentMixtureNormal": {
+  "NLL": 0.34564599968689436,
+  "CRPS": 0.9641659999033436,
+  "pinball, 19 levels": 17.38737499999843
+ }
+}

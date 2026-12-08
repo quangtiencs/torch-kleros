@@ -26,6 +26,37 @@ def normal_log_pdf(z: Tensor) -> Tensor:
     return -0.5 * z * z - LOG_SQRT_2PI
 
 
+ERF_SERIES_TERMS = 13
+# (-1)^n / (n! (2 n + 1)), the coefficients of erf(x) sqrt(pi) / (2 x) in x^2.
+_ERF_SERIES = tuple((-1) ** n / (math.factorial(n) * (2 * n + 1)) for n in range(ERF_SERIES_TERMS))
+
+
+def erf_small(x: Tensor) -> Tensor:
+    """Return ``erf(x)`` for ``abs(x) <= 1/2`` from its Maclaurin series (training path).
+
+    ``torch.erf`` is accurate in absolute terms: in float32 its error near 0 is a few
+    ``1e-7`` whatever the result, 1e-4 of ``erf(0.003)``. The series keeps the relative
+    accuracy (2e-16 in float64, 2e-7 in float32), which a score proportional to a small
+    ``erf`` needs.
+    """
+    x2 = x * x
+    series = torch.zeros_like(x)
+    for c in reversed(_ERF_SERIES):
+        series = c + x2 * series
+    return (2 / math.sqrt(math.pi)) * x * series
+
+
+def normal_abs_mean(mean: Tensor, std: Tensor) -> Tensor:
+    """Return ``E|X|`` for ``X ~ N(mean, std**2)``: ``mean erf(z / sqrt 2) + 2 std pdf(z)``.
+
+    With ``z = mean / std``. Both terms are non-negative, so nothing cancels. It is the
+    expected absolute error of a normal distribution, the building block of the CRPS of
+    the normal head and of the normal mixture (design 0011).
+    """
+    z = mean / std
+    return mean * torch.erf(z / SQRT_2) + 2 * std * torch.exp(normal_log_pdf(z))
+
+
 def inverse_softplus(v: Tensor) -> Tensor:
     """Return the inverse of ``softplus`` for ``v > 0``, accurate for small and large ``v``."""
     return v + torch.log(-torch.expm1(-v))
@@ -621,6 +652,41 @@ def expm1_minus(x: Tensor) -> Tensor:
     series = 0.5 * t * t * (1 + t / 3 * (1 + t / 4 * (1 + t / 5 * (1 + t / 6 * (1 + t / 7)))))
     big = torch.where(small, torch.ones_like(x), x)
     return torch.where(small, series, torch.expm1(big) - big)
+
+
+# The switch in t = log x. A dyadic number, so float32 and float64 switch at the same t.
+EIN_LOG_SWITCH = 1.375
+EIN_TERMS = 30
+EIN_CF_STEPS = 20
+# (-1)^(k + 1) / (k k!), the coefficients of Ein(x) = sum_k x^k (-1)^(k + 1) / (k k!).
+_EIN_SERIES = tuple((-1) ** (k + 1) / (k * math.factorial(k)) for k in range(1, EIN_TERMS + 1))
+
+
+def ein_exp(t: Tensor) -> Tensor:
+    """Return ``Ein(exp(t))``, the entire exponential integral of ``exp(t)`` (training path).
+
+    ``Ein(x) = int_0^x (1 - exp(-u)) / u du = E1(x) + log x + gamma`` is the regular part
+    of the exponential integral ``E1``. Up to ``x = exp(1.375) = 3.96`` this sums its power
+    series (30 terms, whose largest is 4.0 against a sum of 2.0, so less than a digit is
+    lost); above, it is ``t + gamma + E1(x)`` with ``E1`` from 20 steps of its continued
+    fraction, which takes ``t`` rather than ``log(exp(t))``, so the result is exact where
+    ``exp(t)`` overflows. Relative error 1e-15 (float64) and 3e-7 (float32), 1e-6 for the
+    derivative ``1 - exp(-x)`` in ``t``. The core of the Gumbel CRPS (design 0011).
+    """
+    # Not clamp for the switch: its gradient is 0 at the bound itself.
+    low = t <= EIN_LOG_SWITCH
+    switch = torch.full_like(t, EIN_LOG_SWITCH)
+    xs = torch.exp(torch.where(low, t, switch))
+    series = torch.zeros_like(xs)
+    for c in reversed(_EIN_SERIES):
+        series = (series + c) * xs
+    # exp(-x) underflows long before x = exp(80), so the cap changes no value.
+    xb = torch.exp(torch.where(low, switch, t).clamp(max=80.0))
+    f = xb + (2 * EIN_CF_STEPS + 1)
+    for k in range(EIN_CF_STEPS, 0, -1):
+        f = xb + (2 * k - 1) - k * k / f
+    upper = t + EULER_GAMMA + torch.exp(-xb) / f
+    return torch.where(low, series, upper)
 
 
 def _stirling_rem_derivative(a: Tensor) -> Tensor:

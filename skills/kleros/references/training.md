@@ -81,9 +81,17 @@ loss = loss_fn(params, y, weight=weight, mask=mask)
 
 ## The CRPS loss: `kleros.losses.CRPSLoss`
 
-`IndependentSplineQuantile` predicts quantiles, and its density is a step function that
-maximum likelihood cannot fit: `NLLLoss(head)` raises `TypeError`. Train it with the
-continuous ranked probability score, a proper scoring rule on the whole cdf:
+The continuous ranked probability score is a proper scoring rule on the whole cdf, in the
+units of the target. `CRPSLoss(head)` takes every head whose catalog row says CRPS yes
+(`head.has_crps`): the location and scale families (`IndependentNormal`,
+`IndependentLaplace`, `IndependentLogistic`, `IndependentCauchy`, `IndependentGumbel`,
+`IndependentStudentT`, `IndependentAsymmetricLaplace`), `IndependentLogNormal`,
+`IndependentGamma`, `IndependentCensoredNormal`, `IndependentMixtureNormal` and
+`IndependentSplineQuantile`.
+
+It is the only loss of `IndependentSplineQuantile`, which predicts quantiles and whose
+density is a step function that maximum likelihood cannot fit: `NLLLoss(head)` raises
+`TypeError`.
 
 ```python
 import torch
@@ -114,15 +122,74 @@ assert interval.shape == (5, 1, 3) and bool((interval.diff(dim=-1) > 0).all())
 assert score.shape == (5, 1)
 ```
 
+For the other heads it replaces `NLLLoss` line for line:
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x = torch.randn(512, 3)
+y = 100 + 10 * (x[:, :1] + torch.randn(512, 1))
+y[::20] += 300 * torch.randn(26, 1)  # 5 % of the targets are far out
+
+head = kleros.layers.IndependentNormal(event_shape=1)
+head.estimate_target_stats_(y)
+model = nn.Sequential(nn.Linear(3, 32), nn.SiLU(), nn.Linear(32, head.input_size), head)
+
+loss_fn = kleros.losses.CRPSLoss(head)  # instead of kleros.losses.NLLLoss(head)
+optimizer = torch.optim.Adam(model.parameters(), lr=1e-2)
+for _ in range(200):
+    optimizer.zero_grad()
+    loss_fn(model(x), y).backward()
+    optimizer.step()
+
+with torch.no_grad():
+    scale = head.stddev(model(x))
+assert scale.shape == (512, 1)
+```
+
+**`NLLLoss` or `CRPSLoss`?** Both are proper, so both recover the true distribution when
+the family contains it. Measured on synthetic tasks with known quantiles (design 0011;
+quantile error in units of the interquartile range, 0.05 to 0.95):
+
+| Training data | `NLLLoss` | `CRPSLoss` | Use |
+|---|---|---|---|
+| from the head's own family (10 heads) | 1 | 1.05 times the error | `NLLLoss` |
+| 5 % of the targets far out, `IndependentNormal` | 1.02 | 0.065 | `CRPSLoss`, or a heavier-tailed head |
+| the same, `IndependentStudentT(df=3)` | 0.110 | 0.110 | either: the family absorbs them |
+| heavy-tailed noise, `IndependentNormal` | 0.216 | 0.093 | `CRPSLoss` for the centre; but its extreme quantiles (0.01, 0.99) are twice as far off and its 90 % interval covers 87 % |
+
+- The gradient of the score in `y` is bounded by 1; that of the NLL grows with the
+  distance of `y`. This is why distant targets widen an NLL fit and not a CRPS fit. The
+  CRPS fits the centre and weighs the tails less: check the coverage of the intervals you
+  serve.
+- A heavier-tailed head with `NLLLoss` is the first choice when you can change the head;
+  `CRPSLoss` when you cannot (the served contract is a mean and a standard deviation), or
+  when no family fits.
 - The loss is in **standardised units**: each element's score is divided by the head's
-  `target_scale`, so elements with large units do not dominate. `head.crps` returns original
-  units. With per-row statistics pass `weight=1 / target_scale` of each row.
-- Only heads with `head.has_crps` take it (`IndependentSplineQuantile`); for the others it
-  raises `NotImplementedError` and names `NLLLoss` or `ELBOLoss`.
-- There is no ELBO with the CRPS: `ELBOLoss` refuses this head, so do not combine it with
-  Bayesian layers.
-- Evaluate with `head.crps(params, y).mean()` or the coverage of its quantiles; `head.nll`
-  works too, but penalises the step density.
+  `target_scale` (by `exp(target_loc) * target_scale` for `IndependentLogNormal`, whose
+  statistics describe `log y`), so elements with large units do not dominate. `head.crps`
+  returns original units. With per-row statistics pass `weight=1 / target_scale` of each
+  row.
+- The numbers of the two losses are not comparable: compare models by `head.crps` or
+  `head.nll` on held-out data, the same one for every model.
+- A head without `head.has_crps` raises `NotImplementedError`, which names `NLLLoss` or
+  `ELBOLoss`. For such a head the score can be estimated from samples (the message of
+  `head.crps` gives the formula), at two to three times the cost and with more noise; the
+  estimate does not converge for a distribution without a mean.
+- Cost of the loss and its gradient, per 4000 elements on one thread: the same as the NLL
+  (0.1 ms) for the normal, Laplace, logistic, Cauchy and asymmetric Laplace heads; 0.5 to
+  2.4 ms for Gumbel, the normal mixture, censored normal and log-normal; 7 ms for gamma
+  and 10 ms for `IndependentStudentT`, which pays one incomplete gamma or beta function
+  per element.
+- `IndependentStudentT` needs `df > 1/2`. `IndependentCauchy` has a finite score although
+  it has no mean.
+- There is no ELBO with the CRPS: do not combine it with Bayesian layers.
+- `IndependentSplineQuantile`: evaluate with `head.crps(params, y).mean()` or the coverage
+  of its quantiles; `head.nll` works too, but penalises the step density.
 
 ## Per-row statistics: exposure, history, groups
 

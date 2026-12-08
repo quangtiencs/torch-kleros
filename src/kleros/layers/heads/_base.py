@@ -1643,8 +1643,15 @@ default=None
 
         The CRPS compares the whole predicted cdf with the target. It is a proper scoring
         rule in the units of ``y``, lower is better, and for a point prediction it is the
-        absolute error. :class:`~kleros.losses.CRPSLoss` trains a head with it; the
-        :ref:`User Guide <training-crps>` says when to prefer it to the likelihood.
+        absolute error. Heads with ``has_crps`` compute it in closed form: the location
+        and scale families, the log-normal, gamma and censored normal heads, the normal
+        mixture and the spline quantile head. :class:`~kleros.losses.CRPSLoss` trains a
+        head with it; the :ref:`User Guide <training-crps>` says when to prefer it to
+        the likelihood.
+
+        .. versionchanged:: 0.9.0
+            Closed forms for eleven more heads; before, for
+            :class:`~kleros.layers.IndependentSplineQuantile` only.
 
         Parameters
         ----------
@@ -1663,7 +1670,8 @@ default=None
         NotImplementedError
             If the head has no closed-form score (``has_crps`` is ``False``).
         ValueError
-            If the shape of ``y`` does not match.
+            If the shape of ``y`` does not match, or the score is infinite for every
+            target (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1/2``).
 
         See Also
         --------
@@ -1682,7 +1690,15 @@ default=None
 
         with :math:`X, X'` independent draws from :math:`F` [1]_. The second form gives
         the Monte Carlo estimate that the error message of a head without a closed form
-        names.
+        names. The score is finite whenever :math:`\mathbb{E}|X|` is, and for some
+        distributions without a mean (the Cauchy); its derivative in :math:`y` is
+        :math:`2 F(y) - 1`, between -1 and 1.
+
+        Each head's Notes give its formula. The library's forms are centred: every term
+        is of the size of the spread, so the score keeps its relative accuracy in
+        float32 when the distribution is narrow or far from 0, where the published
+        formulas subtract terms of the size of ``y``. A target outside the support gets
+        the score at the bound plus its distance to the bound.
 
         References
         ----------
@@ -1698,6 +1714,14 @@ default=None
         >>> params = head(torch.zeros(4, head.input_size))
         >>> head.crps(params, torch.zeros(4, 2)).shape
         torch.Size([4, 2])
+
+        The score of a standard normal distribution at its mean and three standard
+        deviations away, where it is close to the absolute error minus 0.56:
+
+        >>> head = kleros.layers.IndependentNormal()
+        >>> params = {"loc": torch.zeros(2), "scale": torch.ones(2)}
+        >>> head.crps(params, torch.tensor([0.0, 3.0]))
+        tensor([0.2337, 2.4366])
         """
         if not self.has_crps:
             raise NotImplementedError(
@@ -1984,6 +2008,16 @@ default=None
     def _crps(self, p: Params, y: Tensor) -> Tensor:
         """Return the CRPS per element; heads with ``has_crps`` override it."""
         raise NotImplementedError
+
+    def _crps_unit(self, dtype: torch.dtype, device: torch.device) -> Tensor | None:
+        """Return the unit of ``y`` that ``CRPSLoss`` divides the score by, or ``None`` for 1.
+
+        The score has the units of ``y``: ``target_scale`` for a head whose statistics
+        describe ``y``. A head whose statistics describe a transform of ``y`` overrides it.
+        """
+        if not self._has_buffers:
+            return None
+        return self._buffers_in(dtype, device)[1]
 
     def _normal_score(self, p: Params, y: Tensor) -> Tensor:
         """Return ``Phi^-1(F(y))`` per element, accurate in both tails (design 0004, C1).
