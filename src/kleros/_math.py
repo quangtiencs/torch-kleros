@@ -580,13 +580,16 @@ def lgamma(x: Tensor) -> Tensor:
 
 def stirling_rem(a: Tensor) -> Tensor:
     """Return ``lgamma(a) - ((a - 1/2) log a - a + log(2 pi) / 2)``, the Stirling remainder."""
-    big = a.clamp(min=10.0)
+    # Not clamp: its gradient is 0 at the bound itself, here at a = 10 exactly.
+    large = a >= 10.0
+    switch = torch.full_like(a, 10.0)
+    big = torch.where(large, a, switch)
     inv = 1 / big
     inv2 = inv * inv
     series = inv * (1 / 12 - inv2 * (1 / 360 - inv2 * (1 / 1260 - inv2 / 1680)))
-    small = a.clamp(max=10.0)
+    small = torch.where(large, switch, a)
     direct = lgamma(small) - ((small - 0.5) * torch.log(small) - small + LOG_SQRT_2PI)
-    return torch.where(a >= 10.0, series, direct)
+    return torch.where(large, series, direct)
 
 
 def phi_ratio(num: Tensor, den: Tensor) -> Tensor:
@@ -622,12 +625,14 @@ def expm1_minus(x: Tensor) -> Tensor:
 
 def _stirling_rem_derivative(a: Tensor) -> Tensor:
     """Return the derivative of :func:`stirling_rem`, ``digamma(a) - log(a) + 1/(2a)``."""
-    big = a.clamp(min=10.0)
+    large = a >= 10.0  # not clamp, as in stirling_rem
+    switch = torch.full_like(a, 10.0)
+    big = torch.where(large, a, switch)
     inv2 = 1 / (big * big)
     series = -inv2 * (1 / 12 - inv2 * (1 / 120 - inv2 * (1 / 252 - inv2 / 240)))
-    small = a.clamp(max=10.0)
+    small = torch.where(large, switch, a)
     direct = torch.digamma(small) - torch.log(small) + 0.5 / small
-    return torch.where(a >= 10.0, series, direct)
+    return torch.where(large, series, direct)
 
 
 def lgamma_bregman(b: Tensor, a: Tensor) -> Tensor:

@@ -11,6 +11,13 @@ affected heads.
 
 ## [Unreleased]
 
+### Fixed
+
+- The gradient of the formulas built on the Stirling remainder (the log densities and KL
+  divergences of the gamma, beta, Dirichlet, Poisson and power spherical heads) missed
+  that remainder's part, 8e-4, at an argument of exactly 10: `clamp` passes no gradient
+  at its bound. Values are unchanged.
+
 ## [0.8.1] - 2026-12-07
 
 The first release on PyPI: `pip install torch-kleros`. The library is the same as in 0.8.0.

@@ -581,3 +581,16 @@ def test_ndtri_log_inverts_the_log_cdf(dtype, rtol) -> None:
         assert abs(z - want) <= rtol * max(abs(want), 1e-3), (log_p, z, want)
         # The upper half mirrors the lower one exactly.
         assert float(_math.ndtri_log(torch.log(-torch.expm1(t)), t)[0]) == -z
+
+
+def test_stirling_remainder_has_its_gradient_at_the_switch() -> None:
+    # clamp passes no gradient at its bound: at a = 10 exactly the derivative was 0.
+    a = torch.tensor([9.5, 10.0, 10.5], dtype=F64, requires_grad=True)
+    (grad,) = torch.autograd.grad(_math.stirling_rem(a).sum(), a)
+    x = a.detach()
+    want = torch.digamma(x) - torch.log(x) + 0.5 / x
+    torch.testing.assert_close(grad, want, rtol=1e-6, atol=0)
+    # The same for its derivative, whose gradient the KL divergence of a gamma needs.
+    (second,) = torch.autograd.grad(_math._stirling_rem_derivative(a).sum(), a)
+    want = torch.polygamma(1, x) - 1 / x - 0.5 / (x * x)
+    torch.testing.assert_close(second, want, rtol=1e-5, atol=0)
