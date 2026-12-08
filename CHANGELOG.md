@@ -24,6 +24,13 @@ affected heads.
 - `CRPSLoss` divides the score of `IndependentLogNormal` by
   `exp(target_loc) * target_scale`, the unit of its target, because that head's statistics
   describe `log y`.
+- `kleros.layers.RandomFourierFeatures` (design 0012): the random Fourier features of
+  Rahimi and Recht (2007) for the Gaussian kernel, a cosine and a sine of fixed random
+  projections. A `Variational*` last-layer head on top, built with `prior_scale=1.0`, is
+  an approximate Gaussian process on the features. The frequencies are buffers and are
+  never trained; the lengthscale is trained, and `estimate_lengthscale_(features)` sets
+  its start and the centre of the features, both saved in the `state_dict`. Its `forward`
+  raises until a lengthscale is passed, estimated or loaded.
 
 ### Changed
 

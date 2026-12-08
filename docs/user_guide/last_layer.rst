@@ -108,11 +108,12 @@ Choosing ``prior_scale``
 ``prior_scale=None`` means :math:`1/\sqrt{D}`, which assumes features of order 1 per
 dimension, so that the prior spread of the output is about one target spread. Features
 of another scale need their own: random Fourier features
-:math:`\sqrt{2/R}\,a\cos(\cdot)` need :math:`1/a`, as a Gaussian process of amplitude 1.
-On the regression example of [1]_ with such features, the default underfits (test NLL
-0.46) and ``prior_scale=1`` fits best (−1.41), with an epistemic spread that grows in a
-gap of the data. The first call of the loss warns when the prior spread on the batch is
-outside :math:`[0.1, 10]` and suggests a value.
+:math:`\sqrt{2/R}\,a\cos(\cdot)` need :math:`1/a`, as a Gaussian process of amplitude 1,
+so a head on :class:`~kleros.layers.RandomFourierFeatures` takes ``prior_scale=1.0``
+(:ref:`random-features`). On the regression example of [1]_ with such features, the
+default underfits (test NLL 0.46) and ``prior_scale=1`` fits best (−1.41), with an
+epistemic spread that grows in a gap of the data. The first call of the loss warns when
+the prior spread on the batch is outside :math:`[0.1, 10]` and suggests a value.
 
 .. _last-layer-density:
 
@@ -172,8 +173,9 @@ Costs and limits
   and its fitted density stores :math:`K D^2`.
 * Every last-layer method measures how far the features are from the training features.
   Where the features interpolate linearly, in a gap between clusters of data, the
-  epistemic spread grows little; distance-aware features (spectral normalisation, random
-  Fourier features) fix this.
+  epistemic spread grows little; distance-aware features fix this:
+  :ref:`spectral layers <spectral>` in the backbone, and
+  :ref:`random Fourier features <random-features>` between it and the head.
 * The discriminative probabilities are an approximation: mean KL to Monte Carlo of 3e-4
   to 3e-3 for up to 10 classes, up to 0.1 for 100 classes with logit variances above 1,
   where the export warns. Its served draws (``noise_input=True``) are exact.

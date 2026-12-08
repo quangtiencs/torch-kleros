@@ -6,11 +6,12 @@ than a point estimate (aleatoric uncertainty). **Bayesian layers** and **variati
 layers** keep a posterior over the network's weights (epistemic uncertainty). **Sparse
 Gaussian-process last layers** also score how far an input lies from the training data,
 and **spectral layers** bound how far a backbone stretches distances, so that unfamiliar
-inputs keep unfamiliar features. **Numerical embeddings** turn each column of a table into
-a vector before the backbone, so that it fits what changes abruptly with one feature, and
-an **ensemble backbone** packs several MLPs into one model, whose members disagree where
-the training data was sparse (epistemic uncertainty from one forward pass). The library
-provides:
+inputs keep unfamiliar features. **Random Fourier features** turn a variational last layer
+into an approximate Gaussian process, with no inducing points. **Numerical embeddings**
+turn each column of a table into a vector before the backbone, so that it fits what
+changes abruptly with one feature, and an **ensemble backbone** packs several MLPs into
+one model, whose members disagree where the training data was sparse (epistemic
+uncertainty from one forward pass). The library provides:
 
 - 47 distribution heads, from real values and counts to directions and correlated
   vectors, and one that assumes no family;
@@ -22,6 +23,8 @@ provides:
   uncertainty, and with a Gaussian-process last layer an out-of-distribution score;
 - spectrally normalised drop-in replacements for linear, convolutional and batch
   normalisation layers, for backbones whose features preserve distances;
+- random Fourier features of the Gaussian kernel, with fixed frequencies and a trained
+  lengthscale;
 - periodic and piecewise-linear embeddings of numerical features for tabular backbones;
 - an ensemble backbone for tabular data, with a distribution head on each member.
 
@@ -144,6 +147,18 @@ weight by `max(1, σ / coeff)`, with `σ` their Lipschitz constant, estimated by
 iteration in training. In residual blocks with `coeff < 1` they keep different inputs
 apart in the features, which a distance-aware head needs to recognise unfamiliar inputs.
 In `eval` mode they are deterministic and export like the plain layers.
+
+**Random features** (design 0012). `kleros.layers.RandomFourierFeatures` maps the
+features of a backbone, or standardised inputs, to the cosines and sines of fixed random
+projections, after Rahimi and Recht (2007). The inner product of two outputs estimates
+the Gaussian kernel of the two inputs, so a `Variational*` head on top, built with
+`prior_scale=1.0`, is an approximate Gaussian process at a cost linear in the number of
+rows. The frequencies are drawn once and never trained, which is what keeps the model an
+estimate of the kernel; the lengthscale is trained, and `estimate_lengthscale_` sets its
+start from the training features and keeps it in the `state_dict`. Its uncertainty has as
+many directions as the layer has outputs: with far more rows than outputs it shrinks
+everywhere, also far from the data, where the sparse Gaussian-process heads return to
+their prior.
 
 **Numerical embeddings** (design 0007). `kleros.layers.PeriodicEmbeddings`,
 `PiecewiseLinearEmbeddings`, `PiecewiseLinearEncoding`, `LinearReLUEmbeddings` and
@@ -270,6 +285,7 @@ The documentation has three parts:
   - training, quantiles and sampling;
   - Bayesian layers and last-layer heads;
   - latent variables;
+  - spectral layers and random Fourier features;
   - numerical embeddings;
   - TabM ensembles;
   - serving;

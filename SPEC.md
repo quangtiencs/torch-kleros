@@ -23,6 +23,10 @@ Kleros provides probabilistic layers for PyTorch:
 - **Numerical embeddings** map each scalar feature of a tabular input to a vector before the
   backbone mixes the features, so that an MLP fits targets that vary quickly or irregularly
   with a feature (design 0007, after `rtdl_num_embeddings`).
+- **Random features** map the features of a backbone, or the inputs themselves, to a fixed
+  random vector whose inner products estimate a kernel, so that a Bayesian linear last layer
+  on top approximates a Gaussian process at a cost linear in the number of rows (design
+  0012, after Rahimi and Recht, 2007).
 - **Ensemble backbones**: `TabMBackbone` packs an ensemble of MLPs for tabular data into one
   module whose members share most of their weights (design 0008, after `tabm`); a head on
   each member gives an ensemble of predictive distributions, whose disagreement measures the
@@ -55,6 +59,7 @@ These words have one meaning everywhere in the code and docs.
 | **Bayesian module** | A module with a posterior over its weights. Returns a plain tensor (or params, if it is also a head) and has `kl()` (§12). |
 | **spectral layer** | A drop-in replacement for `nn.Linear`, `nn.Conv*d` or `nn.BatchNorm*d` that divides its weight by `max(1, σ / coeff)`, with `σ` its Lipschitz constant, so that the layer never stretches distances by more than `coeff` (§13). Not a Bayesian module: it has no posterior. |
 | **numerical embedding** | A layer that maps numerical features `[B..., num_features]` to one vector per feature, `[B..., num_features, embedding_dim]`, before the backbone (§13). Deterministic: not a Bayesian module. |
+| **random features** | The output of a layer that applies fixed random projections and a nonlinearity, `[B..., in_features]` to `[B..., out_features]`, so that the inner product of two outputs estimates a kernel of the two inputs (§13). The projections are buffers, never trained. Deterministic once drawn: not a Bayesian module. |
 | **ensemble member** | One of the `k` networks of an ensemble module (`TabMBackbone`, `LinearEnsemble`). The member dim is dim −2 of their tensors, `[B..., k, features]`; a head on top treats it as one more batch dim, so params are `[B..., k, ...]` (§6, §13). |
 | **bin edges** | The quantiles of each training feature that split its range into the bins of a piecewise-linear embedding: set by `estimate_bins_`, saved in the `state_dict` (§11, §13). |
 | **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). The sparse GP heads are last-layer heads whose posterior is over the values of a Gaussian process at inducing points (design 0006). |
@@ -108,7 +113,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
 
    | Namespace | Contents |
    |---|---|
-   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, ensemble layers and `select_members_`, `DistributionHead`, `BayesianModule`, `ParamSpec` |
+   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, random features, ensemble layers and `select_members_`, `DistributionHead`, `BayesianModule`, `ParamSpec` |
    | `kleros.losses` | `NLLLoss`, `CRPSLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
    | `kleros.serving` | `export_onnx`, `find_head` |
@@ -344,7 +349,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   serving path takes part, so exported graphs are unaffected. Any new eager check belongs
   under `validate` or the exporters' check and must be listed here.
 - **Serving path** (`forward`, `mean`, `stddev`, `quantile(s)`, `transform_noise`, and `cdf` when
-  quantiles use it), and the `forward` of numerical embeddings: ONNX-safe ops only: arithmetic,
+  quantiles use it), and the `forward` of numerical embeddings and random features: ONNX-safe
+  ops only: arithmetic,
   `sqrt`, `pow`, `atan`, `sin`, `cos`, `sinh`, `cosh`, `asinh`, `floor`, `exp`, `log`, `log1p`,
   `expm1`, `erf`, `sign`, `abs`, `softplus`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp`,
   `where`, `cumsum`, `gather`, `clamp`, `matmul`, `concat`, reductions. Not allowed: `lgamma`, `digamma`,
@@ -638,6 +644,15 @@ constraint's inverse.
   shape, too few rows, non-finite values or a feature with one distinct value raise
   `ValueError`; a feature with a single bin warns. Their `forward` raises `ValueError` until
   the bins are estimated or loaded, so an export without bins fails too.
+- **Random Fourier features** need a lengthscale before training: the constructor argument
+  `lengthscale`, or `layer.estimate_lengthscale_(features, generator=None)` under
+  `torch.no_grad()`, with `features` `[N, in_features]`, `N >= 2`, the inputs of the layer for
+  training rows. The lengthscale becomes the mean pairwise distance of at most 1000 rows drawn
+  without replacement and `input_loc` the mean of all rows, both in float64 (the rule of
+  `init_inducing_`); it sets the buffer `lengthscale_initialised` and returns the layer. The
+  wrong shape, fewer than two rows, non-finite or all-equal features raise `ValueError`.
+  `forward` raises `ValueError` until a lengthscale is passed, estimated or loaded, so an
+  export without one fails too: no default is right for every input scale.
 - `zero_weight=True` also zeroes the matching rows of `proj.weight`. For `num_components > 1`, at
   least one passed value must differ across components; otherwise `ValueError`, because identical
   components never separate.
@@ -1082,6 +1097,38 @@ are computed in `promote_types(x.dtype, weight or buffer dtype, float32)` with a
   components between are 0 (padding). `rtdl_num_embeddings` drops the padding of the
   encoding; here it is kept, so that the size is fixed. Exported with `Sub`, `Mul`, `Max`,
   `Min`.
+
+**Random features** (design 0012; `layers/random_features/`), after Rahimi and Recht (NeurIPS
+2007). Input `[B..., in_features]`, any batch shape; output `[B..., out_features]`. The inner
+product of two outputs estimates the Gaussian kernel `exp(−‖x − x'‖² / 2ℓ²)` of the two
+inputs, without bias and with variance `(1 + k(2Δ) − 2k(Δ)²) / out_features`. Deterministic:
+no mode changes the output, and nothing is drawn after construction.
+
+| Layer | Map | Buffers | Weights, start |
+|---|---|---|---|
+| `RandomFourierFeatures(in_features=, out_features=, lengthscale=None)` | `√(2/R) [cos z, sin z]`, `z = Ω (x − c) / ℓ`, `R` = `out_features` (even) | `frequencies` `Ω` `[R/2, in_features]`, standard normal, redrawn by `reset_parameters()`; `input_loc` `c` `[in_features]`, 0; `lengthscale_initialised` (bool) | `lengthscale_rho` `[]`, `ℓ = softplus(ρ) + 1e-6`: the argument, or set by `estimate_lengthscale_` (§11) |
+
+- **A cosine and a sine per frequency**, not one cosine with a random phase: every output
+  has norm exactly 1, so the estimate is exact for `x = x'`, and its variance is lower for
+  every pair of inputs (design 0012, D2).
+- **Norm 1, not order 1 per feature**: a weight vector `N(0, I)` on the output is then a draw
+  of a Gaussian process of amplitude 1, so a last-layer head on top takes `prior_scale=1.0`;
+  its default `1/√in_features` assumes outputs `√R` times larger and triggers W1 of design
+  0002. The same model with outputs of order 1 and the default prior converges more slowly
+  under Adam (design 0012, D3).
+- **The frequencies are never trained**: a model that moves its frequencies fits the data
+  with them and is no longer an estimate of the kernel. The lengthscale, one scalar, is a
+  parameter trained by the loss of the model, as for the sparse GP heads;
+  `lengthscale_rho.requires_grad_(False)` fixes it.
+- **Centred phase**: `input_loc` is subtracted before the projection. The kernel does not
+  depend on it; in float32 it keeps the error of an output 10 times smaller for inputs
+  centred 250 spreads from 0 (§8). The phase, its cosine and its sine are computed in
+  `promote_types(x.dtype, buffer dtype, float32)` with autocast off and returned in that
+  dtype. Exported with `Sub`, `MatMul`, `Cos`, `Sin`, `Concat`, `Mul`.
+- **Limits**: a Bayesian linear layer on `R` outputs has `R` directions of uncertainty.
+  Once the training rows have filled them, its epistemic spread is small everywhere,
+  also far from the data, where a Gaussian process returns to its prior; the sparse GP
+  heads keep that property. Only the Gaussian kernel with one lengthscale is provided.
 
 **Ensemble layers** (design 0008; `layers/ensemble/`), ported from `tabm` 0.0.3 (Gorishniy
 et al., ICLR 2025; Apache 2.0, its notice in `LICENSE`). The member dim is dim −2 (§6).

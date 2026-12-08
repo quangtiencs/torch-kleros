@@ -96,6 +96,18 @@ Layers that map each numerical feature to a vector before the backbone. See
    PiecewiseLinearEncoding
    PiecewiseLinearEmbeddings
 
+Random features
+---------------
+
+Layers whose output is a fixed random map of their input, such that inner products of
+outputs estimate a kernel. See :ref:`random-features`.
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   RandomFourierFeatures
+
 Ensemble layers
 ---------------
 

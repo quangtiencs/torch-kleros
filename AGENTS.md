@@ -47,6 +47,8 @@ src/kleros/
     embeddings/            # numerical feature embeddings (design 0007, rtdl_num_embeddings)
       _base.py             # argument checks, per-feature linear layer
       linear.py · periodic.py · piecewise_linear.py
+    random_features/       # fixed random maps whose inner products estimate a kernel (design 0012)
+      fourier.py           # RandomFourierFeatures
     ensemble/              # TabM ensemble backbone (design 0008, tabm)
       _base.py             # argument checks, scalings, BatchEnsemble layer
       tabm.py · linear.py · select.py
@@ -64,6 +66,7 @@ tests/                     # mirrors src/kleros
   layers/last_layer/       # bound, KL, posterior optimum, density, warnings
   layers/spectral/         # test_spectral_*.py: norm vs the explicit matrix, bound, export
   layers/embeddings/       # formulas vs explicit references, export, rtdl_num_embeddings parity
+  layers/random_features/  # the map vs explicit references, kernel error, lengthscale, export
   layers/ensemble/         # members vs explicit MLPs, select_members_, export, tabm parity
   test_constraints.py · test_losses.py · test_infer.py · test_serving.py
 docs/
@@ -139,8 +142,9 @@ python examples/plot_<topic>.py
 One change contains all of:
 
 1. The code in its own file: `layers/heads/<family>.py`, `layers/bayesian/<name>.py`,
-   `layers/last_layer/<task>.py`, `layers/spectral/<name>.py` or
-   `layers/embeddings/<name>.py` or `layers/ensemble/<name>.py`, re-exported from `kleros/layers/__init__.py`.
+   `layers/last_layer/<task>.py`, `layers/spectral/<name>.py`,
+   `layers/embeddings/<name>.py`, `layers/random_features/<name>.py` or
+   `layers/ensemble/<name>.py`, re-exported from `kleros/layers/__init__.py`.
 2. Its entry in `SPEC.md` §13 (and a new constraint in §5, if any).
 3. For heads: an entry in `tests/layers/heads/cases.py` (so the contract and golden layout tests
    cover it), plus `test_<family>.py` for formulas specific to it and its restrictions.
@@ -323,6 +327,7 @@ English:
 | `last-layer` | `layers/last_layer/` |
 | `spectral` | `layers/spectral/` |
 | `embeddings` | `layers/embeddings/` |
+| `random-features` | `layers/random_features/` |
 | `ensemble` | `layers/ensemble/` |
 | `constraints`, `losses`, `infer`, `serving` | The namespace of that name |
 | `core` | `__init__.py`, `_math.py`, `_typing.py` |

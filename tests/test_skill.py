@@ -299,6 +299,15 @@ TRIGGERS = {
         "PeriodicEmbeddings(lite=True) shares its linear layer between features and needs "
         "activation=True"
     ): lambda t: kleros.layers.PeriodicEmbeddings(num_features=3, lite=True, activation=False),
+    "RandomFourierFeatures(...) has no lengthscale yet; call estimate_lengthscale_(features)": (
+        lambda t: kleros.layers.RandomFourierFeatures(in_features=3, out_features=8)(
+            torch.zeros(4, 3)
+        )
+    ),
+    (
+        "RandomFourierFeatures needs an even int out_features >= 2, a cosine and a sine per "
+        "frequency"
+    ): lambda t: kleros.layers.RandomFourierFeatures(in_features=3, out_features=7),
     (
         "TabMBackbone(...) with per_member_batches=True in training mode expects x of shape "
         "[B..., ensemble_size, in_features]"

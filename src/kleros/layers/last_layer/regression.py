@@ -411,7 +411,8 @@ class VariationalRegressionNormal(_NormalPredictive, _RegressionHead):
         Whether the layer has a bias, with a Gaussian posterior like the weights.
     prior_scale : float, default=None
         Standard deviation of the prior of each weight, in standardised units. ``None``
-        means ``1/sqrt(in_features)``, which assumes features of order 1 each.
+        means ``1/sqrt(in_features)``, which assumes features of order 1 each. Behind
+        :class:`RandomFourierFeatures`, whose outputs have norm 1, pass 1.0.
     bias_prior_scale : float, default=1.0
         Standard deviation of the prior of the bias, in standardised units.
     init_scale : float, default=0.1
@@ -558,7 +559,8 @@ class VariationalRegressionStudentT(_RegressionHead):
         Whether the layer has a bias, with a Gaussian posterior like the weights.
     prior_scale : float, default=None
         Standard deviation of the prior of each weight, in standardised units. ``None``
-        means ``1/sqrt(in_features)``, which assumes features of order 1 each.
+        means ``1/sqrt(in_features)``, which assumes features of order 1 each. Behind
+        :class:`RandomFourierFeatures`, whose outputs have norm 1, pass 1.0.
     bias_prior_scale : float, default=1.0
         Standard deviation of the prior of the bias, in standardised units.
     init_scale : float, default=0.1

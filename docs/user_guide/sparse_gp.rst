@@ -55,6 +55,9 @@ Compared with :class:`~kleros.layers.VariationalRegressionNormal`, whose epistem
 is the distance from one ellipsoid around all the training features, the GP measures
 the distance to the nearest training features, so inputs between clusters of data score
 higher too. It costs :math:`O(MD + M^2)` per sample instead of :math:`O(D^2)`.
+:ref:`Random Fourier features <random-features>` under a variational head are a third
+option: they also widen between clusters and need no inducing points, but their
+uncertainty does not return to the prior far from the data, and they serve no OOD score.
 
 .. figure:: ../auto_examples/images/sphx_glr_plot_sparse_gp_regression_001.png
    :target: ../auto_examples/plot_sparse_gp_regression.html

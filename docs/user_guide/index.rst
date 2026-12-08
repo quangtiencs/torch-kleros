@@ -16,6 +16,7 @@ User guide
    last_layer
    sparse_gp
    spectral
+   random_features
    numerical_embeddings
    tabm
    serving

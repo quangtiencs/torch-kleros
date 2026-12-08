@@ -547,6 +547,57 @@ assert params["loc"].shape == (8, 1)
 - Spectral layers give no uncertainty on their own: they keep the features informative
   for a head whose uncertainty grows with the distance from the training features.
 
+## Random Fourier features: an approximate Gaussian process
+
+`kleros.layers.RandomFourierFeatures` maps its input to cosines and sines of fixed random
+projections; the inner product of two outputs estimates the Gaussian kernel of the two
+inputs (Rahimi and Recht 2007). A `Variational*` head on top is then an approximate
+Gaussian process on the features, with no inducing points and a graph of `MatMul`, `Cos`
+and `Sin`.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+torch.manual_seed(0)
+x, y = torch.randn(256, 4), torch.randn(256, 1)
+backbone = nn.Sequential(nn.Linear(4, 32), nn.SiLU())
+features = kleros.layers.RandomFourierFeatures(in_features=32, out_features=128)
+with torch.no_grad():
+    features.estimate_lengthscale_(backbone(x))  # the inputs of the layer, training rows
+head = kleros.layers.VariationalRegressionNormal(
+    in_features=128, event_shape=1, prior_scale=1.0  # the outputs have norm 1
+)
+head.estimate_target_stats_(y)
+model = nn.Sequential(backbone, features, head)
+
+loss_fn = kleros.losses.ELBOLoss(head, model, num_train=len(y))
+loss_fn(model(x), y).backward()
+
+phi = features(backbone(x[:5]))
+assert phi.shape == (5, 128) and torch.allclose(phi.norm(dim=-1), torch.ones(5))
+assert [name for name, _ in features.named_parameters()] == ["lengthscale_rho"]
+```
+
+- **`prior_scale=1.0` on the head.** Every output of the layer has norm 1, so weights
+  `N(0, 1)` give a prior of one target spread. The head's default assumes features of order
+  1 each and warns on the first loss.
+- **A lengthscale is required**: `lengthscale=` in the constructor, or
+  `estimate_lengthscale_(features)` on the tensor the layer will receive (the mean distance
+  between training rows; it also centres the inputs). `forward` raises without one. For
+  inputs in well-separated clusters the mean distance is too long: pass a shorter
+  `lengthscale=`.
+- **The frequencies are never trained** (they are buffers, saved in the `state_dict`);
+  only the lengthscale is. Freeze it with `features.lengthscale_rho.requires_grad_(False)`.
+- **Inputs on one scale.** The kernel has one lengthscale for all input dims: standardise
+  raw columns first, as for any network. Behind a backbone nothing is needed.
+- **Limits.** `out_features` bounds the directions of uncertainty: with far more training
+  rows than outputs, the epistemic spread shrinks everywhere, also far from the data. For an
+  out-of-distribution score use a `SparseGP*` head, whose spread returns to the prior away
+  from the data. On raw low-dimensional inputs a sparse GP head also trains much faster.
+
 ## Numerical embeddings: tabular backbones
 
 For numerical columns of a table, an embedding in front of the MLP maps each feature to a

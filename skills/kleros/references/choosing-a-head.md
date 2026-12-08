@@ -78,6 +78,11 @@ How to decide between close candidates:
   nearest ones, so they also flag inputs between clusters, and serve `ood_score` in
   `[0, 1]`. Use the sparse GP heads, on a backbone of spectral layers, when inputs may fall
   outside the training data.
+- **`kleros.layers.RandomFourierFeatures` under a `Variational*` head** (with
+  `prior_scale=1.0`) is a third option: an approximate Gaussian process without inducing
+  points, for any variational head, including the classifiers. Its spread grows between
+  clusters, but it does not return to the prior far from the data and serves no
+  `ood_score`; see "Random Fourier features" in [training.md](training.md).
 
 Compare candidates by **test NLL** (`kleros.losses.NLLLoss(head)` on held-out data) only between
 heads of the same kind of target: a density and a mass are not comparable. For

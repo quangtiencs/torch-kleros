@@ -78,7 +78,8 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
         Whether the layer has a bias, with a Gaussian posterior like the weights.
     prior_scale : float, default=None
         Standard deviation of the prior of each weight. ``None`` means
-        ``1/sqrt(in_features)``, which assumes features of order 1 each.
+        ``1/sqrt(in_features)``, which assumes features of order 1 each. Behind
+        :class:`RandomFourierFeatures`, whose outputs have norm 1, pass 1.0.
     bias_prior_scale : float, default=1.0
         Standard deviation of the prior of the bias.
     init_scale : float, default=0.1

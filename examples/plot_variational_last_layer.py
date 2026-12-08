@@ -149,8 +149,9 @@ plt.show()
 # data (0.74 and 0.88). In the gap the variational head widens less (0.63) than the sampled
 # one (1.81): its epistemic spread measures how far the features are from the training
 # features, and this network's features interpolate the gap almost linearly. Distance-aware
-# features (spectral normalisation, random Fourier features) widen it there; the user guide
-# shows the effect and the matching ``prior_scale``.
+# features (spectral layers, :class:`~kleros.layers.RandomFourierFeatures`) widen it
+# there; :ref:`sphx_glr_auto_examples_plot_random_fourier_features.py` shows the effect
+# and the matching ``prior_scale``.
 #
 # A training step costs somewhat more than with the sampled layer (the printed times),
 # because of the dense 65 x 65 covariance; a prediction costs one pass instead of 200,

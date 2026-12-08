@@ -54,6 +54,7 @@ numerical methods. A method that is removed loses its row.
 | Periodic embeddings of numerical features | An MLP that fits targets varying quickly with one feature: learned frequencies, then a linear layer per feature | Gorishniy, Rubachev and Babenko (2022); Fourier features, Tancik et al. (2020); the shared "lite" layer of Gorishniy et al. (2024) | `kleros.layers.PeriodicEmbeddings` | 0007 |
 | Piecewise-linear encoding and embeddings | The same, from bins at the quantiles of each feature and a learned vector per bin | Gorishniy, Rubachev and Babenko (2022); version "B" of Gorishniy, Kotelnikov and Babenko (2025) | `kleros.layers.PiecewiseLinearEncoding`, `PiecewiseLinearEmbeddings`, `estimate_bins_` | 0007 |
 | Linear embeddings of numerical features | One vector per feature for attention backbones and as the base of the others | Gorishniy, Rubachev and Babenko (2022) | `kleros.layers.LinearEmbeddings`, `LinearReLUEmbeddings` | 0007 |
+| Random Fourier features | A kernel machine, or a Gaussian process under a Bayesian linear layer, at a cost linear in the number of rows: a fixed random map whose inner products estimate the Gaussian kernel | Rahimi and Recht (2007); the cosine and sine form and its variance, Sutherland and Schneider (2015) | `kleros.layers.RandomFourierFeatures`, `estimate_lengthscale_` | 0012 |
 
 ## Numerical methods
 
@@ -90,7 +91,15 @@ from. Add the reference when the file is next changed, then move the row up.
 Cited by a design or the user guide for a comparison or a limit; no code implements them.
 
 - Spectral-normalised neural Gaussian process (Liu et al., 2020): the alternative to DUE
-  considered in design 0006.
+  considered in design 0006. Its random features are `kleros.layers.RandomFourierFeatures`
+  (design 0012); its Laplace approximation of the last layer is not implemented, a
+  variational last layer takes its place.
+- Sparse spectrum Gaussian process (Lázaro-Gredilla et al., 2010), which learns the
+  frequencies, and its variational form with a posterior over them (Gal and Turner, 2015):
+  not adopted, the frequencies stay fixed (design 0012, D4).
+- Double descent of least squares on random features (Belkin et al., 2019) and variance
+  starvation of their posterior (Wang et al., 2018): the two limits measured in design
+  0012.
 - Non-conjugate variational message passing (Knowles and Minka, 2011): the bound of the
   reference implementation of variational last layers; kleros uses a Jensen bound (design
   0002).
@@ -109,6 +118,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Baran, S. and Lerch, S. (2015). Log-normal distribution based ensemble model output
   statistics models for probabilistic wind-speed forecasting. *Quarterly Journal of the
   Royal Meteorological Society* 141(691), 2289–2299. doi:10.1002/qj.2521
+- Belkin, M., Hsu, D., Ma, S. and Mandal, S. (2019). Reconciling modern machine-learning
+  practice and the classical bias–variance trade-off. *Proceedings of the National Academy
+  of Sciences* 116(32), 15849–15854. doi:10.1073/pnas.1903070116
 - Bishop, C. M. (1994). Mixture density networks. Technical report NCRG/94/004, Aston
   University.
 - Castro-Camilo, D., Huser, R. and Rue, H. (2022). Practical strategies for generalized
@@ -121,6 +133,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   doi:10.1080/0266476042000214501
 - Foong, A. Y. K., Li, Y., Hernández-Lobato, J. M. and Turner, R. E. (2019). "In-between"
   uncertainty in Bayesian neural networks. arXiv:1906.11537
+- Gal, Y. and Turner, R. (2015). Improving the Gaussian process sparse spectrum
+  approximation by representing uncertainty in frequency inputs. *ICML*. arXiv:1503.02424
 - Gasthaus, J., Benidis, K., Wang, Y., Rangapuram, S. S., Salinas, D., Flunkert, V. and
   Januschowski, T. (2019). Probabilistic forecasting with spline quantile function RNNs.
   *AISTATS*, PMLR 89, 1901–1910.
@@ -157,6 +171,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   multinomial and binary regression. *Advances in Neural Information Processing Systems* 24.
 - Koenker, R. and Bassett, G. (1978). Regression quantiles. *Econometrica* 46(1), 33–50.
   doi:10.2307/1913643
+- Lázaro-Gredilla, M., Quiñonero-Candela, J., Rasmussen, C. E. and Figueiras-Vidal, A. R.
+  (2010). Sparse spectrum Gaussian process regression. *Journal of Machine Learning
+  Research* 11, 1865–1881.
 - Liu, J. Z., Lin, Z., Padhy, S., Tran, D., Bedrax-Weiss, T. and Lakshminarayanan, B.
   (2020). Simple and principled uncertainty estimation with deterministic deep learning via
   distance awareness. *NeurIPS*. arXiv:2006.10108
@@ -182,6 +199,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   Statistics* 3(1), 119–131.
 - Press, W. H., Teukolsky, S. A., Vetterling, W. T. and Flannery, B. P. (2007). *Numerical
   Recipes: The Art of Scientific Computing*, 3rd ed. Cambridge University Press.
+- Rahimi, A. and Recht, B. (2007). Random features for large-scale kernel machines.
+  *Advances in Neural Information Processing Systems* 20.
 - Salinas, D., Bohlke-Schneider, M., Callot, L., Medico, R. and Gasthaus, J. (2019).
   High-dimensional multivariate forecasting with low-rank Gaussian copula processes.
   *NeurIPS*. arXiv:1910.03002
@@ -191,10 +210,14 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Scheuerer, M. and Möller, D. (2015). Probabilistic wind speed forecasting on a grid based
   on ensemble model output statistics. *The Annals of Applied Statistics* 9(3), 1328–1349.
   doi:10.1214/15-AOAS843
+- Sutherland, D. J. and Schneider, J. (2015). On the error of random Fourier features.
+  *UAI*. arXiv:1506.02785
 - Tancik, M. et al. (2020). Fourier features let networks learn high frequency functions in
   low dimensional domains. *NeurIPS*. arXiv:2006.10739
 - van Amersfoort, J., Smith, L., Jesson, A., Key, O. and Gal, Y. (2021). On feature collapse
   and deep kernel learning for single forward pass uncertainty. arXiv:2102.11409
+- Wang, Z., Gehring, C., Kohli, P. and Jegelka, S. (2018). Batched large-scale Bayesian
+  optimization in high-dimensional spaces. *AISTATS*. arXiv:1706.01445
 - Wen, Y., Tran, D. and Ba, J. (2020). BatchEnsemble: an alternative approach to efficient
   ensemble and lifelong learning. *ICLR*. arXiv:2002.06715
 - Wilson, E. B. and Hilferty, M. M. (1931). The distribution of chi-square. *Proceedings of

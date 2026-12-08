@@ -63,6 +63,12 @@ These words have one meaning everywhere in the code and the documentation (``SPE
       per feature, ``(*batch_shape, num_features, embedding_dim)``, before the backbone
       mixes the features. Deterministic. See :ref:`numerical-embeddings`.
 
+   random features
+      The output of a layer that applies fixed random projections and a nonlinearity,
+      ``(*batch_shape, in_features)`` to ``(*batch_shape, out_features)``, such that the
+      inner product of two outputs estimates a kernel of the two inputs. The projections
+      are never trained. Deterministic once drawn. See :ref:`random-features`.
+
    ensemble member
       One of the ``k`` networks of an ensemble module, such as
       :class:`~kleros.layers.TabMBackbone`. The member dim is dim −2,
