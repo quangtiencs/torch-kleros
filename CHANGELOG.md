@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Added
 
 - `DistributionHead.crps` in closed form for eleven more heads (design 0011):
