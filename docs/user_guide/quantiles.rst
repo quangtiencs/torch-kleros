@@ -5,14 +5,15 @@ Quantiles
 
 :meth:`~kleros.layers.DistributionHead.quantiles` returns one quantile per level, in a new
 last dim: ``[B..., *event_shape, S]``. Levels are Python floats in ``(0, 1)``; they become
-constants in exported graphs. Each head uses one of three strategies:
+constants in exported graphs. A continuous head uses one of three strategies:
 
 Closed form
    ``loc + scale * z``, or a monotone transform of it, with ``z`` computed once in Python.
    The graph contains a multiply and an add per level.
 
 Safeguarded Newton and Halley
-   For the gamma and beta families, whose cdf is an incomplete gamma or beta function:
+   For the gamma and beta families, whose cdf is an incomplete gamma or beta function
+   (the skew Student's t takes Newton steps in ``asinh(t)`` on its half-t tail):
    solve :math:`F(y) = q` by Newton's method in ``log y`` (gamma) or by Halley's method
    in ``logit y`` (beta), inside an exact bracket. Each step shrinks the bracket by the
    sign of :math:`F(y) - q` and takes the Newton or Halley step when it stays inside,
@@ -30,6 +31,12 @@ Bisection
    (default 30). Each step halves the bracket and adds one cdf evaluation to an exported
    graph, so the graph grows linearly with ``bisection_steps``.
 
+Count heads bisect on the integers for :math:`\min\{k : F(k) \ge q\}`, except
+the discrete Laplace head, whose quantile is closed form, and the beta-binomial head,
+which counts a table of its cdf. The copulas return the quantiles of their marginal
+head. Labels, directions and SPD matrices have no order, so their ``quantiles`` raises
+``NotImplementedError``. The table lists the strategy of every head.
+
 Both root finders unroll their steps, so exported graphs have a fixed size. Gradients
 do not pass through the loop, whose comparisons have no derivative. They follow the
 implicit function theorem instead: :math:`F(Q(\theta); \theta) = q` gives
@@ -44,43 +51,66 @@ such as a pinball loss or an interval width, trains as one on closed-form quanti
 does. The extra cdf evaluation runs only while gradients are recorded; exported graphs
 do not contain it.
 
-===============================================================  =================  ========================================================================================
-Head                                                             Strategy           Notes
-===============================================================  =================  ========================================================================================
-:class:`~kleros.layers.IndependentNormal`                        closed form        ``z`` from :class:`statistics.NormalDist`
-:class:`~kleros.layers.IndependentLaplace`                       closed form        ``z = -sign(q - 1/2) log(1 - 2 |q - 1/2|)``
-:class:`~kleros.layers.IndependentLogNormal`                     closed form        ``exp(loc + scale * z)``
-:class:`~kleros.layers.IndependentStudentT`                      closed form        ``z`` from a float64 bisection in Python; no extra
-:class:`~kleros.layers.IndependentMixtureNormal`                 bisection          bracket: smallest and largest component quantile
-:class:`~kleros.layers.IndependentLogistic`                      closed form        ``loc + scale * log(q / (1 - q))``
-:class:`~kleros.layers.IndependentGumbel`                        closed form        ``loc - scale * log(-log(q))``
-:class:`~kleros.layers.IndependentCauchy`                        closed form        ``loc + scale * tan(pi * (q - 1/2))``
-:class:`~kleros.layers.IndependentAsymmetricLaplace`             closed form        piecewise in ``q`` around ``p0 = k**2 / (1 + k**2)``
-:class:`~kleros.layers.IndependentJohnsonSU`                     closed form        ``loc + scale * sinh((z - skewness) / tailweight)``
-:class:`~kleros.layers.IndependentSplineQuantile`                closed form        linear between the knots, a logarithm in the tails; the piece is found in Python
-:class:`~kleros.layers.IndependentBernoulli`                     closed form        ``1`` if ``q > 1 - p`` else ``0``; no default levels
-:class:`~kleros.layers.IndependentWeibull`                       closed form        ``scale * (-log(1 - q))**(1 / concentration)``
-:class:`~kleros.layers.IndependentGamma`                         Newton             in ``log y``; bracket from ``P(k, x) <= x**k / Gamma(k + 1)`` and Cantelli; special tier
-:class:`~kleros.layers.IndependentBeta`                          Halley             in ``logit y`` down to the smallest subnormal; special tier
-:class:`~kleros.layers.IndependentPoisson`                       integer bisection  ``min{k : F(k) >= q}`` between Cantelli brackets
-:class:`~kleros.layers.IndependentNegativeBinomial`              integer bisection  on ``betainc(r, k + 1, p, 1 - p)``, Cantelli brackets
-:class:`~kleros.layers.IndependentCategorical`                   none               labels have no order: ``NotImplementedError``
-:class:`~kleros.layers.IndependentTruncatedNormal`               closed form        ``loc + scale * ndtri(Phi(alpha) + q Z)``, ONNX-safe ``ndtri``
-:class:`~kleros.layers.IndependentCensoredNormal`                closed form        ``clip(loc + scale * z, low, high)``
-:class:`~kleros.layers.IndependentMixtureLaplace`                bisection          bracket: smallest and largest component quantile
-:class:`~kleros.layers.IndependentMixtureLogistic`               bisection          bracket: smallest and largest component quantile
-:class:`~kleros.layers.IndependentMixtureLogNormal`              bisection          in ``log y``; bracket from the component quantiles
-:class:`~kleros.layers.IndependentMixtureStudentT`               bisection          on ``betainc``; special tier
-:class:`~kleros.layers.IndependentHurdleLogNormal`               closed form        0 below ``P(y = 0)``, else the log-normal ``ndtri`` form
-:class:`~kleros.layers.IndependentHurdleGamma`                   Newton             0 below ``P(y = 0)``, else the gamma quantile; special tier
-:class:`~kleros.layers.IndependentZeroInflatedPoisson`           integer bisection  on ``pi + (1 - pi) F_c(k)``
-:class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`  integer bisection  on ``pi + (1 - pi) F_c(k)``
-:class:`~kleros.layers.MultivariateNormalTriL`                   closed form        marginal, ``loc + norm(L_i) * ndtri(q)``
-:class:`~kleros.layers.MultivariateNormalLowRank`                closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * ndtri(q)``
-:class:`~kleros.layers.MixtureMultivariateNormalDiag`            bisection          marginal, as :class:`~kleros.layers.IndependentMixtureNormal`
-:class:`~kleros.layers.Dirichlet`                                Halley             marginal ``Beta(a_i, a_0 - a_i)``; special tier
-:class:`~kleros.layers.IndependentVonMises`                      bisection          centred on the mean direction, in ``(m - pi, m + pi]``; erf tier
-===============================================================  =================  ========================================================================================
+==========================================================================  =================  ========================================================================================
+Head                                                                        Strategy           Notes
+==========================================================================  =================  ========================================================================================
+:class:`~kleros.layers.IndependentNormal`                                   closed form        ``z`` from :class:`statistics.NormalDist`
+:class:`~kleros.layers.IndependentLaplace`                                  closed form        ``z = -sign(q - 1/2) log(1 - 2 |q - 1/2|)``
+:class:`~kleros.layers.IndependentLogNormal`                                closed form        ``exp(loc + scale * z)``
+:class:`~kleros.layers.IndependentStudentT`                                 closed form        ``z`` from a float64 bisection in Python; no extra
+:class:`~kleros.layers.IndependentMixtureNormal`                            bisection          bracket: smallest and largest component quantile
+:class:`~kleros.layers.IndependentLogistic`                                 closed form        ``loc + scale * log(q / (1 - q))``
+:class:`~kleros.layers.IndependentGumbel`                                   closed form        ``loc - scale * log(-log(q))``
+:class:`~kleros.layers.IndependentCauchy`                                   closed form        ``loc + scale * tan(pi * (q - 1/2))``
+:class:`~kleros.layers.IndependentAsymmetricLaplace`                        closed form        piecewise in ``q`` around ``p0 = k**2 / (1 + k**2)``
+:class:`~kleros.layers.IndependentJohnsonSU`                                closed form        ``loc + scale * sinh((z - skewness) / tailweight)``
+:class:`~kleros.layers.IndependentSplineQuantile`                           closed form        linear between the knots, a logarithm in the tails; the piece is found in Python
+:class:`~kleros.layers.IndependentBernoulli`                                closed form        ``1`` if ``q > 1 - p`` else ``0``; no default levels
+:class:`~kleros.layers.IndependentWeibull`                                  closed form        ``scale * (-log(1 - q))**(1 / concentration)``
+:class:`~kleros.layers.IndependentGamma`                                    Newton             in ``log y``; bracket from ``P(k, x) <= x**k / Gamma(k + 1)`` and Cantelli; special tier
+:class:`~kleros.layers.IndependentBeta`                                     Halley             in ``logit y`` down to the smallest subnormal; special tier
+:class:`~kleros.layers.IndependentPoisson`                                  integer bisection  ``min{k : F(k) >= q}`` between Cantelli brackets
+:class:`~kleros.layers.IndependentNegativeBinomial`                         integer bisection  on ``betainc(r, k + 1, p, 1 - p)``, Cantelli brackets
+:class:`~kleros.layers.IndependentCategorical`                              none               labels have no order: ``NotImplementedError``
+:class:`~kleros.layers.IndependentTruncatedNormal`                          closed form        ``loc + scale * ndtri(Phi(alpha) + q Z)``, ONNX-safe ``ndtri``; four Newton steps on a quadrature cdf for narrow intervals
+:class:`~kleros.layers.IndependentCensoredNormal`                           closed form        ``clip(loc + scale * z, low, high)``
+:class:`~kleros.layers.IndependentMixtureLaplace`                           bisection          bracket: smallest and largest component quantile
+:class:`~kleros.layers.IndependentMixtureLogistic`                          bisection          bracket: smallest and largest component quantile
+:class:`~kleros.layers.IndependentMixtureLogNormal`                         bisection          in ``log y``; bracket from the component quantiles
+:class:`~kleros.layers.IndependentMixtureStudentT`                          bisection          on ``betainc``; special tier
+:class:`~kleros.layers.IndependentHurdleLogNormal`                          closed form        0 below ``P(y = 0)``, else the log-normal ``ndtri`` form
+:class:`~kleros.layers.IndependentHurdleGamma`                              Newton             0 below ``P(y = 0)``, else the gamma quantile; special tier
+:class:`~kleros.layers.IndependentZeroInflatedPoisson`                      integer bisection  on ``pi + (1 - pi) F_c(k)``
+:class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`             integer bisection  on ``pi + (1 - pi) F_c(k)``
+:class:`~kleros.layers.MultivariateNormalTriL`                              closed form        marginal, ``loc + norm(L_i) * ndtri(q)``
+:class:`~kleros.layers.MultivariateNormalLowRank`                           closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * ndtri(q)``
+:class:`~kleros.layers.MixtureMultivariateNormalDiag`                       bisection          marginal, as :class:`~kleros.layers.IndependentMixtureNormal`
+:class:`~kleros.layers.Dirichlet`                                           Halley             marginal ``Beta(a_i, a_0 - a_i)``; special tier
+:class:`~kleros.layers.IndependentVonMises`                                 bisection          centred on the mean direction, in ``(m - pi, m + pi]``; erf tier
+:class:`~kleros.layers.VariationalRegressionNormal`                         closed form        ``loc + sqrt(noise_scale**2 + epistemic_scale**2) * z``
+:class:`~kleros.layers.VariationalRegressionStudentT`                       closed form        ``loc + sqrt(noise_scale**2 + epistemic_scale**2) * t_q``, ``t_q`` for the fixed ``df``
+:class:`~kleros.layers.VariationalDiscriminativeClassificationCategorical`  none               labels have no order: ``NotImplementedError``
+:class:`~kleros.layers.VariationalGenerativeClassificationCategorical`      none               labels have no order: ``NotImplementedError``
+:class:`~kleros.layers.IndependentOrdinalLogistic`                          closed form        counts the cutpoints with ``c_k - eta < logit(q)``
+:class:`~kleros.layers.IndependentBinomial`                                 integer bisection  on ``betainc``, Cantelli brackets
+:class:`~kleros.layers.IndependentBetaBinomial`                             enumeration        counts a table of the cdf at ``0, ..., max_total_count``; NaN above it
+:class:`~kleros.layers.MultivariateStudentTTriL`                            closed form        marginal, ``loc + norm(L_i) * t_q``
+:class:`~kleros.layers.MultivariateStudentTLowRank`                         closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * t_q``
+:class:`~kleros.layers.GaussianCopulaLowRank`                               of the marginal    those of its ``marginal`` head, unchanged
+:class:`~kleros.layers.VonMisesFisher`                                      none               directions have no order: ``NotImplementedError``
+:class:`~kleros.layers.PowerSpherical`                                      none               directions have no order: ``NotImplementedError``
+:class:`~kleros.layers.SparseGPRegressionNormal`                            closed form        ``loc + sqrt(noise_scale**2 + epistemic_scale**2) * z``
+:class:`~kleros.layers.SparseGPClassificationCategorical`                   none               labels have no order: ``NotImplementedError``
+:class:`~kleros.layers.Wishart`                                             none               SPD matrices have no total order: ``NotImplementedError``
+:class:`~kleros.layers.InverseWishart`                                      none               SPD matrices have no total order: ``NotImplementedError``
+:class:`~kleros.layers.IndependentSkewStudentT`                             Newton             eight steps in ``asinh(t)`` on the active half-t tail; special tier
+:class:`~kleros.layers.IndependentRightCensoredWeibull`                     closed form        of the uncensored time, ``scale * (-log(1 - q))**(1 / concentration)``
+:class:`~kleros.layers.IndependentRightCensoredLogNormal`                   closed form        of the uncensored time, ``exp(loc + scale * z)``
+:class:`~kleros.layers.IndependentDiscreteLaplace`                          closed form        integer ``min{k : F(k) >= q}`` from the two geometric tails
+:class:`~kleros.layers.IndependentZeroOneInflatedBeta`                      Halley             0 below ``p_0``, 1 above ``p_0 + p_mid``, else the beta quantile; special tier
+:class:`~kleros.layers.StudentTCopulaLowRank`                               of the marginal    those of its ``marginal`` head, unchanged
+:class:`~kleros.layers.IndependentStudentTLearnedDf`                        closed form        ``t_q`` from a float64 bisection in Python for each element's ``df``; frozen in exports
+==========================================================================  =================  ========================================================================================
 
 Accuracy
 --------
