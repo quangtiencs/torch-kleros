@@ -99,7 +99,7 @@ NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher", "Wishart", "InverseWis
 # Quantiles by safeguarded Newton (incomplete gamma function, or the Student's t tail of
 # the skew-t) or Halley (incomplete beta function), design 0009.
 NEWTON = {"IndependentGamma", "IndependentHurdleGamma", "IndependentSkewStudentT"}
-HALLEY = {"IndependentBeta", "Dirichlet"}
+HALLEY = {"IndependentBeta", "Dirichlet", "IndependentZeroOneInflatedBeta"}
 
 # Verdict thresholds (documented in docs/user_guide/evaluation.rst).
 STABLE_LOGPROB = 1e-4  # float32 log_prob error, relative to 1 + |log_prob|

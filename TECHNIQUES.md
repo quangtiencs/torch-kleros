@@ -19,6 +19,7 @@ numerical methods. A method that is removed loses its row.
 |---|---|---|---|---|
 | Mixture density network | A conditional distribution with several modes, which no single location and scale describes | Bishop (1994) | `kleros.layers.IndependentMixtureNormal` and the other `IndependentMixture*` heads, `MixtureMultivariateNormalDiag` | 0001 |
 | Mean–precision beta regression | A target in (0, 1) whose mean and spread are predicted separately | Ferrari and Cribari-Neto (2004) | `kleros.layers.IndependentBeta` (`proportion`, `concentration`) | 0001, Q1 |
+| Zero-one-inflated beta regression | Proportions on closed `[0, 1]` with point masses at 0 and 1 | Ospina and Ferrari (2010) | `kleros.layers.IndependentZeroOneInflatedBeta` | — |
 | Two-piece skew-Student's t distribution | Heavy tails combined with learned asymmetry | Fernández and Steel (1998) | `kleros.layers.IndependentSkewStudentT` | — |
 | Asymmetric discrete Laplace distribution | Signed integer targets as the difference of two geometric variables | Kozubowski and Inusah (2006) | `kleros.layers.IndependentDiscreteLaplace` | — |
 | Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
@@ -206,6 +207,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Olver, F. W. J. (1954). The asymptotic expansion of Bessel functions of large order.
   *Philosophical Transactions of the Royal Society A* 247(930), 328–368.
   doi:10.1098/rsta.1954.0021
+- Ospina, R. and Ferrari, S. L. P. (2010). Inflated beta distributions. *Statistical
+  Papers* 51(1), 111–126. doi:10.1007/s00362-008-0125-4
 - Park, Y., Maddix, D., Aubet, F.-X., Kan, K., Gasthaus, J. and Wang, Y. (2022). Learning
   quantile functions without quantile crossing for distribution-free time series
   forecasting. *AISTATS*. arXiv:2111.06581

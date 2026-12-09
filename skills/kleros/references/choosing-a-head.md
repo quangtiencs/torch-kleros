@@ -25,6 +25,7 @@ of one target; `()` means a scalar per sample.
 | ordered classes (ratings, grades) | `IndependentOrdinalLogistic` | |
 | successes out of a known number of trials | `IndependentBinomial` | `IndependentBetaBinomial` (overdispersed) |
 | proportion in (0, 1) | `IndependentBeta` | |
+| proportion in [0, 1] with exact 0s or 1s | `IndependentZeroOneInflatedBeta` | |
 | shares that sum to 1 | `Dirichlet` | |
 | symmetric positive-definite matrices | `Wishart` | `InverseWishart` (conjugate covariance prior) |
 | bounded in `[low, high]`, smooth near the bounds | `IndependentTruncatedNormal` | |
@@ -121,6 +122,7 @@ trains the head.
 | `IndependentRightCensoredLogNormal` | | `loc`, `scale` (of `log y`), `uncensored` | affine on `log y` | mean, stddev | yes | yes | no |
 | `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev | yes | yes | yes |
 | `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes | yes | no |
+| `IndependentZeroOneInflatedBeta` | | `gate_logits` (E, 3), `proportion`, `concentration` | none | mean, stddev | no | no | no |
 | `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev | no | no | no |
 | `IndependentBernoulli` | | `logits` | none | mean, stddev | no | yes | no |
 | `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode | no | yes | no |
@@ -193,6 +195,9 @@ Notes that change how a head is used:
   (`event_shape=(p, p)`, a mask covers a matrix whole) and are not standardised: start
   them with `init_bias_(proj, zero_weight=True, scale_tril=torch.linalg.cholesky(S))`,
   `S` = mean training matrix / `df` (Wishart) or × `(df - p - 1)` (InverseWishart).
+- `IndependentZeroOneInflatedBeta` takes targets in the closed `[0, 1]`; its
+  `gate_logits` has three entries per element, for `y = 0`, `0 < y < 1` and `y = 1`:
+  `init_bias_(proj, gate_probs=[p0, p_mid, p1])`.
 - `IndependentOrdinalLogistic` owns its cutpoints (shared by all rows);
   `head.estimate_class_cutpoints_(y_train)` starts them at the class shares. It serves
   the median class as `p50`.

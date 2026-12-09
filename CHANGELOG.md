@@ -29,6 +29,8 @@ affected heads.
 - `kleros.layers.IndependentDiscreteLaplace`: signed integers as the difference of two
   geometric counts (Kozubowski and Inusah, 2006), with a closed-form mass function, cdf,
   integer quantiles and sampling.
+- `kleros.layers.IndependentZeroOneInflatedBeta`: proportions on the closed `[0, 1]`, with
+  point masses at 0 and 1 and a mean-precision beta inside (Ospina and Ferrari, 2010).
 
 ### Fixed
 

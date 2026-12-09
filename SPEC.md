@@ -750,6 +750,7 @@ is `logits_softmax` with no role.
 | `IndependentRightCensoredWeibull(uncensored=1.0)` | `scale`, `concentration` (`positive_exp`), `uncensored` (`source="known"`) (E) | closed form of the latent Weibull, `scale·exp(log(c_q)/k)` | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentRightCensoredLogNormal(uncensored=1.0)` | `loc`, `scale` (of `log y`), `uncensored` (`source="known"`) (E) | closed form of the latent LogNormal, `exp(loc + scale·z_q)` | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
 | `IndependentDiscreteLaplace` | `rate_pos`, `rate_neg` (E; `positive_exp`, no role) | closed form integer quantiles (exact tier, no bisection) | `{"neg": Exp(1), "pos": Exp(1)}`; `⌊−pos/log p₊⌋ − ⌊−neg/log p₋⌋` | no |
+| `IndependentZeroOneInflatedBeta` | `gate_logits` `(E, 3)` (`logits_softmax`), `proportion` (`unit_interval`), `concentration` (`positive_exp`); no roles | 0 for `q ≤ p₀`, 1 for `q ≥ p₀ + p_mid`, safeguarded Halley beta quantile in between | `u ~ U(0,1)`; inverse cdf. `sample` draws gate + log-space gammas | no |
 
 Notes:
 
@@ -944,6 +945,11 @@ Notes:
   `rate_neg`. No standardisation (signed targets). Closed-form PMF, CDF, integer quantiles,
   moments and `transform_noise`. `safe_value` is 0; `to_torch` raises `NotImplementedError`.
   No location parameter: the mode is always 0 and `stddev >= |mean|`.
+- **`IndependentZeroOneInflatedBeta`**: proportions on closed `[0, 1]` (Ospina & Ferrari,
+  2010), with a 3-way `gate_logits` `(E, 3)` for `(0, (0, 1), 1)` and beta `proportion` and
+  `concentration`. Centred variance; Halley beta quantiles in the interior (special tier).
+  `safe_value` is `proportion`; `init_bias_` accepts `gate_probs=`; `to_torch` raises
+  `NotImplementedError`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT` and `IndependentSkewStudentT`, which drop `mean` when `df <= 1` and do

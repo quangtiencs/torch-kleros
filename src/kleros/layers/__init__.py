@@ -69,6 +69,7 @@ from kleros.layers.heads.zero_inflated_negative_binomial import (
     IndependentZeroInflatedNegativeBinomial,
 )
 from kleros.layers.heads.zero_inflated_poisson import IndependentZeroInflatedPoisson
+from kleros.layers.heads.zero_one_inflated_beta import IndependentZeroOneInflatedBeta
 from kleros.layers.last_layer.classification import (
     SparseGPClassificationCategorical,
     VariationalDiscriminativeClassificationCategorical,
@@ -137,6 +138,7 @@ __all__ = [
     "IndependentWeibull",
     "IndependentZeroInflatedNegativeBinomial",
     "IndependentZeroInflatedPoisson",
+    "IndependentZeroOneInflatedBeta",
     "InverseWishart",
     "Wishart",
     "LinearEmbeddings",

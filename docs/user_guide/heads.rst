@@ -959,6 +959,32 @@ deviation is at least ``|rate_pos - rate_neg|``. It suits targets centred near 0
 target concentrated away from 0, such as ``30 ± 3``, needs a known offset subtracted
 first, or another head.
 
+.. _heads-zoib:
+
+Zero-one-inflated beta
+----------------------
+
+Proportions often hit their bounds exactly: no time spent, or the whole budget used.
+:class:`~kleros.layers.IndependentBeta` gives such targets ``log_prob = -inf``, and
+clipping them to ``1e-6`` makes the loss depend on the arbitrary clip.
+:class:`~kleros.layers.IndependentZeroOneInflatedBeta` (Ospina and Ferrari, 2010) adds
+point masses at 0 and 1: a three-way gate ``gate_logits`` gives the probabilities
+:math:`(p_0, p_{\mathrm{mid}}, p_1)` of :math:`y = 0`, :math:`0 < y < 1` and
+:math:`y = 1`, and a mean-precision beta (``proportion``, ``concentration``) describes
+the interior.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentZeroOneInflatedBeta(event_shape=1)
+    shares = [float((y_train == 0).mean()), 0.0, float((y_train == 1).mean())]
+    shares[1] = 1 - shares[0] - shares[2]
+    head.init_bias_(proj, gate_probs=shares)
+
+``log_prob`` mixes masses at the bounds with a density inside, as the zero-inflated
+heads do. The quantiles are 0 up to :math:`p_0`, 1 from :math:`p_0 + p_{\mathrm{mid}}`
+on, and the beta quantile in between, by safeguarded Halley steps with the costs of
+:class:`~kleros.layers.IndependentBeta` (about 3500 ONNX nodes).
+
 References
 ----------
 

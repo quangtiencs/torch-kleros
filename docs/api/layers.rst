@@ -53,6 +53,7 @@ Distribution heads
    IndependentDiscreteLaplace
    IndependentRightCensoredWeibull
    IndependentRightCensoredLogNormal
+   IndependentZeroOneInflatedBeta
    Wishart
    InverseWishart
    IndependentMixtureNormal

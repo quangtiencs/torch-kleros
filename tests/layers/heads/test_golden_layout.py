@@ -214,3 +214,13 @@ def test_discrete_laplace_layout() -> None:
     head = kleros.layers.IndependentDiscreteLaplace(event_shape=2)
     assert list(head.param_specs()) == ["rate_pos", "rate_neg"]
     assert _positions(head) == {"rate_pos": [0, 1], "rate_neg": [2, 3]}
+
+
+def test_zero_one_inflated_beta_layout() -> None:
+    head = kleros.layers.IndependentZeroOneInflatedBeta(event_shape=2)
+    assert list(head.param_specs()) == ["gate_logits", "proportion", "concentration"]
+    assert _positions(head) == {
+        "gate_logits": [0, 1, 2, 3, 4, 5],
+        "proportion": [6, 7],
+        "concentration": [8, 9],
+    }
