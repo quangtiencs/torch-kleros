@@ -902,6 +902,33 @@ def _cases() -> list[Case]:
                 matrix=True,
             )
         )
+    for e in ((), (3,)):
+        out.append(
+            Case(
+                kleros.layers.IndependentRightCensoredWeibull,
+                {"event_shape": e},
+                lambda p: td.Weibull(p["scale"], p["concentration"]),
+                lambda p, y: stats.weibull_min.cdf(y, p["concentration"], scale=p["scale"]),
+                lambda p, q: stats.weibull_min.ppf(q, p["concentration"], scale=p["scale"]),
+                True,
+                positive_support=True,
+                torch_equivalent=False,
+            )
+        )
+    for e in ((), (3,)):
+        out.append(
+            Case(
+                kleros.layers.IndependentRightCensoredLogNormal,
+                {"event_shape": e},
+                lambda p: td.LogNormal(p["loc"], p["scale"]),
+                lambda p, y: stats.lognorm.cdf(y, p["scale"], scale=np.exp(p["loc"])),
+                lambda p, q: stats.lognorm.ppf(q, p["scale"], scale=np.exp(p["loc"])),
+                True,
+                positive_support=True,
+                log_target=True,
+                torch_equivalent=False,
+            )
+        )
     for kwargs in (
         {"in_features": 5, "event_shape": ()},
         {"in_features": 4, "event_shape": (3,), "shared_covariance": False},

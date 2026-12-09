@@ -15,6 +15,7 @@ of one target; `()` means a scalar per sample.
 | real, several modes per element | `IndependentMixtureNormal` | `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureStudentT` |
 | positive, multiplicative errors | `IndependentLogNormal` | `IndependentGamma`, `IndependentMixtureLogNormal` (regimes) |
 | positive, lifetimes or waiting times | `IndependentWeibull` | `IndependentGamma` |
+| positive, right-censored survival times | `IndependentRightCensoredWeibull` | `IndependentRightCensoredLogNormal` (non-monotone hazard) |
 | positive with exact zeros | `IndependentHurdleLogNormal` | `IndependentHurdleGamma` |
 | counts 0, 1, 2, ... | `IndependentNegativeBinomial` | `IndependentPoisson` (no overdispersion) |
 | counts with excess zeros | `IndependentZeroInflatedNegativeBinomial` | `IndependentZeroInflatedPoisson` |
@@ -115,6 +116,8 @@ trains the head.
 | `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev | yes | no | yes |
 | `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev | yes | yes | yes |
 | `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev | yes | yes | no |
+| `IndependentRightCensoredWeibull` | | `scale`, `concentration`, `uncensored` | scale-only | mean, stddev | yes | yes | no |
+| `IndependentRightCensoredLogNormal` | | `loc`, `scale` (of `log y`), `uncensored` | affine on `log y` | mean, stddev | yes | yes | no |
 | `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev | yes | yes | yes |
 | `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes | yes | no |
 | `IndependentBernoulli` | | `logits` | none | mean, stddev | no | yes | no |
@@ -177,6 +180,11 @@ Notes that change how a head is used:
   distribution parameter: pass `head(raw, total_count=trials)` per row, or
   `total_count=` to the constructor; it is not predicted and `init_bias_` cannot set
   it. Targets must be whole numbers in `[0, total_count]`.
+- `uncensored` of `IndependentRightCensoredWeibull` and `IndependentRightCensoredLogNormal`
+  is a known distribution parameter: during training pass
+  `head(raw, uncensored=uncensored)`, one 0/1 indicator per target (1 = time observed,
+  0 = right-censored at `y`). Its constructor default `1.0` only serves predictions,
+  which do not depend on it; the loss warns once if no target of a batch is censored.
 - `Wishart` and `InverseWishart` take whole symmetric positive-definite matrices
   (`event_shape=(p, p)`, a mask covers a matrix whole) and are not standardised: start
   them with `init_bias_(proj, zero_weight=True, scale_tril=torch.linalg.cholesky(S))`,

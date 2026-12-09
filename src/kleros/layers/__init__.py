@@ -54,6 +54,8 @@ from kleros.layers.heads.normal import IndependentNormal
 from kleros.layers.heads.ordinal_logistic import IndependentOrdinalLogistic
 from kleros.layers.heads.poisson import IndependentPoisson
 from kleros.layers.heads.power_spherical import PowerSpherical
+from kleros.layers.heads.right_censored_lognormal import IndependentRightCensoredLogNormal
+from kleros.layers.heads.right_censored_weibull import IndependentRightCensoredWeibull
 from kleros.layers.heads.skew_student_t import IndependentSkewStudentT
 from kleros.layers.heads.spline_quantile import IndependentSplineQuantile
 from kleros.layers.heads.student_t import IndependentStudentT
@@ -120,6 +122,8 @@ __all__ = [
     "IndependentNormal",
     "IndependentOrdinalLogistic",
     "IndependentPoisson",
+    "IndependentRightCensoredLogNormal",
+    "IndependentRightCensoredWeibull",
     "IndependentSkewStudentT",
     "IndependentSplineQuantile",
     "IndependentStudentT",

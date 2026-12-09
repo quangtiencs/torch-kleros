@@ -50,6 +50,8 @@ Distribution heads
    IndependentNegativeBinomial
    IndependentStudentT
    IndependentSkewStudentT
+   IndependentRightCensoredWeibull
+   IndependentRightCensoredLogNormal
    Wishart
    InverseWishart
    IndependentMixtureNormal

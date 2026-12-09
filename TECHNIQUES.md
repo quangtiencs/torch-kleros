@@ -20,6 +20,7 @@ numerical methods. A method that is removed loses its row.
 | Mixture density network | A conditional distribution with several modes, which no single location and scale describes | Bishop (1994) | `kleros.layers.IndependentMixtureNormal` and the other `IndependentMixture*` heads, `MixtureMultivariateNormalDiag` | 0001 |
 | Mean–precision beta regression | A target in (0, 1) whose mean and spread are predicted separately | Ferrari and Cribari-Neto (2004) | `kleros.layers.IndependentBeta` (`proportion`, `concentration`) | 0001, Q1 |
 | Two-piece skew-Student's t distribution | Heavy tails combined with learned asymmetry | Fernández and Steel (1998) | `kleros.layers.IndependentSkewStudentT` | — |
+| Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
 | Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
 | Cumulative-link (proportional odds) model | Ordered categories: one latent location per row and increasing cutpoints shared by all rows | McCullagh (1980) | `kleros.layers.IndependentOrdinalLogistic` | 0003 |
 | Low-rank Gaussian copula | Dependence between many targets whose marginals are not normal, with a covariance of `O(E · rank)` parameters | Salinas et al. (2019) | `kleros.layers.GaussianCopulaLowRank` | 0004 |
@@ -174,6 +175,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   doi:10.1145/355744.355753
 - Jordan, A., Krüger, F. and Lerch, S. (2019). Evaluating probabilistic forecasts with
   scoringRules. *Journal of Statistical Software* 90(12). doi:10.18637/jss.v090.i12
+- Kalbfleisch, J. D. and Prentice, R. L. (2002). *The Statistical Analysis of Failure
+  Time Data*, 2nd edition. Wiley. doi:10.1002/9781118032985
 - Kingma, D. P., Salimans, T. and Welling, M. (2015). Variational dropout and the local
   reparameterization trick. *NeurIPS*. arXiv:1506.02557
 - Knowles, D. A. and Minka, T. (2011). Non-conjugate variational message passing for

@@ -899,6 +899,41 @@ depends only on ``df`` and ``p``, and are reparameterised; the KL divergence bet
 two scale matrices with the same ``df`` is closed form. The served mean and standard
 deviation are matrix products, about 20 ONNX nodes.
 
+.. _heads-right-censored:
+
+Right-censored survival times
+-----------------------------
+
+A time until something happens is often known only partly: when observation stops
+first, the target is only known to exceed the time ``y`` reached so far. Dropping
+those targets, or treating them as observed times, biases every prediction towards
+short times. :class:`~kleros.layers.IndependentRightCensoredWeibull` and
+:class:`~kleros.layers.IndependentRightCensoredLogNormal` use the right-censored
+likelihood (Kalbfleisch and Prentice, 2002): an observed time contributes its log
+density, a censored one the log probability of exceeding ``y``,
+
+.. math::
+
+    \log p(y, e) = e \log f(y) + (1 - e) \log S(y), \qquad S(y) = P(T > y),
+
+with :math:`e` the known ``uncensored`` indicator. The Weibull hazard is monotone (it
+rises for ``concentration > 1`` and falls below); the log-normal hazard rises and then
+falls.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentRightCensoredWeibull(event_shape=1)
+    params = head(proj(x), uncensored=uncensored)  # 1 = observed, 0 = censored
+    loss = kleros.losses.NLLLoss(head)(params, y)
+
+The indicator matters only for the loss: ``mean``, ``stddev``, ``cdf``, quantiles and
+samples are those of the uncensored time :math:`T`, so inference and export need no
+indicator, and the constructor default ``uncensored=1.0`` stands in for it. The same
+default means that a training call that forgets ``uncensored=`` treats every censored
+target as observed, without an error; the loss warns once when no target of a batch
+is censored. Only right-censoring is supported: a time known to lie in an interval, or
+below a bound, needs a likelihood these heads do not have.
+
 References
 ----------
 

@@ -199,3 +199,12 @@ def test_wishart_and_inverse_wishart_layout() -> None:
         head = cls(event_shape=(3, 3), df=6.0)
         assert list(head.param_specs()) == ["scale_tril"]
         assert _positions(head) == {"scale_tril": [0, 1, 2, 3, 4, 5]}
+
+
+def test_right_censored_layouts() -> None:
+    w = kleros.layers.IndependentRightCensoredWeibull(event_shape=2)
+    assert list(w.param_specs()) == ["scale", "concentration", "uncensored"]
+    assert _positions(w) == {"scale": [0, 1], "concentration": [2, 3], "uncensored": []}
+    ln = kleros.layers.IndependentRightCensoredLogNormal(event_shape=2)
+    assert list(ln.param_specs()) == ["loc", "scale", "uncensored"]
+    assert _positions(ln) == {"loc": [0, 1], "scale": [2, 3], "uncensored": []}

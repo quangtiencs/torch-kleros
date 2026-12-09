@@ -21,6 +21,11 @@ affected heads.
   positive-definite `(p, p)` matrices with fixed `df`, which predict the Cholesky factor of
   the scale matrix. `log_prob` uses triangular solves only, samples use the Bartlett
   decomposition and are reparameterised, and the KL divergence is closed form.
+- `kleros.layers.IndependentRightCensoredWeibull` and
+  `kleros.layers.IndependentRightCensoredLogNormal`: the right-censored likelihood for
+  positive times, with a known `uncensored` indicator per target, passed as
+  `head(raw, uncensored=...)`. Predictions are those of the uncensored time, so serving
+  needs no indicator; the loss warns once when no target of a batch is censored.
 
 ### Fixed
 

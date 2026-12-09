@@ -747,6 +747,8 @@ is `logits_softmax` with no role.
 | `IndependentSkewStudentT(df=)` | `loc`, `scale`, `asymmetry` (E; `asymmetry` `positive_exp`, no role) | safeguarded Newton on the active half-t tail (`standard_from_log_tail`), implicit gradient | `{"u": U(0,1), "t": StudentT(df)}`; `loc + scale·where(u < p₀, −|t|/γ, γ|t|)` | no |
 | `Wishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | Bartlett factor `A`; `(L A)(L A)ᵀ` | yes |
 | `InverseWishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | `B = A⁻ᵀ` from Bartlett factor `A`; `(L B)(L B)ᵀ` | yes |
+| `IndependentRightCensoredWeibull(uncensored=1.0)` | `scale`, `concentration` (`positive_exp`), `uncensored` (`source="known"`) (E) | closed form of the latent Weibull, `scale·exp(log(c_q)/k)` | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
+| `IndependentRightCensoredLogNormal(uncensored=1.0)` | `loc`, `scale` (of `log y`), `uncensored` (`source="known"`) (E) | closed form of the latent LogNormal, `exp(loc + scale·z_q)` | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
 
 Notes:
 
@@ -928,6 +930,14 @@ Notes:
   closed-form centred KL divergences and `rsample` via Bartlett factors; `safe_value` is `I_p`.
   No standardisation role: `min_positive` is an absolute floor on the diagonal of
   `scale_tril`, and `init_bias_(proj, scale_tril=...)` starts the head at the data's scale.
+- **`IndependentRightCensoredWeibull` and `IndependentRightCensoredLogNormal`**: survival
+  heads with a known `uncensored ∈ {0, 1}` indicator (`source="known"`). Its constructor
+  default `1.0` lets serving run without an indicator input, since no summary depends on it;
+  a training call that forgets `head(raw, uncensored=...)` falls back to it, so the loss warns
+  once (§10) when no observed target of the batch is censored. `uncensored == 1` contributes
+  the log density and `uncensored == 0` the log survival function (`−(y/λ)^k` for Weibull;
+  `_math.log_ndtr(−z)` for LogNormal). Summaries, quantiles, samples and KL are those of the
+  latent uncensored survival time. `to_torch` raises `NotImplementedError`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT` and `IndependentSkewStudentT`, which drop `mean` when `df <= 1` and do
