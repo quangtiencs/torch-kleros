@@ -135,13 +135,14 @@ unconstrained raw outputs to valid values, in the units of `y`:
   exact probabilities and a fitted feature density, for out-of-distribution detection.
 - *Distance-aware* (design 0006). `kleros.layers.SparseGPRegressionNormal` and
   `SparseGPClassificationCategorical` replace the last layer by a sparse variational
-  Gaussian process on the features, as in DUE, with an RBF or a Matérn kernel. Their uncertainty grows with the distance
-  from the nearest training features, also between clusters, and they serve `ood_score` in
-  `[0, 1]`, 0 on the data and 1 far from it. The classifier also serves the entropy of its
-  prediction and, fitted after training, the density of its features, so that unfamiliar
-  inputs can be told from ambiguous ones. `ood_rank` ranks either head's raw score among
-  held-out validation inputs, so that a threshold such as 0.99 means the same for every
-  model. The exporters turn the Cholesky factor into a constant, since ONNX has none.
+  Gaussian process on the features, as in DUE, with an RBF or a Matérn kernel. Their
+  uncertainty grows with the distance from the nearest training features, also between
+  clusters, and they serve `ood_score` in `[0, 1]`, 0 on the data and 1 far from it. The
+  classifier also serves the entropy of its prediction and, fitted after training, the
+  density of its features, so that unfamiliar inputs can be told from ambiguous ones.
+  `ood_rank` ranks either head's raw score among held-out validation inputs, so that a
+  threshold such as 0.99 means the same for every model. The exporters turn the Cholesky
+  factor into a constant, since ONNX has none.
 
 **Spectral layers.** `kleros.layers.SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`,
 `SpectralBatchNorm1d` and `SpectralBatchNorm2d` replace the plain layers and divide their
@@ -188,10 +189,9 @@ the heads with a closed-form score. It is the only loss of
 piecewise linear with exponential tails, and whose step density cannot be fitted by
 maximum likelihood (design 0010). For the other heads it is an alternative to the
 likelihood whose gradient in the target is bounded, so a few distant targets widen the
-fit much less (design 0011). `estimate_target_stats_` standardises targets inside
-the head. Per-row statistics carry
-a known exposure, a series' history or a group's scale. `init_bias_` sets the starting
-distribution in original units.
+fit much less (design 0011). `estimate_target_stats_` standardises targets inside the
+head. Per-row statistics carry a known exposure, a series' history or a group's scale.
+`init_bias_` sets the starting distribution in original units.
 
 **Serving.** `kleros.serving.export_onnx` writes ONNX. `kleros.serving.export_pt2` writes
 a `torch.export` program, optionally compiled by AOTInductor. Both compute named
@@ -231,7 +231,7 @@ the repository is in
 
 - **References.** Values, gradients and quantiles are compared in float64 with
   `torch.distributions`, SciPy or mpmath. One contract suite applies every rule of the
-  specification to every head (about 5500 tests, including ONNX, `.pt2` and AOTInductor
+  specification to every head (about 6400 tests, including ONNX, `.pt2` and AOTInductor
   round-trips).
 - **Evaluation.** `benchmarks/evaluate_heads.py` measures every head on the same synthetic
   task:
@@ -240,13 +240,16 @@ the repository is in
   - the steps needed to converge;
   - latency in each serving format.
 
-  The table is part of the documentation. Of the 47 heads:
-  - 36 keep finite losses and gradients at scale 30;
-  - 34 converge within 500 steps.
+  The table is part of the documentation. Of the 56 heads:
+  - 41 keep finite losses and gradients at scale 30;
+  - 41 converge within 500 steps.
 
-  Log densities are in closed form for every head. Quantiles are in closed form for 25
-  heads; the others find the root of their cdf (safeguarded Newton for the gamma family,
-  Halley for the beta family, bisection otherwise), with an implicit gradient.
+  Log densities are in closed form for every head. Quantiles are in closed form for 27
+  heads, and the two copulas take those of their marginal head. 18 heads find the root of
+  their cdf, with an implicit gradient: safeguarded Newton for the gamma family and the
+  skew Student's t, Halley for the beta family, bisection for mixtures, the von Mises head
+  and counts. The beta-binomial head sums its mass function. Labels, directions and
+  matrices have no quantiles.
 - **Agent Skill.** `skills/kleros` documents the public API for coding agents. Its code
   blocks, catalog and error table are tested against the library.
 
