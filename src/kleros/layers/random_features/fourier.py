@@ -1,4 +1,4 @@
-"""Random Fourier features of the Gaussian kernel (design 0012)."""
+"""Random Fourier features of the RBF and Matérn kernels (designs 0012 and 0014)."""
 
 import math
 from typing import Any, Self
@@ -9,6 +9,7 @@ from torch import Tensor, nn
 
 from kleros import _math
 from kleros.layers.embeddings._base import autocast_off, compute_dtype
+from kleros.layers.last_layer._gp import check_kernel
 
 __all__ = ["RandomFourierFeatures"]
 
@@ -16,6 +17,9 @@ __all__ = ["RandomFourierFeatures"]
 FLOOR = 1e-6
 # Rows whose pairwise distances start the lengthscale, as ``init_inducing_``.
 LENGTHSCALE_ROWS = 1000
+# Smoothness nu of the Matérn kernels: their spectral density is a Student's t with
+# 2 nu degrees of freedom (design 0014, D3).
+NU = {"matern32": 1.5, "matern52": 2.5}
 
 
 def _softplus_inverse(value: float) -> float:
@@ -23,13 +27,14 @@ def _softplus_inverse(value: float) -> float:
 
 
 class RandomFourierFeatures(nn.Module):
-    r"""Random Fourier features of the Gaussian kernel.
+    r"""Random Fourier features of the RBF or a Matérn kernel.
 
     Maps its input to the cosines and sines of fixed random projections, so that the
-    inner product of two outputs estimates the Gaussian kernel of the two inputs. A
+    inner product of two outputs estimates the kernel of the two inputs. A
     linear layer on top is then an approximate kernel machine, and a Bayesian linear
     layer an approximate Gaussian process, at a cost linear in the number of rows.
-    The projections are drawn once and never trained; only the lengthscale is.
+    The projections are drawn once, orthogonal in blocks, and never trained; only the
+    lengthscale is.
 
     Read more in the :ref:`User Guide <random-features>`.
 
@@ -43,6 +48,10 @@ class RandomFourierFeatures(nn.Module):
         Size of each output sample: an even number, a cosine and a sine for each of
         ``out_features // 2`` frequencies. The error of the kernel estimate falls as
         ``1 / sqrt(out_features)``.
+    kernel : {"rbf", "matern32", "matern52"}, default="rbf"
+        The kernel that the inner products estimate. ``"rbf"`` suits smooth functions;
+        ``"matern52"`` and ``"matern32"`` allow rougher ones, twice and once
+        differentiable, and need about twice as many outputs for the same error.
     lengthscale : float, default=None
         Initial lengthscale :math:`\ell > 0` of the kernel, in the units of the
         input. ``None`` means that :meth:`estimate_lengthscale_` sets it from the
@@ -50,9 +59,12 @@ class RandomFourierFeatures(nn.Module):
 
     Attributes
     ----------
+    kernel : str
+        The kernel, as passed.
     frequencies : Tensor of shape (out_features // 2, in_features)
-        Buffer: the frequencies at lengthscale 1, drawn from a standard normal
-        distribution. Not trained.
+        Buffer: the frequencies at lengthscale 1, drawn from the spectral density of the
+        kernel with orthogonal directions in blocks of ``in_features`` rows. Not
+        trained.
     input_loc : Tensor of shape (in_features,)
         Buffer: the point subtracted from the input, 0 until
         :meth:`estimate_lengthscale_` sets it to the mean of the features. It keeps
@@ -67,7 +79,8 @@ class RandomFourierFeatures(nn.Module):
     ------
     ValueError
         If ``in_features`` is not a positive int, ``out_features`` is not an even
-        positive int, or ``lengthscale`` is not ``None`` or positive and finite.
+        positive int, ``kernel`` is not one of the three names, or ``lengthscale`` is
+        not ``None`` or positive and finite.
 
     See Also
     --------
@@ -77,9 +90,9 @@ class RandomFourierFeatures(nn.Module):
 
     Notes
     -----
-    With :math:`R` = ``out_features``, frequencies :math:`\omega_i \sim N(0, I)`,
-    :math:`c` = ``input_loc`` and :math:`z_i = \omega_i^\top (x - c) / \ell`, the
-    output is [1]_
+    With :math:`R` = ``out_features``, frequencies :math:`\omega_i` drawn from the
+    spectral density of the kernel, :math:`c` = ``input_loc`` and
+    :math:`z_i = \omega_i^\top (x - c) / \ell`, the output is [1]_
 
     .. math::
 
@@ -91,13 +104,30 @@ class RandomFourierFeatures(nn.Module):
     .. math::
 
         \phi(x)^\top \phi(x') = \tfrac{2}{R} \sum_i \cos(z_i - z_i') \approx
-        k(x, x') = \exp\left(-\frac{\lVert x - x' \rVert^2}{2 \ell^2}\right).
+        k(x, x') = \rho(\lVert x - x' \rVert / \ell).
 
-    The estimate is unbiased, exact for :math:`x = x'` (every output has norm 1), and
-    its variance is :math:`\left(1 + k(2\Delta) - 2 k(\Delta)^2\right) / R` for
-    :math:`\Delta = x - x'`, where :math:`k(\Delta)` is the kernel at that
-    difference [2]_. A cosine and a sine per frequency give a lower variance than
-    one cosine with a random phase for every pair of inputs.
+    The kernels are, with :math:`r = \lVert x - x' \rVert / \ell` [2]_,
+
+    .. math::
+
+        \rho_{\text{rbf}}(r) = e^{-r^2 / 2}, \qquad
+        \rho_{3/2}(r) = (1 + \sqrt{3} r) e^{-\sqrt{3} r}, \qquad
+        \rho_{5/2}(r) = (1 + \sqrt{5} r + \tfrac53 r^2) e^{-\sqrt{5} r},
+
+    and their spectral densities are a standard normal and a standard Student's t
+    with :math:`2\nu` degrees of freedom, :math:`\nu = 3/2` or :math:`5/2`. Each
+    frequency is a direction times a length drawn from that density. The directions
+    are orthogonal within each block of ``in_features`` frequencies, the rows of a
+    uniformly random orthogonal matrix [3]_, and the lengths independent, so every
+    frequency keeps its distribution and the estimate stays unbiased. It is exact for
+    :math:`x = x'` (every output has norm 1). With independent directions its variance
+    would be :math:`\left(1 + k(2\Delta) - 2 k(\Delta)^2\right) / R` for
+    :math:`\Delta = x - x'` [4]_. Orthogonal directions lower it at distances up to
+    about two lengthscales: in design 0014, in mean square, by a factor of 5 for the
+    RBF kernel at ``in_features = 8`` and of 10 to 20 at 64, and by 1.3 to 2 for the
+    Matérn kernels, whose random lengths dominate the error. They change nothing for
+    ``in_features = 1``. The Matérn kernels need about twice as many outputs as the
+    RBF for the same error.
 
     A linear layer with weights :math:`w \sim N(0, I)` on :math:`\phi` is a draw of
     a Gaussian process with this kernel and amplitude 1. A last-layer head on top
@@ -118,7 +148,12 @@ class RandomFourierFeatures(nn.Module):
     ----------
     .. [1] A. Rahimi and B. Recht, "Random features for large-scale kernel
        machines", Advances in Neural Information Processing Systems 20, 2007.
-    .. [2] D. J. Sutherland and J. Schneider, "On the error of random Fourier
+    .. [2] C. E. Rasmussen and C. K. I. Williams, "Gaussian Processes for Machine
+       Learning", MIT Press, 2006, §4.2.1. :doi:`10.7551/mitpress/3206.001.0001`
+    .. [3] F. X. Yu, A. T. Suresh, K. Choromanski, D. Holtmann-Rice and S. Kumar,
+       "Orthogonal random features", Advances in Neural Information Processing
+       Systems 29, 2016. :arxiv:`1610.09072`
+    .. [4] D. J. Sutherland and J. Schneider, "On the error of random Fourier
        features", UAI 2015. :arxiv:`1506.02785`
 
     Examples
@@ -144,7 +179,12 @@ class RandomFourierFeatures(nn.Module):
     lengthscale_initialised: Tensor
 
     def __init__(
-        self, *, in_features: int, out_features: int, lengthscale: float | None = None
+        self,
+        *,
+        in_features: int,
+        out_features: int,
+        kernel: str = "rbf",
+        lengthscale: float | None = None,
     ) -> None:
         super().__init__()
         name = "RandomFourierFeatures"
@@ -177,6 +217,7 @@ class RandomFourierFeatures(nn.Module):
             )
         self.in_features = in_features
         self.out_features = out_features
+        self.kernel = check_kernel(name, kernel)
         self._gain = math.sqrt(2.0 / out_features)
         self.register_buffer("frequencies", torch.empty(out_features // 2, in_features))
         self.register_buffer("input_loc", torch.zeros(in_features))
@@ -188,10 +229,18 @@ class RandomFourierFeatures(nn.Module):
         self._lengthscale_ready = lengthscale is not None
         self.reset_parameters()
 
+    @torch.no_grad()
     def reset_parameters(self) -> None:
-        """Draw new frequencies from a standard normal distribution.
+        r"""Draw new frequencies from the spectral density of the kernel.
 
-        The lengthscale and ``input_loc`` are kept. The constructor calls it.
+        Each block of ``in_features`` frequencies has orthogonal directions: the rows
+        of a uniformly random orthogonal matrix, from the QR decomposition of a
+        standard normal matrix with the signs of the diagonal of R fixed. The lengths
+        are independent: chi-distributed with ``in_features`` degrees of freedom for
+        the RBF kernel, times :math:`\sqrt{2\nu / u}` with :math:`u \sim \chi^2_{2\nu}`
+        for a Matérn kernel. The last block is cut to size. Drawn in float64 from the
+        global generator. The lengthscale and ``input_loc`` are kept. The constructor
+        calls it.
 
         See Also
         --------
@@ -205,7 +254,21 @@ class RandomFourierFeatures(nn.Module):
         ... )
         >>> features.reset_parameters()
         """
-        nn.init.normal_(self.frequencies)
+        n, D = self.frequencies.shape
+        blocks, left = [], n
+        while left > 0:
+            # Reduced QR of a D x m Gaussian matrix: m orthonormal columns, uniformly
+            # distributed once the signs of R's diagonal are fixed.
+            m = min(D, left)
+            q, r = torch.linalg.qr(torch.randn(D, m, dtype=torch.float64))
+            blocks.append((q * torch.sign(torch.diagonal(r))).T)
+            left -= m
+        length = torch.randn(n, D, dtype=torch.float64).norm(dim=1)
+        if self.kernel in NU:
+            nu = torch.tensor(NU[self.kernel], dtype=torch.float64)
+            u = 2 * torch.distributions.Gamma(nu, torch.ones_like(nu)).sample((n,))
+            length = length * torch.sqrt(2 * nu / u)
+        self.frequencies.copy_(torch.cat(blocks) * length[:, None])
 
     @property
     def lengthscale(self) -> Tensor:
@@ -404,6 +467,8 @@ class RandomFourierFeatures(nn.Module):
     def extra_repr(self) -> str:
         """Return the sizes and the lengthscale shown by ``repr``."""
         ell = f"{self.lengthscale.item():g}" if self._lengthscale_ready else "None"
+        kernel = "" if self.kernel == "rbf" else f", kernel={self.kernel!r}"
         return (
-            f"in_features={self.in_features}, out_features={self.out_features}, lengthscale={ell}"
+            f"in_features={self.in_features}, out_features={self.out_features}{kernel}, "
+            f"lengthscale={ell}"
         )

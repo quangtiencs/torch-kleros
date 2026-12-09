@@ -1064,9 +1064,11 @@ Notes:
   `noise_stddev`, `epistemic_stddev`; defaults `mean`, `p5`, `p50`, `p90`. The Student-t head
   fixes its Gamma shape at the closed-form optimum, so its `df` grows with `num_train`; its KL
   adds `a₀ log σ² + b₀/σ²` plus a constant. `safe_value` is `loc`.
-- **Sparse GP heads** (design 0006): one isotropic RBF kernel
-  `k(φ, φ') = σ₀² exp(−‖φ − φ'‖²/2ℓ²)` with learned `ℓ` and `σ₀²` (`softplus + 1e-6`, both
-  starting at 1), `M = num_inducing` inducing points `Z` (a parameter), and per latent function
+- **Sparse GP heads** (designs 0006, 0014): one isotropic kernel
+  `k(φ, φ') = σ₀² ρ(‖φ − φ'‖/ℓ)`, `kernel={"rbf", "matern32", "matern52"}, default="rbf"`:
+  `ρ(r) = exp(−r²/2)`, `(1 + √3 r) exp(−√3 r)` or `(1 + √5 r + 5r²/3) exp(−√5 r)`, the
+  Matérn ones with `r = √max(r², 1e-30)` so that their gradient at `r = 0` is 0, not NaN;
+  learned `ℓ` and `σ₀²` (`softplus + 1e-6`, both starting at 1), `M = num_inducing` inducing points `Z` (a parameter), and per latent function
   `j` a constant `c_j` and a whitened mean `m_j`; one whitened covariance `S = L_S L_Sᵀ`
   (`lower_cholesky`, starting at `I`) shared by every latent function. With
   `a = L⁻¹ k(Z, φ)`: `μ_j = c_j + aᵀ m_j`, `σ_f² = max(0, σ₀² − ‖a‖² + ‖L_Sᵀ a‖²)` and
@@ -1157,15 +1159,17 @@ are computed in `promote_types(x.dtype, weight or buffer dtype, float32)` with a
   encoding; here it is kept, so that the size is fixed. Exported with `Sub`, `Mul`, `Max`,
   `Min`.
 
-**Random features** (design 0012; `layers/random_features/`), after Rahimi and Recht (NeurIPS
-2007). Input `[B..., in_features]`, any batch shape; output `[B..., out_features]`. The inner
-product of two outputs estimates the Gaussian kernel `exp(−‖x − x'‖² / 2ℓ²)` of the two
-inputs, without bias and with variance `(1 + k(2Δ) − 2k(Δ)²) / out_features`. Deterministic:
-no mode changes the output, and nothing is drawn after construction.
+**Random features** (designs 0012, 0014; `layers/random_features/`), after Rahimi and Recht
+(NeurIPS 2007). Input `[B..., in_features]`, any batch shape; output `[B..., out_features]`.
+The inner product of two outputs estimates the kernel `ρ(‖x − x'‖ / ℓ)` of the sparse GP
+heads (`kernel=`, default `"rbf"`) of the two inputs, without bias; with independent
+frequencies its variance would be `(1 + k(2Δ) − 2k(Δ)²) / out_features`, and the orthogonal
+draw lowers it. Deterministic: no mode changes the output, and nothing is drawn after
+construction.
 
 | Layer | Map | Buffers | Weights, start |
 |---|---|---|---|
-| `RandomFourierFeatures(in_features=, out_features=, lengthscale=None)` | `√(2/R) [cos z, sin z]`, `z = Ω (x − c) / ℓ`, `R` = `out_features` (even) | `frequencies` `Ω` `[R/2, in_features]`, standard normal, redrawn by `reset_parameters()`; `input_loc` `c` `[in_features]`, 0; `lengthscale_initialised` (bool) | `lengthscale_rho` `[]`, `ℓ = softplus(ρ) + 1e-6`: the argument, or set by `estimate_lengthscale_` (§11) |
+| `RandomFourierFeatures(in_features=, out_features=, kernel="rbf", lengthscale=None)` | `√(2/R) [cos z, sin z]`, `z = Ω (x − c) / ℓ`, `R` = `out_features` (even) | `frequencies` `Ω` `[R/2, in_features]` from the spectral density of the kernel, orthogonal in blocks, redrawn by `reset_parameters()`; `input_loc` `c` `[in_features]`, 0; `lengthscale_initialised` (bool) | `lengthscale_rho` `[]`, `ℓ = softplus(ρ) + 1e-6`: the argument, or set by `estimate_lengthscale_` (§11) |
 
 - **A cosine and a sine per frequency**, not one cosine with a random phase: every output
   has norm exactly 1, so the estimate is exact for `x = x'`, and its variance is lower for
@@ -1175,6 +1179,13 @@ no mode changes the output, and nothing is drawn after construction.
   its default `1/√in_features` assumes outputs `√R` times larger and triggers W1 of design
   0002. The same model with outputs of order 1 and the default prior converges more slowly
   under Adam (design 0012, D3).
+- **Orthogonal frequencies** (design 0014, D4): each block of `in_features` rows of `Ω` has
+  the directions of the reduced QR factor `Q` of a standard normal matrix, with the signs of
+  `R`'s diagonal moved into `Q`; the last block is cut. Lengths are independent: `χ` with
+  `in_features` degrees of freedom, times `√(2ν/u)`, `u ~ χ²(2ν)`, for a Matérn kernel of
+  smoothness `ν` (its spectral density is a standard Student's t with `2ν` degrees of
+  freedom). Every row keeps its distribution, so the estimate stays unbiased. Drawn in
+  float64 from the global generator.
 - **The frequencies are never trained**: a model that moves its frequencies fits the data
   with them and is no longer an estimate of the kernel. The lengthscale, one scalar, is a
   parameter trained by the loss of the model, as for the sparse GP heads;
@@ -1187,7 +1198,7 @@ no mode changes the output, and nothing is drawn after construction.
 - **Limits**: a Bayesian linear layer on `R` outputs has `R` directions of uncertainty.
   Once the training rows have filled them, its epistemic spread is small everywhere,
   also far from the data, where a Gaussian process returns to its prior; the sparse GP
-  heads keep that property. Only the Gaussian kernel with one lengthscale is provided.
+  heads keep that property. One lengthscale for every input dim.
 
 **Ensemble layers** (design 0008; `layers/ensemble/`), ported from `tabm` 0.0.3 (Gorishniy
 et al., ICLR 2025; Apache 2.0, its notice in `LICENSE`). The member dim is dim −2 (§6).

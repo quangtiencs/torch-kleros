@@ -428,6 +428,10 @@ assert score.shape == (5,) and head.quantiles(params, (0.05, 0.95)).shape == (5,
 
 - `init_inducing_` is required: without it the inducing points lie far from the features
   and the head cannot fit (the first loss warns). `num_inducing=50` is the default.
+- `kernel="rbf"` is the default and fits smooth functions best. `kernel="matern52"` or
+  `"matern32"` (twice or once differentiable) fit a function with kinks better and keep
+  the spread higher between clusters of data; both classification and regression heads
+  take it.
 - Choose a threshold for `ood_score` on validation data; its scale depends on the learned
   lengthscale, so compare scores within one model.
 - Serve it with `kleros.serving.export_onnx(model, x[:2], path, summaries=("mean",
@@ -550,8 +554,9 @@ assert params["loc"].shape == (8, 1)
 ## Random Fourier features: an approximate Gaussian process
 
 `kleros.layers.RandomFourierFeatures` maps its input to cosines and sines of fixed random
-projections; the inner product of two outputs estimates the Gaussian kernel of the two
-inputs (Rahimi and Recht 2007). A `Variational*` head on top is then an approximate
+projections; the inner product of two outputs estimates the RBF kernel of the two inputs
+(Rahimi and Recht 2007), or a Matérn kernel with `kernel="matern52"` or `"matern32"`. A
+`Variational*` head on top is then an approximate
 Gaussian process on the features, with no inducing points and a graph of `MatMul`, `Cos`
 and `Sin`.
 
@@ -591,6 +596,11 @@ assert [name for name, _ in features.named_parameters()] == ["lengthscale_rho"]
   `lengthscale=`.
 - **The frequencies are never trained** (they are buffers, saved in the `state_dict`);
   only the lengthscale is. Freeze it with `features.lengthscale_rho.requires_grad_(False)`.
+  They are orthogonal within each block of `in_features` rows, which lowers the error of
+  the kernel estimate at no cost in the graph.
+- **`kernel="rbf"` is the best default here.** The Matérn kernels need about twice as many
+  outputs for the same kernel error, and in design 0014 they fitted better only on raw
+  inputs in one dim.
 - **Inputs on one scale.** The kernel has one lengthscale for all input dims: standardise
   raw columns first, as for any network. Behind a backbone nothing is needed.
 - **Limits.** `out_features` bounds the directions of uncertainty: with far more training

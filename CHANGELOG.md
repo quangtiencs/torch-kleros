@@ -38,6 +38,11 @@ affected heads.
   learned, one per element of the target and shared by every row, in `(2, 1000)`, so that
   `mean` and `stddev` always exist. Its cdf is served; the exporters freeze `df`, so that
   quantiles are constants of the graph. No CRPS.
+- `kernel={"rbf", "matern32", "matern52"}` on `SparseGPRegressionNormal`,
+  `SparseGPClassificationCategorical` and `RandomFourierFeatures`: the Matérn kernels for
+  functions that are once or twice differentiable. The default stays `"rbf"`. The kernel is
+  not saved in the `state_dict`; build the head or layer with the same `kernel` before
+  loading one.
 
 ### Changed
 
@@ -45,6 +50,11 @@ affected heads.
   quantile as 0 below the gate and otherwise as the base head's quantile at
   `(q − π) / (1 − π)`: one integer bisection instead of two, the same values, and half the
   size of the exported graph.
+- `kleros.layers.RandomFourierFeatures` draws its frequencies orthogonal within each block
+  of `in_features` rows (Yu et al., 2016): the kernel estimate keeps its expectation and
+  its error falls, by a factor of 5 in mean square for the RBF kernel with 8 input dims.
+  The same seed therefore draws other frequencies than in 0.9.0; a saved `state_dict`
+  keeps its own.
 
 ### Fixed
 

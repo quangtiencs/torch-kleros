@@ -79,7 +79,7 @@ everything it has seen, or when it sits directly on a few raw input columns.
 The math
 --------
 
-With :math:`R` = ``out_features``, frequencies :math:`\omega_i \sim N(0, I)` for
+With :math:`R` = ``out_features``, frequencies :math:`\omega_i` for
 :math:`i = 1, \dots, R/2`, a centre :math:`c` and a lengthscale :math:`\ell`, the output
 is
 
@@ -90,19 +90,36 @@ is
     \left[\cos z_1, \dots, \cos z_{R/2}, \sin z_1, \dots, \sin z_{R/2}\right].
 
 By Bochner's theorem a shift-invariant kernel is the Fourier transform of a probability
-distribution, which for the Gaussian kernel is a normal one, and the inner product of
-two outputs is a Monte Carlo estimate of that transform [1]_:
+distribution, its spectral density, and the inner product of two outputs is a Monte
+Carlo estimate of that transform when the frequencies are drawn from it [1]_:
 
 .. math::
 
     \phi(x)^\top \phi(x') = \tfrac{2}{R} \sum_i \cos(z_i - z_i') \approx
-    k(x, x') = \exp\left(-\frac{\lVert x - x' \rVert^2}{2\ell^2}\right).
+    k(x, x') = \rho(\lVert x - x' \rVert / \ell).
+
+``kernel="rbf"`` (the default) estimates :math:`\rho(r) = e^{-r^2/2}`, whose spectral
+density is a standard normal; ``"matern52"`` and ``"matern32"`` estimate the Matérn
+kernels of the :ref:`sparse GP heads <sparse-gp-kernel>`, whose spectral densities are
+standard Student's t distributions with 5 and 3 degrees of freedom [5]_.
 
 The estimate is unbiased and exact for :math:`x = x'`, since every output has norm 1.
-Its variance is :math:`(1 + k(2\Delta) - 2k(\Delta)^2) / R` for :math:`\Delta = x - x'`
-[2]_: with 256 outputs the error is 0.015 at half a lengthscale and 0.04 at one. A
-cosine and a sine per frequency give a lower variance than the other form of [1]_, one
-cosine with a random phase, for every pair of inputs.
+With independent frequencies its variance is :math:`(1 + k(2\Delta) - 2k(\Delta)^2) / R`
+for :math:`\Delta = x - x'` [2]_: with 256 outputs the error is 0.015 at half a
+lengthscale and 0.04 at one, for the RBF. A cosine and a sine per frequency give a lower
+variance than the other form of [1]_, one cosine with a random phase, for every pair of
+inputs.
+
+**Orthogonal frequencies.** The layer draws each block of ``in_features`` frequencies
+with orthogonal directions, the rows of a uniformly random orthogonal matrix, and
+independent lengths [6]_. Every frequency keeps its distribution, so the estimate stays
+unbiased, but the directions no longer cluster by chance, and the variance falls. In
+design 0014, at half a lengthscale and one, the mean squared error of the RBF estimate
+fell by a factor of 5 with 8 input dims and of 10 to 20 with 64; that of the Matérn
+kernels by 1.3 to 2, because their random lengths dominate it; nothing changes with
+one input dim. On a target with kinks in eight dims, the test NLL of a variational head
+on the features fell by 0.05 to 0.12. The draw happens once, so inference costs the
+same.
 
 **As a Gaussian process.** Weights :math:`w \sim N(0, I)` on :math:`\phi` give
 :math:`f(x) = w^\top \phi(x)` the covariance :math:`\phi(x)^\top \phi(x')`: a draw of a
@@ -167,7 +184,12 @@ Costs and limits
   least float32 with autocast off: for inputs centred 250 spreads from 0, centring keeps
   the float32 error of an output ten times smaller. The layer is deterministic and
   exports with ``Sub``, ``MatMul``, ``Cos``, ``Sin`` and ``Concat``; the frequencies are
-  constants of the graph (:ref:`serving`). Only the Gaussian kernel is provided.
+  constants of the graph (:ref:`serving`).
+- **The Matérn kernels need more outputs.** Their heavy-tailed frequencies give the
+  estimate about twice the mean squared error of the RBF's: they need 1024 outputs for
+  the error of 512 with the RBF. In design 0014 they fitted better only on raw inputs
+  in one dim, and the RBF was best behind a backbone; keep ``kernel="rbf"`` unless the
+  function is rough and the inputs are few.
 
 :class:`~kleros.layers.PeriodicEmbeddings` also uses cosines and sines, for a different
 purpose: learned frequencies of each scalar column, before the backbone
@@ -186,3 +208,8 @@ References
 .. [4] M. Belkin, D. Hsu, S. Ma and S. Mandal, "Reconciling modern machine-learning
    practice and the classical bias–variance trade-off", PNAS 116(32), 2019.
    :doi:`10.1073/pnas.1903070116`
+.. [5] C. E. Rasmussen and C. K. I. Williams, "Gaussian Processes for Machine Learning",
+   MIT Press, 2006, §4.2.1. :doi:`10.7551/mitpress/3206.001.0001`
+.. [6] F. X. Yu, A. T. Suresh, K. Choromanski, D. Holtmann-Rice and S. Kumar,
+   "Orthogonal random features", Advances in Neural Information Processing Systems 29,
+   2016. :arxiv:`1610.09072`

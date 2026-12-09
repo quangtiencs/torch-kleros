@@ -332,6 +332,10 @@ TRIGGERS = {
         )
     ),
     (
+        '... takes kernel="rbf" (smooth functions), "matern52" (twice differentiable) or '
+        '"matern32" (once differentiable, kinks), got'
+    ): lambda t: kleros.layers.SparseGPRegressionNormal(in_features=2, kernel="matern"),
+    (
         "SparseGPRegressionNormal.init_inducing_ draws num_inducing=... rows without "
         "replacement, got"
     ): lambda t: kleros.layers.SparseGPRegressionNormal(in_features=2).init_inducing_(

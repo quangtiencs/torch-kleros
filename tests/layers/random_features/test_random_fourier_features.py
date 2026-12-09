@@ -12,13 +12,31 @@ import kleros
 RFF = kleros.layers.RandomFourierFeatures
 
 
-def _layer(D: int = 3, R: int = 8, ell: float | None = 1.5, seed: int = 0) -> RFF:
+KERNELS = ["rbf", "matern32", "matern52"]
+
+
+def _layer(
+    D: int = 3, R: int = 8, ell: float | None = 1.5, seed: int = 0, kernel: str = "rbf"
+) -> RFF:
     torch.manual_seed(seed)
-    return RFF(in_features=D, out_features=R, lengthscale=ell).double()
+    return RFF(in_features=D, out_features=R, kernel=kernel, lengthscale=ell).double()
 
 
-def _kernel(a: torch.Tensor, b: torch.Tensor, ell: float) -> torch.Tensor:
-    return torch.exp(-0.5 * torch.cdist(a, b).pow(2) / ell**2)
+def _correlation(r: torch.Tensor, kernel: str) -> torch.Tensor:
+    """The kernel at distance ``r`` in lengthscales: the general Matérn formula, with
+    the modified Bessel function of scipy, and its limit for the RBF."""
+    if kernel == "rbf":
+        return torch.exp(-0.5 * r * r)
+    from scipy.special import gamma, kv
+
+    nu = {"matern32": 1.5, "matern52": 2.5}[kernel]
+    a = (math.sqrt(2 * nu) * r.clamp(min=1e-12)).numpy()  # 0 * inf at 0
+    out = torch.as_tensor(2 ** (1 - nu) / gamma(nu) * a**nu * kv(nu, a), dtype=r.dtype)
+    return torch.where(r == 0, torch.ones_like(r), out)
+
+
+def _kernel(a: torch.Tensor, b: torch.Tensor, ell: float, kernel: str = "rbf") -> torch.Tensor:
+    return _correlation(torch.cdist(a, b) / ell, kernel)
 
 
 # ---------------------------------------------------------------- the map
@@ -47,36 +65,60 @@ def test_rows_have_norm_one_so_the_kernel_is_exact_on_the_diagonal() -> None:
     )
 
 
-@pytest.mark.parametrize("distance", [0.5, 1.0, 2.0])
-def test_kernel_estimate_is_unbiased_with_the_stated_variance(distance: float) -> None:
-    # 400 draws of the frequencies. The variance of one estimate is
-    # (1 + k(2 delta) - 2 k(delta)²) / R (Sutherland and Schneider, 2015).
-    D, R, draws, ell = 4, 64, 400, 1.3
-    layer = _layer(D=D, R=R, ell=ell)
+def _estimate_errors(D: int, kernel: str, distance: float, draws: int = 400) -> tuple:
+    """Errors of 400 estimates at one distance, and the standard deviation of one
+    estimate with independent frequencies, (1 + k(2 delta) - 2 k(delta)²) / R
+    (Sutherland and Schneider, 2015)."""
+    R, ell = 64, 1.3
+    layer = _layer(D=D, R=R, ell=ell, kernel=kernel)
     x = torch.zeros(1, D, dtype=torch.float64)
     y = torch.zeros(1, D, dtype=torch.float64)
-    y[0, 1] = distance
-    k = math.exp(-0.5 * (distance / ell) ** 2)
-    k2 = math.exp(-0.5 * (2 * distance / ell) ** 2)
+    y[0, 0] = distance
+    k = float(_correlation(torch.tensor(distance / ell, dtype=torch.float64), kernel))
+    k2 = float(_correlation(torch.tensor(2 * distance / ell, dtype=torch.float64), kernel))
     sd = math.sqrt((1 + k2 - 2 * k * k) / R)
     errors = []
     with torch.no_grad():
         for _ in range(draws):
             layer.reset_parameters()
             errors.append(float(layer(x) @ layer(y).T) - k)
-    errors = torch.tensor(errors)
-    assert abs(float(errors.mean())) < 4 * sd / math.sqrt(draws)  # unbiased: 4 standard errors
+    return torch.tensor(errors), sd
+
+
+@pytest.mark.parametrize("kernel", KERNELS)
+@pytest.mark.parametrize("distance", [0.5, 1.0, 2.0])
+def test_kernel_estimate_is_unbiased_with_the_independent_variance_in_one_dim(
+    kernel: str, distance: float
+) -> None:
+    # One input dim: blocks of one frequency, so the draw is that of Rahimi and Recht.
+    errors, sd = _estimate_errors(1, kernel, distance)
+    assert abs(float(errors.mean())) < 4 * sd / math.sqrt(len(errors))  # 4 standard errors
     # the standard error of a standard deviation from 400 draws is about 4 %
     assert abs(float(errors.pow(2).mean().sqrt()) / sd - 1) < 0.15
 
 
-def test_gram_matrix_approaches_the_gaussian_kernel() -> None:
-    layer = _layer(D=6, R=8192, ell=2.0)
+@pytest.mark.parametrize("kernel", KERNELS)
+@pytest.mark.parametrize("distance", [0.5, 1.0, 2.0])
+def test_orthogonal_frequencies_keep_the_estimate_unbiased_and_lower_its_error(
+    kernel: str, distance: float
+) -> None:
+    errors, sd = _estimate_errors(8, kernel, distance)
+    assert abs(float(errors.mean())) < 4 * sd / math.sqrt(len(errors))
+    rms = float(errors.pow(2).mean().sqrt())
+    assert rms < 1.15 * sd
+    if kernel == "rbf" and distance < 2:
+        # design 0014, A1: a mean squared error 4 to 5 times lower at D = 8
+        assert rms < 0.7 * sd
+
+
+@pytest.mark.parametrize("kernel", KERNELS)
+def test_gram_matrix_approaches_the_kernel(kernel: str) -> None:
+    layer = _layer(D=6, R=8192, ell=2.0, kernel=kernel)
     x = torch.randn(40, 6, dtype=torch.float64)
     with torch.no_grad():
         phi = layer(x)
     # entries err by at most sqrt(1 / R) = 0.011 standard deviations each: 6 of them
-    assert float((phi @ phi.T - _kernel(x, x, 2.0)).abs().max()) < 6 / math.sqrt(8192)
+    assert float((phi @ phi.T - _kernel(x, x, 2.0, kernel)).abs().max()) < 6 / math.sqrt(8192)
 
 
 def test_bayesian_linear_regression_on_the_features_approaches_the_gp() -> None:
@@ -248,6 +290,29 @@ def test_reset_parameters_redraws_the_frequencies_only() -> None:
     assert abs(float(layer.frequencies.std()) - 1) < 0.03
 
 
+@pytest.mark.parametrize("kernel", KERNELS)
+@pytest.mark.parametrize(("D", "R"), [(5, 22), (5, 6), (1, 8)])
+def test_frequencies_are_orthogonal_within_each_block(kernel: str, D: int, R: int) -> None:
+    layer = _layer(D=D, R=R, kernel=kernel)
+    w = layer.frequencies
+    assert w.shape == (R // 2, D)
+    assert bool(torch.isfinite(w).all()) and bool((w.norm(dim=1) > 0).all())
+    for start in range(0, R // 2, D):
+        block = torch.nn.functional.normalize(w[start : start + D], dim=1)
+        eye = torch.eye(len(block), dtype=torch.float64)
+        torch.testing.assert_close(block @ block.T, eye, rtol=0, atol=1e-6)  # float32 buffer
+
+
+def test_matern_frequency_lengths_follow_their_student_t() -> None:
+    # |w|² / D is F(D, 2 nu)-distributed; its mean is 2 nu / (2 nu - 2) = 5/3 for nu = 5/2.
+    # 10000 rows: its standard deviation is 1.9, so the mean errs by 0.02.
+    layer = _layer(D=4, R=20000, kernel="matern52")
+    mean = float(layer.frequencies.pow(2).sum(1).mean() / 4)
+    assert abs(mean - 5 / 3) < 0.1
+    # the RBF draw has |w|² / D of mean 1
+    assert abs(float(_layer(D=4, R=20000).frequencies.pow(2).sum(1).mean() / 4) - 1) < 0.05
+
+
 # ---------------------------------------------------------------- dtypes and modes
 
 
@@ -289,6 +354,9 @@ def test_repr_shows_the_sizes_and_the_lengthscale() -> None:
         "RandomFourierFeatures(in_features=3, out_features=8, lengthscale=0.5)"
     )
     assert "lengthscale=None" in repr(RFF(in_features=3, out_features=8))
+    assert repr(RFF(in_features=3, out_features=8, kernel="matern32", lengthscale=0.5)) == (
+        "RandomFourierFeatures(in_features=3, out_features=8, kernel='matern32', lengthscale=0.5)"
+    )
 
 
 # ---------------------------------------------------------------- errors
@@ -318,6 +386,12 @@ def test_constructor_is_keyword_only() -> None:
         ({"in_features": 3, "out_features": 8, "lengthscale": math.nan}, "got nan"),
         ({"in_features": 3, "out_features": 8, "lengthscale": True}, "got True"),
         ({"in_features": 3, "out_features": 8, "lengthscale": "auto"}, "got 'auto'"),
+        (
+            {"in_features": 3, "out_features": 8, "kernel": "matern"},
+            'takes kernel="rbf" \\(smooth functions\\), "matern52" \\(twice differentiable\\) '
+            "or \"matern32\" \\(once differentiable, kinks\\), got 'matern'",
+        ),
+        ({"in_features": 3, "out_features": 8, "kernel": None}, "got None"),
     ],
 )
 def test_constructor_errors(kwargs: dict[str, object], match: str) -> None:

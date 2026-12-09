@@ -24,7 +24,7 @@ from kleros.layers.last_layer._base import (
     raw_factor,
     singular_range,
 )
-from kleros.layers.last_layer._gp import _SparseGP, check_num_inducing
+from kleros.layers.last_layer._gp import _SparseGP, check_kernel, check_num_inducing
 
 __all__ = [
     "SparseGPClassificationCategorical",
@@ -1113,7 +1113,8 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
     r"""Sparse variational Gaussian-process last layer for classification, Categorical.
 
     Replaces the last linear layer of the network by one Gaussian process per class with
-    an RBF kernel on the features, approximated with ``num_inducing`` inducing points.
+    an RBF or a Matérn kernel on the features, approximated with ``num_inducing``
+    inducing points.
     Its class probabilities flatten away from the training features in every direction,
     and it serves the predictive ``entropy``, an ``ood_score`` and, once fitted, a
     ``feature_log_density`` from the same deterministic forward pass. Pair it with a
@@ -1130,6 +1131,11 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
     num_inducing : int, default=50
         Number of inducing points :math:`M`, shared by the classes. The cost per sample is
         :math:`O(M D + M^2 + M K)`. Use at least ``2 * num_categories``.
+    kernel : {"rbf", "matern32", "matern52"}, default="rbf"
+        Correlation of the logits between two features, as a function of their
+        distance; those of :class:`SparseGPRegressionNormal`. ``"rbf"`` makes the
+        logits infinitely differentiable, ``"matern52"`` and ``"matern32"`` twice and
+        once.
     expected_nll : {"jensen", "delta"}, default="jensen"
         Deterministic training objective. ``"jensen"`` is a bound that penalises the
         latent variance equally everywhere, so the variance and the features measure the
@@ -1163,8 +1169,9 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
     Raises
     ------
     ValueError
-        If ``in_features``, ``num_categories`` or ``num_inducing`` is invalid, or
-        ``expected_nll`` is not ``"jensen"`` or ``"delta"``.
+        If ``in_features``, ``num_categories`` or ``num_inducing`` is invalid,
+        ``kernel`` is not one of the three names, or ``expected_nll`` is not
+        ``"jensen"`` or ``"delta"``.
 
     Warns
     -----
@@ -1185,7 +1192,8 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
     -----
     Logit :math:`k` is :math:`f_k(\phi)`, with independent Gaussian processes
     :math:`f_k \sim GP(c_k, k)` and the kernel
-    :math:`k(\phi, \phi') = \sigma_0^2 \exp(-\lVert \phi - \phi' \rVert^2 / 2\ell^2)`.
+    :math:`k(\phi, \phi') = \sigma_0^2 \rho(\lVert \phi - \phi' \rVert / \ell)` of
+    :class:`SparseGPRegressionNormal`, :math:`\rho` the RBF or a Matérn correlation.
     The posterior of the values at the inducing points is whitened [1]_ as for
     :class:`SparseGPRegressionNormal`, with :math:`q(v_k) = N(m_k, S)` and one
     :math:`S` shared by the classes, so every logit has the mean
@@ -1283,11 +1291,13 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         in_features: int,
         num_categories: int,
         num_inducing: int = 50,
+        kernel: str = "rbf",
         expected_nll: str = "jensen",
     ) -> None:
         name = type(self).__name__
         self.num_categories = _check_num_categories(name, num_categories)
         num_inducing = check_num_inducing(name, num_inducing)
+        kernel = check_kernel(name, kernel)
         if expected_nll not in EXPECTED_NLL:
             raise ValueError(
                 f'{name} takes expected_nll="jensen" (a bound, best for out-of-distribution '
@@ -1297,7 +1307,7 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         K = self.num_categories
         self._expected_nll = expected_nll
         self._lambda = math.pi / 8 * K / (K - 1)
-        self._init_gp(K, num_inducing)
+        self._init_gp(K, num_inducing, kernel)
         self._init_density()
         object.__setattr__(self, "_cat", IndependentCategorical(num_categories=K))
 
@@ -1307,6 +1317,8 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         kwargs["num_categories"] = self.num_categories
         if self.num_inducing != 50:
             kwargs["num_inducing"] = self.num_inducing
+        if self.kernel != "rbf":
+            kwargs["kernel"] = self.kernel
         if self._expected_nll != "jensen":
             kwargs["expected_nll"] = self._expected_nll
         return kwargs
@@ -1319,6 +1331,7 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
             **kwargs,
             "num_categories": self.num_categories,
             "num_inducing": self.num_inducing,
+            "kernel": self.kernel,
             "expected_nll": self._expected_nll,
         }
 

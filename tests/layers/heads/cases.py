@@ -1012,7 +1012,7 @@ def _cases() -> list[Case]:
         )
     for kwargs in (
         {"in_features": 5, "event_shape": (), "num_inducing": 7},
-        {"in_features": 4, "event_shape": (2,), "num_inducing": 3},
+        {"in_features": 4, "event_shape": (2,), "num_inducing": 3, "kernel": "matern32"},
     ):
         out.append(
             Case(
@@ -1069,7 +1069,13 @@ def _cases() -> list[Case]:
     )
     for kwargs in (
         {"in_features": 5, "num_categories": 3, "num_inducing": 7},
-        {"in_features": 4, "num_categories": 2, "num_inducing": 4, "expected_nll": "delta"},
+        {
+            "in_features": 4,
+            "num_categories": 2,
+            "num_inducing": 4,
+            "kernel": "matern52",
+            "expected_nll": "delta",
+        },
     ):
         out.append(
             Case(

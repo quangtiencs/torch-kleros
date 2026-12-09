@@ -24,7 +24,7 @@ from kleros.layers.last_layer._base import (
     raw_factor,
     singular_range,
 )
-from kleros.layers.last_layer._gp import _SparseGP, check_num_inducing
+from kleros.layers.last_layer._gp import _SparseGP, check_kernel, check_num_inducing
 
 __all__ = [
     "SparseGPRegressionNormal",
@@ -833,9 +833,9 @@ class VariationalRegressionStudentT(_RegressionHead):
 class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs):
     r"""Sparse variational Gaussian-process last layer for regression, Normal predictive.
 
-    Replaces the last linear layer of the network by a Gaussian process with an RBF
-    kernel on the features, approximated with ``num_inducing`` inducing points. Its
-    epistemic uncertainty grows with the distance from the training features in every
+    Replaces the last linear layer of the network by a Gaussian process with an RBF or
+    a Matérn kernel on the features, approximated with ``num_inducing`` inducing
+    points. Its epistemic uncertainty grows with the distance from the training features in every
     direction, also between clusters of data, and it serves an out-of-distribution score
     in ``[0, 1]`` from the same deterministic forward pass. Pair it with a backbone of
     spectral layers, which keeps distances between inputs in the features.
@@ -851,6 +851,11 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         the kernel and the variational covariance, so they share one ``ood_score``.
     num_inducing : int, default=50
         Number of inducing points :math:`M`. The cost per sample is :math:`O(M D + M^2)`.
+    kernel : {"rbf", "matern32", "matern52"}, default="rbf"
+        Correlation of the latent function between two features, as a function of
+        their distance. ``"rbf"`` makes the function infinitely differentiable;
+        ``"matern52"`` and ``"matern32"`` make it twice and once differentiable, which
+        suits functions with kinks. See Notes.
     target_loc, target_scale : float or Tensor of shape event_shape, default=None
         Standardisation statistics. ``None`` means 0 and 1. See
         :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`.
@@ -879,7 +884,8 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
     Raises
     ------
     ValueError
-        If ``in_features`` or ``num_inducing`` is not a positive int.
+        If ``in_features`` or ``num_inducing`` is not a positive int, or ``kernel`` is
+        not one of the three names.
 
     Warns
     -----
@@ -898,8 +904,20 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
     In standardised units, :math:`y_j = f_j(\phi) + \varepsilon_j` with
     :math:`\varepsilon_j \sim N(0, \sigma_j^2)` and independent Gaussian processes
     :math:`f_j \sim GP(c_j, k)` with the kernel
-    :math:`k(\phi, \phi') = \sigma_0^2 \exp(-\lVert \phi - \phi' \rVert^2 / 2\ell^2)`.
-    The posterior of the values :math:`u_j = f_j(Z)` at the inducing points is whitened
+    :math:`k(\phi, \phi') = \sigma_0^2 \rho(\lVert \phi - \phi' \rVert / \ell)`, where
+    :math:`\rho` is one of [3]_
+
+    .. math::
+
+        \rho_{\text{rbf}}(r) = e^{-r^2 / 2}, \qquad
+        \rho_{3/2}(r) = (1 + \sqrt{3} r) e^{-\sqrt{3} r}, \qquad
+        \rho_{5/2}(r) = (1 + \sqrt{5} r + \tfrac53 r^2) e^{-\sqrt{5} r}.
+
+    The Matérn kernels make :math:`K_{ZZ}` better conditioned. In design 0014, on raw
+    inputs, ``"rbf"`` fitted a smooth target best and the Matérn kernels a target with
+    kinks; behind a spectral backbone ``"matern52"`` had the best test likelihood over
+    ten seeds and ``"matern32"`` the most stable one (see the user guide). The
+    posterior of the values :math:`u_j = f_j(Z)` at the inducing points is whitened
     [1]_, :math:`u_j = L v_j` with :math:`L L^\top = K_{ZZ}` and
     :math:`q(v_j) = N(m_j, S)`, :math:`S = L_S L_S^\top` shared by the outputs. With
     :math:`a = L^{-1} k(Z, \phi)`,
@@ -927,7 +945,9 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
     Distances are computed in the expanded form after centring both arguments on the mean
     of the inducing points. :math:`K_{ZZ}` is factorised in float64 with the jitter
     :math:`10^{-6}\sigma_0^2` (float32 and :math:`10^{-4}\sigma_0^2` on MPS, which has no
-    float64), and used through its explicit inverse. ONNX has no Cholesky:
+    float64), and used through its explicit inverse. The Matérn kernels take the square
+    root of the squared distance floored at :math:`10^{-30}`, so that their gradient at
+    a feature on an inducing point is 0 rather than NaN. ONNX has no Cholesky:
     :func:`~kleros.serving.export_onnx` and :func:`~kleros.serving.export_pt2` compute the
     inverse once and export it as a constant. This is the regression of DUE [2]_ with one
     kernel and one covariance shared by the outputs (design 0006).
@@ -939,6 +959,8 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
     .. [2] J. van Amersfoort, L. Smith, A. Jesson, O. Key and Y. Gal, "On feature
        collapse and deep kernel learning for single forward pass uncertainty", 2021.
        :arxiv:`2102.11409`
+    .. [3] C. E. Rasmussen and C. K. I. Williams, "Gaussian Processes for Machine
+       Learning", MIT Press, 2006, §4.2.1. :doi:`10.7551/mitpress/3206.001.0001`
 
     Examples
     --------
@@ -972,11 +994,13 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         in_features: int,
         event_shape: int | Sequence[int] = (),
         num_inducing: int = 50,
+        kernel: str = "rbf",
         target_loc: float | Tensor | None = None,
         target_scale: float | Tensor | None = None,
         min_positive: float = 1e-6,
     ) -> None:
         num_inducing = check_num_inducing(type(self).__name__, num_inducing)
+        kernel = check_kernel(type(self).__name__, kernel)
         super().__init__(
             in_features=in_features,
             event_shape=event_shape,
@@ -985,7 +1009,7 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
             min_positive=min_positive,
         )
         E = math.prod(self.event_shape)
-        self._init_gp(E, num_inducing)
+        self._init_gp(E, num_inducing, kernel)
         start = float(_math.inverse_softplus(torch.tensor(1.0 - min_positive, dtype=torch.float64)))
         self.noise_rho = nn.Parameter(torch.full((E,), start))
 
@@ -993,10 +1017,16 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         kwargs = super()._signature_kwargs()
         if self.num_inducing != 50:
             kwargs["num_inducing"] = self.num_inducing
+        if self.kernel != "rbf":
+            kwargs["kernel"] = self.kernel
         return kwargs
 
     def _constructor_kwargs(self) -> dict[str, object]:
-        return {**super()._constructor_kwargs(), "num_inducing": self.num_inducing}
+        return {
+            **super()._constructor_kwargs(),
+            "num_inducing": self.num_inducing,
+            "kernel": self.kernel,
+        }
 
     def param_specs(self) -> dict[str, ParamSpec]:
         """Declare ``loc``, ``noise_scale``, ``epistemic_scale``, ``ood_score``, ``ood_rank``.

@@ -1,0 +1,98 @@
+{
+ "raw std=0.8 | rbf": {
+  "accuracy": 0.9991111159324646,
+  "nll": 0.007615359344830115,
+  "lengthscale": 4.00432809193929,
+  "auroc_ring": 1.0,
+  "entropy_auroc_ring": 0.9796785,
+  "auroc_hole": 0.8079653333333333,
+  "entropy_auroc_hole": 0.9989123888888889
+ },
+ "raw std=0.8 | matern32": {
+  "accuracy": 0.9989999930063883,
+  "nll": 0.01106014164785544,
+  "lengthscale": 8.462484359741211,
+  "auroc_ring": 1.0,
+  "entropy_auroc_ring": 0.8842411944444445,
+  "auroc_hole": 0.9310465,
+  "entropy_auroc_hole": 0.9991558888888888
+ },
+ "raw std=0.8 | matern52": {
+  "accuracy": 0.9991110960642496,
+  "nll": 0.009224068994323412,
+  "lengthscale": 6.133500893910726,
+  "auroc_ring": 1.0,
+  "entropy_auroc_ring": 0.9317457222222222,
+  "auroc_hole": 0.9252755555555555,
+  "entropy_auroc_hole": 0.9990454444444444
+ },
+ "raw std=1.8 | rbf": {
+  "accuracy": 0.8730000058809916,
+  "nll": 0.32526957988739014,
+  "lengthscale": 6.5450544357299805,
+  "auroc_ring": 1.0,
+  "entropy_auroc_ring": 0.7383082222222223
+ },
+ "raw std=1.8 | matern32": {
+  "accuracy": 0.8734444379806519,
+  "nll": 0.3261006871859233,
+  "lengthscale": 11.78609530131022,
+  "auroc_ring": 1.0,
+  "entropy_auroc_ring": 0.5621557500000001
+ },
+ "raw std=1.8 | matern52": {
+  "accuracy": 0.8730000058809916,
+  "nll": 0.32544930775960285,
+  "lengthscale": 9.423495292663574,
+  "auroc_ring": 1.0,
+  "entropy_auroc_ring": 0.5991956944444444
+ },
+ "backbone std=0.8 | rbf": {
+  "accuracy": 0.9992222189903259,
+  "nll": 0.008851148808995882,
+  "lengthscale": 3.2554850578308105,
+  "auroc_ring": 0.9999738888888888,
+  "entropy_auroc_ring": 0.9936772777777777,
+  "auroc_hole": 0.9939083333333333,
+  "entropy_auroc_hole": 0.9973672222222222
+ },
+ "backbone std=0.8 | matern32": {
+  "accuracy": 0.9991111159324646,
+  "nll": 0.010190870923300585,
+  "lengthscale": 3.2729334036509194,
+  "auroc_ring": 0.9999038888888889,
+  "entropy_auroc_ring": 0.9960233888888889,
+  "auroc_hole": 0.9957728333333332,
+  "entropy_auroc_hole": 0.9971955
+ },
+ "backbone std=0.8 | matern52": {
+  "accuracy": 0.9992222189903259,
+  "nll": 0.009289423314233622,
+  "lengthscale": 3.308786392211914,
+  "auroc_ring": 0.9999507222222223,
+  "entropy_auroc_ring": 0.9956653333333333,
+  "auroc_hole": 0.9957134999999999,
+  "entropy_auroc_hole": 0.997397611111111
+ },
+ "backbone std=1.8 | rbf": {
+  "accuracy": 0.873888889948527,
+  "nll": 0.33460108439127606,
+  "lengthscale": 5.62800137201945,
+  "auroc_ring": 0.9999988333333333,
+  "entropy_auroc_ring": 0.5694747222222222
+ },
+ "backbone std=1.8 | matern32": {
+  "accuracy": 0.8730000058809916,
+  "nll": 0.3386666675408681,
+  "lengthscale": 6.208793958028157,
+  "auroc_ring": 0.9999932777777777,
+  "entropy_auroc_ring": 0.7114701111111111
+ },
+ "backbone std=1.8 | matern52": {
+  "accuracy": 0.874666670958201,
+  "nll": 0.3360149065653483,
+  "lengthscale": 5.867371718088786,
+  "auroc_ring": 1.0,
+  "entropy_auroc_ring": 0.6602857777777777
+ }
+}

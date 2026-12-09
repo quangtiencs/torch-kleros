@@ -144,12 +144,10 @@ The model
 
 In standardised units, each output of the regression head is a Gaussian process
 :math:`f_j \sim GP(c_j, k)` plus Gaussian noise; each logit of the classification head
-is a Gaussian process. The kernel is the RBF kernel
-
-.. math::
-
-    k(\phi, \phi') = \sigma_0^2 \exp\left(-\frac{\lVert \phi - \phi' \rVert^2}{2\ell^2}
-    \right).
+is a Gaussian process. The kernel is :math:`k(\phi, \phi') = \sigma_0^2
+\rho(\lVert \phi - \phi' \rVert / \ell)`, with the correlation :math:`\rho` chosen by
+``kernel=``: the RBF (the default) or a Matérn kernel (see
+:ref:`sparse-gp-kernel` below).
 
 An exact GP costs :math:`O(N^3)` in the training set size. A sparse variational GP [2]_
 keeps a posterior over the values :math:`u_j = f_j(Z)` at :math:`M` **inducing points**
@@ -189,6 +187,50 @@ where the features are.
 distance. A point that lands far from the data keeps the prior there: it wastes
 capacity but creates no false confidence. Random draws were as good as k-means in
 design 0006, and need no clustering.
+
+.. _sparse-gp-kernel:
+
+Choosing the kernel
+-------------------
+
+The kernel says how quickly the function may change between two features. With
+:math:`r = \lVert \phi - \phi' \rVert / \ell`, the three choices are [4]_
+
+.. math::
+
+    \rho_{\text{rbf}}(r) = e^{-r^2 / 2}, \qquad
+    \rho_{5/2}(r) = (1 + \sqrt{5} r + \tfrac53 r^2) e^{-\sqrt{5} r}, \qquad
+    \rho_{3/2}(r) = (1 + \sqrt{3} r) e^{-\sqrt{3} r}.
+
+The RBF (``kernel="rbf"``) describes infinitely differentiable functions,
+``"matern52"`` twice and ``"matern32"`` once differentiable ones: those may bend
+sharply, as a target with kinks does. The Matérn kernels cost the same, and their
+:math:`K_{ZZ}` is far better conditioned (10 to 10⁶ times in design 0014).
+
+.. code-block:: python
+
+    head = kleros.layers.SparseGPRegressionNormal(
+        in_features=64, event_shape=1, kernel="matern52"
+    )
+
+What design 0014 measured, with the same training for each kernel:
+
+- **Behind a spectral backbone**, the use these heads are built for, ``"matern52"``
+  had a test NLL of −0.47 against −0.28 for the RBF over ten seeds, and an RMSE of
+  0.107 against 0.156; ``"matern32"`` had −0.36, with the smallest spread between
+  seeds, and twice the epistemic spread of the RBF in the gap between two clusters.
+- **On raw inputs**, the RBF fitted a smooth target best (NLL 0.95 against 0.99 and
+  1.02, on every seed), and the Matérn kernels a target with kinks and a jump (0.31
+  against 0.34, on every seed). On a tabular dataset the three agreed.
+- **Out-of-distribution inputs.** On raw two-dimensional inputs the Matérn kernels
+  raised the AUROC of ``ood_score`` for the hole between three classes from 0.82 to
+  0.92, and lowered that of the entropy outside the data from 0.98 to 0.88–0.93.
+  Behind a backbone ``ood_score`` was the same for the three, and the Matérn kernels
+  raised the AUROC of the entropy outside overlapping classes from 0.59 to 0.67–0.72.
+
+So try ``"matern52"`` behind a backbone, and keep ``"rbf"`` for smooth functions of a
+few raw inputs. The default stays ``"rbf"``. The kernel is not saved in the
+``state_dict``: build the head with the same ``kernel`` before loading one.
 
 .. _sparse-gp-rank:
 
@@ -267,3 +309,5 @@ References
    classification", AISTATS 2015. :arxiv:`1411.2005`
 .. [3] J. Mukhoti, A. Kirsch, J. van Amersfoort, P. H. S. Torr and Y. Gal, "Deep
    deterministic uncertainty: a new simple baseline", CVPR 2023. :arxiv:`2102.11582`
+.. [4] C. E. Rasmussen and C. K. I. Williams, "Gaussian Processes for Machine Learning",
+   MIT Press, 2006, §4.2.1. :doi:`10.7551/mitpress/3206.001.0001`

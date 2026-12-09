@@ -1,7 +1,8 @@
 """Shared core of the sparse variational Gaussian-process last layers (design 0006).
 
-``J`` latent functions ``f_j`` (outputs or classes) share one isotropic RBF kernel and one
-whitened variational covariance ``S = L_S L_S^T`` over ``M`` inducing points ``Z``:
+``J`` latent functions ``f_j`` (outputs or classes) share one isotropic kernel (RBF or
+Matérn, design 0014) and one whitened variational covariance ``S = L_S L_S^T`` over ``M``
+inducing points ``Z``:
 
     a        = L^-1 k(Z, phi)                      with K_ZZ = L L^T
     mean_j   = c_j + a^T m_j
@@ -34,6 +35,17 @@ FLOOR = 1e-6
 LENGTHSCALE_ROWS = 1000
 # Quantiles of the raw OOD score on validation data kept for ood_rank (design 0006, Q3).
 OOD_REFERENCE_SIZE = 1001
+# Kernels of the sparse GP heads and of RandomFourierFeatures (design 0014, D1).
+KERNELS = ("rbf", "matern32", "matern52")
+# Floor of the squared distance before its square root in the Matérn kernels. At d2 = 0
+# the slope of sqrt is infinite and that of the kernel in r is 0: autograd multiplies them
+# into NaN, which reaches the lengthscale through d2 / ell^2. Below the floor the clamp
+# passes no gradient, which is exact: every gradient through d2 is 0 where d2 = 0, because
+# d(d2)/dx = 2 (x - z) and d2 / ell^2 is 0 for every ell. A floor above 0 keeps d2 = 0
+# strictly below it, whatever the clamp passes at its bound. This is the diagonal of K_ZZ,
+# and any feature on an inducing point (init_inducing_ puts them on training rows) (design
+# 0014, D2).
+SQ_DIST_FLOOR = 1e-30
 
 
 def check_num_inducing(name: str, num_inducing: object) -> int:
@@ -44,6 +56,31 @@ def check_num_inducing(name: str, num_inducing: object) -> int:
             f"{num_inducing!r}; 50 is a good start, more costs O(M^2) per sample"
         )
     return num_inducing
+
+
+def check_kernel(name: str, kernel: object) -> str:
+    """Return ``kernel`` if it is one of :data:`KERNELS`, or raise ``ValueError``."""
+    if not isinstance(kernel, str) or kernel not in KERNELS:
+        raise ValueError(
+            f'{name} takes kernel="rbf" (smooth functions), "matern52" (twice '
+            f'differentiable) or "matern32" (once differentiable, kinks), got {kernel!r}'
+        )
+    return kernel
+
+
+def correlation(d2: Tensor, kernel: str) -> Tensor:
+    """Return the kernel at squared distance ``d2``, measured in lengthscales: 1 at 0.
+
+    ``rbf``: ``exp(-d2 / 2)``. ``matern32``: ``(1 + a) exp(-a)``, ``a = sqrt(3 d2)``.
+    ``matern52``: ``(1 + a + a^2 / 3) exp(-a)``, ``a = sqrt(5 d2)``. ``kernel`` is a Python
+    string, so the choice is not a tensor branch (SPEC §8).
+    """
+    if kernel == "rbf":
+        return torch.exp(-0.5 * d2)
+    nu2 = 3.0 if kernel == "matern32" else 5.0
+    a = torch.sqrt(nu2 * torch.clamp(d2, min=SQ_DIST_FLOOR))
+    poly = 1 + a if kernel == "matern32" else 1 + a + a * a / 3
+    return poly * torch.exp(-a)
 
 
 def _softplus_inverse(value: float) -> float:
@@ -75,14 +112,16 @@ class _SparseGP:
     scale_tril_raw: nn.Parameter
     lengthscale_rho: nn.Parameter
     outputscale_rho: nn.Parameter
+    kernel: str
     inducing_initialised: Tensor
     ood_reference: Tensor | None
     _frozen_inverse: Tensor | None
 
-    def _init_gp(self, num_latent: int, num_inducing: int) -> None:
+    def _init_gp(self, num_latent: int, num_inducing: int, kernel: str) -> None:
         module = self
         assert isinstance(module, nn.Module)
         M, D = num_inducing, self.in_features
+        self.kernel = kernel
         module.inducing_points = nn.Parameter(torch.randn(M, D))
         module.lengthscale_rho = nn.Parameter(torch.tensor(_softplus_inverse(1.0)))
         module.outputscale_rho = nn.Parameter(torch.tensor(_softplus_inverse(1.0)))
@@ -140,7 +179,8 @@ class _SparseGP:
         z = z - z.mean(0)
         ell, s0 = self._lengthscale().to(dtype), self._outputscale().to(dtype)
         eye = torch.eye(self.num_inducing, dtype=dtype, device=z.device)
-        kzz = s0 * torch.exp(-0.5 * _sq_dist(z, z) / (ell * ell)) + JITTER[dtype] * s0 * eye
+        kzz = s0 * correlation(_sq_dist(z, z) / (ell * ell), self.kernel)
+        kzz = kzz + JITTER[dtype] * s0 * eye
         chol = torch.linalg.cholesky(kzz)
         inverse: Tensor = torch.linalg.solve_triangular(chol, eye, upper=False)
         return inverse
@@ -155,7 +195,7 @@ class _SparseGP:
         centre = z.mean(0)
         ell, s0 = self._lengthscale().to(dtype), self._outputscale().to(dtype)
         d2 = _sq_dist((phi - centre)[..., None, :], z - centre)[..., 0, :]  # [..., M]
-        kxz = s0 * torch.exp(-0.5 * d2 / (ell * ell))
+        kxz = s0 * correlation(d2 / (ell * ell), self.kernel)
         a = kxz @ self._inverse().to(dtype).T  # rows a = L^-1 k(Z, phi)
         mean = self.constant.to(dtype) + a @ self.inducing_loc.to(dtype).T
         spread = quadratic(a, self._scale_tril().to(dtype)[None], True)[..., 0]

@@ -23,8 +23,8 @@ uncertainty from one forward pass). The library provides:
   uncertainty, and with a Gaussian-process last layer an out-of-distribution score;
 - spectrally normalised drop-in replacements for linear, convolutional and batch
   normalisation layers, for backbones whose features preserve distances;
-- random Fourier features of the Gaussian kernel, with fixed frequencies and a trained
-  lengthscale;
+- random Fourier features of the RBF and Matérn kernels, with fixed orthogonal frequencies
+  and a trained lengthscale;
 - periodic and piecewise-linear embeddings of numerical features for tabular backbones;
 - an ensemble backbone for tabular data, with a distribution head on each member.
 
@@ -135,7 +135,7 @@ unconstrained raw outputs to valid values, in the units of `y`:
   exact probabilities and a fitted feature density, for out-of-distribution detection.
 - *Distance-aware* (design 0006). `kleros.layers.SparseGPRegressionNormal` and
   `SparseGPClassificationCategorical` replace the last layer by a sparse variational
-  Gaussian process on the features, as in DUE. Their uncertainty grows with the distance
+  Gaussian process on the features, as in DUE, with an RBF or a Matérn kernel. Their uncertainty grows with the distance
   from the nearest training features, also between clusters, and they serve `ood_score` in
   `[0, 1]`, 0 on the data and 1 far from it. The classifier also serves the entropy of its
   prediction and, fitted after training, the density of its features, so that unfamiliar
@@ -152,8 +152,9 @@ In `eval` mode they are deterministic and export like the plain layers.
 
 **Random features** (design 0012). `kleros.layers.RandomFourierFeatures` maps the
 features of a backbone, or standardised inputs, to the cosines and sines of fixed random
-projections, after Rahimi and Recht (2007). The inner product of two outputs estimates
-the Gaussian kernel of the two inputs, so a `Variational*` head on top, built with
+projections, after Rahimi and Recht (2007), drawn orthogonal in blocks to lower the error
+(Yu et al. 2016). The inner product of two outputs estimates the RBF or a Matérn kernel of
+the two inputs, so a `Variational*` head on top, built with
 `prior_scale=1.0`, is an approximate Gaussian process at a cost linear in the number of
 rows. The frequencies are drawn once and never trained, which is what keeps the model an
 estimate of the kernel; the lengthscale is trained, and `estimate_lengthscale_` sets its

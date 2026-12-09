@@ -19,10 +19,22 @@ from kleros import constraints
 
 GP = kleros.layers.SparseGPRegressionNormal
 F64 = torch.float64
+KERNELS = ["rbf", "matern32", "matern52"]
 
 
-def _kernel(a: torch.Tensor, b: torch.Tensor, ell: float, s0: float) -> torch.Tensor:
-    return s0 * torch.exp(-0.5 * torch.cdist(a, b) ** 2 / ell**2)
+def _kernel(
+    a: torch.Tensor, b: torch.Tensor, ell: float, s0: float, kernel: str = "rbf"
+) -> torch.Tensor:
+    """The kernel: the RBF, or the general Matérn formula with scipy's Bessel function."""
+    r = torch.cdist(a, b) / ell
+    if kernel == "rbf":
+        return s0 * torch.exp(-0.5 * r**2)
+    from scipy.special import gamma, kv
+
+    nu = {"matern32": 1.5, "matern52": 2.5}[kernel]
+    t = (math.sqrt(2 * nu) * r.clamp(min=1e-12)).numpy()  # the formula is 0 * inf at 0
+    value = torch.as_tensor(2 ** (1 - nu) / gamma(nu) * t**nu * kv(nu, t), dtype=r.dtype)
+    return s0 * torch.where(r == 0, torch.ones_like(r), value)
 
 
 def _set(head, *, z=None, ell=None, s0=None, loc=None, tril=None, noise=None, constant=None):
@@ -46,9 +58,9 @@ def _set(head, *, z=None, ell=None, s0=None, loc=None, tril=None, noise=None, co
             head.constant.copy_(constant)
 
 
-def _random_head(D=3, M=6, E=2, seed=0):
+def _random_head(D=3, M=6, E=2, seed=0, kernel="rbf"):
     torch.manual_seed(seed)
-    head = GP(in_features=D, event_shape=E, num_inducing=M).double()
+    head = GP(in_features=D, event_shape=E, num_inducing=M, kernel=kernel).double()
     tril = torch.tril(0.3 * torch.randn(M, M, dtype=F64), -1) + torch.diag(
         0.5 + torch.rand(M, dtype=F64)
     )
@@ -65,13 +77,14 @@ def _random_head(D=3, M=6, E=2, seed=0):
     return head, tril
 
 
-def test_predictive_matches_the_unwhitened_svgp() -> None:
-    head, tril = _random_head()
+@pytest.mark.parametrize("kernel", KERNELS)
+def test_predictive_matches_the_unwhitened_svgp(kernel: str) -> None:
+    head, tril = _random_head(kernel=kernel)
     x = torch.randn(20, 3, dtype=F64)
     z = head.inducing_points.detach()
-    kzz = _kernel(z, z, 1.3, 0.8) + 1e-6 * 0.8 * torch.eye(6, dtype=F64)
+    kzz = _kernel(z, z, 1.3, 0.8, kernel) + 1e-6 * 0.8 * torch.eye(6, dtype=F64)
     chol = torch.linalg.cholesky(kzz)
-    kxz = _kernel(x, z, 1.3, 0.8)
+    kxz = _kernel(x, z, 1.3, 0.8, kernel)
     # u = L v, q(u) = N(L m, L S L^T): the textbook SVGP predictive.
     u_mean = chol @ head.inducing_loc.detach().T  # [M, E]
     u_cov = chol @ tril @ tril.T @ chol.T
@@ -193,15 +206,60 @@ def test_constructor_errors() -> None:
             GP(in_features=4, num_inducing=value)  # type: ignore[arg-type]
     assert "num_inducing=7" in repr(GP(in_features=4, num_inducing=7))
     assert "num_inducing" not in repr(GP(in_features=4))
+    for value in ("matern", "Matern32", None, 1.5):
+        with pytest.raises(ValueError, match=f'takes kernel="rbf".*got {value!r}'):
+            GP(in_features=4, kernel=value)  # type: ignore[arg-type]
+    assert "kernel='matern52'" in repr(GP(in_features=4, kernel="matern52"))
+    assert "kernel" not in repr(GP(in_features=4))
+    assert GP(in_features=4, kernel="matern32")._constructor_kwargs()["kernel"] == "matern32"
 
 
-def test_float32_with_a_common_offset_matches_float64() -> None:
+@pytest.mark.parametrize("kernel", KERNELS)
+def test_correlation_matches_the_bessel_formula_with_a_finite_slope_at_zero(kernel: str) -> None:
+    from kleros.layers.last_layer._gp import correlation
+
+    r = torch.tensor([0.0, 1e-8, 0.3, 1.0, 2.5, 7.0], dtype=F64)
+    zero = torch.zeros(1, 1, dtype=F64)
+    want = _kernel(r[:, None], zero, 1.0, 1.0, kernel)[:, 0]
+    torch.testing.assert_close(correlation(r**2, kernel), want, rtol=1e-6, atol=0)
+    # d2 from direct differences, not through the clamp of the expanded form: the slope
+    # in x is 0 at x = z, not 0 * inf
+    x = torch.zeros(2, 3, dtype=F64, requires_grad=True)
+    correlation((x - zero).pow(2).sum(-1), kernel).sum().backward()
+    assert x.grad is not None and bool((x.grad == 0).all())
+
+
+@pytest.mark.parametrize("kernel", KERNELS)
+def test_gradients_are_exact_where_a_feature_is_an_inducing_point(kernel: str) -> None:
+    """D2: the Matérn kernels need sqrt(d2), whose slope is infinite at d2 = 0.
+
+    init_inducing_ puts the inducing points on training rows, and the diagonal of K_ZZ
+    has d2 = 0: the gradients there must be finite and exact.
+    """
+    head, _ = _random_head(kernel=kernel)
+    # Integer points with an integer mean: the expanded distances are exact, so d2 is
+    # exactly 0 where a feature is an inducing point (random points may round to 1e-16).
+    z = torch.tensor([[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, 0, 2], [2, 2, 2], [-4, -4, -4]])
+    _set(head, z=z.to(F64))
+    x = torch.cat([z[:2].to(F64), torch.randn(3, 3, dtype=F64)])
+    x.requires_grad_(True)
+    assert torch.autograd.gradcheck(lambda v: head(v)["loc"], (x,))
+    assert torch.autograd.gradcheck(lambda v: head(v)["epistemic_scale"], (x,))
+    # the weights, through K_ZZ and its zero diagonal distances
+    p = head(x.detach())
+    (p["loc"].sum() + p["epistemic_scale"].sum()).backward()
+    for name, value in head.named_parameters():
+        assert value.grad is None or bool(torch.isfinite(value.grad).all()), name
+
+
+@pytest.mark.parametrize("kernel", KERNELS)
+def test_float32_with_a_common_offset_matches_float64(kernel: str) -> None:
     """D4: the expanded distances are centred on the inducing points.
 
     Both precisions get the same float32-rounded inputs and weights, so that only the
     computation differs (rounding 1000 + x to float32 alone moves it by 6e-5).
     """
-    head, _ = _random_head()
+    head, _ = _random_head(kernel=kernel)
     with torch.no_grad():
         head.inducing_points.add_(1000.0)
     head32 = head.float()
@@ -292,7 +350,8 @@ def test_estimate_ood_reference_errors(batches, match: str) -> None:
 
 
 @pytest.mark.onnx
-def test_onnx_round_trip_of_a_trained_model(tmp_path) -> None:
+@pytest.mark.parametrize("kernel", KERNELS)
+def test_onnx_round_trip_of_a_trained_model(tmp_path, kernel: str) -> None:
     ort = pytest.importorskip("onnxruntime")
     torch.manual_seed(3)
     x = torch.randn(300, 3)
@@ -300,7 +359,8 @@ def test_onnx_round_trip_of_a_trained_model(tmp_path) -> None:
     backbone = nn.Sequential(
         kleros.layers.SpectralLinear(in_features=3, out_features=16, coeff=0.95), nn.ReLU()
     )
-    head = GP(in_features=16, event_shape=1, num_inducing=20).estimate_target_stats_(y)
+    head = GP(in_features=16, event_shape=1, num_inducing=20, kernel=kernel)
+    head = head.estimate_target_stats_(y)
     with torch.no_grad():
         head.init_inducing_(backbone(x))
     model = nn.Sequential(backbone, head)

@@ -61,7 +61,9 @@ numerical methods. A method that is removed loses its row.
 | Periodic embeddings of numerical features | An MLP that fits targets varying quickly with one feature: learned frequencies, then a linear layer per feature | Gorishniy, Rubachev and Babenko (2022); Fourier features, Tancik et al. (2020); the shared "lite" layer of Gorishniy et al. (2024) | `kleros.layers.PeriodicEmbeddings` | 0007 |
 | Piecewise-linear encoding and embeddings | The same, from bins at the quantiles of each feature and a learned vector per bin | Gorishniy, Rubachev and Babenko (2022); version "B" of Gorishniy, Kotelnikov and Babenko (2025) | `kleros.layers.PiecewiseLinearEncoding`, `PiecewiseLinearEmbeddings`, `estimate_bins_` | 0007 |
 | Linear embeddings of numerical features | One vector per feature for attention backbones and as the base of the others | Gorishniy, Rubachev and Babenko (2022) | `kleros.layers.LinearEmbeddings`, `LinearReLUEmbeddings` | 0007 |
-| Random Fourier features | A kernel machine, or a Gaussian process under a Bayesian linear layer, at a cost linear in the number of rows: a fixed random map whose inner products estimate the Gaussian kernel | Rahimi and Recht (2007); the cosine and sine form and its variance, Sutherland and Schneider (2015) | `kleros.layers.RandomFourierFeatures`, `estimate_lengthscale_` | 0012 |
+| Random Fourier features | A kernel machine, or a Gaussian process under a Bayesian linear layer, at a cost linear in the number of rows: a fixed random map whose inner products estimate the kernel | Rahimi and Recht (2007); the cosine and sine form and its variance, Sutherland and Schneider (2015) | `kleros.layers.RandomFourierFeatures`, `estimate_lengthscale_` | 0012 |
+| Orthogonal random features | A lower variance of the kernel estimate of random Fourier features at no cost at inference: the frequencies of each block have orthogonal directions and independent lengths | Yu et al. (2016) | `RandomFourierFeatures.reset_parameters` | 0014, D4 |
+| Matérn kernels with `ν = 3/2` and `5/2` | Functions that are only once or twice differentiable, such as targets with kinks, under a Gaussian process; a better conditioned `K_ZZ`; their spectral densities, Student's t distributions, for random features | Rasmussen and Williams (2006), §4.2.1 | `kernel=` of `SparseGPRegressionNormal`, `SparseGPClassificationCategorical`, `RandomFourierFeatures` | 0014 |
 
 ## Numerical methods
 
@@ -230,6 +232,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   Recipes: The Art of Scientific Computing*, 3rd ed. Cambridge University Press.
 - Rahimi, A. and Recht, B. (2007). Random features for large-scale kernel machines.
   *Advances in Neural Information Processing Systems* 20.
+- Rasmussen, C. E. and Williams, C. K. I. (2006). *Gaussian Processes for Machine
+  Learning*. MIT Press. doi:10.7551/mitpress/3206.001.0001
 - Salinas, D., Bohlke-Schneider, M., Callot, L., Medico, R. and Gasthaus, J. (2019).
   High-dimensional multivariate forecasting with low-rank Gaussian copula processes.
   *NeurIPS*. arXiv:1910.03002
@@ -258,5 +262,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   doi:10.1093/biomet/20A.1-2.32
 - Wood, A. T. A. (1994). Simulation of the von Mises Fisher distribution. *Communications in
   Statistics - Simulation and Computation* 23(1), 157–164. doi:10.1080/03610919408813161
+- Yu, F. X., Suresh, A. T., Choromanski, K., Holtmann-Rice, D. and Kumar, S. (2016).
+  Orthogonal random features. *Advances in Neural Information Processing Systems* 29.
+  arXiv:1610.09072
 - Yu, K. and Moyeed, R. A. (2001). Bayesian quantile regression. *Statistics & Probability
   Letters* 54(4), 437–447. doi:10.1016/S0167-7152(01)00124-9

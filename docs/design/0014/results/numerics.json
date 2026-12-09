@@ -1,0 +1,182 @@
+{
+ "N1": {
+  "rbf safe=True": true,
+  "rbf safe=False": true,
+  "matern32 safe=True": true,
+  "matern32 safe=False": false,
+  "matern52 safe=True": true,
+  "matern52 safe=False": false
+ },
+ "N2": {
+  "rbf offset=0": {
+   "loc": 1.2419686913234251e-05,
+   "epistemic_scale": 2.6609775494179644e-08
+  },
+  "rbf offset=1000": {
+   "loc": 2.4378779911904402e-05,
+   "epistemic_scale": 2.6609775494179644e-08
+  },
+  "matern32 offset=0": {
+   "loc": 4.330603134872213e-06,
+   "epistemic_scale": 2.6609775494179644e-08
+  },
+  "matern32 offset=1000": {
+   "loc": 2.5170565995602523e-05,
+   "epistemic_scale": 2.6609775494179644e-08
+  },
+  "matern52 offset=0": {
+   "loc": 6.872823130943395e-06,
+   "epistemic_scale": 2.6609775494179644e-08
+  },
+  "matern52 offset=1000": {
+   "loc": 2.6572575442473934e-05,
+   "epistemic_scale": 2.6609775494179644e-08
+  }
+ },
+ "N3": {
+  "rbf D=2 M=50 ell x1": {
+   "cond": 901364913463724.6,
+   "float32_cholesky": true
+  },
+  "rbf D=2 M=50 ell x4": {
+   "cond": 2.958540623878087e+19,
+   "float32_cholesky": true
+  },
+  "rbf D=2 M=200 ell x1": {
+   "cond": 9.78090994403238e+18,
+   "float32_cholesky": true
+  },
+  "rbf D=2 M=200 ell x4": {
+   "cond": 6.7841535442394644e+19,
+   "float32_cholesky": true
+  },
+  "rbf D=8 M=50 ell x1": {
+   "cond": 16477.85815665513,
+   "float32_cholesky": true
+  },
+  "rbf D=8 M=50 ell x4": {
+   "cond": 50628500.881139874,
+   "float32_cholesky": true
+  },
+  "rbf D=8 M=200 ell x1": {
+   "cond": 2119077.608058392,
+   "float32_cholesky": true
+  },
+  "rbf D=8 M=200 ell x4": {
+   "cond": 155254479415.4841,
+   "float32_cholesky": true
+  },
+  "rbf D=64 M=50 ell x1": {
+   "cond": 391.9553408454544,
+   "float32_cholesky": true
+  },
+  "rbf D=64 M=50 ell x4": {
+   "cond": 42062.72502546026,
+   "float32_cholesky": true
+  },
+  "rbf D=64 M=200 ell x1": {
+   "cond": 3060.440750452299,
+   "float32_cholesky": true
+  },
+  "rbf D=64 M=200 ell x4": {
+   "cond": 1040884.1039892273,
+   "float32_cholesky": true
+  },
+  "matern32 D=2 M=50 ell x1": {
+   "cond": 957632.0717550623,
+   "float32_cholesky": true
+  },
+  "matern32 D=2 M=50 ell x4": {
+   "cond": 96705930.44036792,
+   "float32_cholesky": true
+  },
+  "matern32 D=2 M=200 ell x1": {
+   "cond": 10108056.182408819,
+   "float32_cholesky": true
+  },
+  "matern32 D=2 M=200 ell x4": {
+   "cond": 1074876600.200032,
+   "float32_cholesky": true
+  },
+  "matern32 D=8 M=50 ell x1": {
+   "cond": 614.9460523590812,
+   "float32_cholesky": true
+  },
+  "matern32 D=8 M=50 ell x4": {
+   "cond": 52535.258072905664,
+   "float32_cholesky": true
+  },
+  "matern32 D=8 M=200 ell x1": {
+   "cond": 5923.243995325836,
+   "float32_cholesky": true
+  },
+  "matern32 D=8 M=200 ell x4": {
+   "cond": 603143.7889399815,
+   "float32_cholesky": true
+  },
+  "matern32 D=64 M=50 ell x1": {
+   "cond": 112.25074528567201,
+   "float32_cholesky": true
+  },
+  "matern32 D=64 M=50 ell x4": {
+   "cond": 4740.489548950328,
+   "float32_cholesky": true
+  },
+  "matern32 D=64 M=200 ell x1": {
+   "cond": 602.4033803586304,
+   "float32_cholesky": true
+  },
+  "matern32 D=64 M=200 ell x4": {
+   "cond": 35002.483555589286,
+   "float32_cholesky": true
+  },
+  "matern52 D=2 M=50 ell x1": {
+   "cond": 16681585.529910006,
+   "float32_cholesky": true
+  },
+  "matern52 D=2 M=50 ell x4": {
+   "cond": 23223420509.601326,
+   "float32_cholesky": true
+  },
+  "matern52 D=2 M=200 ell x1": {
+   "cond": 1318164550.3401828,
+   "float32_cholesky": true
+  },
+  "matern52 D=2 M=200 ell x4": {
+   "cond": 2170603782937.5022,
+   "float32_cholesky": true
+  },
+  "matern52 D=8 M=50 ell x1": {
+   "cond": 1669.2632494741988,
+   "float32_cholesky": true
+  },
+  "matern52 D=8 M=50 ell x4": {
+   "cond": 855682.1141993931,
+   "float32_cholesky": true
+  },
+  "matern52 D=8 M=200 ell x1": {
+   "cond": 27778.115557780347,
+   "float32_cholesky": true
+  },
+  "matern52 D=8 M=200 ell x4": {
+   "cond": 28902234.36308789,
+   "float32_cholesky": true
+  },
+  "matern52 D=64 M=50 ell x1": {
+   "cond": 165.91893473687472,
+   "float32_cholesky": true
+  },
+  "matern52 D=64 M=50 ell x4": {
+   "cond": 14291.61328765473,
+   "float32_cholesky": true
+  },
+  "matern52 D=64 M=200 ell x1": {
+   "cond": 999.3392638353358,
+   "float32_cholesky": true
+  },
+  "matern52 D=64 M=200 ell x4": {
+   "cond": 167744.1265917355,
+   "float32_cholesky": true
+  }
+ }
+}
