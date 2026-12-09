@@ -31,6 +31,9 @@ affected heads.
   integer quantiles and sampling.
 - `kleros.layers.IndependentZeroOneInflatedBeta`: proportions on the closed `[0, 1]`, with
   point masses at 0 and 1 and a mean-precision beta inside (Ospina and Ferrari, 2010).
+- `kleros.layers.StudentTCopulaLowRank`: the low-rank copula of `GaussianCopulaLowRank` with
+  a Student's t of fixed `df` in place of the normal, so that extremes occur together across
+  elements (Demarta and McNeil, 2005).
 
 ### Fixed
 

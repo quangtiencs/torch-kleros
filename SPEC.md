@@ -741,6 +741,7 @@ is `logits_softmax` with no role.
 | `MultivariateStudentTTriL(df=)` | as `MultivariateNormalTriL` | marginal closed form, `t_ν(loc_i, σ_i)`, `σ_i = ‖L_i·‖` | noise parts `eps` `(E,)`, `w` `()` (`Gamma(ν/2, ν/2)`, one per vector); `loc + L ε / √w` | yes |
 | `MultivariateStudentTLowRank(df=, rank=)` | as `MultivariateNormalLowRank` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`, `w` `()`; `loc + (W ε₁ + d ⊙ ε₂) / √w` | yes |
 | `GaussianCopulaLowRank(marginal=, rank=)` | the marginal's, then `cov_factor` (E, R, `real`, no role), `scale_diag` (E, `positive`, no role); `C` from the unit rows of `[W, d]` | the marginal's | noise parts `factor` `(R,)`, `diag` `(E,)`; `z = W̃ε₁ + d̃ ⊙ ε₂`, `y_i = F_i⁻¹(Φ(z_i))` | no |
+| `StudentTCopulaLowRank(marginal=, df=, rank=)` | as `GaussianCopulaLowRank` | the marginal's | noise parts `factor` `(R,)`, `diag` `(E,)`, `w` `()` (`Gamma(ν/2, ν/2)`); `t = (W̃ε₁ + d̃ ⊙ ε₂)/√w`, `z_i = Φ⁻¹(T_ν(t_i))`, `y_i = F_i⁻¹(Φ(z_i))` | no |
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
 | `Dirichlet` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` quantile, as `IndependentBeta` | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
 | `IndependentVonMises(bisection_steps=30)` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | bisection of the centred cdf on `(m − π, m + π]`, `m = wrap(loc)` | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
@@ -904,6 +905,15 @@ Notes:
   of safeguarded Newton, `newton_bisect`, on the log of the smaller tail, in `asinh t` and
   `log x`). Never `ndtri(F)`: from `F` alone every score beyond about 5 is
   wrong in float32. `cdf`, quantiles and summaries are the marginal's.
+- `StudentTCopulaLowRank` couples the same continuous marginals through a Student's t copula
+  with fixed `df > 0` and unit-row correlation `C`, giving symmetric tail dependence. Scores
+  `t_i = T_ν⁻¹(Φ(z_i))` come from the marginal's tail-accurate normal scores by safeguarded
+  Newton on the log tail with exact chain-rule gradients `φ(z_i)/t_ν(t_i)`. `log_prob` uses
+  Woodbury whitening and `_log1p_maha`; a mask gives the exact observed sub-copula. `cdf`,
+  quantiles and summaries are the marginal's. The Student's t log tail (`standard_log_tail`)
+  keeps its relative accuracy for every `df`: below `df = 10` the incomplete beta series;
+  from `df = 10` on, Hill's transform (ACM 395) at `t² < df`, where the series would cancel,
+  and the series without its symmetry, in log space, beyond.
 - `MixtureMultivariateNormalDiag` shares the weights across the vector: `log_prob` is
   `logsumexp_k(log π_k + Σ_i log N(y_i | μ_ik, σ_ik))`; a mask drops unobserved elements from the
   sum (exact marginal). Marginal methods use the per-element mixture with the same weights.

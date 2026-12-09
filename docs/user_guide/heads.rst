@@ -637,8 +637,8 @@ and are reparameterised. ``torch.distributions`` has no multivariate Student's t
 
 .. _heads-copula:
 
-Gaussian copula
----------------
+Copulas
+-------
 
 The multivariate normal and Student's t heads fix the family of every element. Sales
 of related products, demand at neighbouring sites or rainfall at nearby stations are
@@ -667,6 +667,27 @@ out to 30 standard deviations. Samples invert the scores with closed forms, and 
 eight Newton steps on the log tail for the Student's t and gamma marginals, whose
 exported sampling graphs are therefore larger (about 5000 to 7000 ONNX nodes);
 ``rsample`` is not available.
+
+A Gaussian copula makes joint extremes rare: however strong the correlation, the chance
+that two elements are both beyond their 0.999 quantile vanishes relative to the chance
+that one is. When extremes come together, as when one shock moves every element,
+:class:`~kleros.layers.StudentTCopulaLowRank` replaces the normal by a Student's t with
+fixed ``df`` and the same low-rank correlation (Demarta and McNeil, 2005): the scores are
+``t_i = T_df^-1(F_i(y_i))``, and a shared scale draw links the tails of all elements.
+A smaller ``df`` gives stronger tail dependence; as ``df`` grows the head approaches the
+Gaussian copula, their log densities differing by about ``1 / df``.
+
+.. code-block:: python
+
+    marginal = kleros.layers.IndependentGamma(event_shape=24)
+    head = kleros.layers.StudentTCopulaLowRank(marginal=marginal, df=5.0, rank=3)
+
+It takes the same nine marginals. Its scores need the log tail of the Student's t with
+relative accuracy for every ``df``: the incomplete beta series cancels there once ``df``
+is large, so from ``df = 10`` on the tail inside ``|t| < sqrt(df)`` comes from Hill's
+transform to a normal score (Hill, 1970), accurate to about ``1e-8`` in float64. Each
+score costs eight Newton steps in training, and each sample eight more per element, so
+its graphs are about as large as those of the Gaussian copula with a gamma marginal.
 
 When the target vector has several distinct solutions for the same input,
 :class:`~kleros.layers.MixtureMultivariateNormalDiag` is a mixture density network over the

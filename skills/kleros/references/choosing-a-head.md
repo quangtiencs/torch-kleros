@@ -35,7 +35,7 @@ of one target; `()` means a scalar per sample.
 | unit vector as a latent (hyperspherical VAE) | `PowerSpherical` | `VonMisesFisher` (no `rsample`) |
 | real vector, correlated elements | `MultivariateNormalTriL` (E up to about 30) | `MultivariateNormalLowRank` (long vectors) |
 | real vector, correlated elements, outlying vectors | `MultivariateStudentTTriL` | `MultivariateStudentTLowRank` (long vectors) |
-| vector of correlated skewed or positive elements | `GaussianCopulaLowRank` | |
+| vector of correlated skewed or positive elements | `GaussianCopulaLowRank` | `StudentTCopulaLowRank` (tail dependence) |
 | real vector, several distinct solutions | `MixtureMultivariateNormalDiag` | |
 | real, with epistemic uncertainty served from one pass | `VariationalRegressionNormal` | `VariationalRegressionStudentT` (few samples) |
 | real, with an out-of-distribution score | `SparseGPRegressionNormal` (with spectral layers in the backbone) | `VariationalRegressionNormal` (cheaper; misses inputs between clusters) |
@@ -148,6 +148,7 @@ trains the head.
 | `MultivariateStudentTTriL` | `event_shape` = E >= 2, `df` (fixed) | `loc` (E), `scale_tril` (E, E) | affine | mean (df > 1), stddev (df > 2) | yes | no | no |
 | `MultivariateStudentTLowRank` | `event_shape` = E >= 2, `df` (fixed), `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean (df > 1), stddev (df > 2) | yes | no | no |
 | `GaussianCopulaLowRank` | `marginal` (a head, E >= 2), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no |
+| `StudentTCopulaLowRank` | `marginal` (a head, E >= 2), `df` (fixed), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no |
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no |
 | `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes | yes | no |
 | `VonMisesFisher` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | no | yes | no |
@@ -189,6 +190,9 @@ Notes that change how a head is used:
   `head(raw, uncensored=uncensored)`, one 0/1 indicator per target (1 = time observed,
   0 = right-censored at `y`). Its constructor default `1.0` only serves predictions,
   which do not depend on it; the loss warns once if no target of a batch is censored.
+- `StudentTCopulaLowRank(marginal=..., df=..., rank=...)` takes the same marginals as
+  `GaussianCopulaLowRank`; a smaller `df` gives stronger joint extremes, a large `df`
+  approaches the Gaussian copula.
 - `IndependentDiscreteLaplace` has no location: its mode is always 0 and its standard
   deviation is at least `|mean|`. Subtract a known offset from targets centred far from 0.
 - `Wishart` and `InverseWishart` take whole symmetric positive-definite matrices

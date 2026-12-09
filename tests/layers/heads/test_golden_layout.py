@@ -224,3 +224,16 @@ def test_zero_one_inflated_beta_layout() -> None:
         "proportion": [6, 7],
         "concentration": [8, 9],
     }
+
+
+def test_student_t_copula_layout() -> None:
+    head = kleros.layers.StudentTCopulaLowRank(
+        marginal=kleros.layers.IndependentNormal(event_shape=3), df=5.0, rank=2
+    )
+    assert list(head.param_specs()) == ["loc", "scale", "cov_factor", "scale_diag"]
+    assert _positions(head) == {
+        "loc": [0, 1, 2],
+        "scale": [3, 4, 5],
+        "cov_factor": [6, 7, 8, 9, 10, 11],
+        "scale_diag": [12, 13, 14],
+    }

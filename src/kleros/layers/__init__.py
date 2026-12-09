@@ -60,6 +60,7 @@ from kleros.layers.heads.right_censored_weibull import IndependentRightCensoredW
 from kleros.layers.heads.skew_student_t import IndependentSkewStudentT
 from kleros.layers.heads.spline_quantile import IndependentSplineQuantile
 from kleros.layers.heads.student_t import IndependentStudentT
+from kleros.layers.heads.student_t_copula import StudentTCopulaLowRank
 from kleros.layers.heads.truncated_normal import IndependentTruncatedNormal
 from kleros.layers.heads.von_mises_fisher import VonMisesFisher
 from kleros.layers.heads.vonmises import IndependentVonMises
@@ -140,6 +141,7 @@ __all__ = [
     "IndependentZeroInflatedPoisson",
     "IndependentZeroOneInflatedBeta",
     "InverseWishart",
+    "StudentTCopulaLowRank",
     "Wishart",
     "LinearEmbeddings",
     "LinearEnsemble",

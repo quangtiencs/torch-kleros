@@ -26,6 +26,7 @@ numerical methods. A method that is removed loses its row.
 | Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
 | Cumulative-link (proportional odds) model | Ordered categories: one latent location per row and increasing cutpoints shared by all rows | McCullagh (1980) | `kleros.layers.IndependentOrdinalLogistic` | 0003 |
 | Low-rank Gaussian copula | Dependence between many targets whose marginals are not normal, with a covariance of `O(E · rank)` parameters | Salinas et al. (2019) | `kleros.layers.GaussianCopulaLowRank` | 0004 |
+| Low-rank Student's t copula | Dependence between targets with non-normal marginals whose extremes occur together (tail dependence) | Demarta and McNeil (2005) | `kleros.layers.StudentTCopulaLowRank` | — |
 | Power spherical distribution | Directions on the unit sphere with a reparameterised sample and no Bessel function | De Cao and Aziz (2020) | `kleros.layers.PowerSpherical` | 0005 |
 | Rejection sampler of the von Mises–Fisher distribution | Draws on the sphere in any dimension from a one-dimensional proposal | Wood (1994) | `kleros.layers.VonMisesFisher.transform_noise`, `sample` | 0005 |
 | Algorithm 518 for the von Mises cdf | The cdf of an angle, from a series for small concentrations and a normal approximation for large ones | Hill (1977) | `kleros.layers.IndependentVonMises.cdf` and its quantiles | 0001 |
@@ -133,6 +134,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Castro-Camilo, D., Huser, R. and Rue, H. (2022). Practical strategies for generalized
   extreme value-based regression models for extremes. *Environmetrics* 33(6).
 - De Cao, N. and Aziz, W. (2020). The power spherical distribution. arXiv:2006.04437
+- Demarta, S. and McNeil, A. J. (2005). The t copula and related copulas. *International
+  Statistical Review* 73(1), 111–129. doi:10.1111/j.1751-5823.2005.tb00254.x
 - Dunn, P. K. and Smyth, G. K. (2005). Series evaluation of Tweedie exponential dispersion
   model densities. *Statistics and Computing* 15(4), 267–280.
 - Fernández, C. and Steel, M. F. J. (1998). On Bayesian modeling of fat tails and

@@ -57,6 +57,11 @@ SETTINGS: dict[str, dict[str, object]] = {
         "marginal": {"class": "IndependentGamma", "kwargs": {"event_shape": 3}},
         "rank": 1,
     },
+    "StudentTCopulaLowRank": {
+        "marginal": {"class": "IndependentGamma", "kwargs": {"event_shape": 3}},
+        "df": 5.0,
+        "rank": 1,
+    },
     "MixtureMultivariateNormalDiag": {"event_shape": 3, "num_components": 2},
     "Dirichlet": {"event_shape": 3},
     "PowerSpherical": {"event_shape": 3},
