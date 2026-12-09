@@ -260,11 +260,21 @@ the repository is in
 
 ## Installation
 
-From PyPI (Python 3.11 or later, `torch >= 2.14`):
+From [PyPI](https://pypi.org/project/torch-kleros/) (Python 3.11 or later,
+`torch >= 2.14`), with pip:
 
 ```bash
 pip install torch-kleros              # the library
 pip install "torch-kleros[export]"    # onnx, onnxscript, onnxruntime and scipy, for ONNX export
+```
+
+or with [uv](https://docs.astral.sh/uv/), as a dependency of a project or into the
+current environment:
+
+```bash
+uv add torch-kleros                   # adds it to pyproject.toml and installs it
+uv add "torch-kleros[export]"         # with the ONNX extra
+uv pip install torch-kleros           # into the active environment, as pip does
 ```
 
 Before 1.0 a minor version may break the API; `CHANGELOG.md` lists every break and how to
@@ -272,6 +282,7 @@ migrate. To work on the library, install it from a clone:
 
 ```bash
 pip install -e ".[dev]"       # every extra, plus the test, lint and docs tools
+uv pip install -e ".[dev]"    # the same with uv
 ```
 
 ## Documentation
