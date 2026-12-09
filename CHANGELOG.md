@@ -17,6 +17,10 @@ affected heads.
   (1998), with fixed `df` and a learned `asymmetry`; `asymmetry = 1` is
   `IndependentStudentT`. Its quantiles take safeguarded Newton steps on the tail of the
   half-t, with implicit gradients.
+- `kleros.layers.Wishart` and `kleros.layers.InverseWishart`: joint heads over symmetric
+  positive-definite `(p, p)` matrices with fixed `df`, which predict the Cholesky factor of
+  the scale matrix. `log_prob` uses triangular solves only, samples use the Bartlett
+  decomposition and are reparameterised, and the KL divergence is closed form.
 
 ### Fixed
 

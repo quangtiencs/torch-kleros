@@ -38,6 +38,8 @@ TABLE = ROOT / "docs" / "user_guide" / "evaluation_table.inc"
 SETTINGS: dict[str, dict[str, object]] = {
     "IndependentStudentT": {"df": 4.0},
     "IndependentSkewStudentT": {"df": 4.0},
+    "Wishart": {"event_shape": [2, 2], "df": 5.0},
+    "InverseWishart": {"event_shape": [2, 2], "df": 12.0},
     "IndependentMixtureStudentT": {"df": 4.0, "num_components": 2},
     "IndependentMixtureNormal": {"num_components": 2},
     "IndependentMixtureLaplace": {"num_components": 2},
@@ -91,8 +93,8 @@ NOMINAL = {
     "VariationalGenerativeClassificationCategorical",
     "SparseGPClassificationCategorical",
 }
-# Unit vectors (design 0005): no order on the sphere, so no cdf and no quantiles either.
-NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher"}
+# Unit vectors (design 0005) and SPD matrices: no order, so no cdf and no quantiles either.
+NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher", "Wishart", "InverseWishart"}
 # Quantiles by safeguarded Newton (incomplete gamma function, or the Student's t tail of
 # the skew-t) or Halley (incomplete beta function), design 0009.
 NEWTON = {"IndependentGamma", "IndependentHurdleGamma", "IndependentSkewStudentT"}

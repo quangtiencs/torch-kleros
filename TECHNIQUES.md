@@ -20,6 +20,7 @@ numerical methods. A method that is removed loses its row.
 | Mixture density network | A conditional distribution with several modes, which no single location and scale describes | Bishop (1994) | `kleros.layers.IndependentMixtureNormal` and the other `IndependentMixture*` heads, `MixtureMultivariateNormalDiag` | 0001 |
 | Mean–precision beta regression | A target in (0, 1) whose mean and spread are predicted separately | Ferrari and Cribari-Neto (2004) | `kleros.layers.IndependentBeta` (`proportion`, `concentration`) | 0001, Q1 |
 | Two-piece skew-Student's t distribution | Heavy tails combined with learned asymmetry | Fernández and Steel (1998) | `kleros.layers.IndependentSkewStudentT` | — |
+| Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
 | Cumulative-link (proportional odds) model | Ordered categories: one latent location per row and increasing cutpoints shared by all rows | McCullagh (1980) | `kleros.layers.IndependentOrdinalLogistic` | 0003 |
 | Low-rank Gaussian copula | Dependence between many targets whose marginals are not normal, with a covariance of `O(E · rank)` parameters | Salinas et al. (2019) | `kleros.layers.GaussianCopulaLowRank` | 0004 |
 | Power spherical distribution | Directions on the unit sphere with a reparameterised sample and no Bessel function | De Cao and Aziz (2020) | `kleros.layers.PowerSpherical` | 0005 |
@@ -67,6 +68,7 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Wilson–Hilferty approximation | The incomplete gamma function for large shapes, and the start of the gamma quantile | Wilson and Hilferty (1931) | `_math.wilson_hilferty`, `_math.gammainc` from `a = 300`; `IndependentGamma` quantiles | 0001, D7; 0009, D2 |
 | Paulson's approximation | The incomplete beta function for large shapes | Paulson (1942) | `_math.betainc` when `ab / (a + b) > 1000` | 0001, Q7 |
 | Hill's normal transform of the Student's t (Algorithm 395) | The tail of a Student's t with a large `df` with relative accuracy, where the incomplete beta series cancels | Hill (1970) | `standard_log_tail` in `layers/heads/student_t.py`, for `df >= 10` and `t² < df` | — |
+| Bartlett decomposition | Wishart draws from independent chi-square and normal variables, reparameterised through the Cholesky factor of the scale | Smith and Hocking (1972) | `base_noise` and `transform_noise` of `Wishart` and `InverseWishart` | — |
 | Start of the inverse incomplete beta function | A first guess of a beta quantile that a few Halley steps refine | Press et al. (2007), §6.4 (`invbetai`); Abramowitz and Stegun (1964), 26.5.22 | `IndependentBeta`, `Dirichlet`, `PowerSpherical` quantiles | 0009, D2 |
 | Complementary error function for single precision | A normal cdf accurate in the lower tail in float32 | Press et al. (2007), §6.2 (`erfcc`) | `_math.ndtr`, `_math.log_ndtr_safe` in float32 | 0001, D7 |
 | Uniform asymptotic expansion of Bessel functions | `log I_ν(κ)` for large orders and arguments without overflow | Olver (1954) | `_math.log_bessel_iv_scaled`, `_math.bessel_ratio_moments`; `VonMisesFisher` | 0005 |
@@ -217,6 +219,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Scheuerer, M. and Möller, D. (2015). Probabilistic wind speed forecasting on a grid based
   on ensemble model output statistics. *The Annals of Applied Statistics* 9(3), 1328–1349.
   doi:10.1214/15-AOAS843
+- Smith, W. B. and Hocking, R. R. (1972). Algorithm AS 53: Wishart variate generator.
+  *Journal of the Royal Statistical Society, Series C* 21(3), 341–345. doi:10.2307/2346290
 - Sutherland, D. J. and Schneider, J. (2015). On the error of random Fourier features.
   *UAI*. arXiv:1506.02785
 - Tancik, M. et al. (2020). Fourier features let networks learn high frequency functions in
@@ -229,6 +233,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   ensemble and lifelong learning. *ICLR*. arXiv:2002.06715
 - Wilson, E. B. and Hilferty, M. M. (1931). The distribution of chi-square. *Proceedings of
   the National Academy of Sciences* 17(12), 684–688. doi:10.1073/pnas.17.12.684
+- Wishart, J. (1928). The generalised product moment distribution in samples from a
+  normal multivariate population. *Biometrika* 20A(1–2), 32–52.
+  doi:10.1093/biomet/20A.1-2.32
 - Wood, A. T. A. (1994). Simulation of the von Mises Fisher distribution. *Communications in
   Statistics - Simulation and Computation* 23(1), 157–164. doi:10.1080/03610919408813161
 - Yu, K. and Moyeed, R. A. (2001). Bayesian quantile regression. *Statistics & Probability

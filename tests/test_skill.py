@@ -83,7 +83,7 @@ def test_named_api_exists() -> None:
     for name in sorted(
         set(
             re.findall(
-                r"`((?:Independent|Multivariate|Mixture)\w+|Dirichlet|PowerSpherical|VonMisesFisher)`",
+                r"`((?:Independent|Multivariate|Mixture)\w+|Dirichlet|PowerSpherical|VonMisesFisher|Wishart|InverseWishart)`",
                 text,
             )
         )
@@ -145,6 +145,9 @@ def _build(name: str) -> kleros.layers.DistributionHead:
         kwargs["low"] = 0.0
     elif "low" in kwargs:
         del kwargs["low"]
+    if name in ("Wishart", "InverseWishart"):
+        kwargs["event_shape"] = (2, 2)
+        kwargs["df"] = 7.0
     return cls(**kwargs)
 
 

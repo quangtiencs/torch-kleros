@@ -745,6 +745,8 @@ is `logits_softmax` with no role.
 | `Dirichlet` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` quantile, as `IndependentBeta` | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
 | `IndependentVonMises(bisection_steps=30)` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | bisection of the centred cdf on `(m − π, m + π]`, `m = wrap(loc)` | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
 | `IndependentSkewStudentT(df=)` | `loc`, `scale`, `asymmetry` (E; `asymmetry` `positive_exp`, no role) | safeguarded Newton on the active half-t tail (`standard_from_log_tail`), implicit gradient | `{"u": U(0,1), "t": StudentT(df)}`; `loc + scale·where(u < p₀, −|t|/γ, γ|t|)` | no |
+| `Wishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | Bartlett factor `A`; `(L A)(L A)ᵀ` | yes |
+| `InverseWishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | `B = A⁻ᵀ` from Bartlett factor `A`; `(L B)(L B)ᵀ` | yes |
 
 Notes:
 
@@ -918,11 +920,21 @@ Notes:
   `df > 0` and learned `asymmetry` `γ > 0`; `γ = 1` recovers `IndependentStudentT`. `mean`
   exists for `df > 1` and `stddev` (centred, `(M₂ − M₁²)(γ − γ⁻¹)² + M₂`) for `df > 2`.
   Quantiles meet the special tier. `to_torch` raises `NotImplementedError`.
+- **`Wishart` and `InverseWishart`**: joint (`joint_ndims = 2`) over `(..., p, p)` SPD
+  matrices (`p ≥ 2`) with fixed `df > p − 1`. `log_prob` uses `cholesky_ex` and triangular
+  solves (`‖L⁻¹ L_Y‖_F²` for Wishart, `‖L_Y⁻¹ L‖_F²` for InverseWishart); non-SPD or
+  asymmetric targets get `−inf`, and a partial mask puts a matrix out of support.
+  `InverseWishart` `mean` exists for `df > p + 1` and `stddev` for `df > p + 3`. Both have
+  closed-form centred KL divergences and `rsample` via Bartlett factors; `safe_value` is `I_p`.
+  No standardisation role: `min_positive` is an absolute floor on the diagonal of
+  `scale_tril`, and `init_bias_(proj, scale_tril=...)` starts the head at the data's scale.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT` and `IndependentSkewStudentT`, which drop `mean` when `df <= 1` and do
 not support `stddev` when `df <= 2`, `IndependentCauchy`, which serves `p50` and `p90` only,
-and `IndependentBernoulli`, which serves `mean` only.
+`IndependentBernoulli`, which serves `mean` only, `Wishart`, which serves `mean` only (no
+quantiles), and `InverseWishart`, which serves `mean` only, and nothing when `df <= p + 1`
+(`stddev` needs `df > p + 3`).
 
 **Ordinal and binomial heads** (design 0003)
 

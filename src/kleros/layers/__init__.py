@@ -32,6 +32,7 @@ from kleros.layers.heads.gaussian_copula import GaussianCopulaLowRank
 from kleros.layers.heads.gumbel import IndependentGumbel
 from kleros.layers.heads.hurdle_gamma import IndependentHurdleGamma
 from kleros.layers.heads.hurdle_lognormal import IndependentHurdleLogNormal
+from kleros.layers.heads.inverse_wishart import InverseWishart
 from kleros.layers.heads.johnson_su import IndependentJohnsonSU
 from kleros.layers.heads.laplace import IndependentLaplace
 from kleros.layers.heads.logistic import IndependentLogistic
@@ -60,6 +61,7 @@ from kleros.layers.heads.truncated_normal import IndependentTruncatedNormal
 from kleros.layers.heads.von_mises_fisher import VonMisesFisher
 from kleros.layers.heads.vonmises import IndependentVonMises
 from kleros.layers.heads.weibull import IndependentWeibull
+from kleros.layers.heads.wishart import Wishart
 from kleros.layers.heads.zero_inflated_negative_binomial import (
     IndependentZeroInflatedNegativeBinomial,
 )
@@ -129,6 +131,8 @@ __all__ = [
     "IndependentWeibull",
     "IndependentZeroInflatedNegativeBinomial",
     "IndependentZeroInflatedPoisson",
+    "InverseWishart",
+    "Wishart",
     "LinearEmbeddings",
     "LinearEnsemble",
     "LinearReLUEmbeddings",

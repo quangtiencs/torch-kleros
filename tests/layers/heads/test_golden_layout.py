@@ -192,3 +192,10 @@ def test_skew_student_t_layout() -> None:
     head = kleros.layers.IndependentSkewStudentT(event_shape=2, df=4.0)
     assert list(head.param_specs()) == ["loc", "scale", "asymmetry"]
     assert _positions(head) == {"loc": [0, 1], "scale": [2, 3], "asymmetry": [4, 5]}
+
+
+def test_wishart_and_inverse_wishart_layout() -> None:
+    for cls in (kleros.layers.Wishart, kleros.layers.InverseWishart):
+        head = cls(event_shape=(3, 3), df=6.0)
+        assert list(head.param_specs()) == ["scale_tril"]
+        assert _positions(head) == {"scale_tril": [0, 1, 2, 3, 4, 5]}

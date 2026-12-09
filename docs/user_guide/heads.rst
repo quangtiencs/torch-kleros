@@ -863,6 +863,42 @@ Newton steps invert the tail of the half-t, about 5600 ONNX nodes and 35 ms for 
 levels on a CPU, against 19 nodes for the Student's t. The tail keeps its relative
 accuracy for every ``df``, so the quantiles do too.
 
+.. _heads-wishart:
+
+Wishart and inverse-Wishart
+---------------------------
+
+Some targets are whole covariance matrices: the covariance of a window of
+observations, or a scatter matrix. Predicting each entry with its own head breaks
+symmetry and positive definiteness. :class:`~kleros.layers.Wishart` and
+:class:`~kleros.layers.InverseWishart` are joint heads (``joint_ndims = 2``) over
+symmetric positive-definite matrices of shape ``(..., p, p)``, ``p >= 2``, with fixed
+degrees of freedom ``df > p - 1``. Both predict the Cholesky factor ``scale_tril`` of
+the scale matrix :math:`V = L L^\top`. Under the Wishart head the mean is
+:math:`\nu V`; under the inverse-Wishart head it is
+:math:`V / (\nu - p - 1)`, which exists for :math:`\nu > p + 1`, and the variances have
+heavier upper tails. A larger ``df`` concentrates the matrices around their mean.
+
+There is no standardisation: the head works in the units of the target, and
+``min_positive`` is an absolute floor on the diagonal of ``scale_tril``. Start it at
+the scale of the data, or training begins orders of magnitude away:
+
+.. code-block:: python
+
+    head = kleros.layers.Wishart(event_shape=(3, 3), df=10.0)
+    proj = torch.nn.Linear(64, head.input_size)
+    start = torch.linalg.cholesky(y_train.mean(0) / head.df)  # mean = df * V
+    head.init_bias_(proj, zero_weight=True, scale_tril=start)
+
+``log_prob`` factorises the target with ``cholesky_ex`` and uses triangular solves
+only, so it never inverts a matrix or squares its condition number; a target that is
+not symmetric (within ``1e-5`` relative) or not positive definite gets ``-inf``. A
+mask must cover a matrix whole. Matrices have no order, so ``cdf`` and quantiles
+raise ``NotImplementedError``. Samples use the Bartlett factor of the noise, which
+depends only on ``df`` and ``p``, and are reparameterised; the KL divergence between
+two scale matrices with the same ``df`` is closed form. The served mean and standard
+deviation are matrix products, about 20 ONNX nodes.
+
 References
 ----------
 

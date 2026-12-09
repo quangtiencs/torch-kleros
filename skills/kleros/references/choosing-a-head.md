@@ -24,6 +24,7 @@ of one target; `()` means a scalar per sample.
 | successes out of a known number of trials | `IndependentBinomial` | `IndependentBetaBinomial` (overdispersed) |
 | proportion in (0, 1) | `IndependentBeta` | |
 | shares that sum to 1 | `Dirichlet` | |
+| symmetric positive-definite matrices | `Wishart` | `InverseWishart` (conjugate covariance prior) |
 | bounded in `[low, high]`, smooth near the bounds | `IndependentTruncatedNormal` | |
 | readings clipped at a bound (censored) | `IndependentCensoredNormal` | |
 | angle or direction (radians) | `IndependentVonMises` | |
@@ -144,6 +145,8 @@ trains the head.
 | `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes | yes | no |
 | `VonMisesFisher` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | no | yes | no |
 | `PowerSpherical` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | yes | no | no |
+| `Wishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean, stddev | yes | yes | no |
+| `InverseWishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean (df > p + 1), stddev (df > p + 3) | yes | yes | no |
 | `VariationalRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no | no |
 | `VariationalRegressionStudentT` | `in_features`, `num_train` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no | no |
 | `VariationalDiscriminativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (E, K), `epistemic_scale` (E) | none | probs (default), mode, epistemic_stddev | no | no | no |
@@ -174,6 +177,10 @@ Notes that change how a head is used:
   distribution parameter: pass `head(raw, total_count=trials)` per row, or
   `total_count=` to the constructor; it is not predicted and `init_bias_` cannot set
   it. Targets must be whole numbers in `[0, total_count]`.
+- `Wishart` and `InverseWishart` take whole symmetric positive-definite matrices
+  (`event_shape=(p, p)`, a mask covers a matrix whole) and are not standardised: start
+  them with `init_bias_(proj, zero_weight=True, scale_tril=torch.linalg.cholesky(S))`,
+  `S` = mean training matrix / `df` (Wishart) or × `(df - p - 1)` (InverseWishart).
 - `IndependentOrdinalLogistic` owns its cutpoints (shared by all rows);
   `head.estimate_class_cutpoints_(y_train)` starts them at the class shares. It serves
   the median class as `p50`.
