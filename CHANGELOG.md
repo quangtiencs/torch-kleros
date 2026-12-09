@@ -11,6 +11,13 @@ affected heads.
 
 ## [Unreleased]
 
+### Removed
+
+- The `[stats]` extra. No code of the library imports scipy any more (Student's t
+  quantiles come from `kleros._math`), so `[export]` no longer installs scipy either.
+  Installs that name `torch-kleros[stats]` get a warning from pip and nothing else; drop
+  the extra.
+
 ## [0.10.0] - 2026-12-10
 
 ### Added

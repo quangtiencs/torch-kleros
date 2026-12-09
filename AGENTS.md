@@ -107,7 +107,7 @@ benchmarks/
   and AOTInductor compilations with `@pytest.mark.aoti`.
 
 ```bash
-pip install -e ".[dev]"                 # all extras + pytest, ruff, mypy, sphinx tools
+pip install -e ".[dev]"                 # all extras + scipy, pytest, ruff, mypy, sphinx tools
 pre-commit install                      # once per clone: commit-msg hook ("Commits" below)
 pytest -q                               # unit tests + doctests
 ruff check . && ruff format --check .
@@ -246,7 +246,7 @@ class IndependentStudentT(DistributionHead):
     See Also
     --------
     IndependentNormal : Lighter tails; the limit as ``df`` goes to infinity.
-    IndependentLaplace : Exponential tails, closed-form quantiles without scipy.
+    IndependentLaplace : Exponential tails, a sharp peak at the median.
 
     Notes
     -----
@@ -261,9 +261,10 @@ class IndependentStudentT(DistributionHead):
 
     with :math:`\mu` = ``loc`` and :math:`\sigma` = ``scale``. The mean
     exists for :math:`\nu > 1` and the standard deviation for
-    :math:`\nu > 2`. Quantiles are closed form and need the ``[stats]``
-    extra. ``rsample`` is available. ``df`` is fixed because a learned
-    ``df`` would need the incomplete beta function, which ONNX lacks.
+    :math:`\nu > 2`. Quantiles are closed form; no extra is needed.
+    ``rsample`` is available. ``df`` is fixed, which allows ``df <= 2``
+    and keeps a closed-form CRPS; :class:`IndependentStudentTLearnedDf`
+    learns it.
 
     Examples
     --------
@@ -368,8 +369,7 @@ Examples:
 feat(heads): add IndependentStudentT
 
 Heavy tails make the fit robust to outliers (SPEC §13). df is fixed,
-because a learned df needs the incomplete beta function, which ONNX
-lacks.
+which allows df <= 2 and keeps a closed-form CRPS.
 ```
 
 ```

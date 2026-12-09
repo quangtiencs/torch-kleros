@@ -494,7 +494,7 @@ inside compiled or exported code, call the head methods directly.
 - Levels are converted with `float(q)`, must lie in `(0, 1)`, and must be distinct. They become a
   constant `[S]` tensor in the graph.
 - **Closed form** where possible: `loc + scale * z`, with `z` computed in Python (stdlib, or
-  scipy behind the `[stats]` extra). Monotone transforms reuse the base quantile.
+  `_math.student_t_ppf`). Monotone transforms reuse the base quantile.
 - **Root finding** otherwise: an ONNX-safe `cdf` plus a bracket `(lo, hi)`, unrolled in the
   graph, with the implicit-function gradient (`_math.implicit_gradient`).
   - **Safeguarded Newton or Halley** where the cdf is an incomplete gamma or beta function,
@@ -1314,9 +1314,9 @@ served module with `torch.export.export` (`export_kwargs` go there).
 
 - Python ≥ 3.11, `torch >= 2.14`. CI runs 2.14 and the latest release. No compatibility code for
   older versions.
-- Extras: `[stats]` = scipy; `[export]` = onnx, onnxscript, onnxruntime, plus `[stats]`;
+- Extras: `[export]` = onnx, onnxscript and onnxruntime;
   `[docs]` = sphinx, numpydoc, sphinx-gallery, matplotlib and torchvision (for the gallery)
   and the theme;
-  `[dev]` = every extra plus pytest, ruff, mypy and pre-commit.
+  `[dev]` = every extra plus scipy (the test references), pytest, ruff, mypy and pre-commit.
 - Optional dependencies are imported lazily inside functions, never at module import or in
   constructors. A missing one raises `ImportError` naming the extra.

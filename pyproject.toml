@@ -37,8 +37,7 @@ Issues = "https://github.com/quangtiencs/torch-kleros/issues"
 Changelog = "https://github.com/quangtiencs/torch-kleros/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-stats = ["scipy>=1.11"]
-export = ["torch-kleros[stats]", "onnx>=1.17", "onnxscript>=0.2", "onnxruntime>=1.20"]
+export = ["onnx>=1.17", "onnxscript>=0.2", "onnxruntime>=1.20"]
 docs = [
     "sphinx>=8",
     "numpydoc>=1.8",
@@ -48,7 +47,8 @@ docs = [
     "torchvision>=0.29",
 ]
 dev = [
-    "torch-kleros[stats,export,docs]",
+    "torch-kleros[export,docs]",
+    "scipy>=1.11",
     "pytest>=8",
     "ruff>=0.8",
     "mypy>=1.13",
@@ -91,7 +91,7 @@ python_version = "3.11"
 files = ["src/kleros"]
 
 [[tool.mypy.overrides]]
-module = ["scipy.*", "onnx.*", "onnxruntime.*", "onnx_ir.*"]
+module = ["onnx.*", "onnxruntime.*", "onnx_ir.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

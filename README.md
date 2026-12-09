@@ -265,7 +265,7 @@ From [PyPI](https://pypi.org/project/torch-kleros/) (Python 3.11 or later,
 
 ```bash
 pip install torch-kleros              # the library
-pip install "torch-kleros[export]"    # onnx, onnxscript, onnxruntime and scipy, for ONNX export
+pip install "torch-kleros[export]"    # onnx, onnxscript and onnxruntime, for ONNX export
 ```
 
 or with [uv](https://docs.astral.sh/uv/), as a dependency of a project or into the
