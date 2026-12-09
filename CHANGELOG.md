@@ -18,6 +18,9 @@ affected heads.
   normal scores and samples of `GaussianCopulaLowRank` with an `IndependentStudentT`
   marginal were then wrong in the tails. From `df = 10` on, that part of the tail now comes
   from Hill's transform (ACM 395), accurate to about 1e-8 in float64.
+- Samples of `GaussianCopulaLowRank` stay inside the support of the marginal: a draw that
+  float32 rounds to 0 for a positive marginal now rounds to the smallest positive value, as
+  the marginal head does.
 
 ## [0.9.0] - 2026-12-08
 

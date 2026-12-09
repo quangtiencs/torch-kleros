@@ -320,6 +320,9 @@ class GaussianCopulaLowRank(DistributionHead):
     def _safe_value(self, p: Params) -> Tensor:
         return self.marginal._safe_value(self._split(p)[0])
 
+    def _to_support(self, y: Tensor) -> Tensor:
+        return self.marginal._to_support(y)
+
     # ------------------------------------------------------------------ sampling
 
     def _noise_tail(self, part: str) -> tuple[int, ...]:
