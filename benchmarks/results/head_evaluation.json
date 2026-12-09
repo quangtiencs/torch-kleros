@@ -1,6 +1,6 @@
 {
  "_meta": {
-  "kleros_version": "0.7.0",
+  "kleros_version": "0.9.0",
   "torch_version": "2.15.0",
   "machine": "Darwin arm64",
   "threads": 4
@@ -8472,6 +8472,7 @@
    "quantile_f32_kept_wide": 0.9997209821428571
   },
   "convergence": {
+   "metric": "NLL",
    "steps_to_threshold": [
     475,
     100,
@@ -8747,14 +8748,14 @@
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 0.0792499995441176,
-   "onnx_export_s": 0.3026476669983822,
+   "eager_ms": 0.08116649996736669,
+   "onnx_export_s": 0.28889087500010646,
    "onnx_nodes": 19,
    "onnx_kb": 23.114,
-   "onnx_ms": 0.06297949948930182,
-   "pt2_ms": 0.11174999963259324,
-   "aoti_compile_s": 1.463401791999786,
-   "aoti_ms": 0.1470829993195366
+   "onnx_ms": 0.06316700000752462,
+   "pt2_ms": 0.10989549991791137,
+   "aoti_compile_s": 1.4069512920000307,
+   "aoti_ms": 0.14620849992752483
   }
  },
  "IndependentTruncatedNormal": {

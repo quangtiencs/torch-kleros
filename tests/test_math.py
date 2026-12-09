@@ -666,3 +666,23 @@ def test_log_inverse_beta_half() -> None:
         x = k.detach().double()
         slope = torch.where(x < 1e6, torch.digamma(x + 0.5) - torch.digamma(x), 0.5 / x)
         np.testing.assert_allclose(grad.double().numpy(), slope.numpy(), rtol=max(rtol, 1e-5))
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float32], ids=["f64", "f32"])
+def test_log_betainc_lower_keeps_relative_accuracy_below_the_smallest_float(dtype) -> None:
+    a = torch.tensor([0.5, 3.0, 50.0, 5e5], dtype=torch.float64)[:, None]
+    b = torch.tensor([0.5, 2.0, 0.5, 0.5], dtype=torch.float64)[:, None]
+    x = torch.tensor([1e-12, 1e-3, 0.1, 0.3, 0.5], dtype=torch.float64)
+    a, b, x = torch.broadcast_tensors(a, b, x)
+    got = _math.log_betainc_lower(a.to(dtype), b.to(dtype), x.to(dtype), (1 - x).to(dtype))
+    want = torch.as_tensor(
+        [
+            float(mpmath.log(mpmath.betainc(ai, bi, 0, xi, regularized=True)))
+            for ai, bi, xi in zip(
+                a.flatten().tolist(), b.flatten().tolist(), x.flatten().tolist(), strict=True
+            )
+        ],
+        dtype=torch.float64,
+    ).reshape(a.shape)
+    tol = 1e-12 if dtype == torch.float64 else 2e-6
+    assert torch.all((got.double() - want).abs() <= tol * want.abs().clamp(min=1.0))

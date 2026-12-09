@@ -24,11 +24,61 @@ def standard_cdf(z: Tensor, df: float) -> Tensor:
     return torch.where(z > 0, 1 - tail, tail)
 
 
-def standard_tail(t: Tensor, df: float) -> Tensor:
-    """Return ``P(T > t)`` for ``t >= 0``, with relative accuracy far in the tail."""
+# From this df on, the tail at t^2 < df comes from Hill's normal transform: there the
+# series of betainc needs its symmetry, 1 - I, which cancels once the tail is small.
+HILL_DF = 10.0
+
+
+def _hill_log_tail(t: Tensor, df: float) -> Tensor:
+    """Return ``log P(T > t)`` by Hill's transform to a normal score (ACM 395).
+
+    Relative error of the tail below 6e-8 for ``df >= 10`` and ``t^2 <= df``.
+    """
+    a = df - 0.5
+    b = 48.0 * a * a
+    y = a * torch.log1p(t * t / df)
+    poly = ((((-0.4 * y - 3.3) * y - 24.0) * y - 85.5) / (0.8 * y * y + 100.0 + b) + y + 3.0) / b
+    z = (poly + 1.0) * torch.sqrt(y.clamp(min=torch.finfo(t.dtype).tiny))
+    return _math.log_ndtr_safe(-z)
+
+
+def standard_log_tail(t: Tensor, df: float) -> Tensor:
+    """Return ``log P(T > t)`` for ``t >= 0``, with relative accuracy far in the tail.
+
+    Below ``HILL_DF``: the series of betainc, floored at the smallest normal float. From
+    ``HILL_DF`` on: Hill's transform at ``t^2 < df`` and the series without its symmetry,
+    in log space, beyond; neither underflows. Each branch gets a harmless input elsewhere,
+    so that its gradient never enters the sum. ONNX-safe.
+    """
+    if df < HILL_DF:
+        return torch.log(_series_tail(t, df).clamp(min=torch.finfo(t.dtype).tiny))
+    half = torch.full_like(t, 0.5)
+    a = torch.full_like(t, df / 2)
+    root = math.sqrt(df)
+    inner = t < root
+    t_in = torch.where(inner, t, torch.zeros_like(t))
+    t_out = torch.where(inner, torch.full_like(t, root), t)
+    x = 1 / (1 + t_out * t_out / df)
+    y = 1 / (1 + df / (t_out * t_out))
+    series = _math.log_betainc_lower(a, half, x, y) + math.log(0.5)
+    return torch.where(inner, _hill_log_tail(t_in, df), series)
+
+
+def _series_tail(t: Tensor, df: float) -> Tensor:
+    """Return ``P(T > t)`` from the series of betainc, with its symmetry at ``t^2 < df``."""
     x = 1 / (1 + t * t / df)
     y = 1 / (1 + df / (t * t))
     return 0.5 * _math.betainc(torch.full_like(t, df / 2), torch.full_like(t, 0.5), x, y)
+
+
+def standard_tail(t: Tensor, df: float) -> Tensor:
+    """Return ``P(T > t)`` for ``t >= 0``, with relative accuracy far in the tail.
+
+    See :func:`standard_log_tail`; below ``HILL_DF`` the series alone, as before.
+    """
+    if df < HILL_DF:
+        return _series_tail(t, df)
+    return torch.exp(standard_log_tail(t, df))
 
 
 STUDENT_T_SCORE_STEPS = 8
@@ -58,24 +108,30 @@ def standard_from_log_tail(log_tail: Tensor, df: float) -> Tensor:
     """Return ``t >= 0`` with ``log P(T > t) = log_tail``, by safeguarded Newton.
 
     Newton runs on ``u = asinh t``, which is linear near the median and logarithmic in the
-    tail, over ``[0, asinh(max float)]``. The start is the larger of the normal quantile
-    and the power-law tail ``P(T > t) ~ c t^-df``; the slope is
-    ``cosh(u) f(t) / P(T > t)``. Eight steps reach the accuracy of the tail.
+    tail, over ``[0, asinh(max float)]``. The power-law bound
+    ``P(T > t) <= c t^-df`` overshoots when ``df`` is large, so for ``df > 1/2`` the start
+    also tries the inverse of the leading term of Hill's transform,
+    ``sqrt(df expm1(z^2 / (df - 1/2)))`` with ``z`` the normal quantile: it takes the
+    smaller of the two, and at least ``z``. The tail comes from :func:`standard_log_tail`,
+    which does not underflow from ``HILL_DF`` on; the slope is ``cosh(u) f(t) / P(T > t)``.
+    Eight steps reach the accuracy of the tail.
     """
     info = torch.finfo(log_tail.dtype)
-    floor = info.tiny
     log_norm = math.lgamma((df + 1) / 2) - math.lgamma(df / 2) - 0.5 * math.log(df * math.pi)
     log_c = log_norm + (df - 1) / 2 * math.log(df)
     lo = torch.zeros_like(log_tail)
     hi = torch.full_like(log_tail, math.log(info.max) + math.log(2.0))
     lt = log_tail.clamp(max=math.log(0.5))
     z = -_math.ndtri_log(lt, _math.log1mexp(lt))
-    power = torch.exp(((log_c - lt) / df).clamp(max=math.log(info.max) / 2))
-    start = torch.asinh(torch.maximum(z, power * (lt < math.log(0.05))))
+    guess = torch.exp(((log_c - lt) / df).clamp(max=math.log(info.max) / 2))
+    if df > 0.5:
+        arg = (z * z / (df - 0.5)).clamp(max=math.log(info.max) / 2)
+        guess = torch.minimum(guess, math.sqrt(df) * torch.sqrt(_math.expm1(arg)))
+    start = torch.asinh(torch.maximum(z, guess * (lt < math.log(0.05))))
 
     def fn(u: Tensor) -> tuple[Tensor, Tensor]:
         t = torch.sinh(u)
-        log_tail_u = torch.log(standard_tail(t, df).clamp(min=floor))
+        log_tail_u = standard_log_tail(t, df)
         log_df = torch.log(torch.cosh(u)) + log_norm - (df + 1) / 2 * torch.log1p(t * t / df)
         return log_tail - log_tail_u, torch.exp(log_df - log_tail_u)
 
@@ -266,11 +322,10 @@ class IndependentStudentT(_LocationScaleHead):
         return [_math.student_t_ppf(q, self.df) for q in levels]
 
     def _standard_log_cdf_pair(self, z: Tensor) -> tuple[Tensor, Tensor]:
-        # The tail beyond |z| comes from the series of betainc at small x, relative
-        # accuracy; it underflows below the smallest normal float, which caps the score.
-        tail = standard_tail(z.abs(), self.df).clamp(min=torch.finfo(z.dtype).tiny)
-        log_tail = torch.log(tail)
-        body = _math.log1p(-tail)
+        # The tail beyond |z| keeps its relative accuracy (standard_log_tail); below
+        # HILL_DF it underflows at the smallest normal float, which caps the score.
+        log_tail = standard_log_tail(z.abs(), self.df)
+        body = _math.log1mexp(log_tail)
         negative = z < 0
         return torch.where(negative, log_tail, body), torch.where(negative, body, log_tail)
 

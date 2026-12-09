@@ -991,6 +991,24 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
     return evaluate
 
 
+def log_betainc_lower(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
+    """Return ``log I_x(a, b)`` for ``x <= 1/2``; ``y`` is ``1 - x``.
+
+    The positive series of :func:`betainc` without the symmetry, summed in log space, so
+    values far below the smallest float keep their relative accuracy. At ``x <= 1/2`` the
+    ratio of consecutive terms stays below ``1/2`` and the series converges well within
+    its terms; larger ``x`` is outside the contract.
+    """
+    s = a + b
+    log_pref = log_beta_prefactor(a, b, x, y) - torch.log(a)
+
+    def log_step(n: Tensor) -> Tensor:
+        return torch.log(x[..., None] * ((s[..., None] + n) / (a[..., None] + 1 + n)))
+
+    log_sum, _ = log_sum_exp_series_blocks(x, log_step, BETAINC_TERMS - 1, BETAINC_BLOCK)
+    return log_pref + log_sum
+
+
 def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
     """Return the regularised incomplete beta function ``I_x(a, b)``; ``y`` is ``1 - x``.
 

@@ -11,6 +11,14 @@ affected heads.
 
 ## [Unreleased]
 
+### Fixed
+
+- The Student's t tail lost its relative accuracy for a large `df` (from about 30 in float32
+  and 100 in float64): the incomplete beta series cancels inside `|t| < sqrt(df)`. The
+  normal scores and samples of `GaussianCopulaLowRank` with an `IndependentStudentT`
+  marginal were then wrong in the tails. From `df = 10` on, that part of the tail now comes
+  from Hill's transform (ACM 395), accurate to about 1e-8 in float64.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

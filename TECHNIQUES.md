@@ -65,6 +65,7 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 |---|---|---|---|---|
 | Wilson–Hilferty approximation | The incomplete gamma function for large shapes, and the start of the gamma quantile | Wilson and Hilferty (1931) | `_math.wilson_hilferty`, `_math.gammainc` from `a = 300`; `IndependentGamma` quantiles | 0001, D7; 0009, D2 |
 | Paulson's approximation | The incomplete beta function for large shapes | Paulson (1942) | `_math.betainc` when `ab / (a + b) > 1000` | 0001, Q7 |
+| Hill's normal transform of the Student's t (Algorithm 395) | The tail of a Student's t with a large `df` with relative accuracy, where the incomplete beta series cancels | Hill (1970) | `standard_log_tail` in `layers/heads/student_t.py`, for `df >= 10` and `t² < df` | — |
 | Start of the inverse incomplete beta function | A first guess of a beta quantile that a few Halley steps refine | Press et al. (2007), §6.4 (`invbetai`); Abramowitz and Stegun (1964), 26.5.22 | `IndependentBeta`, `Dirichlet`, `PowerSpherical` quantiles | 0009, D2 |
 | Complementary error function for single precision | A normal cdf accurate in the lower tail in float32 | Press et al. (2007), §6.2 (`erfcc`) | `_math.ndtr`, `_math.log_ndtr_safe` in float32 | 0001, D7 |
 | Uniform asymptotic expansion of Bessel functions | `log I_ν(κ)` for large orders and arguments without overflow | Olver (1954) | `_math.log_bessel_iv_scaled`, `_math.bessel_ratio_moments`; `VonMisesFisher` | 0005 |
@@ -160,6 +161,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   arXiv:1309.6835
 - Hensman, J., Matthews, A. and Ghahramani, Z. (2015). Scalable variational Gaussian process
   classification. *AISTATS*. arXiv:1411.2005
+- Hill, G. W. (1970). Algorithm 395: Student's t-distribution. *Communications of the
+  ACM* 13(10), 617–619. doi:10.1145/355598.362775
 - Hill, G. W. (1977). Algorithm 518: Incomplete Bessel function I0. The von Mises
   distribution. *ACM Transactions on Mathematical Software* 3(3), 279–284.
   doi:10.1145/355744.355753

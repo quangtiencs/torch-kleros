@@ -1,8 +1,11 @@
+import math
+
 import pytest
 import torch
 from scipy import stats
 
 import kleros
+from kleros.layers.heads.student_t import standard_from_log_tail, standard_log_tail
 
 
 def test_df_validated() -> None:
@@ -62,3 +65,23 @@ def test_cdf_without_scipy_matches_scipy_in_float32() -> None:
         p = {"loc": torch.zeros(801), "scale": torch.ones(801)}
         err = (head.cdf(p, t).double() - torch.as_tensor(stats.t.cdf(t.double().numpy(), df))).abs()
         assert err.max() <= 1e-6, df
+
+
+@pytest.mark.parametrize(
+    ("dtype", "tol"), [(torch.float64, 1e-7), (torch.float32, 2e-6)], ids=["f64", "f32"]
+)
+@pytest.mark.parametrize("df", [0.5, 3.0, 9.5, 10.0, 30.0, 300.0, 1e4, 1e6])
+def test_log_tail_and_its_inverse_keep_relative_accuracy(df, dtype, tol) -> None:
+    """The tail stays accurate for every df, also where the beta series would cancel."""
+    floor = math.log(torch.finfo(dtype).tiny)
+    t = torch.logspace(-2, 6, 120, dtype=torch.float64)
+    ref = torch.as_tensor(stats.t.logsf(t.numpy(), df))
+    # Below df = 10 the tail is linear and stops at the smallest normal float.
+    keep = torch.isfinite(ref) & (ref > -700) & ((ref > floor) if df < 10 else True)
+    t, ref = t[keep], ref[keep]
+    # The float32 beta series loses digits as df nears 10, where Hill's transform takes over.
+    tol = 3e-5 if dtype == torch.float32 and df < 10 else tol
+    got = standard_log_tail(t.to(dtype), df).double()
+    assert torch.all((got - ref).abs() <= tol * ref.abs().clamp(min=1.0))
+    back = standard_from_log_tail(ref.to(dtype), df).double()
+    assert torch.all((back - t).abs() <= 50 * tol * t)
