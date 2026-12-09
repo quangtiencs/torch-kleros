@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-10
+
 ### Added
 
 - `kleros.layers.IndependentSkewStudentT`: the two-piece Student's t of Fernández and Steel
