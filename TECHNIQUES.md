@@ -19,6 +19,7 @@ numerical methods. A method that is removed loses its row.
 |---|---|---|---|---|
 | Mixture density network | A conditional distribution with several modes, which no single location and scale describes | Bishop (1994) | `kleros.layers.IndependentMixtureNormal` and the other `IndependentMixture*` heads, `MixtureMultivariateNormalDiag` | 0001 |
 | Mean–precision beta regression | A target in (0, 1) whose mean and spread are predicted separately | Ferrari and Cribari-Neto (2004) | `kleros.layers.IndependentBeta` (`proportion`, `concentration`) | 0001, Q1 |
+| Two-piece skew-Student's t distribution | Heavy tails combined with learned asymmetry | Fernández and Steel (1998) | `kleros.layers.IndependentSkewStudentT` | — |
 | Cumulative-link (proportional odds) model | Ordered categories: one latent location per row and increasing cutpoints shared by all rows | McCullagh (1980) | `kleros.layers.IndependentOrdinalLogistic` | 0003 |
 | Low-rank Gaussian copula | Dependence between many targets whose marginals are not normal, with a covariance of `O(E · rank)` parameters | Salinas et al. (2019) | `kleros.layers.GaussianCopulaLowRank` | 0004 |
 | Power spherical distribution | Directions on the unit sphere with a reparameterised sample and no Bessel function | De Cao and Aziz (2020) | `kleros.layers.PowerSpherical` | 0005 |
@@ -129,6 +130,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - De Cao, N. and Aziz, W. (2020). The power spherical distribution. arXiv:2006.04437
 - Dunn, P. K. and Smyth, G. K. (2005). Series evaluation of Tweedie exponential dispersion
   model densities. *Statistics and Computing* 15(4), 267–280.
+- Fernández, C. and Steel, M. F. J. (1998). On Bayesian modeling of fat tails and
+  skewness. *Journal of the American Statistical Association* 93(441), 359–371.
+  doi:10.1080/01621459.1998.10474117
 - Ferrari, S. and Cribari-Neto, F. (2004). Beta regression for modelling rates and
   proportions. *Journal of Applied Statistics* 31(7), 799–815.
   doi:10.1080/0266476042000214501

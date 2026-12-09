@@ -823,6 +823,46 @@ below 1.2e-8. Neither needs a loop; ``rsample`` exists for the power spherical h
    the data, the von Mises-Fisher one stays within a degree
    (:ref:`sphx_glr_auto_examples_plot_directions.py`).
 
+.. _heads-skew-student-t:
+
+Skew-Student's t
+----------------
+
+A Student's t head has heavy tails, but the same tail on both sides. When large errors
+come mostly from one side, for example a quantity that overshoots far more often than
+it undershoots, the symmetric fit widens both tails and puts its centre between the
+two. :class:`~kleros.layers.IndependentSkewStudentT` adds a learned ``asymmetry``
+:math:`\gamma > 0` to :class:`~kleros.layers.IndependentStudentT` (Fernandez and Steel,
+1998): the right half of the density is stretched by :math:`\gamma` and the left half
+by :math:`1 / \gamma`,
+
+.. math::
+
+    p(y) = \frac{2 \gamma}{(1 + \gamma^2) \sigma}
+    \begin{cases}
+        t_\nu(z / \gamma) & z \ge 0 \\
+        t_\nu(\gamma z) & z < 0
+    \end{cases}, \qquad z = \frac{y - \mu}{\sigma}.
+
+Values above 1 give a heavier right tail, values below 1 a heavier left tail, and
+:math:`\gamma = 1` is the Student's t. ``loc`` is the mode, not the median or the mean;
+:math:`P(y < \mu) = 1 / (1 + \gamma^2)`. Use it when the residuals of a Student's t fit
+are clearly skewed; :class:`~kleros.layers.IndependentJohnsonSU` learns the tail weight
+too, :class:`~kleros.layers.IndependentAsymmetricLaplace` has exponential tails and
+closed-form quantiles.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentSkewStudentT(event_shape=1, df=4.0)
+    head.estimate_target_stats_(y_train)
+
+``df`` is fixed: ``mean`` exists for ``df > 1`` and ``stddev`` for ``df > 2``. The
+quantiles cost more than those of the Student's t: the level of the active half
+depends on :math:`\gamma`, so it cannot be computed once at export. Eight safeguarded
+Newton steps invert the tail of the half-t, about 5600 ONNX nodes and 35 ms for three
+levels on a CPU, against 19 nodes for the Student's t. The tail keeps its relative
+accuracy for every ``df``, so the quantiles do too.
+
 References
 ----------
 

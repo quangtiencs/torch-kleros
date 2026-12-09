@@ -11,6 +11,13 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `kleros.layers.IndependentSkewStudentT`: the two-piece Student's t of Fernández and Steel
+  (1998), with fixed `df` and a learned `asymmetry`; `asymmetry = 1` is
+  `IndependentStudentT`. Its quantiles take safeguarded Newton steps on the tail of the
+  half-t, with implicit gradients.
+
 ### Fixed
 
 - The Student's t tail lost its relative accuracy for a large `df` (from about 30 in float32

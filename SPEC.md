@@ -744,6 +744,7 @@ is `logits_softmax` with no role.
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
 | `Dirichlet` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` quantile, as `IndependentBeta` | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
 | `IndependentVonMises(bisection_steps=30)` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | bisection of the centred cdf on `(m − π, m + π]`, `m = wrap(loc)` | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
+| `IndependentSkewStudentT(df=)` | `loc`, `scale`, `asymmetry` (E; `asymmetry` `positive_exp`, no role) | safeguarded Newton on the active half-t tail (`standard_from_log_tail`), implicit gradient | `{"u": U(0,1), "t": StudentT(df)}`; `loc + scale·where(u < p₀, −|t|/γ, γ|t|)` | no |
 
 Notes:
 
@@ -913,11 +914,15 @@ Notes:
   The cdf is Hill's algorithm (ACM 518): 52-term series with backward Bessel ratios below
   `κ = 50`, `ndtr(2√κ sin(d/2)/i0e·√(2πκ))` above; error ≤ 3e-6 ("erf" tier). `safe_value`
   is `m`. `_math.log1p` replaces `log1p`, which ONNX lacks.
+- **`IndependentSkewStudentT`**: two-piece Student's t (Fernández & Steel, 1998) with fixed
+  `df > 0` and learned `asymmetry` `γ > 0`; `γ = 1` recovers `IndependentStudentT`. `mean`
+  exists for `df > 1` and `stddev` (centred, `(M₂ − M₁²)(γ − γ⁻¹)² + M₂`) for `df > 2`.
+  Quantiles meet the special tier. `to_torch` raises `NotImplementedError`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
-`IndependentStudentT`, which drops `mean` when `df <= 1` and does not support `stddev` when
-`df <= 2`, `IndependentCauchy`, which serves `p50` and `p90` only, and `IndependentBernoulli`,
-which serves `mean` only.
+`IndependentStudentT` and `IndependentSkewStudentT`, which drop `mean` when `df <= 1` and do
+not support `stddev` when `df <= 2`, `IndependentCauchy`, which serves `p50` and `p90` only,
+and `IndependentBernoulli`, which serves `mean` only.
 
 **Ordinal and binomial heads** (design 0003)
 

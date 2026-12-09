@@ -186,3 +186,9 @@ def test_dirichlet_layout() -> None:
 def test_vonmises_layout() -> None:
     head = kleros.layers.IndependentVonMises(event_shape=2)
     assert _positions(head) == {"loc": [0, 1], "concentration": [2, 3]}
+
+
+def test_skew_student_t_layout() -> None:
+    head = kleros.layers.IndependentSkewStudentT(event_shape=2, df=4.0)
+    assert list(head.param_specs()) == ["loc", "scale", "asymmetry"]
+    assert _positions(head) == {"loc": [0, 1], "scale": [2, 3], "asymmetry": [4, 5]}

@@ -10,7 +10,7 @@ of one target; `()` means a scalar per sample.
 |---|---|---|
 | real, roughly symmetric | `IndependentNormal` | `IndependentLogistic` |
 | real, with outliers or heavy tails | `IndependentStudentT` | `IndependentLaplace`, `IndependentCauchy` |
-| real, skewed | `IndependentJohnsonSU` | `IndependentAsymmetricLaplace`, `IndependentGumbel` (maxima) |
+| real, skewed | `IndependentJohnsonSU` | `IndependentSkewStudentT` (heavy tails + skew), `IndependentAsymmetricLaplace`, `IndependentGumbel` (maxima) |
 | real, a shape that no family fits or that changes with the input | `IndependentSplineQuantile` (trains with `CRPSLoss`) | `IndependentJohnsonSU` (one mode), `IndependentMixtureNormal` (smooth density) |
 | real, several modes per element | `IndependentMixtureNormal` | `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureStudentT` |
 | positive, multiplicative errors | `IndependentLogNormal` | `IndependentGamma`, `IndependentMixtureLogNormal` (regimes) |
@@ -107,6 +107,7 @@ trains the head.
 | `IndependentLogistic` | | `loc`, `scale` | affine | mean, stddev | yes | no | yes |
 | `IndependentGumbel` | | `loc`, `scale` | affine | mean, stddev | yes | yes | yes |
 | `IndependentStudentT` | `df` (fixed) | `loc`, `scale` | affine | mean (df > 1), stddev (df > 2) | yes | no | yes (df > 1/2) |
+| `IndependentSkewStudentT` | `df` (fixed) | `loc`, `scale`, `asymmetry` | affine | mean (df > 1), stddev (df > 2) | no | no | no |
 | `IndependentCauchy` | | `loc`, `scale` | affine | none: quantiles only | yes | yes | yes |
 | `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev | yes | no | yes |
 | `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes | no | no |

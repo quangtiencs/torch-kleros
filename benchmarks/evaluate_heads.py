@@ -37,6 +37,7 @@ TABLE = ROOT / "docs" / "user_guide" / "evaluation_table.inc"
 # Constructor arguments used for the evaluation; every other head uses event_shape=1.
 SETTINGS: dict[str, dict[str, object]] = {
     "IndependentStudentT": {"df": 4.0},
+    "IndependentSkewStudentT": {"df": 4.0},
     "IndependentMixtureStudentT": {"df": 4.0, "num_components": 2},
     "IndependentMixtureNormal": {"num_components": 2},
     "IndependentMixtureLaplace": {"num_components": 2},
@@ -92,9 +93,9 @@ NOMINAL = {
 }
 # Unit vectors (design 0005): no order on the sphere, so no cdf and no quantiles either.
 NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher"}
-# Quantiles by safeguarded Newton (incomplete gamma function) or Halley (incomplete beta
-# function), design 0009.
-NEWTON = {"IndependentGamma", "IndependentHurdleGamma"}
+# Quantiles by safeguarded Newton (incomplete gamma function, or the Student's t tail of
+# the skew-t) or Halley (incomplete beta function), design 0009.
+NEWTON = {"IndependentGamma", "IndependentHurdleGamma", "IndependentSkewStudentT"}
 HALLEY = {"IndependentBeta", "Dirichlet"}
 
 # Verdict thresholds (documented in docs/user_guide/evaluation.rst).

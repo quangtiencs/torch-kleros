@@ -49,6 +49,7 @@ Distribution heads
    IndependentPoisson
    IndependentNegativeBinomial
    IndependentStudentT
+   IndependentSkewStudentT
    IndependentMixtureNormal
    IndependentMixtureLaplace
    IndependentMixtureLogistic

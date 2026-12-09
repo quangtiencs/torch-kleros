@@ -1,0 +1,297 @@
+"""Skew-Student's t distribution head (Fernandez and Steel, 1998)."""
+
+import math
+from collections.abc import Sequence
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor
+
+from kleros import _math
+from kleros._typing import Noise, Params
+from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.student_t import (
+    standard_from_log_tail,
+    standard_log_tail,
+    standard_tail,
+)
+
+__all__ = ["IndependentSkewStudentT"]
+
+
+class IndependentSkewStudentT(DistributionHead):
+    r"""Skew-Student's t distribution head with fixed degrees of freedom.
+
+    Maps the network output to the location, scale and asymmetry of an independent
+    two-piece Student's t distribution [1]_ for every element of the target. It combines
+    heavy tails with learned skewness: ``asymmetry > 1`` gives a heavier right tail,
+    ``asymmetry < 1`` a heavier left tail, and ``asymmetry = 1`` recovers
+    :class:`IndependentStudentT`.
+
+    Read more in the :ref:`User Guide <heads-skew-student-t>`.
+
+    Parameters
+    ----------
+    df : float
+        Degrees of freedom :math:`\nu > 0`. Fixed, not learned.
+    event_shape : int or tuple of int, default=()
+        Shape of one target. ``()`` means one scalar target per sample.
+    target_loc, target_scale : float or Tensor of shape event_shape, default=None
+        Standardisation statistics. ``None`` means 0 and 1. See
+        :meth:`~kleros.layers.DistributionHead.estimate_target_stats_`.
+    min_positive : float, default=1e-6
+        Floor of ``scale`` (relative to ``target_scale``) and of ``asymmetry``.
+
+    Attributes
+    ----------
+    df : float
+        Degrees of freedom.
+    input_size : int
+        Number of raw features the head expects, ``3 * prod(event_shape)``.
+
+    Raises
+    ------
+    ValueError
+        If ``df <= 0`` or is not finite, or another argument is invalid.
+
+    See Also
+    --------
+    IndependentStudentT : The symmetric case, ``asymmetry = 1``.
+    IndependentAsymmetricLaplace : Two-piece exponential tails, closed-form quantiles.
+    IndependentJohnsonSU : Skewness and tail weight learned separately.
+
+    Notes
+    -----
+    The density of one element (Fernandez and Steel [1]_) is
+
+    .. math::
+
+        p(y) = \frac{1}{\sigma} \frac{2 \gamma}{1 + \gamma^2}
+        \begin{cases}
+            t_\nu(z / \gamma) & z \ge 0 \\
+            t_\nu(\gamma z) & z < 0
+        \end{cases}, \qquad z = \frac{y - \mu}{\sigma}
+
+    with :math:`\mu` = ``loc`` (``"real"``, role ``"location"``), :math:`\sigma` =
+    ``scale`` (``"positive"``, role ``"scale"``), :math:`\gamma` = ``asymmetry``
+    (``"positive_exp"``, no role), and :math:`t_\nu` the standard Student's t density.
+    ``loc`` is the mode and the :math:`p_0`-quantile with
+    :math:`p_0 = 1 / (1 + \gamma^2)`, not the median.
+
+    With :math:`M_1 = \mathrm{E}[|T_\nu|] = 2 \nu \, t_\nu(0) / (\nu - 1)` for
+    :math:`\nu > 1` and :math:`M_2 = \nu / (\nu - 2)` for :math:`\nu > 2`, the mean is
+    :math:`\mu + \sigma M_1 (\gamma - \gamma^{-1})` (exists for :math:`\nu > 1`) and the
+    variance is :math:`\sigma^2 ((M_2 - M_1^2)(\gamma - \gamma^{-1})^2 + M_2)` (exists
+    for :math:`\nu > 2`), a sum of non-negative terms. Otherwise ``mean`` and ``stddev``
+    raise ``ValueError`` and are not served.
+
+    The cdf is :math:`2 p_0 \, T_\nu(\gamma z)` for :math:`z < 0` and
+    :math:`1 - 2 (1 - p_0) \, T_\nu(-z / \gamma)` for :math:`z \ge 0`, from the
+    ONNX-safe incomplete beta function. Quantiles invert the active half-t tail by eight
+    steps of safeguarded Newton in ``asinh(t)`` (special tier) with implicit-function
+    gradients. Samples draw a standard Student's t and a uniform side indicator, so
+    ``rsample`` does not exist. ``to_torch`` raises ``NotImplementedError``.
+
+    References
+    ----------
+    .. [1] Fernandez, C. and Steel, M. F. J. (1998). On Bayesian modeling of fat tails
+       and skewness. *Journal of the American Statistical Association* 93(441), 359-371.
+       :doi:`10.1080/01621459.1998.10474117`
+
+    Examples
+    --------
+    >>> import torch
+    >>> import kleros
+    >>> head = kleros.layers.IndependentSkewStudentT(event_shape=1, df=4.0)
+    >>> head.input_size
+    3
+    >>> # raw is unconstrained; the head keeps scale > 0 and asymmetry > 0
+    >>> params = head(torch.zeros(4, head.input_size))
+    >>> sorted(params)
+    ['asymmetry', 'loc', 'scale']
+    >>> head.log_prob(params, torch.zeros(4, 1)).shape
+    torch.Size([4, 1])
+    """
+
+    _noise_names = ("u", "t")
+
+    def __init__(
+        self,
+        *,
+        df: float,
+        event_shape: int | Sequence[int] = (),
+        target_loc: float | Tensor | None = None,
+        target_scale: float | Tensor | None = None,
+        min_positive: float = 1e-6,
+    ) -> None:
+        df = float(df)
+        if not (math.isfinite(df) and df > 0):
+            raise ValueError(f"IndependentSkewStudentT needs a finite df > 0, got df={df!r}")
+        self.df = df
+        nu = df
+        self._log_norm = (
+            math.lgamma((nu + 1) / 2) - math.lgamma(nu / 2) - 0.5 * math.log(nu * math.pi)
+        )
+        self._m1 = 2 * nu * math.exp(self._log_norm) / (nu - 1) if nu > 1 else math.nan
+        self._m2 = nu / (nu - 2) if nu > 2 else math.nan
+        super().__init__(
+            event_shape=event_shape,
+            target_loc=target_loc,
+            target_scale=target_scale,
+            min_positive=min_positive,
+        )
+
+    def _signature_kwargs(self) -> dict[str, object]:
+        return {**super()._signature_kwargs(), "df": self.df}
+
+    def param_specs(self) -> dict[str, ParamSpec]:
+        """Declare ``loc``, ``scale`` and ``asymmetry``, each of shape ``event_shape``.
+
+        ``asymmetry`` is unitless and spans orders of magnitude, so it uses the log link
+        ``"positive_exp"`` and has no role.
+
+        Returns
+        -------
+        dict of str to ParamSpec
+            The three distribution parameters, in raw-layout order.
+
+        See Also
+        --------
+        DistributionHead.param_specs : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> head = kleros.layers.IndependentSkewStudentT(df=4.0)
+        >>> head.param_specs()["asymmetry"]
+        ParamSpec(shape=(), constraint='positive_exp', role=None)
+        """
+        e = self.event_shape
+        return {
+            "loc": ParamSpec(e, "real", role="location"),
+            "scale": ParamSpec(e, "positive", role="scale"),
+            "asymmetry": ParamSpec(e, "positive_exp"),
+        }
+
+    def supported_summaries(self) -> tuple[str, ...]:
+        """Return the non-quantile summaries that exist for this ``df``.
+
+        The mean exists for ``df > 1`` and the standard deviation for ``df > 2``.
+        Quantiles exist for every ``df``.
+
+        Returns
+        -------
+        tuple of str
+            A subset of ``("mean", "stddev")``.
+
+        See Also
+        --------
+        DistributionHead.supported_summaries : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentSkewStudentT(df=1.5).supported_summaries()
+        ('mean',)
+        """
+        return tuple(name for name, ok in (("mean", self.df > 1), ("stddev", self.df > 2)) if ok)
+
+    def default_summaries(self) -> tuple[str, ...]:
+        """Return ``("mean",)``, or nothing when the mean does not exist (``df <= 1``).
+
+        Quantiles stay available as defaults for every ``df``.
+
+        Returns
+        -------
+        tuple of str
+            The summaries that ``export_onnx`` serves by default.
+
+        See Also
+        --------
+        DistributionHead.default_summaries : The contract of this method.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentSkewStudentT(df=1.0).default_summaries()
+        ()
+        """
+        return ("mean",) if self.df > 1 else ()
+
+    @staticmethod
+    def _log_p0(log_g: Tensor) -> tuple[Tensor, Tensor]:
+        """Return ``log p0`` and ``log(1 - p0)`` with ``p0 = 1 / (1 + g^2)``."""
+        return -F.softplus(2 * log_g), -F.softplus(-2 * log_g)
+
+    def _log_prob(self, p: Params, y: Tensor) -> Tensor:
+        scale, g = p["scale"], p["asymmetry"]
+        log_g = torch.log(g)
+        z = (y - p["loc"]) / scale
+        u = torch.where(z >= 0, z / g, z * g)
+        # log(2 g / (1 + g^2)) = log 2 + log g - softplus(2 log g), safe for all g > 0.
+        log_prefactor = math.log(2.0) + log_g - F.softplus(2 * log_g)
+        return (
+            log_prefactor
+            - torch.log(scale)
+            + self._log_norm
+            - (self.df + 1) / 2 * torch.log1p(u * u / self.df)
+        )
+
+    def _cdf_values(self, loc: Tensor, scale: Tensor, g: Tensor, y: Tensor) -> Tensor:
+        log_p0, log_1mp0 = self._log_p0(torch.log(g))
+        z = (y - loc) / scale
+        # The lower tail in log space keeps its relative accuracy far from loc.
+        log_lower = math.log(2.0) + log_p0 + standard_log_tail((-z * g).clamp(min=0.0), self.df)
+        lower = torch.exp(log_lower)
+        upper = 1 - 2 * torch.exp(log_1mp0) * standard_tail((z / g).clamp(min=0.0), self.df)
+        return torch.where(z < 0, lower, upper)
+
+    def _cdf(self, p: Params, y: Tensor) -> Tensor:
+        return self._cdf_values(p["loc"], p["scale"], p["asymmetry"], y)
+
+    def _mean(self, p: Params) -> Tensor:
+        g = p["asymmetry"]
+        return p["loc"] + p["scale"] * self._m1 * (g - 1 / g)
+
+    def _stddev(self, p: Params) -> Tensor:
+        # Centred: Var(Z) = (M2 - M1^2) (g - 1/g)^2 + M2, sum of two positive terms.
+        g = p["asymmetry"]
+        diff = g - 1 / g
+        var = (self._m2 - self._m1 * self._m1) * diff * diff + self._m2
+        return p["scale"] * torch.sqrt(var)
+
+    def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
+        loc, scale, g = (p[n][..., None] for n in ("loc", "scale", "asymmetry"))
+        log_p0, log_1mp0 = self._log_p0(torch.log(g))
+        q = torch.tensor(levels, dtype=loc.dtype, device=loc.device)
+        log_q = torch.tensor([math.log(lv) for lv in levels], dtype=loc.dtype, device=loc.device)
+        log_1mq = torch.tensor(
+            [math.log1p(-lv) for lv in levels], dtype=loc.dtype, device=loc.device
+        )
+        lower = log_q <= log_p0
+        # For q <= p0: log(q / (2 p0)) <= log(0.5); for q > p0: log((1 - q) / (2 (1 - p0))).
+        log_tail = torch.where(lower, log_q - log_p0, log_1mq - log_1mp0) - math.log(2.0)
+        t = standard_from_log_tail(log_tail, self.df)
+        y = torch.where(lower, loc - scale * t / g, loc + scale * g * t)
+        return _math.implicit_gradient(y, lambda x: self._cdf_values(loc, scale, g, x), q)
+
+    def _draw_noise(
+        self,
+        shape: tuple[int, ...],
+        dtype: torch.dtype,
+        device: torch.device,
+        generator: torch.Generator | None,
+    ) -> Noise:
+        u = _math.open_uniform(shape, dtype, device, generator)
+        half = torch.tensor(self.df / 2, dtype=dtype, device=device)
+        g = torch.distributions.Gamma(half, half).rsample(shape, generator=generator)
+        z = torch.randn(shape, dtype=dtype, device=device, generator=generator)
+        return {"u": u, "t": z * torch.rsqrt(g)}
+
+    def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
+        assert isinstance(noise, dict)
+        g = p["asymmetry"]
+        p0 = torch.exp(-F.softplus(2 * torch.log(g)))
+        abs_t = noise["t"].abs()
+        z = torch.where(noise["u"] < p0, -abs_t / g, g * abs_t)
+        return p["loc"] + p["scale"] * z
