@@ -50,6 +50,7 @@ Distribution heads
    IndependentPoisson
    IndependentNegativeBinomial
    IndependentStudentT
+   IndependentStudentTLearnedDf
    IndependentSkewStudentT
    IndependentDiscreteLaplace
    IndependentRightCensoredWeibull

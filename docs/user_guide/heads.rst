@@ -127,6 +127,43 @@ no extra is needed.
    Student's t head stays tight (:ref:`sphx_glr_auto_examples_plot_heavy_tails.py`).
 
 
+.. _heads-student-t-learned-df:
+
+Student's t with learned degrees of freedom
+-------------------------------------------
+
+:class:`~kleros.layers.IndependentStudentTLearnedDf` learns how heavy the tails are instead
+of taking ``df`` as given. Its ``df`` is a weight of the head, one per element of the target,
+shared by every row: the network predicts ``loc`` and ``scale`` of each row, and the head
+fits one tail weight to all residuals. Use it when the tails are clearly not normal but you
+do not know by how much; keep :class:`~kleros.layers.IndependentStudentT` when ``df`` is
+known, when the tails are heavier than ``df = 2``, or when you need the CRPS.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentStudentTLearnedDf(event_shape=1)
+    model = torch.nn.Sequential(backbone, torch.nn.Linear(64, head.input_size), head)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)  # df_raw is in there
+    ...
+    print(head.df)  # the learned degrees of freedom
+
+``df`` stays in ``(2, 1000)``: a log link on ``df - 2`` bends smoothly to a ceiling of 1000,
+so ``mean`` and ``stddev`` always exist and ``df`` cannot run away on normal data. It starts
+at 5. The normalising constant :math:`\log\Gamma(\frac{\nu+1}{2}) - \log\Gamma(\frac{\nu}{2})`
+comes from its asymptotic series from ``df = 20`` on: in float32 the difference of the two
+log-gamma values loses 5 % of the gradient in ``df`` at ``df = 1000``, the series none.
+
+Limits. The data say little about ``df`` once it is large: its Fisher information decays as
+:math:`\nu^{-4}`. In design 0013, three seeds on data with ``df = 30`` learned 19, 21 and
+47 with the same test likelihood, and on normal data 41 to 90. Read a learned ``df`` above
+about 30 as "close to normal". Heavy tails are found quickly: with ``df = 2.5`` or 4 the
+learned value settles within a few hundred to a thousand Adam steps. Quantiles are
+``loc + scale * t_q`` with ``t_q`` from a float64 bisection in Python, one per level and
+element of the target (about 0.3 ms each), on every call; the exporters freeze ``df``, so
+exported graphs hold ``t_q`` as a constant. Quantiles have no gradient in ``df``. There is
+no CRPS: train with :class:`~kleros.losses.NLLLoss`.
+
+
 .. _heads-cauchy:
 
 Cauchy

@@ -34,6 +34,10 @@ affected heads.
 - `kleros.layers.StudentTCopulaLowRank`: the low-rank copula of `GaussianCopulaLowRank` with
   a Student's t of fixed `df` in place of the normal, so that extremes occur together across
   elements (Demarta and McNeil, 2005).
+- `kleros.layers.IndependentStudentTLearnedDf`: a Student's t whose degrees of freedom are
+  learned, one per element of the target and shared by every row, in `(2, 1000)`, so that
+  `mean` and `stddev` always exist. Its cdf is served; the exporters freeze `df`, so that
+  quantiles are constants of the graph. No CRPS.
 
 ### Changed
 

@@ -714,6 +714,16 @@ def _cases() -> list[Case]:
                     True,
                 )
             )
+        out.append(
+            Case(
+                kleros.layers.IndependentStudentTLearnedDf,
+                {"event_shape": e},
+                lambda p: td.StudentT(p["df"], p["loc"], p["scale"]),
+                lambda p, y: stats.t.cdf(y, p["df"], p["loc"], p["scale"]),
+                lambda p, q: stats.t.ppf(q, p["df"], p["loc"], p["scale"]),
+                True,
+            )
+        )
     for size in (2, 3):
         out.append(
             Case(

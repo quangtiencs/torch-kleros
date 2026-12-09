@@ -200,9 +200,10 @@ A new constraint is added to this table together with its forward map, inverse a
   default), is **known** (`"known"`: passed per row as `forward(raw, name=tensor)`, of shape
   `[B..., *spec.shape]`, or given to the constructor for every row; the number of trials of a
   binomial head), or is owned by the **head** as an `nn.Parameter` shared by all rows
-  (`"head"`: the cutpoints of an ordinal head). Only raw distribution parameters take raw
-  values, a role or `init_bias_`, which raises `ValueError` for the others. A known parameter
-  without a value raises `TypeError`, and so does an unknown keyword of `forward`.
+  (`"head"`: the cutpoints of an ordinal head, the `df` of `IndependentStudentTLearnedDf`).
+  Only raw distribution parameters take raw values, a role or `init_bias_`, which raises
+  `ValueError` for the others. A known parameter without a value raises `TypeError`, and so
+  does an unknown keyword of `forward`.
 - **Last-layer heads** (§13) own their last layer. They declare `param_specs()` for names,
   shapes and roles, but there is no raw layout: they override the private hook
   `_unit_params(raw)`, which maps the features to the distribution parameters in standardised
@@ -715,6 +716,7 @@ is `logits_softmax` with no role.
 | `IndependentLaplace` | `loc`, `scale` (E) | closed form, `z = −sign(q − ½)·log(1 − 2·abs(q − ½))` | `ε ~ Laplace(0,1)`; `loc + scale·ε` | yes |
 | `IndependentLogNormal` | `loc`, `scale` (E) of `log y` | `exp` of the Normal quantile | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
 | `IndependentStudentT(df=)` | `loc`, `scale` (E) | closed form, `_math.student_t_ppf` in Python | `ε ~ StudentT(df)`; `loc + scale·ε` | yes |
+| `IndependentStudentTLearnedDf` | `loc`, `scale` (E), `df` (E, `source="head"`: `ν = 2 + 1e-6 + exp(θ_max − softplus(θ_max − θ))`, `θ_max = log(1000 − 2 − 1e-6)`) | closed form, `_math.student_t_ppf` in Python for the head's current `ν`, frozen by the exporters | `ε ~ StudentT(ν)` of the head's current `ν`; `loc + scale·ε`. `sample` and `rsample` draw directly (implicit reparameterisation of the gamma) | yes |
 | `IndependentMixtureNormal(num_components=K)` | `logits`, `loc`, `scale` (E, K) | bisection | `{"u": U(0,1), "eps": N(0,1)}`; component `k = min(Σ_j [cumsum(probs)_j < u], K − 1)` via `gather`, then `loc_k + scale_k·ε` | no |
 | `IndependentLogistic` | `loc`, `scale` (E) | closed form, `loc + scale·log(q/(1 − q))` | `ε = log(u) − log1p(−u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
 | `IndependentGumbel` | `loc`, `scale` (E) | closed form, `loc − scale·log(−log q)` | `ε = −log(−log u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
@@ -762,6 +764,14 @@ Notes:
   incomplete beta function in `df`. `mean` needs `df > 1` and `stddev` needs `df > 2`, otherwise
   `ValueError`. Its cdf, `_math.betainc(ν/2, ½, ν/(ν + z²), z²/(ν + z²))` mirrored below the
   median, is ONNX-safe; no extra is needed (design 0001, Q8).
+- **`IndependentStudentTLearnedDf`** (design 0013): `ν` is the head's weight `df_raw`, one per
+  element, shared by every row, starting at 5; `2 < ν < 1000`, so `mean` and `stddev` always
+  exist. The normalising constant is `lgamma((ν + 1)/2) − lgamma(ν/2) − ½ log(νπ)` below
+  `ν = 20` and its series `−½ log 2π − 1/(4ν) + 1/(24ν³) − 1/(20ν⁵)` from 20 on. Quantiles are
+  computed in Python on every call, never cached; the exporters enter `_export_constants`,
+  which freezes `ν` as Python floats. The cdf is that of `IndependentStudentT` with a tensor
+  `ν`. No CRPS. `base_noise` depends on the head's `ν`, a weight that is constant in an
+  exported graph.
 - **`IndependentMixtureNormal`**: a mixture **per element**, not over the whole vector.
   `safe_value` is `loc[..., 0]`. Quantile bracket per level: with `c_k = loc_k + scale_k·z_q`,
   `lo = min_k c_k`, `hi = max_k c_k`. This is exact: at `lo` every component cdf is ≤ q, at `hi`

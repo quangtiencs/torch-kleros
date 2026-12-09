@@ -28,6 +28,11 @@ def test_normal_family_layout() -> None:
         assert _positions(head) == {"loc": [0, 1, 2], "scale": [3, 4, 5]}
     head = kleros.layers.IndependentStudentT(event_shape=3, df=4.0)
     assert _positions(head) == {"loc": [0, 1, 2], "scale": [3, 4, 5]}
+    # df comes from the head's own weight, not from raw (design 0013).
+    head = kleros.layers.IndependentStudentTLearnedDf(event_shape=3)
+    assert list(head.param_specs()) == ["loc", "scale", "df"]
+    assert _positions(head) == {"loc": [0, 1, 2], "scale": [3, 4, 5], "df": []}
+    assert head.input_size == 6
 
 
 def test_loc_values_follow_the_layout() -> None:

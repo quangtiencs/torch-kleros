@@ -21,6 +21,7 @@ numerical methods. A method that is removed loses its row.
 | Mean–precision beta regression | A target in (0, 1) whose mean and spread are predicted separately | Ferrari and Cribari-Neto (2004) | `kleros.layers.IndependentBeta` (`proportion`, `concentration`) | 0001, Q1 |
 | Zero-one-inflated beta regression | Proportions on closed `[0, 1]` with point masses at 0 and 1 | Ospina and Ferrari (2010) | `kleros.layers.IndependentZeroOneInflatedBeta` | — |
 | Two-piece skew-Student's t distribution | Heavy tails combined with learned asymmetry | Fernández and Steel (1998) | `kleros.layers.IndependentSkewStudentT` | — |
+| Student's t with estimated degrees of freedom | Tails whose weight is not known in advance: the degrees of freedom are fitted by maximum likelihood with the location and scale | Lange, Little and Taylor (1989) | `kleros.layers.IndependentStudentTLearnedDf` | 0013 |
 | Asymmetric discrete Laplace distribution | Signed integer targets as the difference of two geometric variables | Kozubowski and Inusah (2006) | `kleros.layers.IndependentDiscreteLaplace` | — |
 | Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
 | Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
@@ -72,6 +73,7 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Wilson–Hilferty approximation | The incomplete gamma function for large shapes, and the start of the gamma quantile | Wilson and Hilferty (1931) | `_math.wilson_hilferty`, `_math.gammainc` from `a = 300`; `IndependentGamma` quantiles | 0001, D7; 0009, D2 |
 | Paulson's approximation | The incomplete beta function for large shapes | Paulson (1942) | `_math.betainc` when `ab / (a + b) > 1000` | 0001, Q7 |
 | Hill's normal transform of the Student's t (Algorithm 395) | The tail of a Student's t with a large `df` with relative accuracy, where the incomplete beta series cancels | Hill (1970) | `standard_log_tail` in `layers/heads/student_t.py`, for `df >= 10` and `t² < df` | — |
+| Asymptotic series of the gamma ratio | The normalising constant of a Student's t and its gradient in `df` for large `df`, where the difference of two log-gamma values cancels in float32 | Olver et al. (2010), §5.11 | `log_norm` in `layers/heads/student_t_learned_df.py`, from `df = 20` | 0013, D5 |
 | Bartlett decomposition | Wishart draws from independent chi-square and normal variables, reparameterised through the Cholesky factor of the scale | Smith and Hocking (1972) | `base_noise` and `transform_noise` of `Wishart` and `InverseWishart` | — |
 | Start of the inverse incomplete beta function | A first guess of a beta quantile that a few Halley steps refine | Press et al. (2007), §6.4 (`invbetai`); Abramowitz and Stegun (1964), 26.5.22 | `IndependentBeta`, `Dirichlet`, `PowerSpherical` quantiles | 0009, D2 |
 | Complementary error function for single precision | A normal cdf accurate in the lower tail in float32 | Press et al. (2007), §6.2 (`erfcc`) | `_math.ndtr`, `_math.log_ndtr_safe` in float32 | 0001, D7 |
@@ -191,6 +193,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Kozubowski, T. J. and Inusah, S. (2006). A skew Laplace distribution on integers.
   *Annals of the Institute of Statistical Mathematics* 58(3), 555–571.
   doi:10.1007/s10463-005-0029-1
+- Lange, K. L., Little, R. J. A. and Taylor, J. M. G. (1989). Robust statistical modeling
+  using the t distribution. *Journal of the American Statistical Association* 84(408),
+  881–896. doi:10.1080/01621459.1989.10478852
 - Lázaro-Gredilla, M., Quiñonero-Candela, J., Rasmussen, C. E. and Figueiras-Vidal, A. R.
   (2010). Sparse spectrum Gaussian process regression. *Journal of Machine Learning
   Research* 11, 1865–1881.
@@ -210,6 +215,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Olver, F. W. J. (1954). The asymptotic expansion of Bessel functions of large order.
   *Philosophical Transactions of the Royal Society A* 247(930), 328–368.
   doi:10.1098/rsta.1954.0021
+- Olver, F. W. J., Lozier, D. W., Boisvert, R. F. and Clark, C. W. (eds.) (2010). *NIST
+  Handbook of Mathematical Functions*. Cambridge University Press.
 - Ospina, R. and Ferrari, S. L. P. (2010). Inflated beta distributions. *Statistical
   Papers* 51(1), 111–126. doi:10.1007/s00362-008-0125-4
 - Park, Y., Maddix, D., Aubet, F.-X., Kan, K., Gasthaus, J. and Wang, Y. (2022). Learning

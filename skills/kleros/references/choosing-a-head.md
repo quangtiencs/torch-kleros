@@ -9,7 +9,7 @@ of one target; `()` means a scalar per sample.
 | Target | Start with | Alternatives |
 |---|---|---|
 | real, roughly symmetric | `IndependentNormal` | `IndependentLogistic` |
-| real, with outliers or heavy tails | `IndependentStudentT` | `IndependentLaplace`, `IndependentCauchy` |
+| real, with outliers or heavy tails | `IndependentStudentT` | `IndependentStudentTLearnedDf` (tail weight unknown), `IndependentLaplace`, `IndependentCauchy` |
 | real, skewed | `IndependentJohnsonSU` | `IndependentSkewStudentT` (heavy tails + skew), `IndependentAsymmetricLaplace`, `IndependentGumbel` (maxima) |
 | real, a shape that no family fits or that changes with the input | `IndependentSplineQuantile` (trains with `CRPSLoss`) | `IndependentJohnsonSU` (one mode), `IndependentMixtureNormal` (smooth density) |
 | real, several modes per element | `IndependentMixtureNormal` | `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureStudentT` |
@@ -111,6 +111,7 @@ trains the head.
 | `IndependentLogistic` | | `loc`, `scale` | affine | mean, stddev | yes | no | yes |
 | `IndependentGumbel` | | `loc`, `scale` | affine | mean, stddev | yes | yes | yes |
 | `IndependentStudentT` | `df` (fixed) | `loc`, `scale` | affine | mean (df > 1), stddev (df > 2) | yes | no | yes (df > 1/2) |
+| `IndependentStudentTLearnedDf` | | `loc`, `scale`, `df` | affine | mean, stddev | yes | no | no |
 | `IndependentSkewStudentT` | `df` (fixed) | `loc`, `scale`, `asymmetry` | affine | mean (df > 1), stddev (df > 2) | no | no | no |
 | `IndependentCauchy` | | `loc`, `scale` | affine | none: quantiles only | yes | yes | yes |
 | `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev | yes | no | yes |
@@ -202,6 +203,9 @@ Notes that change how a head is used:
 - `IndependentZeroOneInflatedBeta` takes targets in the closed `[0, 1]`; its
   `gate_logits` has three entries per element, for `y = 0`, `0 < y < 1` and `y = 1`:
   `init_bias_(proj, gate_probs=[p0, p_mid, p1])`.
+- `IndependentStudentTLearnedDf` owns its `df` (one per element, shared by all rows, in
+  `(2, 1000)`, starting at 5); read it as `head.df`. Train it with `NLLLoss` (no CRPS). A
+  learned `df` above about 30 means "close to normal", not a measured value.
 - `IndependentOrdinalLogistic` owns its cutpoints (shared by all rows);
   `head.estimate_class_cutpoints_(y_train)` starts them at the class shares. It serves
   the median class as `p50`.
