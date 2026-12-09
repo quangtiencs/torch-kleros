@@ -35,6 +35,13 @@ affected heads.
   a Student's t of fixed `df` in place of the normal, so that extremes occur together across
   elements (Demarta and McNeil, 2005).
 
+### Changed
+
+- `IndependentZeroInflatedPoisson` and `IndependentZeroInflatedNegativeBinomial` compute a
+  quantile as 0 below the gate and otherwise as the base head's quantile at
+  `(q − π) / (1 − π)`: one integer bisection instead of two, the same values, and half the
+  size of the exported graph.
+
 ### Fixed
 
 - The Student's t tail lost its relative accuracy for a large `df` (from about 30 in float32

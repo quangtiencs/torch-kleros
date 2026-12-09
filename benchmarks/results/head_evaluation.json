@@ -10892,6 +10892,7 @@
    "quantile_f32_exact_wide": 1.0
   },
   "convergence": {
+   "metric": "NLL",
    "steps_to_threshold": [
     25,
     50,
@@ -11167,14 +11168,14 @@
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 108.38389600030496,
-   "onnx_export_s": 393.4830949999996,
-   "onnx_nodes": 35341,
-   "onnx_kb": 21605.552,
-   "onnx_ms": 253.0106459998933,
-   "pt2_ms": 122.7065830007632,
-   "aoti_compile_s": 385.62789816700024,
-   "aoti_ms": 86.10862500063377
+   "eager_ms": 55.32920850009759,
+   "onnx_export_s": 112.10406708299979,
+   "onnx_nodes": 17783,
+   "onnx_kb": 10847.985,
+   "onnx_ms": 128.27960400045413,
+   "pt2_ms": 62.524166500224965,
+   "aoti_compile_s": 276.7482475830002,
+   "aoti_ms": 50.40116650025084
   }
  },
  "IndependentZeroInflatedPoisson": {
@@ -11192,6 +11193,7 @@
    "quantile_f32_exact_wide": 1.0
   },
   "convergence": {
+   "metric": "NLL",
    "steps_to_threshold": [
     50,
     50,
@@ -11467,14 +11469,14 @@
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 44.92004150233697,
-   "onnx_export_s": 92.36492316600197,
-   "onnx_nodes": 15262,
-   "onnx_kb": 9295.52,
-   "onnx_ms": 122.72533350187587,
-   "pt2_ms": 52.18864549897262,
-   "aoti_compile_s": 101.93125587499526,
-   "aoti_ms": 36.15958349837456
+   "eager_ms": 22.581271499802824,
+   "onnx_export_s": 25.84908204200019,
+   "onnx_nodes": 7619,
+   "onnx_kb": 4628.906,
+   "onnx_ms": 61.83981250023862,
+   "pt2_ms": 23.832686999867292,
+   "aoti_compile_s": 47.10273537499961,
+   "aoti_ms": 16.47879149959408
   }
  },
  "IndependentZeroOneInflatedBeta": {

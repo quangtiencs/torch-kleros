@@ -126,35 +126,22 @@ class _ZeroHead(DistributionHead):
         raise NotImplementedError
 
     def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
+        # The mixture cdf is pi + (1 - pi) F_c(y) for y >= 0, at least pi at 0: the quantile is
+        # 0 for q <= pi, and otherwise the base quantile at (q - pi) / (1 - pi). One base
+        # quantile, continuous or integer, so the graph has one root finder.
         log_pi, log_1m, base = self._split(p)
         pi, one_m = torch.exp(log_pi)[..., None], torch.exp(log_1m)[..., None]
-        if self._continuous_base:
-            above = q > pi
-            # The base level (q - pi) / (1 - pi) and its complement (1 - q) / (1 - pi).
-            info = torch.finfo(q.dtype)
-            level = ((q - pi) / one_m).clamp(info.tiny, 1 - info.eps)
-            upper = ((1 - q) / one_m).clamp(info.tiny, 1 - info.eps)
-            # Below the gate the result is 0: give the base a harmless level there, so
-            # that its quantile gradient at a level near 0 cannot reach the sum as NaN.
-            half = torch.full_like(level, 0.5)
-            level, upper = torch.where(above, level, half), torch.where(above, upper, half)
-            yq = self._base_quantile_at(base, level, upper)
-            return torch.where(above, yq, torch.zeros_like(yq))
-        # Counts: integer bisection on the mixture cdf, bracketed by the base's upper bound.
-        k_hi = self._base_quantile_at(base, q, 1 - q)
-        lo = torch.full_like(k_hi, -1.0)
-        cdf = lambda k: self._cdf_levels(p, k)  # noqa: E731
-        return _math.integer_bisect(cdf, lo, k_hi, q, self._bisection_steps())
-
-    def _cdf_levels(self, p: Params, k: Tensor) -> Tensor:
-        log_pi, log_1m, base = self._split(p)
-        base_levels = {name: v[..., None].expand_as(k) for name, v in base.items()}
-        pi, one_m = torch.exp(log_pi)[..., None], torch.exp(log_1m)[..., None]
-        c = pi + one_m * self._base._cdf(base_levels, k.clamp(min=0.0))
-        return torch.where(k < 0, torch.zeros_like(c), c)
-
-    def _bisection_steps(self) -> int:
-        return int(getattr(self._base, "bisection_steps", 30))
+        above = q > pi
+        # The base level (q - pi) / (1 - pi) and its complement (1 - q) / (1 - pi).
+        info = torch.finfo(q.dtype)
+        level = ((q - pi) / one_m).clamp(info.tiny, 1 - info.eps)
+        upper = ((1 - q) / one_m).clamp(info.tiny, 1 - info.eps)
+        # Below the gate the result is 0: give the base a harmless level there, so that its
+        # quantile gradient at a level near 0 cannot reach the sum as NaN.
+        half = torch.full_like(level, 0.5)
+        level, upper = torch.where(above, level, half), torch.where(above, upper, half)
+        yq = self._base_quantile_at(base, level, upper)
+        return torch.where(above, yq, torch.zeros_like(yq))
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["gate_logits"]

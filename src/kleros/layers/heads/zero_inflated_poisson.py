@@ -67,8 +67,9 @@ class IndependentZeroInflatedPoisson(_ZeroHead):
     the raw layout. The zero term is a ``logaddexp``. Standardisation is scale-only on
     ``rate``, over all targets, as for the base head. The mean is :math:`(1 - \pi) \mu`
     and the variance the centred :math:`(1 - \pi) \operatorname{Var}[Y_c] + \pi (1 -
-    \pi) \mu^2`. Quantiles are integers from integer bisection on the mixture cdf,
-    bracketed by the base quantile, and may be off by one where ``q`` sits on a jump.
+    \pi) \mu^2`. Quantiles are 0 for :math:`q \le \pi`, and otherwise the base
+    head's integer quantile at :math:`(q - \pi) / (1 - \pi)`, one integer bisection;
+    they may be off by one where ``q`` sits on a jump.
     ``sample`` draws the gate and the base directly; ``transform_noise`` is the
     ONNX-safe inverse cdf of ``U(0, 1)`` noise. ``rsample`` does not exist.
     ``init_bias_`` accepts ``gate_probs=`` for ``gate_logits``. ``to_torch`` raises
