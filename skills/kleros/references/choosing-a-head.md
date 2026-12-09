@@ -19,6 +19,7 @@ of one target; `()` means a scalar per sample.
 | positive with exact zeros | `IndependentHurdleLogNormal` | `IndependentHurdleGamma` |
 | counts 0, 1, 2, ... | `IndependentNegativeBinomial` | `IndependentPoisson` (no overdispersion) |
 | counts with excess zeros | `IndependentZeroInflatedNegativeBinomial` | `IndependentZeroInflatedPoisson` |
+| signed integers ..., -1, 0, 1, ... | `IndependentDiscreteLaplace` | |
 | binary 0 or 1 | `IndependentBernoulli` | |
 | classes 0, ..., K - 1 | `IndependentCategorical` | |
 | ordered classes (ratings, grades) | `IndependentOrdinalLogistic` | |
@@ -120,6 +121,7 @@ trains the head.
 | `IndependentRightCensoredLogNormal` | | `loc`, `scale` (of `log y`), `uncensored` | affine on `log y` | mean, stddev | yes | yes | no |
 | `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev | yes | yes | yes |
 | `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes | yes | no |
+| `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev | no | no | no |
 | `IndependentBernoulli` | | `logits` | none | mean, stddev | no | yes | no |
 | `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode | no | yes | no |
 | `IndependentOrdinalLogistic` | `num_categories` | `loc`, `cutpoints` (E, K - 1) | none | probs (default), mode | no | no | no |
@@ -185,6 +187,8 @@ Notes that change how a head is used:
   `head(raw, uncensored=uncensored)`, one 0/1 indicator per target (1 = time observed,
   0 = right-censored at `y`). Its constructor default `1.0` only serves predictions,
   which do not depend on it; the loss warns once if no target of a batch is censored.
+- `IndependentDiscreteLaplace` has no location: its mode is always 0 and its standard
+  deviation is at least `|mean|`. Subtract a known offset from targets centred far from 0.
 - `Wishart` and `InverseWishart` take whole symmetric positive-definite matrices
   (`event_shape=(p, p)`, a mask covers a matrix whole) and are not standardised: start
   them with `init_bias_(proj, zero_weight=True, scale_tril=torch.linalg.cholesky(S))`,

@@ -208,3 +208,9 @@ def test_right_censored_layouts() -> None:
     ln = kleros.layers.IndependentRightCensoredLogNormal(event_shape=2)
     assert list(ln.param_specs()) == ["loc", "scale", "uncensored"]
     assert _positions(ln) == {"loc": [0, 1], "scale": [2, 3], "uncensored": []}
+
+
+def test_discrete_laplace_layout() -> None:
+    head = kleros.layers.IndependentDiscreteLaplace(event_shape=2)
+    assert list(head.param_specs()) == ["rate_pos", "rate_neg"]
+    assert _positions(head) == {"rate_pos": [0, 1], "rate_neg": [2, 3]}

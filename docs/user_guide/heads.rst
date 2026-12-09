@@ -934,6 +934,31 @@ target as observed, without an error; the loss warns once when no target of a ba
 is censored. Only right-censoring is supported: a time known to lie in an interval, or
 below a bound, needs a likelihood these heads do not have.
 
+.. _heads-discrete-laplace:
+
+Discrete Laplace
+----------------
+
+Signed integers, such as the change of a count between two periods or the difference
+of two scores, take negative values, so a count head does not fit them.
+:class:`~kleros.layers.IndependentDiscreteLaplace` models them as the difference
+:math:`G_+ - G_-` of two independent geometric counts with means ``rate_pos`` and
+``rate_neg`` (Kozubowski and Inusah, 2006). The two rates set the spread on each side
+of 0 separately, so the distribution can be skewed. Its mass function, cdf, integer
+quantiles, moments and sampling are closed form and ONNX-safe, about 60 nodes for
+three quantile levels.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentDiscreteLaplace(event_shape=1)
+    head.log_prob(head(raw), torch.tensor([[-3.0], [0.0], [2.0]]))
+
+The distribution has no location: its mode is always 0, and the mean
+``rate_pos - rate_neg`` moves only by widening the distribution, whose standard
+deviation is at least ``|rate_pos - rate_neg|``. It suits targets centred near 0; a
+target concentrated away from 0, such as ``30 ± 3``, needs a known offset subtracted
+first, or another head.
+
 References
 ----------
 

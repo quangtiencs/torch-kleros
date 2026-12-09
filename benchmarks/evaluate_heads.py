@@ -86,6 +86,7 @@ DISCRETE = {
     "IndependentOrdinalLogistic",
     "IndependentBinomial",
     "IndependentBetaBinomial",
+    "IndependentDiscreteLaplace",
 }
 NOMINAL = {
     "IndependentCategorical",

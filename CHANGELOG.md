@@ -26,6 +26,9 @@ affected heads.
   positive times, with a known `uncensored` indicator per target, passed as
   `head(raw, uncensored=...)`. Predictions are those of the uncensored time, so serving
   needs no indicator; the loss warns once when no target of a batch is censored.
+- `kleros.layers.IndependentDiscreteLaplace`: signed integers as the difference of two
+  geometric counts (Kozubowski and Inusah, 2006), with a closed-form mass function, cdf,
+  integer quantiles and sampling.
 
 ### Fixed
 

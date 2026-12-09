@@ -20,6 +20,7 @@ numerical methods. A method that is removed loses its row.
 | Mixture density network | A conditional distribution with several modes, which no single location and scale describes | Bishop (1994) | `kleros.layers.IndependentMixtureNormal` and the other `IndependentMixture*` heads, `MixtureMultivariateNormalDiag` | 0001 |
 | Mean–precision beta regression | A target in (0, 1) whose mean and spread are predicted separately | Ferrari and Cribari-Neto (2004) | `kleros.layers.IndependentBeta` (`proportion`, `concentration`) | 0001, Q1 |
 | Two-piece skew-Student's t distribution | Heavy tails combined with learned asymmetry | Fernández and Steel (1998) | `kleros.layers.IndependentSkewStudentT` | — |
+| Asymmetric discrete Laplace distribution | Signed integer targets as the difference of two geometric variables | Kozubowski and Inusah (2006) | `kleros.layers.IndependentDiscreteLaplace` | — |
 | Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
 | Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
 | Cumulative-link (proportional odds) model | Ordered categories: one latent location per row and increasing cutpoints shared by all rows | McCullagh (1980) | `kleros.layers.IndependentOrdinalLogistic` | 0003 |
@@ -183,6 +184,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   multinomial and binary regression. *Advances in Neural Information Processing Systems* 24.
 - Koenker, R. and Bassett, G. (1978). Regression quantiles. *Econometrica* 46(1), 33–50.
   doi:10.2307/1913643
+- Kozubowski, T. J. and Inusah, S. (2006). A skew Laplace distribution on integers.
+  *Annals of the Institute of Statistical Mathematics* 58(3), 555–571.
+  doi:10.1007/s10463-005-0029-1
 - Lázaro-Gredilla, M., Quiñonero-Candela, J., Rasmussen, C. E. and Figueiras-Vidal, A. R.
   (2010). Sparse spectrum Gaussian process regression. *Journal of Machine Learning
   Research* 11, 1865–1881.

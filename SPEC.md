@@ -749,6 +749,7 @@ is `logits_softmax` with no role.
 | `InverseWishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | `B = A⁻ᵀ` from Bartlett factor `A`; `(L B)(L B)ᵀ` | yes |
 | `IndependentRightCensoredWeibull(uncensored=1.0)` | `scale`, `concentration` (`positive_exp`), `uncensored` (`source="known"`) (E) | closed form of the latent Weibull, `scale·exp(log(c_q)/k)` | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentRightCensoredLogNormal(uncensored=1.0)` | `loc`, `scale` (of `log y`), `uncensored` (`source="known"`) (E) | closed form of the latent LogNormal, `exp(loc + scale·z_q)` | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
+| `IndependentDiscreteLaplace` | `rate_pos`, `rate_neg` (E; `positive_exp`, no role) | closed form integer quantiles (exact tier, no bisection) | `{"neg": Exp(1), "pos": Exp(1)}`; `⌊−pos/log p₊⌋ − ⌊−neg/log p₋⌋` | no |
 
 Notes:
 
@@ -938,6 +939,11 @@ Notes:
   the log density and `uncensored == 0` the log survival function (`−(y/λ)^k` for Weibull;
   `_math.log_ndtr(−z)` for LogNormal). Summaries, quantiles, samples and KL are those of the
   latent uncensored survival time. `to_torch` raises `NotImplementedError`.
+- **`IndependentDiscreteLaplace`**: asymmetric discrete Laplace on `ℤ` (Kozubowski & Inusah,
+  2006), the difference of two independent geometric variables of means `rate_pos` and
+  `rate_neg`. No standardisation (signed targets). Closed-form PMF, CDF, integer quantiles,
+  moments and `transform_noise`. `safe_value` is 0; `to_torch` raises `NotImplementedError`.
+  No location parameter: the mode is always 0 and `stddev >= |mean|`.
 
 **Default summaries** (§14): `mean`, `p50`, `p90` for every head above, except
 `IndependentStudentT` and `IndependentSkewStudentT`, which drop `mean` when `df <= 1` and do
