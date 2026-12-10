@@ -115,6 +115,57 @@ default underfits (test NLL 0.46) and ``prior_scale=1`` fits best (−1.41), wit
 epistemic spread that grows in a gap of the data. The first call of the loss warns when
 the prior spread on the batch is outside :math:`[0.1, 10]` and suggests a value.
 
+.. _last-layer-fit:
+
+The posterior in closed form
+----------------------------
+
+For fixed features and a fixed noise level, the bound of
+:class:`~kleros.losses.ELBOLoss` is a quadratic in the posterior mean of
+:class:`~kleros.layers.VariationalRegressionNormal` and a convex function of its
+covariance, so its optimum is known: the posterior of Bayesian linear regression [4]_,
+with the prior scaled by ``kl_weight``. Gradient descent approaches it slowly, the
+covariance most of all.
+:meth:`~kleros.layers.VariationalRegressionNormal.fit_posterior_` computes it from the
+features in one pass over the data:
+
+.. code-block:: python
+
+    model.eval()
+    with torch.no_grad():
+        head.fit_posterior_((backbone(x), y) for x, y in train_loader)
+
+It writes the existing posterior parameters (``weight_loc``, ``bias_loc``,
+``scale_tril_raw``, ``cov_log_scale``) and nothing else: no parameter is added, the
+``state_dict`` and the exported graph keep their layout. It is one natural-gradient step
+of size 1 [5]_.
+
+* **After training**, on the training features: optional, and cheap (0.03 to 0.16 s
+  for 4000 rows). In design 0016 it lowered the test NLL in 39 of 40 runs, by medians
+  of 0.003 to 0.06 nats per task, most after short training. Fit again whenever the
+  layers below change.
+* **In place of training the head**, when the features are fixed: a
+  :class:`~kleros.layers.RandomFourierFeatures` layer with a set lengthscale, or a
+  frozen backbone. On 256 random features of 4000 rows it took 0.04 s, and Adam had
+  not reached it after 16 000 steps (58 s, test NLL 0.360 against 0.337). Pass
+  ``fit_noise=True`` to set the noise level too, by alternating with the posterior
+  (EM).
+* **Not during training**: refitting every epoch was worse than Adam alone after 500
+  steps.
+
+``fit_noise`` is off by default because a backbone trained with the head fits its
+training features, and the noise refitted on them came out below its true value (0.289
+against 0.30 in design 0016). ``num_train`` and ``kl_weight`` are those of the loss;
+``num_train=None`` takes the rows of the batches. Masks work as in the loss. Targets are
+standardised with the head's statistics: per-row statistics passed to ``forward`` and
+per-sample weights are not supported. The statistics are float64 on the CPU, even for a
+head on MPS, which has no float64: in float32 the solve failed for nearly collinear
+features. They hold :math:`E\,n^2` floats, with :math:`n` the number of features plus
+one, and the solve costs :math:`O(E\,n^3)`. The heads with another likelihood
+(:class:`~kleros.layers.VariationalRegressionStudentT`, the classification heads) have
+no closed form and do not offer the method; the sparse GP regression head has its own
+(:ref:`sparse-gp-fit`).
+
 .. _last-layer-density:
 
 Out-of-distribution scores
@@ -195,3 +246,8 @@ References
    with application to uncertainty estimation", 2020. :arxiv:`2006.07584`
 .. [3] J. Mukhoti, A. Kirsch, J. van Amersfoort, P. H. S. Torr and Y. Gal, "Deep
    deterministic uncertainty: a new simple baseline", CVPR 2023. :arxiv:`2102.11582`
+.. [4] C. E. Rasmussen and C. K. I. Williams, "Gaussian Processes for Machine
+   Learning", MIT Press, 2006, §2.1.1. :doi:`10.7551/mitpress/3206.001.0001`
+.. [5] H. Salimbeni, S. Eleftheriadis and J. Hensman, "Natural gradients in practice:
+   non-conjugate variational inference in Gaussian process models", AISTATS 2018.
+   :arxiv:`1803.09151`

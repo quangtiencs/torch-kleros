@@ -11,6 +11,17 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `fit_posterior_(batches, *, num_train=None, kl_weight=1.0, fit_noise=False)` on
+  `VariationalRegressionNormal` and `SparseGPRegressionNormal` (design 0016): sets the
+  posterior to the optimum of the `ELBOLoss` bound for the given features, in closed form,
+  from float64 statistics. Optional after training (a lower test NLL in 39 of 40 runs), and
+  the way to fit the head on fixed features such as random Fourier features, where Adam had
+  not reached it after 16 000 steps. `fit_noise=True` also sets the noise level (EM). It
+  writes the existing posterior parameters only: the `state_dict` and the exported graph
+  keep their layout.
+
 ### Removed
 
 - The `[stats]` extra. No code of the library imports scipy any more (Student's t

@@ -24,6 +24,7 @@ from kleros.layers.last_layer._base import (
     raw_factor,
     singular_range,
 )
+from kleros.layers.last_layer._fit import check_fit_args, fit_regression, fit_sparse_gp
 from kleros.layers.last_layer._gp import _SparseGP, check_kernel, check_num_inducing
 
 __all__ = [
@@ -526,6 +527,124 @@ class VariationalRegressionNormal(_NormalPredictive, _RegressionHead):
         ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev')
         """
         return ("mean", "stddev", "noise_stddev", "epistemic_stddev")
+
+    def fit_posterior_(
+        self,
+        batches: Iterable[tuple[Tensor, ...]],
+        *,
+        num_train: int | None = None,
+        kl_weight: float = 1.0,
+        fit_noise: bool = False,
+    ) -> "VariationalRegressionNormal":
+        r"""Set the posterior to the optimum of the bound for fixed features, in place.
+
+        Read more in the :ref:`User Guide <last-layer-fit>`.
+
+        For fixed features and noise levels, the bound that
+        :class:`~kleros.losses.ELBOLoss` maximises is maximised by the posterior of
+        Bayesian linear regression, with the prior scaled by ``kl_weight`` [1]_: one
+        natural-gradient step of size 1 [2]_. This method accumulates the sufficient
+        statistics of ``batches`` in float64 on the CPU, solves for that posterior and
+        writes it into ``weight_loc``, ``bias_loc``, ``scale_tril_raw`` and
+        ``cov_log_scale``. With ``fit_noise=True`` it also sets ``noise_rho``, alternating
+        with the posterior until both stop moving (EM). It adds no parameter, changes
+        nothing else and keeps nothing between calls.
+
+        Call it after training, with the layers below in ``eval`` mode, on the training
+        features; skipping it is safe. When the features are fixed (a
+        :class:`RandomFourierFeatures` layer, a frozen backbone), call it in place of
+        training the head, which Adam does slowly. Call it again whenever the layers
+        below change.
+
+        Parameters
+        ----------
+        batches : iterable of tuple of Tensor
+            Pairs ``(features, y)`` or triples ``(features, y, mask)``: features of shape
+            ``(*batch_shape, in_features)``, targets of shape
+            ``(*batch_shape, *event_shape)`` in original units, and a bool mask of shape
+            ``batch_shape`` or ``(*batch_shape, *event_shape)``, ``True`` = observed, as
+            the loss takes it. For example ``[(backbone(x), y)]`` or a generator over a
+            data loader. Masked targets may be NaN.
+        num_train : int, default=None
+            ``num_train`` of the :class:`~kleros.losses.ELBOLoss` whose bound is
+            maximised. ``None`` means the number of rows of ``batches``; pass the training
+            set size when ``batches`` holds a sample of it.
+        kl_weight : float, default=1.0
+            ``kl_weight`` of that loss, ``> 0``.
+        fit_noise : bool, default=False
+            Also set the noise level. On the training features of a backbone trained with
+            the head, it shrinks the noise below its true value; use it for fixed
+            features, or after short training.
+
+        Returns
+        -------
+        VariationalRegressionNormal
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If a batch is not a pair or a triple of tensors of matching shapes, an observed
+            target is not finite, ``batches`` has no row, ``num_train``, ``kl_weight`` or
+            ``fit_noise`` is invalid, or the posterior is narrower than the head can store
+            (a standard deviation below ``2e-6`` times the prior's).
+        TypeError
+            If ``mask`` is not a bool tensor.
+
+        See Also
+        --------
+        kleros.losses.ELBOLoss : The bound this method maximises.
+        SparseGPRegressionNormal.fit_posterior_ : The same for the sparse GP head.
+
+        Notes
+        -----
+        With the whitened features :math:`u = s \odot \tilde\phi` and, for output
+        :math:`j`, the sums :math:`G_j = \sum u u^\top` and :math:`b_j = \sum u \tilde y_j`
+        over its observed rows, scaled by ``num_train`` over the number of rows, the
+        optimum per output is
+
+        .. math::
+
+            q(v_j) = N\left(A_j^{-1} \frac{b_j}{\beta \sigma_j^2},\; A_j^{-1}\right),
+            \qquad A_j = \frac{G_j}{\beta \sigma_j^2} + I,
+
+        with :math:`w_j = s \odot v_j` and :math:`\beta` = ``kl_weight``. A diagonal
+        covariance takes :math:`1 / \operatorname{diag} A_j`. With
+        ``shared_covariance=True`` the covariances are :math:`c_j S` with
+        :math:`S^{-1} = \frac1E \sum_j c_j A_j` and :math:`c_j = n / \operatorname{tr}(S
+        A_j)`, the optimum within that family, found by a fixed point; it is the exact
+        posterior when the noise levels are equal. The covariance factor comes from the
+        Cholesky factor of the precision, never from an inverse, which fails for nearly
+        collinear features. The cost is :math:`O(N n^2)` for the statistics and
+        :math:`O(E n^3)` for the solve, with :math:`n` = ``in_features + 1``. Targets are
+        standardised with the head's statistics; per-row statistics passed to ``forward``
+        and per-sample weights are not supported.
+
+        References
+        ----------
+        .. [1] C. E. Rasmussen and C. K. I. Williams, "Gaussian Processes for Machine
+           Learning", MIT Press, 2006, §2.1.1. :doi:`10.7551/mitpress/3206.001.0001`
+        .. [2] H. Salimbeni, S. Eleftheriadis and J. Hensman, "Natural gradients in
+           practice: non-conjugate variational inference in Gaussian process models",
+           AISTATS 2018. :arxiv:`1803.09151`
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> _ = torch.manual_seed(0)
+        >>> phi = torch.randn(500, 3)
+        >>> y = phi @ torch.tensor([1.0, -2.0, 0.5]) + 0.1 * torch.randn(500)
+        >>> head = kleros.layers.VariationalRegressionNormal(in_features=3)
+        >>> head = head.fit_posterior_([(phi, y)], fit_noise=True)
+        >>> head.weight_loc.detach().round(decimals=1)
+        tensor([[ 1.0000, -2.0000,  0.5000]])
+        >>> round(float(head.noise_stddev(head(phi)).detach()[0]), 1)
+        0.1
+        """
+        check_fit_args(type(self).__name__, num_train, kl_weight, fit_noise)
+        fit_regression(self, batches, num_train, float(kl_weight), fit_noise)
+        return self
 
 
 class VariationalRegressionStudentT(_RegressionHead):
@@ -1101,6 +1220,109 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         True
         """
         self._init_inducing(features, generator)
+        return self
+
+    def fit_posterior_(
+        self,
+        batches: Iterable[tuple[Tensor, ...]],
+        *,
+        num_train: int | None = None,
+        kl_weight: float = 1.0,
+        fit_noise: bool = False,
+    ) -> "SparseGPRegressionNormal":
+        r"""Set ``q(u)`` and the constant to the optimum of the bound, in place.
+
+        Read more in the :ref:`User Guide <sparse-gp-fit>`.
+
+        For fixed features, hyper-parameters, inducing points and noise levels, the
+        bound that :class:`~kleros.losses.ELBOLoss` maximises is maximised by a Gaussian
+        ``q(u)`` in closed form [1]_, with the prior scaled by ``kl_weight``: one
+        natural-gradient step of size 1 [2]_. This method accumulates the sufficient
+        statistics of ``batches`` in float64 on the CPU, solves for it and writes it into
+        ``inducing_loc``, ``scale_tril_raw`` and ``constant``. With ``fit_noise=True`` it
+        also sets ``noise_rho``, alternating with ``q(u)`` until both stop moving (EM). It
+        adds no parameter, changes nothing else (the inducing points, the lengthscale and
+        the output scale stay) and keeps nothing between calls.
+
+        Call it after training, with the layers below in ``eval`` mode, on the training
+        features; skipping it is safe. With fixed hyper-parameters and features, call it
+        in place of training ``q(u)``. Call it again whenever the layers below, the
+        inducing points or the hyper-parameters change.
+
+        Parameters
+        ----------
+        batches : iterable of tuple of Tensor
+            Pairs ``(features, y)`` or triples ``(features, y, mask)``, as
+            :meth:`VariationalRegressionNormal.fit_posterior_` takes them.
+        num_train : int, default=None
+            ``num_train`` of the :class:`~kleros.losses.ELBOLoss` whose bound is
+            maximised. ``None`` means the number of rows of ``batches``.
+        kl_weight : float, default=1.0
+            ``kl_weight`` of that loss, ``> 0``.
+        fit_noise : bool, default=False
+            Also set the noise level; see
+            :meth:`VariationalRegressionNormal.fit_posterior_`.
+
+        Returns
+        -------
+        SparseGPRegressionNormal
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If a batch is not a pair or a triple of tensors of matching shapes, an observed
+            target is not finite, ``batches`` has no row, an output has no observed
+            target, ``num_train``, ``kl_weight`` or ``fit_noise`` is invalid, or the
+            posterior is narrower than the head can store.
+        TypeError
+            If ``mask`` is not a bool tensor.
+
+        See Also
+        --------
+        init_inducing_ : Places the inducing points before training.
+        VariationalRegressionNormal.fit_posterior_ : The same for the linear last layer.
+
+        Notes
+        -----
+        With :math:`a = L^{-1} k(Z, \phi)` (the whitened basis of the head, ``L``
+        the Cholesky factor of :math:`K_{ZZ}`) and, for output :math:`j` with ``J``
+        outputs, :math:`G_j = \sum a a^\top` over its observed rows, the optimum is
+
+        .. math::
+
+            S^{-1} = I + \frac{1}{\beta J} \sum_j \frac{G_j}{\sigma_j^2},
+
+        shared by the outputs, with the means and the constants (which have no prior)
+        from the normal equations of the regression of :math:`\tilde y_j` on
+        :math:`(a, 1)` with the prior precision :math:`\beta` on :math:`a`. The factor
+        of :math:`S` comes from the Cholesky factor of :math:`S^{-1}`, never from an
+        inverse. The cost is :math:`O(N M^2)` for the statistics and :math:`O(J M^3)` for
+        the solve. Targets are standardised with the head's statistics; per-row
+        statistics and per-sample weights are not supported.
+
+        References
+        ----------
+        .. [1] J. Hensman, N. Fusi and N. D. Lawrence, "Gaussian processes for big data",
+           UAI 2013. :arxiv:`1309.6835`
+        .. [2] H. Salimbeni, S. Eleftheriadis and J. Hensman, "Natural gradients in
+           practice: non-conjugate variational inference in Gaussian process models",
+           AISTATS 2018. :arxiv:`1803.09151`
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> _ = torch.manual_seed(0)
+        >>> x = torch.rand(400, 1) * 4 - 2
+        >>> y = torch.sin(2 * x[:, 0]) + 0.1 * torch.randn(400)
+        >>> head = kleros.layers.SparseGPRegressionNormal(in_features=1, num_inducing=20)
+        >>> head = head.init_inducing_(x).fit_posterior_([(x, y)], fit_noise=True)
+        >>> round(float(head.noise_stddev(head(x)).detach()[0]), 1)
+        0.1
+        """
+        check_fit_args(type(self).__name__, num_train, kl_weight, fit_noise)
+        fit_sparse_gp(self, batches, num_train, float(kl_weight), fit_noise)
         return self
 
     def _unit_params(self, raw: Tensor) -> Params:

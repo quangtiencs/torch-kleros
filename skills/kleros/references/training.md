@@ -384,6 +384,15 @@ assert interval.shape == (5, 1, 2) and epistemic.shape == (5, 1)
 
 - `prior_scale=None` (`1/sqrt(in_features)`) assumes features of order 1 per dimension; the
   first loss call warns otherwise and suggests a value.
+- `head.fit_posterior_(batches)` (`VariationalRegressionNormal`, and
+  `SparseGPRegressionNormal` below) sets the posterior to the optimum of the bound for the
+  given features, in closed form: `model.eval()`, then under `torch.no_grad()`
+  `head.fit_posterior_([(backbone(x_train), y_train)])`. Optional after training (a small
+  gain), and the way to fit the head when the features are fixed (random Fourier features,
+  a frozen backbone), where Adam is slow. It adds no parameter; `num_train` and `kl_weight`
+  are those of `ELBOLoss`, masks work as in the loss. `fit_noise=True` also sets the noise:
+  use it for fixed features, since on a backbone trained with the head it shrinks the noise.
+  Not during training, and not for the Student-t or classification heads (no closed form).
 - `VariationalRegressionStudentT(in_features=, num_train=)`: also integrates over the noise
   level; its `df` is about `num_train`, so it pays off for small data sets only.
 - Classification: `kleros.layers.VariationalDiscriminativeClassificationCategorical`
@@ -428,6 +437,9 @@ assert score.shape == (5,) and head.quantiles(params, (0.05, 0.95)).shape == (5,
 
 - `init_inducing_` is required: without it the inducing points lie far from the features
   and the head cannot fit (the first loss warns). `num_inducing=50` is the default.
+- The regression head has `fit_posterior_` too (see the variational section): after
+  training it sets `q(u)` and the constant in closed form; the inducing points and the
+  kernel's hyper-parameters stay as trained.
 - `kernel="rbf"` is the default and fits smooth functions best. `kernel="matern52"` or
   `"matern32"` (twice or once differentiable) fit a function with kinks better and keep
   the spread higher between clusters of data; both classification and regression heads
@@ -606,7 +618,10 @@ assert [name for name, _ in features.named_parameters()] == ["lengthscale_rho"]
 - **Limits.** `out_features` bounds the directions of uncertainty: with far more training
   rows than outputs, the epistemic spread shrinks everywhere, also far from the data. For an
   out-of-distribution score use a `SparseGP*` head, whose spread returns to the prior away
-  from the data. On raw low-dimensional inputs a sparse GP head also trains much faster.
+  from the data. On raw low-dimensional inputs the head trains slowly: for regression, set
+  the lengthscale and fit `VariationalRegressionNormal` with
+  `head.fit_posterior_([(features(x), y)], fit_noise=True)` instead; a sparse GP head also
+  trains much faster.
 
 ## Numerical embeddings: tabular backbones
 

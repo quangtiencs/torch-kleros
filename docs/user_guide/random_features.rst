@@ -67,7 +67,7 @@ and −0.04 for the head alone, over three seeds in design 0012).
      - the spread levels off below the prior
      - the spread returns to the prior; ``ood_score``
    * - Raw inputs of few dims
-     - trains slowly
+     - trains slowly; ``fit_posterior_`` fits a regression head at once
      - trains fast
    * - Cost per row
      - :math:`O(R D)` for the features, :math:`O(R^2)` in the head
@@ -167,12 +167,18 @@ Costs and limits
   128 outputs, 0.11 with 512 and 0.45 with 2048; the exact process has 0.98 (design
   0012). The layer therefore serves no out-of-distribution score: use a
   :ref:`sparse GP head <sparse-gp>` for one.
-- **Fixed features train slowly.** Directly on a few raw input columns the outputs are
-  nearly collinear, and the head, trained by gradient descent, approaches its optimum
-  slowly: on two clusters in one dim, a test NLL of −0.6 with 64 outputs and −0.2 with
-  512 after 3000 steps, where the exact posterior on the same features reaches −1.58
-  and a sparse GP head −1.50. More outputs make this worse, not better. A learning rate
-  of 1e-3 and more steps help. Behind a trained backbone the usual training is enough.
+- **Fixed features train slowly; fit the head in closed form.** Directly on a few raw
+  input columns the outputs are nearly collinear, and the head, trained by gradient
+  descent, approaches its optimum slowly: on two clusters in one dim, a test NLL of −0.6
+  with 64 outputs and −0.2 with 512 after 3000 steps, where the exact posterior on the
+  same features reaches −1.58 and a sparse GP head −1.50. More outputs make this worse,
+  not better. Under :class:`~kleros.layers.VariationalRegressionNormal`, set the
+  lengthscale, then compute that exact posterior with
+  :meth:`~kleros.layers.VariationalRegressionNormal.fit_posterior_` instead of training
+  the head (:ref:`last-layer-fit`); in design 0016 it took 0.04 s for 256 outputs and
+  4000 rows, and Adam had not reached it after 16 000 steps. The classification heads
+  have no closed form: a learning rate of 1e-3 and more steps help them. Behind a
+  trained backbone the usual training is enough.
 - **A prior is needed.** Least squares on :math:`R` random features of :math:`n` rows
   has a test error that peaks at :math:`R = n` [4]_: an RMSE of 30.6 against 1.17 for
   the Bayesian fit, with 200 rows in design 0012. Variational heads have the prior; a

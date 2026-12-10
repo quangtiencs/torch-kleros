@@ -48,6 +48,7 @@ numerical methods. A method that is removed loses its row.
 | Mean-field approximation of the Gaussian-softmax integral | Class probabilities under Gaussian logits without sampling | Lu, Ie and Sha (2020); for two classes the probit approximation of MacKay (1992) | `probs` and `log_prob` of the discriminative and sparse GP classification heads | 0002, 0006 |
 | Feature density by Gaussian discriminant analysis | Telling unfamiliar inputs from ambiguous ones: a class-conditional Gaussian density of the features, fitted after training | Mukhoti et al. (2023) | `feature_log_density` of `VariationalGenerativeClassificationCategorical` and `SparseGPClassificationCategorical` | 0002, 0006 |
 | Sparse variational Gaussian process, whitened | A Gaussian process over the features at a cost set by the number of inducing points, trained on minibatches | Hensman, Fusi and Lawrence (2013); Hensman, Matthews and Ghahramani (2015) | `kleros.layers.SparseGPRegressionNormal`, `SparseGPClassificationCategorical` | 0006 |
+| Closed-form posterior of the Gaussian last layers | The optimum of the variational bound for fixed features in one pass, where gradient descent converges slowly: the posterior of Bayesian linear regression, and the optimal `q(u)` of the sparse GP; one natural-gradient step of size 1 | Rasmussen and Williams (2006), §2.1.1; Hensman, Fusi and Lawrence (2013); Salimbeni, Eleftheriadis and Hensman (2018) | `VariationalRegressionNormal.fit_posterior_`, `SparseGPRegressionNormal.fit_posterior_` | 0016 |
 | Deep kernel learning with a bi-Lipschitz feature extractor (DUE) | Uncertainty that grows with the distance from the training data, from one pass | van Amersfoort et al. (2021) | the sparse GP heads on a backbone of spectral layers; `ood_score` | 0006 |
 | BatchEnsemble | An ensemble that shares one weight matrix and keeps a rank-one scaling per member | Wen, Tran and Ba (2020) | the layers of `kleros.layers.TabMBackbone` (`sharing="batch"`) | 0008 |
 | TabM | An ensemble of MLPs for tabular data trained in one forward pass, whose members disagree where the data was sparse | Gorishniy, Kotelnikov and Babenko (2025) | `kleros.layers.TabMBackbone`, `LinearEnsemble`, `select_members_` | 0008 |
@@ -234,6 +235,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   *Advances in Neural Information Processing Systems* 20.
 - Rasmussen, C. E. and Williams, C. K. I. (2006). *Gaussian Processes for Machine
   Learning*. MIT Press. doi:10.7551/mitpress/3206.001.0001
+- Salimbeni, H., Eleftheriadis, S. and Hensman, J. (2018). Natural gradients in practice:
+  non-conjugate variational inference in Gaussian process models. *AISTATS*.
+  arXiv:1803.09151
 - Salinas, D., Bohlke-Schneider, M., Callot, L., Medico, R. and Gasthaus, J. (2019).
   High-dimensional multivariate forecasting with low-rank Gaussian copula processes.
   *NeurIPS*. arXiv:1910.03002

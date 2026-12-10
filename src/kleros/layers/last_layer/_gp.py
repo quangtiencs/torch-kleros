@@ -185,8 +185,8 @@ class _SparseGP:
         inverse: Tensor = torch.linalg.solve_triangular(chol, eye, upper=False)
         return inverse
 
-    def _gp(self, phi: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """Return the latent means ``[..., J]``, the shared variance ``[...]`` and ``sigma0^2``.
+    def _basis(self, phi: Tensor) -> tuple[Tensor, Tensor]:
+        """Return the rows ``a = L^-1 k(Z, phi)``, ``[..., M]``, and ``sigma0^2``.
 
         ``phi`` is in the compute dtype (at least float32), ``[..., D]``.
         """
@@ -196,7 +196,15 @@ class _SparseGP:
         ell, s0 = self._lengthscale().to(dtype), self._outputscale().to(dtype)
         d2 = _sq_dist((phi - centre)[..., None, :], z - centre)[..., 0, :]  # [..., M]
         kxz = s0 * correlation(d2 / (ell * ell), self.kernel)
-        a = kxz @ self._inverse().to(dtype).T  # rows a = L^-1 k(Z, phi)
+        return kxz @ self._inverse().to(dtype).T, s0
+
+    def _gp(self, phi: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """Return the latent means ``[..., J]``, the shared variance ``[...]`` and ``sigma0^2``.
+
+        ``phi`` is in the compute dtype (at least float32), ``[..., D]``.
+        """
+        dtype = phi.dtype
+        a, s0 = self._basis(phi)
         mean = self.constant.to(dtype) + a @ self.inducing_loc.to(dtype).T
         spread = quadratic(a, self._scale_tril().to(dtype)[None], True)[..., 0]
         var = torch.clamp(s0 - a.pow(2).sum(-1) + spread, min=0)

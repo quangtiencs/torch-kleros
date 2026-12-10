@@ -130,7 +130,10 @@ unconstrained raw outputs to valid values, in the units of `y`:
 - *Closed form* (design 0002). Last-layer heads own the final linear layer and a Gaussian
   posterior over it, and integrate over it analytically. Training needs no weight samples,
   and the exported graph serves the epistemic term. The regression heads report
-  `stddev² = noise_stddev² + epistemic_stddev²`. The discriminative classifier serves
+  `stddev² = noise_stddev² + epistemic_stddev²`, and for fixed features their posterior is
+  closed form: `fit_posterior_` sets it after training, or in place of training it on
+  fixed features such as random Fourier features (design 0016); the sparse GP regression
+  head has it too. The discriminative classifier serves
   probabilities and an epistemic score of the logits. The generative classifier serves
   exact probabilities and a fitted feature density, for out-of-distribution detection.
 - *Distance-aware* (design 0006). `kleros.layers.SparseGPRegressionNormal` and

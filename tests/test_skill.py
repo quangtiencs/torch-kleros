@@ -233,7 +233,17 @@ class _TwoInputs(torch.nn.Module):
 
 
 _y = torch.tensor([[1.0], [2.0], [4.0]])
+
+
 # One trigger per row of errors.md, keyed by the message the row shows.
+def _narrow_posterior() -> None:
+    head = kleros.layers.VariationalRegressionNormal(in_features=2).double()
+    with torch.no_grad():
+        head.noise_rho.fill_(-12.0)  # noise ~6e-6
+    phi = 1e4 * torch.randn(2000, 2, dtype=torch.float64)
+    head.fit_posterior_([(phi, phi.sum(-1))])
+
+
 TRIGGERS = {
     "IndependentNormal(event_shape=1) expects 2 input features ... got 64": lambda t: _normal()(
         torch.zeros(3, 64)
@@ -340,6 +350,14 @@ TRIGGERS = {
         "replacement, got"
     ): lambda t: kleros.layers.SparseGPRegressionNormal(in_features=2).init_inducing_(
         torch.randn(10, 2)
+    ),
+    "... fit_posterior_ takes batches of (features, y) or (features, y, mask)": lambda t: (
+        kleros.layers.VariationalRegressionNormal(in_features=2).fit_posterior_(
+            (torch.randn(4, 2), torch.randn(4))
+        )
+    ),
+    "... fit_posterior_ found a posterior narrower than the head can store": lambda t: (
+        _narrow_posterior()
     ),
     (
         "SparseGPClassificationCategorical.estimate_ood_reference_ ranks feature_log_density, "

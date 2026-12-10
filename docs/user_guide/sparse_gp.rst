@@ -232,6 +232,31 @@ So try ``"matern52"`` behind a backbone, and keep ``"rbf"`` for smooth functions
 few raw inputs. The default stays ``"rbf"``. The kernel is not saved in the
 ``state_dict``: build the head with the same ``kernel`` before loading one.
 
+.. _sparse-gp-fit:
+
+Fitting ``q(u)`` in closed form
+-------------------------------
+
+As for the variational regression head (:ref:`last-layer-fit`), the bound of the
+regression head is maximised in closed form over :math:`q(u)` and the constant when the
+features, the inducing points, the kernel hyper-parameters and the noise are fixed [5]_.
+:meth:`~kleros.layers.SparseGPRegressionNormal.fit_posterior_` computes it after
+training, on the training features, and writes ``inducing_loc``, ``constant`` and
+``scale_tril_raw``:
+
+.. code-block:: python
+
+    model.eval()
+    with torch.no_grad():
+        head.fit_posterior_([(backbone(x_train), y_train)])
+
+In design 0016 it lowered the test NLL in all 20 runs behind a spectral backbone, by
+medians of 0.02 to 0.06 nats per task. On raw inputs with the hyper-parameters fixed,
+Adam needed 16 000 steps (13 s) to come within 0.01 nats of it; the fit took 0.03 s. The
+inducing points, the lengthscale and the output scale have no closed form and stay with
+gradient descent; ``fit_noise=True`` also sets the noise, as for the linear head. It
+costs :math:`O(N M^2)` for the statistics and :math:`O(J M^3)` for the solve.
+
 .. _sparse-gp-rank:
 
 Reading the score: ``ood_rank``
@@ -311,3 +336,5 @@ References
    deterministic uncertainty: a new simple baseline", CVPR 2023. :arxiv:`2102.11582`
 .. [4] C. E. Rasmussen and C. K. I. Williams, "Gaussian Processes for Machine Learning",
    MIT Press, 2006, §4.2.1. :doi:`10.7551/mitpress/3206.001.0001`
+.. [5] J. Hensman, N. Fusi and N. D. Lawrence, "Gaussian processes for big data", UAI
+   2013. :arxiv:`1309.6835`
