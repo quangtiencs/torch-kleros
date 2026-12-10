@@ -48,6 +48,9 @@ SETTINGS: dict[str, dict[str, object]] = {
     "IndependentCategorical": {"num_categories": 3},
     "IndependentTruncatedNormal": {"low": 0.0},
     "IndependentCensoredNormal": {"low": 0.0},
+    # The likelihood target, so that the excess NLL can reach 0: a smoothed target trains a
+    # wider histogram than the teacher's on purpose (design 0017).
+    "IndependentHistogram": {"bounds": [-3.0, 3.0], "num_bins": 32, "target_smoothing": "none"},
     "MultivariateNormalTriL": {"event_shape": 3},
     "MultivariateNormalLowRank": {"event_shape": 3, "rank": 1},
     "MultivariateStudentTTriL": {"event_shape": 3, "df": 4.0},

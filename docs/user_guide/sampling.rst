@@ -42,6 +42,7 @@ Head                                                             Noise          
 :class:`~kleros.layers.IndependentAsymmetricLaplace`             ``{"neg": Exp(1), "pos": Exp(1)}``                                                yes
 :class:`~kleros.layers.IndependentJohnsonSU`                     standard normal, then ``sinh``                                                    yes
 :class:`~kleros.layers.IndependentSplineQuantile`                ``U(0, 1)``, then the quantile function                                           yes
+:class:`~kleros.layers.IndependentHistogram`                     ``U(0, 1)``, then the quantile function                                           no
 :class:`~kleros.layers.IndependentBernoulli`                     ``U(0, 1)``                                                                       no
 :class:`~kleros.layers.IndependentWeibull`                       standard exponential ``E``, then ``scale * E**(1 / k)``                           yes
 :class:`~kleros.layers.IndependentGamma`                         ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly     yes (implicit)

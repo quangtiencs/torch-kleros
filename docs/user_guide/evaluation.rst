@@ -106,7 +106,7 @@ Reading the results
   float64 holds such values. For :class:`~kleros.layers.MultivariateNormalTriL`, a diagonal
   of ``scale_tril`` at ``min_positive`` next to off-diagonal entries of order 1 makes the
   gradient overflow, and ``inf - inf`` gives ``NaN``.
-* **slow** convergence has two causes. Mixtures have to separate their components first, which
+* **slow** convergence has three causes. Mixtures have to separate their components first, which
   takes 1000 to 2000 steps. The Johnson SU and Weibull teachers reach shapes (``tailweight``
   0.14, ``concentration`` 0.05) whose targets span tens of orders of magnitude: the
   standardisation by the mean or standard deviation of ``y`` is then dominated by a few
@@ -116,6 +116,11 @@ Reading the results
   :ref:`standardisation`). The Weibull head is scale-only and takes no robust statistics;
   dividing by the median instead of the mean made its training worse in this benchmark, so
   its slow convergence remains.
+  The histogram head is not slow to learn: two of three seeds remove 90 % of the excess
+  within 125 steps. Its 32 bin probabilities per input are estimated from the samples,
+  which leaves about 0.05 nats, and the excess grows again after 500 steps as the network
+  fits the noise of the training set; the third seed stays just above the threshold
+  (design 0017).
 * **Serving cost** follows the quantile method. Closed-form heads serve 1024 rows in under
   half a millisecond in every format, and onnxruntime is often the fastest; the truncated
   normal, whose quantiles work in log space so that a vanishing interval mass cannot

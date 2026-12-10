@@ -13,8 +13,8 @@ changes abruptly with one feature, and an **ensemble backbone** packs several ML
 one model, whose members disagree where the training data was sparse (epistemic
 uncertainty from one forward pass). The library provides:
 
-- 56 distribution heads, from real values, signed integers and survival times to
-  directions, SPD matrices and correlated vectors, and one that assumes no family;
+- 57 distribution heads, from real values, signed integers and survival times to
+  directions, SPD matrices and correlated vectors, and two that assume no family;
 - numerically stable formulations, accurate in float32 as well as float64;
 - deterministic export to ONNX and `.pt2`, tested for every head, with optional
   AOTInductor compilation;
@@ -47,7 +47,7 @@ kleros models each term with its own component:
 
 | Term | Model | kleros |
 |---|---|---|
-| aleatoric | `p(y \| x, θ)`, a distribution family | 56 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
+| aleatoric | `p(y \| x, θ)`, a distribution family | 57 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
 | epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
 | epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
 | epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` and `ood_rank` exported |
@@ -91,7 +91,7 @@ alone. That is maximum likelihood, and enough when the model is well determined.
 
 ## Components
 
-**Distribution heads (56).** Each head declares its distribution parameters and maps
+**Distribution heads (57).** Each head declares its distribution parameters and maps
 unconstrained raw outputs to valid values, in the units of `y`:
 
 | Target | Heads |
@@ -108,18 +108,18 @@ unconstrained raw outputs to valid values, in the units of `y`:
 | Positive-definite matrices | `Wishart`, `InverseWishart` |
 | Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `GaussianCopulaLowRank`, `StudentTCopulaLowRank`, `MixtureMultivariateNormalDiag` |
 | Multimodal | `IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT` |
-| No assumed family | `IndependentSplineQuantile` |
+| No assumed family | `IndependentSplineQuantile`, `IndependentHistogram` |
 | Aleatoric and epistemic | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical`, `SparseGPRegressionNormal`, `SparseGPClassificationCategorical` |
 
 **Methods**, where the family defines them:
 - `log_prob`, `nll`, `cdf`, `mean`, `stddev`;
 - `quantile(s)`: closed form, or root finding with an implicit gradient;
 - `sample`, and `rsample` for reparameterisable families;
-- `kl_divergence` in closed form for 20 families, and `kl_divergence_uniform` against the
+- `kl_divergence` in closed form for 21 families, and `kl_divergence_uniform` against the
   uniform prior on the sphere, for variational autoencoders;
-- `crps`, the continuous ranked probability score, in closed form for 12 heads: the
+- `crps`, the continuous ranked probability score, in closed form for 13 heads: the
   location and scale families, the log-normal, gamma and censored normal heads, the normal
-  mixture and the spline quantile head;
+  mixture, the spline quantile head and the histogram head;
 - `to_torch`, to a `torch.distributions` object.
 
 **Epistemic uncertainty.**
@@ -243,11 +243,11 @@ the repository is in
   - the steps needed to converge;
   - latency in each serving format.
 
-  The table is part of the documentation. Of the 56 heads:
-  - 41 keep finite losses and gradients at scale 30;
+  The table is part of the documentation. Of the 57 heads:
+  - 42 keep finite losses and gradients at scale 30;
   - 41 converge within 500 steps.
 
-  Log densities are in closed form for every head. Quantiles are in closed form for 27
+  Log densities are in closed form for every head. Quantiles are in closed form for 28
   heads, and the two copulas take those of their marginal head. 18 heads find the root of
   their cdf, with an implicit gradient: safeguarded Newton for the gamma family and the
   skew Student's t, Halley for the beta family, bisection for mixtures, the von Mises head

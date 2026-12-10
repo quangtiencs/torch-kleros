@@ -451,6 +451,7 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
     | `IndependentGamma` | with `x = y/scale`, `k` the concentration: `scale·((x − k)(2P(k, x) − 1) + 2x·f(x) − 1/B(½, k))`, with `x·f(x) = exp(½ log k − log √(2π) − stirling_rem(k) − k·φ(x/k))` and `log(1/B(½, k))` from Stirling's formula from `k = 10`. `y <= 0`: `scale·(k − 1/B(½, k)) − y` |
     | `IndependentMixtureNormal` | `Σᵢ wᵢ·A(y − locᵢ, scaleᵢ) − ½ Σᵢⱼ wᵢwⱼ·A(locᵢ − locⱼ, hypot(scaleᵢ, scaleⱼ))`: every argument is a difference, at a cost of `K²` terms |
     | `IndependentSplineQuantile` | a sum of non-negative terms per piece and per tail, §13 |
+    | `IndependentHistogram` | a sum of non-negative terms per bin, §13 |
 
   - **A target outside the support** gets the score that the definition gives it: the
     score at the bound plus the distance to it, finite where the NLL is `+inf`.
@@ -476,7 +477,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   differences of large `lgamma` terms. Heads: Normal, LogNormal, Laplace, Cauchy, Gumbel, Weibull,
   Gamma, Beta, Dirichlet, `MultivariateNormalTriL` (with `M = L₂⁻¹L₁`:
   `(Σᵢ φ(Mᵢᵢ²) + Σᵢ>ⱼ Mᵢⱼ² + ‖L₂⁻¹Δ‖²)/2`), `MultivariateNormalLowRank` (Woodbury with the QR
-  capacitance factors), Bernoulli, Categorical, Poisson, von Mises and von Mises-Fisher (the
+  capacitance factors), Bernoulli, Categorical, Histogram (the categorical KL of the bins,
+  whose widths cancel), Poisson, von Mises and von Mises-Fisher (the
   Bregman divergence of `log I_ν − ν log κ`, by 8-point Gauss–Legendre on `A` when
   `|κ₂ − κ₁| <= κ₁/2`; `κ₂ = 0` is the uniform). `PowerSpherical` has none between two of its
   parameter sets; both directional heads have `kl_divergence_uniform(p)`, the exact divergence
@@ -739,6 +741,7 @@ is `logits_softmax` with no role.
 | `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E; `asymmetry` is `positive_exp`, no role) | closed form, piecewise around `p₀ = κ²/(1 + κ²)` | `{"neg": Exp(1), "pos": Exp(1)}`; `loc + scale·(pos/κ − κ·neg)` | yes |
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
 | `IndependentSplineQuantile(num_knots=19, levels=None)` | `loc` (E), `gaps` (E, K − 1; `positive`, `scale`), `left_scale`, `right_scale` (E; `positive`, `scale`) | closed form: the piece of each level is found in Python, `loc + offset_i + gaps_i·share`, or a tail with the logarithm of a constant | `u ~ U(0,1)` kept in the open interval; `Q(u)`, every piece adding its clamped share | yes |
+| `IndependentHistogram(bounds=, num_bins=64)` | `logits` (E, K) | closed form: the first bin whose cumulative mass reaches `q`, found with a comparison and a sum, then linear within it | `u ~ U(0,1)` kept in the open interval; `Q(u)` | no |
 | `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
@@ -839,6 +842,35 @@ Notes:
   - Quantiles are of the exact tier and cannot cross: a level inside a piece starts from
     the knot nearer to `loc` and is clamped to the other one. `safe_value` is `loc`.
     `to_torch` and `kl_divergence` raise `NotImplementedError`.
+- **`IndependentHistogram`** (design 0017): `K = num_bins ≥ 2` equal bins of width
+  `w = (high − low)/K` over `[low, high]`, density `π_k / w` in bin `k`, `π = softmax(logits)`,
+  0 outside (`log_prob = −inf`). `K` raw values per element, the bin index fastest.
+  - **Bounds** are required: `bounds=(low, high)`, scalars or tensors of shape E, finite,
+    `high > low`; or `bounds="auto"`, which leaves the float32 buffers `low`, `high` at NaN
+    until `estimate_target_stats_(y, mask)` sets them to the range of the observed targets
+    widened by 5 % on each side. Until then `forward` and every method raise
+    `RuntimeError` naming the fix; the check is a Python flag, set again by
+    `load_state_dict`. `bounds=None` raises `ValueError` naming both options. With fixed
+    bounds `estimate_target_stats_` raises `TypeError`, as for heads without a role (§7);
+    `logits` has no role, so there is no standardisation.
+  - **`train_nll`** is the cross-entropy `−Σ_k t_k log π_k + log w` of a target `t` over
+    the bins, with `y` clamped into `[low, high]` first: `"none"`, one-hot, equals
+    `−log_prob`; `"two_hot"` splits the mass between the two bins whose centres surround
+    `y`, which keeps the mean; `"gaussian"` (default) gives each bin the mass of
+    `N(y, (smoothing_width·w)²)` in it, normalised over `[low, high]`. Smoothing is not a
+    proper score for the histogram: it trains a distribution wider by about the
+    smoothing, as a regulariser. The loss warns once (§10) with the number of targets
+    outside the bounds.
+  - In bin units `u = (y − low)/w`: the cdf is the exclusive cumulative sum at
+    `j = clamp(floor(u), 0, K − 1)` plus `π_j·(u − j)`; `mean = low + w·Σ π_k (k + ½)`;
+    the variance is `w²·(Σ π_k (k + ½ − m)² + 1/12)` around the mean `m` in bin units.
+    Quantiles are of the exact tier and cannot cross. The CRPS splits each bin at `y`
+    clamped into it, with `t = clamp(u − k, 0, 1)`, `F_k` the cdf at its left edge,
+    `G_k = 1 − F_{k+1}` from a reversed cumulative sum, `f = F_k + π_k t` and
+    `g = G_k + π_k (1 − t)`: `w·[t(F_k² + F_k f + f²) + (1 − t)(g² + g G_k + G_k²)]/3`,
+    plus the distance of `y` beyond a bound. `safe_value` is the middle of the range;
+    `_to_support` clamps samples into `[low, high]`. `to_torch` raises
+    `NotImplementedError`.
 - **`IndependentBernoulli`**: no standardisation (no role). `y` in any real, integer or bool
   dtype; values other than 0 and 1 have `log_prob = −inf`. `log_prob` is
   `−binary_cross_entropy_with_logits`; `p = exp(−softplus(−logits))` and `1 − p` likewise, so

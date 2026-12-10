@@ -31,6 +31,7 @@ from kleros.layers.heads.discrete_laplace import IndependentDiscreteLaplace
 from kleros.layers.heads.gamma import IndependentGamma
 from kleros.layers.heads.gaussian_copula import GaussianCopulaLowRank
 from kleros.layers.heads.gumbel import IndependentGumbel
+from kleros.layers.heads.histogram import IndependentHistogram
 from kleros.layers.heads.hurdle_gamma import IndependentHurdleGamma
 from kleros.layers.heads.hurdle_lognormal import IndependentHurdleLogNormal
 from kleros.layers.heads.inverse_wishart import InverseWishart
@@ -112,6 +113,7 @@ __all__ = [
     "IndependentDiscreteLaplace",
     "IndependentGamma",
     "IndependentGumbel",
+    "IndependentHistogram",
     "IndependentHurdleGamma",
     "IndependentHurdleLogNormal",
     "IndependentJohnsonSU",

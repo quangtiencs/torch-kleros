@@ -11,6 +11,16 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `kleros.layers.IndependentHistogram` (design 0017): a head that assumes no family. It
+  predicts the probabilities of `num_bins` equal bins over a fixed range, `bounds=(low,
+  high)` or `bounds="auto"` from `estimate_target_stats_`, and trains as a classifier: the
+  cross-entropy of a target smoothed over neighbouring bins (`target_smoothing="gaussian"`,
+  the default, `"two_hot"` or `"none"`, the likelihood). Its gradients are bounded, which
+  keeps training stable when targets are noisy or move during training. Quantiles, CRPS
+  and KL divergence are closed form; `log_prob` is the exact density of the histogram.
+
 ## [0.11.0] - 2026-12-10
 
 ### Added

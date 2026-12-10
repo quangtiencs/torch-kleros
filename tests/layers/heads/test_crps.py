@@ -81,6 +81,26 @@ def _mixture(row: Row):
     )
 
 
+def _histogram(low: float, high: float):
+    def build(row: Row):
+        pi = np.exp(row["logits"] - np.max(row["logits"]))
+        pi = pi / pi.sum()
+        edges = np.linspace(low, high, len(pi) + 1)
+        upper = np.cumsum(pi)
+
+        def cdf(x: float) -> float:
+            if x <= low:
+                return 0.0
+            if x >= high:
+                return 1.0
+            i = min(int((x - low) / (edges[1] - edges[0])), len(pi) - 1)
+            return float(upper[i] - pi[i] * (edges[i + 1] - x) / (edges[1] - edges[0]))
+
+        return cdf, lambda x: 1.0 - cdf(x), tuple(edges)
+
+    return build
+
+
 def _student_t(df: float):
     return _frozen(lambda r: stats.t(df, r["loc"], r["scale"]), _at_loc)
 
@@ -120,6 +140,7 @@ CASES = [
         support=(0.0, math.inf),
     ),
     Case("IndependentMixtureNormal", {"num_components": 3}, _mixture),
+    Case("IndependentHistogram", {"bounds": (-1.0, 2.5), "num_bins": 8}, _histogram(-1.0, 2.5)),
 ]
 EVERY_HEAD = pytest.mark.parametrize("case", CASES, ids=lambda c: c.id)
 
@@ -135,6 +156,8 @@ def _draw(case: Case, rows: int, spread: float = 1.0, dtype: torch.dtype = F64, 
 
 def _scale(p: Params) -> torch.Tensor:
     """Return a scale of the distribution, per row."""
+    if "scale" not in p:  # a histogram: its bin width
+        return torch.full(p["logits"].shape[:1], 3.5 / 8, dtype=F64)
     s = p["scale"].double()
     return s.amin(-1) if "logits" in p else s
 

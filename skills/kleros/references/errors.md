@@ -58,12 +58,15 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `... has no closed-form CRPS. Estimate it from samples` | `head.crps` on a head without a closed-form score. | `z = head.sample(params, (2, n))`, then `(z[0] - y).abs().mean(0) - (z[0] - z[1]).abs().mean(0) / 2`. |
 | `the CRPS of IndependentStudentT is infinite for df <= 1/2, got df=...; use df > 1/2, or train with kleros.losses.NLLLoss(head)` | `head.crps` or `CRPSLoss` with `IndependentStudentT(df=0.5)` or less. | A larger `df` (4 is a robust default), or `NLLLoss`. |
 | `IndependentSplineQuantile needs an odd int num_knots >= 3, so that the median is a knot` | An even or too small `num_knots`. | An odd number, or `levels=(...)` for any increasing levels inside (0, 1). |
+| `IndependentHistogram needs bounds: pass bounds=(low, high)` | `IndependentHistogram()` without `bounds`. | `bounds=(low, high)` in original units, or `bounds="auto"` and `head.estimate_target_stats_(y_train)`. |
+| `IndependentHistogram(bounds='auto') has no bounds yet: call head.estimate_target_stats_(y_train) first` | A forward pass or a method before the bounds were estimated. | `head.estimate_target_stats_(y_train)` once, before training; `load_state_dict` restores them. |
 | `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
 
 ## Warnings
 
 | Message starts with | Cause | Fix |
 |---|---|---|
+| `... observed targets of this batch lie outside the bounds ... of IndependentHistogram: train_nll clamps them to the nearest bound` | Targets beyond `bounds`, on the first batch of a loss. | Wider `bounds`, or `bounds="auto"` on all the training targets; ignore it for known outliers. |
 | `NLLLoss: the targets of ... in standardised units, expected about 0 and 1` | Targets far from order one for the head's statistics: `estimate_target_stats_` was not called, or was called on other units. | `head.estimate_target_stats_(y_train)` before training, or pass `target_loc=` and `target_scale=`. |
 | `NLLLoss: the targets of ... in standardised units, expected about 1` | The same for a scale-only head (positive or count targets). | `head.estimate_target_stats_(y_train)`, or pass `target_scale=`. |
 | `...: prior_scale=... gives a prior predictive spread of ... Pass prior_scale≈` | A last-layer head whose features are far from order 1 per dimension (unnormalised activations, or `RandomFourierFeatures`, whose outputs have norm 1). | Pass the suggested `prior_scale=` (`prior_scale=1.0` behind `RandomFourierFeatures`), or rescale the features. |

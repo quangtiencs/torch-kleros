@@ -40,6 +40,7 @@ real, with outliers                     :class:`~kleros.layers.IndependentStuden
 positive, multiplicative errors         :class:`~kleros.layers.IndependentLogNormal`
 several modes per element               :class:`~kleros.layers.IndependentMixtureNormal`, :class:`~kleros.layers.IndependentMixtureLaplace`
 real, a shape that no family fits       :class:`~kleros.layers.IndependentSplineQuantile`
+real in a range, noisy or moving        :class:`~kleros.layers.IndependentHistogram`
 real, skewed to the right (maxima)      :class:`~kleros.layers.IndependentGumbel`
 real, skewed                            :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
 binary, 0 or 1                          :class:`~kleros.layers.IndependentBernoulli`
@@ -566,6 +567,84 @@ The cdf, the mean, the standard deviation and the samples :math:`Q(u)` of a unif
    closely as a mixture (:ref:`sphx_glr_auto_examples_plot_spline_quantile.py`).
 
 
+.. _heads-histogram:
+
+Histogram
+---------
+
+Regression can be trained as classification. :class:`~kleros.layers.IndependentHistogram`
+cuts a fixed range ``[low, high]`` into ``num_bins`` equal bins and predicts the
+probability of each with a softmax. The prediction is a histogram, a density that is
+constant within each bin. It takes any shape, including several modes and skew, and needs
+no family. It trains with a cross-entropy, as a classifier does, so its gradients are
+bounded whatever the target. This is the histogram loss of [4]_, which [5]_ found to scale
+better than the squared error when the targets are noisy or move during training, for
+example when they are computed from the model's own predictions.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentHistogram(bounds="auto")  # 64 bins
+    head.estimate_target_stats_(y_train)                      # range of y_train + 5 %
+    proj = nn.Linear(64, head.input_size)                     # 64 raw values
+    loss_fn = kleros.losses.NLLLoss(head)
+
+**When to use it.** Use it when the targets are noisy or move during training and the
+range is known, or the shape is unknown and the range is known. On clean supervised data it
+does not beat a family that fits, a mixture or the spline quantile head (design 0017): its
+CRPS was within 1 % of theirs on heteroscedastic, heavy-tailed, bimodal and skewed targets,
+and its NLL was higher than the mixture's. Prefer :class:`~kleros.layers.IndependentSplineQuantile` when the
+range is not known.
+
+**The bounds.** They are required, because the bins cover only ``[low, high]``. Pass
+``bounds=(low, high)`` in original units, as scalars or tensors of shape ``event_shape``,
+or ``bounds="auto"`` and call :meth:`~kleros.layers.IndependentHistogram.estimate_target_stats_`
+on the training targets, which sets the range of the observed targets widened by 5 % on
+each side. Until then the head raises. The bounds are buffers, saved with the
+``state_dict`` and exported. A target outside the range gets ``log_prob = -inf``; training
+clamps it to the nearest bound, and the loss warns once with their number.
+
+**The training target.** :class:`~kleros.losses.NLLLoss` minimises
+:meth:`~kleros.layers.IndependentHistogram.train_nll`, the cross-entropy between the
+predicted probabilities and a target over the bins, chosen with ``target_smoothing``:
+
+* ``"gaussian"`` (default), HL-Gauss: each bin gets the mass that :math:`N(y, \sigma^2)`
+  puts in it, with :math:`\sigma` = ``smoothing_width`` (0.75) bin widths [5]_.
+* ``"two_hot"``: the mass is split between the two bins whose centres surround
+  :math:`y`, so that the mean of the target is :math:`y` [5]_.
+* ``"none"``: all the mass in the bin of :math:`y`. The loss is then the negative log
+  likelihood, a proper score.
+
+Smoothing shares the evidence of a target with the neighbouring bins, which regularises:
+on four of six supervised tasks the Gaussian target lowered the test NLL against
+``"none"``. The fit is then wider than the data by about the smoothing: on sharp data and
+on targets with outliers the 90 % intervals covered 99.7 to 100 % of the test rows. Use
+``"none"`` when calibrated intervals matter more than stable training. ``log_prob``,
+the quantiles and the summaries are those of the predicted histogram, whatever the
+target.
+
+**The math.** With :math:`w = (h - l) / K` and :math:`\pi = \operatorname{softmax}(\ell)`,
+
+.. math::
+
+    p(y) = \frac{\pi_k}{w} \quad \text{for } l + k w \le y < l + (k + 1) w,
+    \qquad
+    \text{train\_nll}(y) = -\sum_k t_k(y) \log \pi_k + \log w .
+
+The cdf is linear within each bin, so the quantiles, the mean, the standard deviation,
+the CRPS and the KL divergence between two predictions are closed form. Samples draw a bin
+and a uniform point in it; there is no ``rsample``.
+
+**Costs and limits.**
+
+* ``K`` raw values per element: 64 by default, against 2 to 4 for a family.
+* The density cannot be narrower than one bin. With noise far below the bin width, a
+  family is more accurate; more bins help, but with a few thousand samples 128 bins
+  trained with ``"none"`` overfit fastest.
+* The support is ``[low, high]``: a target beyond it has no density. Leave a margin.
+* In the head evaluation (:ref:`evaluation`), two of three teachers are learned within
+  125 steps; about 0.05 nats remain, the error of estimating 32 probabilities per input.
+
+
 .. _heads-zeros:
 
 Zeros: hurdle and zero-inflated heads
@@ -1054,3 +1133,7 @@ References
 .. [3] Park, Y., Maddix, D., Aubet, F.-X., Kan, K., Gasthaus, J. and Wang, Y. (2022).
    Learning quantile functions without quantile crossing for distribution-free time
    series forecasting. AISTATS 2022. :arxiv:`2111.06581`
+.. [4] Imani, E. and White, M. (2018). Improving regression performance with
+   distributional losses. ICML 2018. :arxiv:`1806.04613`
+.. [5] Farebrother, J. et al. (2024). Stop regressing: training value functions via
+   classification for scalable deep RL. ICML 2024. :arxiv:`2403.03950`

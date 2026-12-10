@@ -411,6 +411,85 @@ def _spline_case(**kwargs: object) -> Case:
     )
 
 
+class _HistogramReference:
+    """A density constant within equal bins, written bin by bin in float64.
+
+    Every formula loops over the bins with an explicit branch, on the edges themselves; the
+    head works in bin units with cumulative sums and gathers, so the two share no formula.
+    """
+
+    def __init__(self, p, low, high, k: int) -> None:
+        logits = p["logits"]
+        logits = np.asarray(logits.detach().double() if torch.is_tensor(logits) else logits)
+        e = np.exp(logits - logits.max(-1, keepdims=True))
+        self.pi = e / e.sum(-1, keepdims=True)
+        low, high = np.asarray(low, dtype=np.float64), np.asarray(high, dtype=np.float64)
+        self.edges = low[..., None] + (high - low)[..., None] * np.arange(k + 1) / k
+        self.k = k
+
+    def _edge(self, i: int) -> np.ndarray:
+        return self.edges[..., i]
+
+    def cdf(self, y) -> np.ndarray:
+        y = np.asarray(y, dtype=np.float64)
+        out = np.where(y >= self._edge(self.k), 1.0, 0.0)
+        acc = np.zeros_like(self.pi[..., 0])
+        for i in range(self.k):
+            a, b = self._edge(i), self._edge(i + 1)
+            inside = (y >= a) & (y < b)
+            out = np.where(inside, acc + self.pi[..., i] * (y - a) / (b - a), out)
+            acc = acc + self.pi[..., i]
+        return out
+
+    def ppf(self, q) -> np.ndarray:
+        q = np.broadcast_to(np.asarray(q, dtype=np.float64), self.pi.shape[:-1])
+        out = np.full(self.pi.shape[:-1], np.nan)
+        acc = np.zeros_like(self.pi[..., 0])
+        for i in range(self.k):
+            a, b, m = self._edge(i), self._edge(i + 1), self.pi[..., i]
+            inside = (q > acc) & (q <= acc + m) & (m > 0)
+            out = np.where(inside, a + (q - acc) / np.where(m > 0, m, 1) * (b - a), out)
+            acc = acc + m
+        return out
+
+    def log_prob(self, y: torch.Tensor) -> torch.Tensor:
+        v = y.detach().double().numpy()
+        out = np.full(np.broadcast_shapes(v.shape, self.pi.shape[:-1]), -np.inf)
+        for i in range(self.k):
+            a, b = self._edge(i), self._edge(i + 1)
+            inside = (v >= a) & ((v < b) if i < self.k - 1 else (v <= b))
+            out = np.where(inside, np.log(self.pi[..., i] / (b - a)), out)
+        return torch.as_tensor(out)
+
+    def sample(self) -> torch.Tensor:
+        u = np.random.default_rng(1).uniform(size=self.pi.shape[:-1])
+        return torch.as_tensor(self.ppf(u))
+
+    @property
+    def mean(self) -> torch.Tensor:
+        a, b = self.edges[..., :-1], self.edges[..., 1:]
+        return torch.as_tensor((self.pi * (a + b) / 2).sum(-1))
+
+    @property
+    def stddev(self) -> torch.Tensor:
+        a, b = self.edges[..., :-1], self.edges[..., 1:]
+        second = (self.pi * (a * a + a * b + b * b) / 3).sum(-1)
+        return torch.as_tensor(np.sqrt(second - self.mean.numpy() ** 2))
+
+
+def _histogram_case(e: tuple[int, ...], low, high, k: int) -> Case:
+    kwargs = {"event_shape": e, "bounds": (low, high), "num_bins": k, "target_smoothing": "none"}
+    return Case(
+        kleros.layers.IndependentHistogram,
+        kwargs,
+        lambda p: _HistogramReference(p, low, high, k),
+        lambda p, y: _HistogramReference(p, low, high, k).cdf(y),
+        lambda p, q: _HistogramReference(p, low, high, k).ppf(q),
+        True,
+        torch_equivalent=False,
+    )
+
+
 def _cases() -> list[Case]:
     out: list[Case] = []
     for e in ((), (2,), (2, 3)):
@@ -581,6 +660,7 @@ def _cases() -> list[Case]:
                 discrete=True,
                 nominal=True,
             ),
+            _histogram_case(e, -1.0, 2.5, 8),
             Case(
                 kleros.layers.IndependentTruncatedNormal,
                 {"event_shape": e, "low": -1.0, "high": 2.5},
@@ -1139,6 +1219,8 @@ def _cases() -> list[Case]:
         # Uneven levels without the median: loc is the knot at 0.4.
         _spline_case(event_shape=(), levels=(0.02, 0.1, 0.4, 0.7, 0.97)),
     ]
+    # Bounds per element, and the fewest bins.
+    out.append(_histogram_case((2,), torch.tensor([-1.0, 0.0]), torch.tensor([2.5, 40.0]), 2))
     return out
 
 

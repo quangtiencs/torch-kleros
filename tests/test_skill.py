@@ -145,6 +145,8 @@ def _build(name: str) -> kleros.layers.DistributionHead:
         kwargs["low"] = 0.0
     elif "low" in kwargs:
         del kwargs["low"]
+    if "bounds" in params:  # the histogram head needs a range
+        kwargs["bounds"] = (0.0, 1.0)
     if name in ("Wishart", "InverseWishart"):
         kwargs["event_shape"] = (2, 2)
         kwargs["df"] = 7.0
@@ -233,6 +235,10 @@ class _TwoInputs(torch.nn.Module):
 
 
 _y = torch.tensor([[1.0], [2.0], [4.0]])
+
+
+def _histogram() -> kleros.layers.DistributionHead:
+    return kleros.layers.IndependentHistogram(bounds=(0.0, 1.0))
 
 
 # One trigger per row of errors.md, keyed by the message the row shows.
@@ -447,6 +453,13 @@ TRIGGERS = {
     "IndependentSplineQuantile needs an odd int num_knots >= 3, so that the median is a knot": (
         lambda t: kleros.layers.IndependentSplineQuantile(num_knots=4)
     ),
+    "IndependentHistogram needs bounds: pass bounds=(low, high)": lambda t: (
+        kleros.layers.IndependentHistogram()
+    ),
+    "IndependentHistogram(bounds='auto') has no bounds yet: call "
+    "head.estimate_target_stats_(y_train) first": lambda t: kleros.layers.IndependentHistogram(
+        bounds="auto"
+    )(torch.zeros(2, 64)),
 }
 
 
@@ -527,6 +540,10 @@ WARNING_TRIGGERS = {
     "... the mean-field probs are approximate": lambda: _export_disc(),
     "... the epistemic score can miss out-of-distribution inputs": lambda: _export_disc(
         summaries=("epistemic_stddev",)
+    ),
+    "... observed targets of this batch lie outside the bounds ... of IndependentHistogram: "
+    "train_nll clamps them to the nearest bound": lambda: kleros.losses.NLLLoss(_histogram())(
+        _histogram()(torch.zeros(4, 64)), torch.tensor([0.5, 2.0, 0.1, -1.0])
     ),
     "NLLLoss: the targets of ... in standardised units, expected about 0 and 1": lambda: (
         kleros.losses.NLLLoss(_normal())(

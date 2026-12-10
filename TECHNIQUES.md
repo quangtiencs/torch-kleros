@@ -32,6 +32,7 @@ numerical methods. A method that is removed loses its row.
 | Rejection sampler of the von Mises–Fisher distribution | Draws on the sphere in any dimension from a one-dimensional proposal | Wood (1994) | `kleros.layers.VonMisesFisher.transform_noise`, `sample` | 0005 |
 | Algorithm 518 for the von Mises cdf | The cdf of an angle, from a series for small concentrations and a normal approximation for large ones | Hill (1977) | `kleros.layers.IndependentVonMises.cdf` and its quantiles | 0001 |
 | Spline quantile function, with fixed levels and exponential tails | A conditional distribution outside every family: the quantile function itself is predicted, piecewise linear, with closed-form quantiles that cannot cross | Gasthaus et al. (2019); the incremental form of Park et al. (2022) | `kleros.layers.IndependentSplineQuantile` | 0010 |
+| Histogram loss: regression trained as classification over fixed bins | A conditional distribution of any shape in a known range, trained with bounded gradients: the cross-entropy of a target spread over neighbouring bins (two-hot, or the mass of a normal, "HL-Gauss") instead of the squared error or the likelihood, stable when targets are noisy or move during training | Imani and White (2018); Farebrother et al. (2024) | `kleros.layers.IndependentHistogram` (`target_smoothing`) | 0017 |
 | Continuous ranked probability score as a training loss | A proper score of the whole cdf, in closed form, whose gradient in the target is bounded: it trains a distribution whose density maximum likelihood cannot fit, and keeps a fit of any family from widening when a few targets are far out | Gneiting and Raftery (2007) | `kleros.losses.CRPSLoss`, `kleros.layers.DistributionHead.crps` | 0010, 0011 |
 | Closed-form CRPS of location and scale families | The score of the normal, Laplace, logistic, Student's t, Gumbel and two-piece exponential distributions without sampling; continued to the Student's t below one degree of freedom, where the mean does not exist | Gneiting and Raftery (2007), normal; Jordan et al. (2019), the others | `crps` of `kleros.layers.IndependentNormal`, `IndependentLaplace`, `IndependentLogistic`, `IndependentStudentT`, `IndependentCauchy`, `IndependentGumbel`, `IndependentAsymmetricLaplace`, `IndependentCensoredNormal` | 0011, D1, D4 |
 | Closed-form CRPS of the log-normal distribution | The score of a positive target with a multiplicative spread; in a centred form that keeps its digits when the spread is small | Baran and Lerch (2015) | `kleros.layers.IndependentLogNormal.crps` | 0011, D3 |
@@ -143,6 +144,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   Statistical Review* 73(1), 111–129. doi:10.1111/j.1751-5823.2005.tb00254.x
 - Dunn, P. K. and Smyth, G. K. (2005). Series evaluation of Tweedie exponential dispersion
   model densities. *Statistics and Computing* 15(4), 267–280.
+- Farebrother, J. et al. (2024). Stop regressing: training value functions via
+  classification for scalable deep RL. *ICML*. arXiv:2403.03950
 - Fernández, C. and Steel, M. F. J. (1998). On Bayesian modeling of fat tails and
   skewness. *Journal of the American Statistical Association* 93(441), 359–371.
   doi:10.1080/01621459.1998.10474117
@@ -185,6 +188,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   doi:10.1145/355744.355753
 - Jordan, A., Krüger, F. and Lerch, S. (2019). Evaluating probabilistic forecasts with
   scoringRules. *Journal of Statistical Software* 90(12). doi:10.18637/jss.v090.i12
+- Imani, E. and White, M. (2018). Improving regression performance with distributional
+  losses. *ICML*. arXiv:1806.04613
 - Kalbfleisch, J. D. and Prentice, R. L. (2002). *The Statistical Analysis of Failure
   Time Data*, 2nd edition. Wiley. doi:10.1002/9781118032985
 - Kingma, D. P., Salimans, T. and Welling, M. (2015). Variational dropout and the local

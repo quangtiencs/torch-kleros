@@ -21,6 +21,7 @@ Distribution heads
    IndependentAsymmetricLaplace
    IndependentJohnsonSU
    IndependentSplineQuantile
+   IndependentHistogram
    IndependentBernoulli
    IndependentCategorical
    IndependentOrdinalLogistic
