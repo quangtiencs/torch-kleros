@@ -1,0 +1,200 @@
+{"task": "vll", "config": "adam", "lr": 0.003, "seed": 1, "nll": -0.1716439574956894, "noise": 0.20251475274562836, "epistemic_in": 0.007004702929407358, "epistemic_out": 0.6195281147956848}
+{"task": "vll", "config": "adam", "lr": 0.003, "seed": 2, "nll": -0.1615246683359146, "noise": 0.20041720569133759, "epistemic_in": 0.010342678986489773, "epistemic_out": 0.6578898429870605}
+{"task": "vll", "config": "adam", "lr": 0.003, "seed": 0, "nll": -0.15952946245670319, "noise": 0.2000182420015335, "epistemic_in": 0.009394769556820393, "epistemic_out": 0.5556712746620178}
+{"task": "vll", "config": "adam", "lr": 0.003, "seed": 4, "nll": -0.18160685896873474, "noise": 0.20209215581417084, "epistemic_in": 0.0070429290644824505, "epistemic_out": 0.8095923662185669}
+{"task": "vll", "config": "adamw_all", "lr": 0.003, "seed": 0, "nll": -0.1600533425807953, "noise": 0.20014545321464539, "epistemic_in": 0.008629011921584606, "epistemic_out": 0.5125493407249451}
+{"task": "vll", "config": "adam", "lr": 0.003, "seed": 3, "nll": -0.15743762254714966, "noise": 0.2002551257610321, "epistemic_in": 0.008002801798284054, "epistemic_out": 0.7608189582824707}
+{"task": "vll", "config": "adamw_all", "lr": 0.003, "seed": 1, "nll": -0.17019745707511902, "noise": 0.2027057409286499, "epistemic_in": 0.007463147863745689, "epistemic_out": 0.4859212040901184}
+{"task": "vll", "config": "adamw_all", "lr": 0.003, "seed": 2, "nll": -0.16051699221134186, "noise": 0.2006276249885559, "epistemic_in": 0.00997895933687687, "epistemic_out": 0.5129980444908142}
+{"task": "vll", "config": "adamw_all", "lr": 0.003, "seed": 3, "nll": -0.15783435106277466, "noise": 0.2003820538520813, "epistemic_in": 0.008336207829415798, "epistemic_out": 0.7146289944648743}
+{"task": "vll", "config": "adamw_all", "lr": 0.003, "seed": 4, "nll": -0.18285444378852844, "noise": 0.20200781524181366, "epistemic_in": 0.007665388751775026, "epistemic_out": 0.7518454194068909}
+{"task": "vll", "config": "adamw_all_0.1", "lr": 0.003, "seed": 0, "nll": -0.16450652480125427, "noise": 0.20120669901371002, "epistemic_in": 0.010053846053779125, "epistemic_out": 0.233331099152565}
+{"task": "vll", "config": "adamw_all_0.1", "lr": 0.003, "seed": 1, "nll": -0.16295695304870605, "noise": 0.20414359867572784, "epistemic_in": 0.011483052745461464, "epistemic_out": 0.18267056345939636}
+{"task": "vll", "config": "adamw_all_0.1", "lr": 0.003, "seed": 2, "nll": -0.17153233289718628, "noise": 0.20367026329040527, "epistemic_in": 0.011259093880653381, "epistemic_out": 0.29416897892951965}
+{"task": "vll", "config": "adamw_all_0.1", "lr": 0.003, "seed": 4, "nll": -0.18030591309070587, "noise": 0.20332524180412292, "epistemic_in": 0.011438805609941483, "epistemic_out": 0.38768982887268066}
+{"task": "vll", "config": "adamw_all_0.1", "lr": 0.003, "seed": 3, "nll": -0.15651890635490417, "noise": 0.20207469165325165, "epistemic_in": 0.011692551895976067, "epistemic_out": 0.2768533527851105}
+{"task": "vll", "config": "adamw_groups", "lr": 0.003, "seed": 0, "nll": -0.1572437882423401, "noise": 0.20005548000335693, "epistemic_in": 0.006479316391050816, "epistemic_out": 0.32538971304893494}
+{"task": "vll", "config": "adamw_groups", "lr": 0.003, "seed": 1, "nll": -0.19011306762695312, "noise": 0.2027129828929901, "epistemic_in": 0.006145951803773642, "epistemic_out": 0.24488501250743866}
+{"task": "vll", "config": "adamw_groups", "lr": 0.003, "seed": 2, "nll": -0.16930624842643738, "noise": 0.2015867680311203, "epistemic_in": 0.0081246392801404, "epistemic_out": 0.3535846769809723}
+{"task": "vll", "config": "adamw_groups", "lr": 0.003, "seed": 3, "nll": -0.1480097770690918, "noise": 0.2011747509241104, "epistemic_in": 0.007194589823484421, "epistemic_out": 0.34425902366638184}
+{"task": "vll", "config": "adamw_groups", "lr": 0.003, "seed": 4, "nll": -0.1795361340045929, "noise": 0.2032497674226761, "epistemic_in": 0.007741265464574099, "epistemic_out": 0.47499993443489075}
+{"task": "vll", "config": "muon", "lr": 0.003, "seed": 0, "nll": -0.17183233797550201, "noise": 0.20052339136600494, "epistemic_in": 0.007590503431856632, "epistemic_out": 0.32081279158592224}
+{"task": "vll", "config": "muon", "lr": 0.003, "seed": 1, "nll": -0.1884932667016983, "noise": 0.20229178667068481, "epistemic_in": 0.006897573359310627, "epistemic_out": 0.3633544147014618}
+{"task": "vll", "config": "muon", "lr": 0.003, "seed": 2, "nll": -0.1578185111284256, "noise": 0.20005472004413605, "epistemic_in": 0.007386664394289255, "epistemic_out": 0.31877660751342773}
+{"task": "vll", "config": "muon", "lr": 0.003, "seed": 3, "nll": -0.15776675939559937, "noise": 0.19956234097480774, "epistemic_in": 0.008179460652172565, "epistemic_out": 0.2549279034137726}
+{"task": "vll", "config": "lion", "lr": 0.001, "seed": 0, "nll": -0.1687483787536621, "noise": 0.20441274344921112, "epistemic_in": 0.008919721469283104, "epistemic_out": 0.19018909335136414}
+{"task": "vll", "config": "lion", "lr": 0.001, "seed": 1, "nll": -0.12545178830623627, "noise": 0.21520200371742249, "epistemic_in": 0.007167604751884937, "epistemic_out": 0.16950510442256927}
+{"task": "vll", "config": "muon", "lr": 0.003, "seed": 4, "nll": -0.18557244539260864, "noise": 0.2011926919221878, "epistemic_in": 0.00637067062780261, "epistemic_out": 0.2535579204559326}
+{"task": "vll", "config": "lion", "lr": 0.001, "seed": 3, "nll": -0.15642865002155304, "noise": 0.2037724107503891, "epistemic_in": 0.008059232495725155, "epistemic_out": 0.2434512972831726}
+{"task": "vll", "config": "lion", "lr": 0.001, "seed": 2, "nll": -0.14395761489868164, "noise": 0.1990540325641632, "epistemic_in": 0.008768908679485321, "epistemic_out": 0.2517552375793457}
+{"task": "vll", "config": "lion", "lr": 0.001, "seed": 4, "nll": -0.17243649065494537, "noise": 0.20091508328914642, "epistemic_in": 0.008671320043504238, "epistemic_out": 0.22323966026306152}
+{"task": "vll", "config": "sf_adamw", "lr": 0.03, "seed": 0, "nll": -0.1668546050786972, "noise": 0.20822623372077942, "epistemic_in": 0.010668552480638027, "epistemic_out": 0.19508086144924164}
+{"task": "vll", "config": "sf_adamw", "lr": 0.03, "seed": 2, "nll": -0.17193633317947388, "noise": 0.20632344484329224, "epistemic_in": 0.00945189967751503, "epistemic_out": 0.1555386632680893}
+{"task": "vll", "config": "sf_adamw", "lr": 0.03, "seed": 1, "nll": -0.18877245485782623, "noise": 0.20649683475494385, "epistemic_in": 0.008762524463236332, "epistemic_out": 0.28841540217399597}
+{"task": "vll", "config": "sf_adamw", "lr": 0.03, "seed": 3, "nll": -0.16376981139183044, "noise": 0.20677000284194946, "epistemic_in": 0.007036084774881601, "epistemic_out": 0.5057161450386047}
+{"task": "vll", "config": "sf_adamw", "lr": 0.03, "seed": 4, "nll": -0.18391942977905273, "noise": 0.20460160076618195, "epistemic_in": 0.008145899511873722, "epistemic_out": 0.24134290218353271}
+{"task": "vll", "config": "sf_adamw", "lr": 0.01, "seed": 0, "nll": -0.1732584685087204, "noise": 0.2023722231388092, "epistemic_in": 0.008424715138971806, "epistemic_out": 0.25871989130973816}
+{"task": "vll", "config": "sf_adamw", "lr": 0.01, "seed": 1, "nll": -0.19081658124923706, "noise": 0.20570529997348785, "epistemic_in": 0.008222464472055435, "epistemic_out": 0.1646653711795807}
+{"task": "vll", "config": "sf_adamw", "lr": 0.01, "seed": 2, "nll": -0.17705710232257843, "noise": 0.2007514387369156, "epistemic_in": 0.006928613875061274, "epistemic_out": 0.14906395971775055}
+{"task": "vll", "config": "sf_adamw", "lr": 0.01, "seed": 3, "nll": -0.16504822671413422, "noise": 0.20349064469337463, "epistemic_in": 0.008068280294537544, "epistemic_out": 0.13293445110321045}
+{"task": "vll", "config": "sf_adamw", "lr": 0.01, "seed": 4, "nll": -0.19022297859191895, "noise": 0.20050308108329773, "epistemic_in": 0.007661467883735895, "epistemic_out": 0.30528736114501953}
+{"task": "bnn", "config": "adam", "lr": 0.003, "seed": 0, "nll": -0.14884443581104279, "epistemic_in": 0.05598320811986923, "epistemic_out": 0.24893280863761902}
+{"task": "bnn", "config": "adam", "lr": 0.003, "seed": 2, "nll": -0.14053910970687866, "epistemic_in": 0.057836439460515976, "epistemic_out": 0.3550330102443695}
+{"task": "bnn", "config": "adam", "lr": 0.003, "seed": 1, "nll": -0.1601216197013855, "epistemic_in": 0.050602950155735016, "epistemic_out": 0.2950045168399811}
+{"task": "bnn", "config": "adam", "lr": 0.003, "seed": 3, "nll": -0.13533908128738403, "epistemic_in": 0.05615784227848053, "epistemic_out": 0.13734975457191467}
+{"task": "bnn", "config": "adam", "lr": 0.003, "seed": 4, "nll": -0.17269012331962585, "epistemic_in": 0.04805310443043709, "epistemic_out": 0.2698233425617218}
+{"task": "bnn", "config": "adamw_all", "lr": 0.003, "seed": 0, "nll": -0.1479552984237671, "epistemic_in": 0.0573960617184639, "epistemic_out": 0.24916939437389374}
+{"task": "bnn", "config": "adamw_all", "lr": 0.003, "seed": 1, "nll": -0.15986008942127228, "epistemic_in": 0.05105043202638626, "epistemic_out": 0.3033379912376404}
+{"task": "bnn", "config": "adamw_all", "lr": 0.003, "seed": 2, "nll": -0.13825678825378418, "epistemic_in": 0.05897258594632149, "epistemic_out": 0.36213406920433044}
+{"task": "bnn", "config": "adamw_all", "lr": 0.003, "seed": 3, "nll": -0.1331447809934616, "epistemic_in": 0.057463135570287704, "epistemic_out": 0.1378168910741806}
+{"task": "bnn", "config": "adamw_all", "lr": 0.003, "seed": 4, "nll": -0.16900549829006195, "epistemic_in": 0.04843870550394058, "epistemic_out": 0.2719402611255646}
+{"task": "bnn", "config": "adamw_all_0.1", "lr": 0.003, "seed": 0, "nll": 0.025211580097675323, "epistemic_in": 0.07588814944028854, "epistemic_out": 0.20268896222114563}
+{"task": "bnn", "config": "adamw_all_0.1", "lr": 0.003, "seed": 1, "nll": -0.13234657049179077, "epistemic_in": 0.06277331709861755, "epistemic_out": 0.44438523054122925}
+{"task": "bnn", "config": "adamw_all_0.1", "lr": 0.003, "seed": 2, "nll": -0.03635530173778534, "epistemic_in": 0.06904240697622299, "epistemic_out": 0.4106521010398865}
+{"task": "bnn", "config": "adamw_all_0.1", "lr": 0.003, "seed": 3, "nll": 0.035495758056640625, "epistemic_in": 0.07166831940412521, "epistemic_out": 0.19918562471866608}
+{"task": "bnn", "config": "adamw_all_0.1", "lr": 0.003, "seed": 4, "nll": -0.005870190914720297, "epistemic_in": 0.06628409028053284, "epistemic_out": 0.22146707773208618}
+{"task": "bnn", "config": "adamw_groups", "lr": 0.003, "seed": 0, "nll": -0.14884443581104279, "epistemic_in": 0.05598320811986923, "epistemic_out": 0.24893280863761902}
+{"task": "bnn", "config": "adamw_groups", "lr": 0.003, "seed": 1, "nll": -0.1601216197013855, "epistemic_in": 0.050602950155735016, "epistemic_out": 0.2950045168399811}
+{"task": "bnn", "config": "adamw_groups", "lr": 0.003, "seed": 2, "nll": -0.14053910970687866, "epistemic_in": 0.057836439460515976, "epistemic_out": 0.3550330102443695}
+{"task": "bnn", "config": "adamw_groups", "lr": 0.003, "seed": 3, "nll": -0.13533908128738403, "epistemic_in": 0.05615784227848053, "epistemic_out": 0.13734975457191467}
+{"task": "bnn", "config": "adamw_groups", "lr": 0.003, "seed": 4, "nll": -0.17269012331962585, "epistemic_in": 0.04805310443043709, "epistemic_out": 0.2698233425617218}
+{"task": "bnn", "config": "muon", "lr": 0.003, "seed": 0, "nll": -0.14884443581104279, "epistemic_in": 0.05598320811986923, "epistemic_out": 0.24893280863761902}
+{"task": "bnn", "config": "muon", "lr": 0.003, "seed": 1, "nll": -0.1601216197013855, "epistemic_in": 0.050602950155735016, "epistemic_out": 0.2950045168399811}
+{"task": "bnn", "config": "muon", "lr": 0.003, "seed": 2, "nll": -0.14053910970687866, "epistemic_in": 0.057836439460515976, "epistemic_out": 0.3550330102443695}
+{"task": "bnn", "config": "muon", "lr": 0.003, "seed": 3, "nll": -0.13533908128738403, "epistemic_in": 0.05615784227848053, "epistemic_out": 0.13734975457191467}
+{"task": "bnn", "config": "lion", "lr": 0.001, "seed": 0, "nll": -0.14745600521564484, "epistemic_in": 0.05180249735713005, "epistemic_out": 0.25188741087913513}
+{"task": "bnn", "config": "muon", "lr": 0.003, "seed": 4, "nll": -0.17269012331962585, "epistemic_in": 0.04805310443043709, "epistemic_out": 0.2698233425617218}
+{"task": "bnn", "config": "lion", "lr": 0.001, "seed": 1, "nll": -0.16409558057785034, "epistemic_in": 0.051159679889678955, "epistemic_out": 0.2899172902107239}
+{"task": "bnn", "config": "lion", "lr": 0.001, "seed": 2, "nll": -0.13913699984550476, "epistemic_in": 0.050059832632541656, "epistemic_out": 0.22362202405929565}
+{"task": "bnn", "config": "lion", "lr": 0.001, "seed": 3, "nll": -0.15017977356910706, "epistemic_in": 0.05074703320860863, "epistemic_out": 0.2448846399784088}
+{"task": "bnn", "config": "lion", "lr": 0.001, "seed": 4, "nll": -0.17034685611724854, "epistemic_in": 0.05310363322496414, "epistemic_out": 0.32313042879104614}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.03, "seed": 0, "nll": 0.006965386215597391, "epistemic_in": 0.0438639335334301, "epistemic_out": 0.23734945058822632}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.03, "seed": 1, "nll": -0.17290745675563812, "epistemic_in": 0.041212428361177444, "epistemic_out": 0.17849482595920563}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.03, "seed": 2, "nll": -0.15874813497066498, "epistemic_in": 0.05432133376598358, "epistemic_out": 0.259398877620697}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.03, "seed": 3, "nll": 0.01773221231997013, "epistemic_in": 0.04232235625386238, "epistemic_out": 0.20737357437610626}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.03, "seed": 4, "nll": -0.17724619805812836, "epistemic_in": 0.03952845558524132, "epistemic_out": 0.3422466814517975}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.01, "seed": 0, "nll": -0.15790940821170807, "epistemic_in": 0.04835396632552147, "epistemic_out": 0.21432356536388397}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.01, "seed": 1, "nll": -0.16669370234012604, "epistemic_in": 0.045374467968940735, "epistemic_out": 0.1499626636505127}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.01, "seed": 2, "nll": 0.013178863562643528, "epistemic_in": 0.05278308689594269, "epistemic_out": 0.26338353753089905}
+{"task": "sgp", "config": "adam", "lr": 0.003, "seed": 0, "nll": -0.15975287556648254, "noise": 0.20000717043876648, "epistemic_in": 0.015701724216341972, "epistemic_out": 0.5939147472381592, "auroc": 1.0}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.01, "seed": 3, "nll": -0.14355549216270447, "epistemic_in": 0.0523974746465683, "epistemic_out": 0.1167290136218071}
+{"task": "sgp", "config": "adam", "lr": 0.003, "seed": 1, "nll": -0.18724901974201202, "noise": 0.2044455111026764, "epistemic_in": 0.013308354653418064, "epistemic_out": 0.6345201134681702, "auroc": 1.0}
+{"task": "bnn", "config": "sf_adamw", "lr": 0.01, "seed": 4, "nll": -0.17476391792297363, "epistemic_in": 0.04549664258956909, "epistemic_out": 0.264982670545578}
+{"task": "sgp", "config": "adam", "lr": 0.003, "seed": 2, "nll": -0.1727205365896225, "noise": 0.20240172743797302, "epistemic_in": 0.016842151060700417, "epistemic_out": 0.6196452379226685, "auroc": 1.0}
+{"task": "sgp", "config": "adam", "lr": 0.003, "seed": 3, "nll": -0.1593247950077057, "noise": 0.19991278648376465, "epistemic_in": 0.018705176189541817, "epistemic_out": 0.6638076901435852, "auroc": 1.0}
+{"task": "sgp", "config": "adam", "lr": 0.003, "seed": 4, "nll": -0.1899336576461792, "noise": 0.20222166180610657, "epistemic_in": 0.01323134358972311, "epistemic_out": 0.6498319506645203, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_all", "lr": 0.003, "seed": 0, "nll": -0.1555943340063095, "noise": 0.20069186389446259, "epistemic_in": 0.01642073690891266, "epistemic_out": 0.6363788843154907, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_all", "lr": 0.003, "seed": 1, "nll": -0.18893951177597046, "noise": 0.20372819900512695, "epistemic_in": 0.013506036251783371, "epistemic_out": 0.6731600761413574, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_all", "lr": 0.003, "seed": 2, "nll": -0.1716170459985733, "noise": 0.20291340351104736, "epistemic_in": 0.018937455490231514, "epistemic_out": 0.6470760107040405, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_all", "lr": 0.003, "seed": 3, "nll": -0.1578892171382904, "noise": 0.20055705308914185, "epistemic_in": 0.018635191023349762, "epistemic_out": 0.6601253151893616, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_all", "lr": 0.003, "seed": 4, "nll": -0.1906851977109909, "noise": 0.20243628323078156, "epistemic_in": 0.017807263880968094, "epistemic_out": 0.6476054191589355, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_all_0.1", "lr": 0.003, "seed": 0, "nll": -0.1616947501897812, "noise": 0.2054687887430191, "epistemic_in": 0.019988415762782097, "epistemic_out": 0.7970916628837585, "auroc": 0.9996885625}
+{"task": "sgp", "config": "adamw_all_0.1", "lr": 0.003, "seed": 1, "nll": -0.1800459325313568, "noise": 0.20766516029834747, "epistemic_in": 0.022612571716308594, "epistemic_out": 0.7527111768722534, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_all_0.1", "lr": 0.003, "seed": 2, "nll": -0.17310339212417603, "noise": 0.2060176581144333, "epistemic_in": 0.01761455647647381, "epistemic_out": 0.6120536923408508, "auroc": 0.9998060625}
+{"task": "sgp", "config": "adamw_all_0.1", "lr": 0.003, "seed": 3, "nll": -0.14958150684833527, "noise": 0.2042723447084427, "epistemic_in": 0.024623876437544823, "epistemic_out": 0.7711498737335205, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_all_0.1", "lr": 0.003, "seed": 4, "nll": -0.18179187178611755, "noise": 0.20706909894943237, "epistemic_in": 0.02467585727572441, "epistemic_out": 0.7351980805397034, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_groups", "lr": 0.003, "seed": 1, "nll": -0.17035092413425446, "noise": 0.20859824120998383, "epistemic_in": 0.021479381248354912, "epistemic_out": 0.6579844951629639, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_groups", "lr": 0.003, "seed": 0, "nll": -0.16745717823505402, "noise": 0.20377664268016815, "epistemic_in": 0.0225798599421978, "epistemic_out": 0.7729714512825012, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_groups", "lr": 0.003, "seed": 2, "nll": -0.14853768050670624, "noise": 0.2041986733675003, "epistemic_in": 0.01463010162115097, "epistemic_out": 0.7747741937637329, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_groups", "lr": 0.003, "seed": 3, "nll": -0.15503770112991333, "noise": 0.20146429538726807, "epistemic_in": 0.014299627393484116, "epistemic_out": 0.7783202528953552, "auroc": 1.0}
+{"task": "sgp", "config": "adamw_groups", "lr": 0.003, "seed": 4, "nll": -0.1847456991672516, "noise": 0.20379801094532013, "epistemic_in": 0.015791205689311028, "epistemic_out": 0.7543478012084961, "auroc": 0.9999996875}
+{"task": "sgp", "config": "lion", "lr": 0.001, "seed": 0, "nll": -0.15462136268615723, "noise": 0.2040550857782364, "epistemic_in": 0.02066856436431408, "epistemic_out": 0.8196718692779541, "auroc": 1.0}
+{"task": "sgp", "config": "muon", "lr": 0.003, "seed": 0, "nll": -0.16482552886009216, "noise": 0.2000177949666977, "epistemic_in": 0.016747910529375076, "epistemic_out": 0.7043550610542297, "auroc": 1.0}
+{"task": "sgp", "config": "muon", "lr": 0.003, "seed": 1, "nll": -0.1922762393951416, "noise": 0.20414775609970093, "epistemic_in": 0.01873355731368065, "epistemic_out": 0.7199915647506714, "auroc": 1.0}
+{"task": "sgp", "config": "muon", "lr": 0.003, "seed": 2, "nll": -0.1723855435848236, "noise": 0.20079070329666138, "epistemic_in": 0.016062747687101364, "epistemic_out": 0.6988574266433716, "auroc": 1.0}
+{"task": "sgp", "config": "muon", "lr": 0.003, "seed": 3, "nll": -0.15895138680934906, "noise": 0.2004445195198059, "epistemic_in": 0.017977943643927574, "epistemic_out": 0.7545948028564453, "auroc": 1.0}
+{"task": "sgp", "config": "muon", "lr": 0.003, "seed": 4, "nll": -0.17360246181488037, "noise": 0.20229977369308472, "epistemic_in": 0.01837513968348503, "epistemic_out": 0.6984917521476746, "auroc": 1.0}
+{"task": "sgp", "config": "lion", "lr": 0.001, "seed": 1, "nll": -0.16640442609786987, "noise": 0.2089281976222992, "epistemic_in": 0.02045540325343609, "epistemic_out": 1.0707732439041138, "auroc": 1.0}
+{"task": "sgp", "config": "lion", "lr": 0.001, "seed": 2, "nll": -0.1455206573009491, "noise": 0.2086901217699051, "epistemic_in": 0.027961933985352516, "epistemic_out": 0.8033742904663086, "auroc": 1.0}
+{"task": "sgp", "config": "lion", "lr": 0.001, "seed": 3, "nll": -0.15873928368091583, "noise": 0.2037724107503891, "epistemic_in": 0.02367381751537323, "epistemic_out": 0.9449424743652344, "auroc": 1.0}
+{"task": "sgp", "config": "lion", "lr": 0.001, "seed": 4, "nll": -0.16929493844509125, "noise": 0.2033921629190445, "epistemic_in": 0.026186339557170868, "epistemic_out": 0.7533131241798401, "auroc": 1.0}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.03, "seed": 0, "nll": -0.12817837297916412, "noise": 0.21760912239551544, "epistemic_in": 0.08213885873556137, "epistemic_out": 0.5664289593696594, "auroc": 1.0}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.03, "seed": 1, "nll": -0.1848766952753067, "noise": 0.21012945473194122, "epistemic_in": 0.01227069366723299, "epistemic_out": 0.5400501489639282, "auroc": 1.0}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.03, "seed": 2, "nll": -0.16315923631191254, "noise": 0.20905113220214844, "epistemic_in": 0.02799174375832081, "epistemic_out": 0.5616141557693481, "auroc": 1.0}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.03, "seed": 3, "nll": -0.1668727546930313, "noise": 0.20727242529392242, "epistemic_in": 0.012470404617488384, "epistemic_out": 0.6866488456726074, "auroc": 1.0}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.03, "seed": 4, "nll": -0.18335236608982086, "noise": 0.20770926773548126, "epistemic_in": 0.01744326949119568, "epistemic_out": 0.5671520233154297, "auroc": 1.0}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.01, "seed": 0, "nll": -0.16590674221515656, "noise": 0.21230582892894745, "epistemic_in": 0.021416591480374336, "epistemic_out": 0.8147024512290955, "auroc": 1.0}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.01, "seed": 1, "nll": -0.18683341145515442, "noise": 0.20500896871089935, "epistemic_in": 0.021477146074175835, "epistemic_out": 0.6731764674186707, "auroc": 1.0}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.01, "seed": 2, "nll": -0.17454573512077332, "noise": 0.20270764827728271, "epistemic_in": 0.023665718734264374, "epistemic_out": 0.763613760471344, "auroc": 1.0}
+{"task": "student_t", "config": "adam", "lr": 0.003, "seed": 0, "nll": 0.46294888854026794, "df": 5.22688627243042}
+{"task": "student_t", "config": "adam", "lr": 0.003, "seed": 1, "nll": 0.4298383295536041, "df": 4.484376430511475}
+{"task": "student_t", "config": "adam", "lr": 0.003, "seed": 2, "nll": 0.4517165720462799, "df": 5.806719779968262}
+{"task": "student_t", "config": "adam", "lr": 0.003, "seed": 3, "nll": 0.4554574191570282, "df": 4.870944499969482}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.01, "seed": 3, "nll": -0.16668938100337982, "noise": 0.20292705297470093, "epistemic_in": 0.008378972299396992, "epistemic_out": 0.7092798948287964, "auroc": 1.0}
+{"task": "student_t", "config": "adam", "lr": 0.003, "seed": 4, "nll": 0.43544524908065796, "df": 4.644856929779053}
+{"task": "student_t", "config": "adamw_all", "lr": 0.003, "seed": 0, "nll": 0.4631659686565399, "df": 5.191898345947266}
+{"task": "sgp", "config": "sf_adamw", "lr": 0.01, "seed": 4, "nll": -0.18476112186908722, "noise": 0.20296695828437805, "epistemic_in": 0.010491368360817432, "epistemic_out": 0.652285635471344, "auroc": 1.0}
+{"task": "student_t", "config": "adamw_all", "lr": 0.003, "seed": 1, "nll": 0.4299149215221405, "df": 4.468555450439453}
+{"task": "student_t", "config": "adamw_all", "lr": 0.003, "seed": 2, "nll": 0.4537498950958252, "df": 5.77207612991333}
+{"task": "student_t", "config": "adamw_all", "lr": 0.003, "seed": 3, "nll": 0.4564002454280853, "df": 4.846029758453369}
+{"task": "student_t", "config": "adamw_all", "lr": 0.003, "seed": 4, "nll": 0.4363475441932678, "df": 4.6361517906188965}
+{"task": "student_t", "config": "adamw_all_0.1", "lr": 0.003, "seed": 0, "nll": 0.4598950445652008, "df": 4.98677921295166}
+{"task": "student_t", "config": "adamw_all_0.1", "lr": 0.003, "seed": 1, "nll": 0.4355597496032715, "df": 4.383752822875977}
+{"task": "student_t", "config": "adamw_all_0.1", "lr": 0.003, "seed": 2, "nll": 0.46048492193222046, "df": 5.473705291748047}
+{"task": "student_t", "config": "adamw_all_0.1", "lr": 0.003, "seed": 3, "nll": 0.4625389277935028, "df": 4.72459077835083}
+{"task": "student_t", "config": "adamw_all_0.1", "lr": 0.003, "seed": 4, "nll": 0.4449672996997833, "df": 4.540981292724609}
+{"task": "student_t", "config": "adamw_groups", "lr": 0.003, "seed": 0, "nll": 0.4593328535556793, "df": 5.193965911865234}
+{"task": "student_t", "config": "adamw_groups", "lr": 0.003, "seed": 1, "nll": 0.43328675627708435, "df": 4.523199081420898}
+{"task": "student_t", "config": "adamw_groups", "lr": 0.003, "seed": 2, "nll": 0.45886000990867615, "df": 5.7925567626953125}
+{"task": "student_t", "config": "adamw_groups", "lr": 0.003, "seed": 3, "nll": 0.4554927945137024, "df": 4.910099029541016}
+{"task": "student_t", "config": "adamw_groups", "lr": 0.003, "seed": 4, "nll": 0.43740737438201904, "df": 4.68131160736084}
+{"task": "student_t", "config": "lion", "lr": 0.001, "seed": 0, "nll": 0.4645445644855499, "df": 5.314481258392334}
+{"task": "student_t", "config": "muon", "lr": 0.003, "seed": 0, "nll": 0.4590910077095032, "df": 5.168677806854248}
+{"task": "student_t", "config": "muon", "lr": 0.003, "seed": 1, "nll": 0.4321448504924774, "df": 4.501570224761963}
+{"task": "student_t", "config": "muon", "lr": 0.003, "seed": 2, "nll": 0.4530702531337738, "df": 5.764265060424805}
+{"task": "student_t", "config": "muon", "lr": 0.003, "seed": 3, "nll": 0.454285591840744, "df": 4.912636756896973}
+{"task": "student_t", "config": "lion", "lr": 0.001, "seed": 1, "nll": 0.43379470705986023, "df": 4.522091865539551}
+{"task": "student_t", "config": "muon", "lr": 0.003, "seed": 4, "nll": 0.43630704283714294, "df": 4.662914276123047}
+{"task": "student_t", "config": "lion", "lr": 0.001, "seed": 2, "nll": 0.4530665874481201, "df": 5.818282127380371}
+{"task": "student_t", "config": "lion", "lr": 0.001, "seed": 3, "nll": 0.46490243077278137, "df": 4.988059997558594}
+{"task": "student_t", "config": "lion", "lr": 0.001, "seed": 4, "nll": 0.4390728771686554, "df": 4.704465866088867}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.03, "seed": 0, "nll": 0.45548900961875916, "df": 5.113659858703613}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.03, "seed": 1, "nll": 0.435124009847641, "df": 4.5713396072387695}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.03, "seed": 2, "nll": 0.44085314869880676, "df": 5.734070777893066}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.03, "seed": 3, "nll": 0.44575396180152893, "df": 4.953936576843262}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.03, "seed": 4, "nll": 0.43134841322898865, "df": 4.724715232849121}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.01, "seed": 1, "nll": 0.4320206344127655, "df": 4.435998916625977}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.01, "seed": 0, "nll": 0.45421746373176575, "df": 5.078094482421875}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.01, "seed": 2, "nll": 0.4395585358142853, "df": 5.751516342163086}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.01, "seed": 3, "nll": 0.4450180232524872, "df": 4.917640686035156}
+{"task": "student_t", "config": "sf_adamw", "lr": 0.01, "seed": 4, "nll": 0.4308856129646301, "df": 4.697216510772705}
+{"task": "ordinal", "config": "adam", "lr": 0.003, "seed": 0, "nll": 1.3717786073684692, "gap_error": 0.037271738052368164}
+{"task": "ordinal", "config": "adam", "lr": 0.003, "seed": 1, "nll": 1.3726235628128052, "gap_error": 0.055994510650634766}
+{"task": "ordinal", "config": "adam", "lr": 0.003, "seed": 2, "nll": 1.3815749883651733, "gap_error": 0.029019832611083984}
+{"task": "ordinal", "config": "adam", "lr": 0.003, "seed": 3, "nll": 1.370584487915039, "gap_error": 0.028026938438415527}
+{"task": "ordinal", "config": "adam", "lr": 0.003, "seed": 4, "nll": 1.3753653764724731, "gap_error": 0.0467451810836792}
+{"task": "ordinal", "config": "adamw_all", "lr": 0.003, "seed": 0, "nll": 1.371554970741272, "gap_error": 0.03413724899291992}
+{"task": "ordinal", "config": "adamw_all", "lr": 0.003, "seed": 1, "nll": 1.3726999759674072, "gap_error": 0.05869591236114502}
+{"task": "ordinal", "config": "adamw_all", "lr": 0.003, "seed": 2, "nll": 1.3816301822662354, "gap_error": 0.024215102195739746}
+{"task": "ordinal", "config": "adamw_all", "lr": 0.003, "seed": 3, "nll": 1.3704888820648193, "gap_error": 0.023894429206848145}
+{"task": "ordinal", "config": "adamw_all", "lr": 0.003, "seed": 4, "nll": 1.3747869729995728, "gap_error": 0.04231607913970947}
+{"task": "ordinal", "config": "adamw_all_0.1", "lr": 0.003, "seed": 0, "nll": 1.3738213777542114, "gap_error": 0.01911771297454834}
+{"task": "ordinal", "config": "adamw_all_0.1", "lr": 0.003, "seed": 1, "nll": 1.3728892803192139, "gap_error": 0.08774113655090332}
+{"task": "ordinal", "config": "adamw_all_0.1", "lr": 0.003, "seed": 2, "nll": 1.3845584392547607, "gap_error": 0.04142606258392334}
+{"task": "ordinal", "config": "adamw_all_0.1", "lr": 0.003, "seed": 3, "nll": 1.3720394372940063, "gap_error": 0.047966957092285156}
+{"task": "ordinal", "config": "adamw_all_0.1", "lr": 0.003, "seed": 4, "nll": 1.3761662244796753, "gap_error": 0.07201755046844482}
+{"task": "ordinal", "config": "adamw_groups", "lr": 0.003, "seed": 0, "nll": 1.3723511695861816, "gap_error": 0.03352618217468262}
+{"task": "ordinal", "config": "adamw_groups", "lr": 0.003, "seed": 1, "nll": 1.3716896772384644, "gap_error": 0.06577277183532715}
+{"task": "ordinal", "config": "adamw_groups", "lr": 0.003, "seed": 2, "nll": 1.3818663358688354, "gap_error": 0.01616692543029785}
+{"task": "ordinal", "config": "adamw_groups", "lr": 0.003, "seed": 3, "nll": 1.3709790706634521, "gap_error": 0.025365471839904785}
+{"task": "ordinal", "config": "adamw_groups", "lr": 0.003, "seed": 4, "nll": 1.3756946325302124, "gap_error": 0.04563724994659424}
+{"task": "ordinal", "config": "lion", "lr": 0.001, "seed": 0, "nll": 1.3736594915390015, "gap_error": 0.028869152069091797}
+{"task": "ordinal", "config": "muon", "lr": 0.003, "seed": 0, "nll": 1.3717525005340576, "gap_error": 0.02884495258331299}
+{"task": "ordinal", "config": "muon", "lr": 0.003, "seed": 1, "nll": 1.3678183555603027, "gap_error": 0.07033157348632812}
+{"task": "ordinal", "config": "muon", "lr": 0.003, "seed": 2, "nll": 1.3786793947219849, "gap_error": 0.021602749824523926}
+{"task": "ordinal", "config": "muon", "lr": 0.003, "seed": 3, "nll": 1.3702372312545776, "gap_error": 0.029126763343811035}
+{"task": "ordinal", "config": "lion", "lr": 0.001, "seed": 1, "nll": 1.3658101558685303, "gap_error": 0.08489418029785156}
+{"task": "ordinal", "config": "muon", "lr": 0.003, "seed": 4, "nll": 1.3746801614761353, "gap_error": 0.047243714332580566}
+{"task": "ordinal", "config": "lion", "lr": 0.001, "seed": 2, "nll": 1.3782196044921875, "gap_error": 0.019674301147460938}
+{"task": "ordinal", "config": "lion", "lr": 0.001, "seed": 3, "nll": 1.3701510429382324, "gap_error": 0.02588045597076416}
+{"task": "ordinal", "config": "lion", "lr": 0.001, "seed": 4, "nll": 1.3771584033966064, "gap_error": 0.05567920207977295}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.03, "seed": 0, "nll": 1.3715323209762573, "gap_error": 0.023690223693847656}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.03, "seed": 1, "nll": 1.3650072813034058, "gap_error": 0.07482171058654785}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.03, "seed": 2, "nll": 1.376902461051941, "gap_error": 0.024248838424682617}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.03, "seed": 3, "nll": 1.370270013809204, "gap_error": 0.019608378410339355}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.03, "seed": 4, "nll": 1.374265432357788, "gap_error": 0.05526888370513916}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.01, "seed": 0, "nll": 1.3706988096237183, "gap_error": 0.03053140640258789}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.01, "seed": 1, "nll": 1.3645967245101929, "gap_error": 0.0709998607635498}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.01, "seed": 2, "nll": 1.3767510652542114, "gap_error": 0.03145432472229004}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.01, "seed": 3, "nll": 1.3704304695129395, "gap_error": 0.024987101554870605}
+{"task": "ordinal", "config": "sf_adamw", "lr": 0.01, "seed": 4, "nll": 1.3727624416351318, "gap_error": 0.046701788902282715}

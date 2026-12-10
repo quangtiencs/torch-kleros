@@ -160,6 +160,53 @@ from two sets of draws of ``rsample``, :math:`\mathbb{E}|X - y| - \tfrac12
 of the closed form, at 7 to 18 times its cost for the normal, Laplace, logistic, Cauchy
 and asymmetric Laplace heads, and it does not converge for a distribution without a mean.
 
+.. _training-weight-decay:
+
+Optimizer and weight decay
+--------------------------
+
+The examples train with :class:`torch.optim.Adam`. kleros needs no particular optimizer:
+whatever trains the network trains its layers. Weight decay is the part to watch.
+
+Weight decay pulls every parameter it reaches towards 0, by ``lr * weight_decay`` of its
+value per step. For the weights of a plain layer, 0 is a neutral value. For parameters
+that kleros layers own, it is not:
+
+- the posterior of the Bayesian modules and of the last-layer heads (``weight_rho``,
+  ``scale_tril_raw``, ``noise_rho``, ...): decay moves the posterior, on top of the KL
+  term that the ELBO already contains;
+- the inducing points and lengthscales of the sparse GP heads and of
+  :class:`~kleros.layers.RandomFourierFeatures`;
+- the cutpoints of the ordinal heads and the learned ``df`` of
+  :class:`~kleros.layers.IndependentStudentTLearnedDf`.
+
+These parameters often receive weak gradients, so the decay can win against the data.
+How far it moves them grows with ``lr * weight_decay * steps``. On a short run with many
+rows (:class:`torch.optim.AdamW` with its default ``weight_decay=0.01``, 5000 steps at
+``lr=3e-3``, 4000 rows) nothing measurable changed. With ``weight_decay=0.1`` on every
+parameter, a network of :class:`~kleros.layers.BayesianLinear` layers reached a test NLL
+of −0.006 instead of −0.149. Longer runs and smaller datasets lie further along this
+scale.
+
+**Do not decay the parameters of these layers.** With :class:`torch.optim.AdamW`, or any
+optimizer with a decay term, decay the weight matrices of the plain layers only:
+
+.. code-block:: python
+
+    plain = (torch.nn.Linear, torch.nn.Conv1d, torch.nn.Conv2d)
+    decay = [m.weight for m in model.modules() if isinstance(m, plain)]
+    ids = {id(p) for p in decay}
+    rest = [p for p in model.parameters() if id(p) not in ids]
+    optimizer = torch.optim.AdamW(
+        [{"params": decay, "weight_decay": 0.1}, {"params": rest, "weight_decay": 0.0}],
+        lr=3e-3,
+    )
+
+No kleros layer subclasses a torch layer, so ``plain`` matches none of them. The
+feature layers (numerical embeddings, spectral layers, the TabM backbone) own no
+posterior and no distribution parameter; three gallery scripts train them with
+``AdamW`` and a light decay.
+
 Initialising the head
 ---------------------
 

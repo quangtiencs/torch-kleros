@@ -766,6 +766,37 @@ loss.backward()
 - Quantiles have correct gradients, also where they bisect (implicit differentiation), so a
   pinball or interval loss on `head.quantiles(...)` trains; count quantiles have none.
 
+## Optimizer and weight decay
+
+Any optimizer works; the docs use `torch.optim.Adam`. Weight decay pulls parameters towards
+0, which is not neutral for what kleros layers own: posteriors (Bayesian modules, last-layer
+heads), inducing points and lengthscales (sparse GP, `RandomFourierFeatures`), cutpoints of
+ordinal heads, the learned `df`. The harm grows with `lr * weight_decay * steps`: AdamW's
+default 0.01 changed nothing measurable in 5000 steps, `weight_decay=0.1` on every
+parameter took a `BayesianLinear` network from test NLL -0.149 to -0.006. With decay, put
+only the weight matrices of plain torch layers in the decayed group:
+
+```python
+import torch
+import kleros
+
+head = kleros.layers.IndependentNormal()
+model = torch.nn.Sequential(
+    torch.nn.Linear(4, 32), torch.nn.ReLU(),
+    kleros.layers.BayesianLinear(in_features=32, out_features=head.input_size), head,
+)
+plain = (torch.nn.Linear, torch.nn.Conv1d, torch.nn.Conv2d)
+decay = [m.weight for m in model.modules() if isinstance(m, plain)]
+ids = {id(p) for p in decay}
+rest = [p for p in model.parameters() if id(p) not in ids]
+optimizer = torch.optim.AdamW(
+    [{"params": decay, "weight_decay": 0.1}, {"params": rest, "weight_decay": 0.0}],
+    lr=3e-3,
+)
+```
+
+No kleros layer subclasses a torch layer, so `plain` never matches one.
+
 ## Checklist
 
 - [ ] `y` has shape `[N, *event_shape]` and lies in the head's support (positive, in (0, 1),
@@ -777,5 +808,6 @@ loss.backward()
 - [ ] No manual standardisation, log transform or output activation.
 - [ ] Optimise the model's parameters; the head itself has no weights.
 - [ ] Mixed precision through `torch.autocast`, not `.half()`.
+- [ ] With weight decay, only the weight matrices of plain torch layers are decayed.
 - [ ] Evaluate with test NLL and with interval coverage (`head.quantiles`), not only with the
       error of `head.mean`.
