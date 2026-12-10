@@ -50,6 +50,7 @@ dev = [
     "torch-kleros[export,docs]",
     "scipy>=1.11",
     "pytest>=8",
+    "pytest-xdist>=3.6",
     "ruff>=0.8",
     "mypy>=1.13",
     "pre-commit>=4",
@@ -96,7 +97,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["src/kleros", "tests"]
-addopts = "--doctest-modules -p no:cacheprovider"
+addopts = "--doctest-modules"
 doctest_optionflags = ["NORMALIZE_WHITESPACE", "NUMBER"]
 markers = [
     "onnx: slow ONNX round-trips through onnxruntime",

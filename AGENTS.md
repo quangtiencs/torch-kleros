@@ -105,11 +105,18 @@ benchmarks/
   goes in its last section.
 - Mark slow ONNX round-trips with `@pytest.mark.onnx`, `.pt2` round-trips with `@pytest.mark.pt2`
   and AOTInductor compilations with `@pytest.mark.aoti`.
+  `tests/conftest.py` runs every test without these marks first, then `.pt2`, ONNX and
+  AOTInductor tests, so that `-x` stops on a logic error before the export round-trips,
+  which take most of the time. Use `-n auto` for a large selection; for a few tests the
+  start of the workers costs more than it saves.
 
 ```bash
 pip install -e ".[dev]"                 # all extras + scipy, pytest, ruff, mypy, sphinx tools
 pre-commit install                      # once per clone: commit-msg hook ("Commits" below)
-pytest -q                               # unit tests + doctests
+pytest -q                               # unit tests + doctests, the cheap ones first
+pytest -q -n auto -x                    # in parallel, one core per worker; stop at a failure
+pytest -q --lf                          # only the tests that failed in the last run
+pytest -q -m "not onnx and not pt2 and not aoti"   # skip the export round-trips
 ruff check . && ruff format --check .
 mypy src/kleros                         # strict = true in pyproject.toml
 sphinx-build -W --keep-going -b html docs docs/_build/html   # warnings are errors
