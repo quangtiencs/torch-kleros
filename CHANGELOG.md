@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-10
+
 ### Added
 
 - `fit_posterior_(batches, *, num_train=None, kl_weight=1.0, fit_noise=False)` on
