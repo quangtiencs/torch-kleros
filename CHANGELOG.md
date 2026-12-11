@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-12
+
 ### Added
 
 - `kleros.layers.EnsembleAverageDistribution` (design 0018): the average distribution of
