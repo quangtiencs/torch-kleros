@@ -605,8 +605,8 @@ on the training targets, which sets the range of the observed targets widened by
 each side. Until then the head raises. With heavy-tailed targets the extremes make that
 range wide and most bins nearly empty: the head then learned 30 to 50 % less accurately
 than a normal head in the same time, and bounds at the 0.5 % and 99.5 % quantiles of the
-targets made it the most accurate. Pass such bounds when a few extreme targets may be
-clamped. The bounds are buffers, saved with the ``state_dict`` and exported. A target
+targets made it the most accurate. ``estimate_target_stats_(y_train, robust=True)`` sets
+them so; the rarest 1 % of the training targets then lies outside and is clamped. The bounds are buffers, saved with the ``state_dict`` and exported. A target
 outside the range gets ``log_prob = -inf``; training clamps it to the nearest bound, and
 the loss warns once with their number.
 

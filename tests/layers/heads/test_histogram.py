@@ -150,6 +150,24 @@ def test_auto_bounds_span_the_targets_with_a_margin() -> None:
     assert head.low.dtype == torch.float32
 
 
+def test_robust_bounds_are_quantiles_of_the_observed_targets() -> None:
+    g = torch.Generator().manual_seed(0)
+    y = torch.randn(400, 2, generator=g, dtype=F64) ** 3  # heavy tails
+    y[3, 0] = float("nan")
+    mask = torch.rand(400, 2, generator=g) < 0.8
+    head = kleros.layers.IndependentHistogram(bounds="auto", event_shape=2, num_bins=4)
+    head.estimate_target_stats_(y, mask=mask, robust=True)
+    for j in range(2):
+        kept = y[:, j][mask[:, j] & ~torch.isnan(y[:, j])].numpy()
+        low, high = np.quantile(kept, [0.005, 0.995])
+        assert head.low[j].item() == pytest.approx(low, rel=1e-6)
+        assert head.high[j].item() == pytest.approx(high, rel=1e-6)
+    # Narrower than the range of every target, which robust=False widens by 5 %.
+    full = kleros.layers.IndependentHistogram(bounds="auto", event_shape=2, num_bins=4)
+    full.estimate_target_stats_(y, mask=mask)
+    assert bool((head.high - head.low < full.high - full.low).all())
+
+
 def test_auto_bounds_must_be_estimated_first() -> None:
     head = kleros.layers.IndependentHistogram(bounds="auto")
     with pytest.raises(RuntimeError, match=r"no bounds yet: call head.estimate_target_stats_"):
@@ -232,8 +250,10 @@ def test_auto_bounds_errors() -> None:
         head.estimate_target_stats_(torch.tensor([[0.0, 1.0], [math.inf, 2.0]]))
     with pytest.raises(ValueError, match="event_shape"):
         head.estimate_target_stats_(torch.ones(5, 3))
-    with pytest.raises(TypeError, match="robust=True does not apply"):
-        head.estimate_target_stats_(torch.randn(5, 2), robust=True)
+    with pytest.raises(ValueError, match="zero spread.*or use robust=False"):
+        head.estimate_target_stats_(torch.ones(5, 2), robust=True)
+    with pytest.raises(ValueError, match="no observed value"):
+        head.estimate_target_stats_(torch.ones(5, 2), mask=torch.zeros(5, 2, dtype=torch.bool))
     with pytest.raises(TypeError, match="bool"):
         head.estimate_target_stats_(torch.randn(5, 2), mask=torch.ones(5))
     with pytest.raises(TypeError, match="fixed bounds .* bounds='auto'"):

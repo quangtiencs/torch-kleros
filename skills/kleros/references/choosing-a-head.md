@@ -69,8 +69,9 @@ How to decide between close candidates:
   and the range is known. On clean data it does not beat a mixture or the spline
   quantile head. `bounds` is required: a pair in original units, or `"auto"` followed by
   `head.estimate_target_stats_(y_train)` (range plus 5 % on each side). With
-  heavy-tailed targets that range is wide and most bins stay empty: pass bounds at the
-  0.5 % and 99.5 % quantiles instead. Targets outside are clamped in training and get
+  heavy-tailed targets that range is wide and most bins stay empty: use
+  `head.estimate_target_stats_(y_train, robust=True)`, which takes the 0.5 % and 99.5 %
+  quantiles. Targets outside are clamped in training and get
   `log_prob = -inf`. The default target
   `"gaussian"` regularises but widens the intervals by about 0.75 bin widths;
   `target_smoothing="none"` trains the likelihood.

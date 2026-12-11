@@ -11,6 +11,15 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `IndependentHistogram.estimate_target_stats_(y, robust=True)` sets `bounds="auto"` at the
+  0.5 % and 99.5 % quantiles of the targets instead of their range widened by 5 %. With
+  heavy-tailed targets the range spreads most bins over values that are almost never
+  seen; on such targets computed from the model's own predictions the quantile bounds
+  learned 30 to 50 % more accurately in the first 1000 steps (design 0017, follow-up).
+  `robust=True` raised `TypeError` before.
+
 ## [0.12.0] - 2026-12-11
 
 ### Added

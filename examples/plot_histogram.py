@@ -16,8 +16,9 @@ mean predicted by a copy of the model refreshed every 50 steps.
 :class:`~kleros.layers.IndependentHistogram` trains as a classifier over fixed bins, with
 bounded gradients, and learns :math:`V` more accurately than
 :class:`~kleros.layers.IndependentNormal` here. With heavy-tailed noise, the bounds
-matter: ``bounds="auto"`` spans the extreme targets, and bounds at quantiles of the
-targets work better.
+matter: ``bounds="auto"`` spans the extreme targets, and
+``estimate_target_stats_(y, robust=True)``, which sets them at quantiles of the targets,
+works better.
 """
 
 # %%
@@ -75,9 +76,10 @@ def features(x: torch.Tensor) -> torch.Tensor:
 # Training on targets computed by the model
 # -----------------------------------------
 # Every head gets its statistics from the same 4000 targets computed with the exact V:
-# the standardisation of the normal head, the bounds of the histogram heads. Bounds at
-# quantiles leave the rarest targets outside; training clamps them to the nearest bound,
-# and the loss warns once with their number.
+# the standardisation of the normal head, the bounds of the histogram heads.
+# ``robust=True`` sets the bounds at the 0.5 % and 99.5 % quantiles of the targets: the
+# rarest targets lie outside, training clamps them to the nearest bound, and the loss
+# warns once with their number.
 def fit(head: kleros.layers.DistributionHead, heavy: bool, steps: int = 3000):
     g = torch.Generator().manual_seed(0)
     torch.manual_seed(0)
@@ -118,10 +120,9 @@ def heads(heavy: bool) -> dict[str, kleros.layers.DistributionHead]:
     auto.estimate_target_stats_(y)
     out = {"IndependentNormal": normal, 'IndependentHistogram, bounds="auto"': auto}
     if heavy:
-        low, high = torch.quantile(y, torch.tensor([0.005, 0.995])).tolist()
-        out["IndependentHistogram, 0.5 % and 99.5 % quantiles"] = (
-            kleros.layers.IndependentHistogram(bounds=(low, high), event_shape=1)
-        )
+        robust = kleros.layers.IndependentHistogram(bounds="auto", event_shape=1)
+        robust.estimate_target_stats_(y, robust=True)
+        out['IndependentHistogram, bounds="auto", robust=True'] = robust
     return out
 
 
@@ -137,7 +138,7 @@ for heavy in (False, True):
 # --------------------------------
 # With Gaussian noise the histogram head is more accurate at every step. With
 # heavy-tailed noise, ``bounds="auto"`` spreads the 64 bins over the rare extreme
-# targets and learns slowly; bounds at quantiles of the targets fix it. Neither head
+# targets and learns slowly; ``robust=True`` fixes it. Neither head
 # diverges: the difference is accuracy, not stability.
 fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
 for ax, heavy in zip(axes, (False, True), strict=True):

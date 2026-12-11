@@ -170,6 +170,10 @@ parentheses the runs where the histogram is more accurate.
    are within a few percent of each other. The default stays `"gaussian"` (decided on
    the supervised tasks above, finding 3); this setting gives no reason to change it.
 
+Decided on 2026-12-12: `estimate_target_stats_(y, robust=True)` sets `bounds="auto"` at
+the 0.5 % and 99.5 % quantiles, with no margin, the configuration measured here; the
+default stays the range widened by 5 %. It raised `TypeError` before.
+
 The regime is small: one input dimension, a few thousand steps, no target network
 beyond the copy. It shows the mechanism (bounded gradients, a mean that does not chase
 the noise), not the size of the gain at scale.

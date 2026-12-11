@@ -274,9 +274,10 @@ Q2). Scale-only heads reject `target_loc=` and heads without a role reject both 
     observed entries);
   - raises `ValueError` if an element has fewer than 2 observed values or zero spread, and
     suggests passing `target_scale=`;
-  - `robust=True` (affine heads only; `TypeError` for scale-only heads) uses the median and
-    `IQR / 1.349`, linear interpolation between order statistics as `numpy.quantile`, so
-    that a few extreme targets cannot set the scale of the bulk.
+  - `robust=True` (affine heads, and `IndependentHistogram`, where it sets the bounds, §13;
+    `TypeError` for scale-only heads) uses the median and `IQR / 1.349`, linear
+    interpolation between order statistics as `numpy.quantile`, so that a few extreme
+    targets cannot set the scale of the bulk.
 - Both paths require finite values and `target_scale > 0`.
 
 **Transforms by role** (the network predicts standardised `v`; `forward` returns original units)
@@ -848,7 +849,8 @@ Notes:
   - **Bounds** are required: `bounds=(low, high)`, scalars or tensors of shape E, finite,
     `high > low`; or `bounds="auto"`, which leaves the float32 buffers `low`, `high` at NaN
     until `estimate_target_stats_(y, mask)` sets them to the range of the observed targets
-    widened by 5 % on each side. Until then `forward` and every method raise
+    widened by 5 % on each side, or, with `robust=True`, to their 0.5 % and 99.5 %
+    quantiles (interpolated as `robust=True` of §7), with no margin. Until then `forward` and every method raise
     `RuntimeError` naming the fix; the check is a Python flag, set again by
     `load_state_dict`. `bounds=None` raises `ValueError` naming both options. With fixed
     bounds `estimate_target_stats_` raises `TypeError`, as for heads without a role (§7);

@@ -139,6 +139,29 @@ def _no_autocast(fn: _FuncT) -> _FuncT:
     return cast(_FuncT, wrapper)
 
 
+def _observed_quantiles(
+    y: Tensor, observed: Tensor, event_shape: tuple[int, ...], levels: Sequence[float]
+) -> list[Tensor]:
+    """Return quantiles per element of the observed values of ``y``, one per level.
+
+    ``y`` is ``[N..., *event_shape]``; every element needs at least one observed value.
+    Sorts each element's values (unobserved ones last, as ``inf``) and interpolates
+    linearly between order statistics, as :func:`numpy.quantile` does, at any size.
+    """
+    flat = torch.where(observed, y, torch.inf).reshape((-1, *event_shape))
+    n = observed.reshape((-1, *event_shape)).sum(0)
+    ordered = flat.sort(0).values
+    out = []
+    for q in levels:
+        pos = q * (n - 1).to(ordered.dtype)
+        lo = pos.floor().long()
+        hi = torch.minimum(lo + 1, n - 1)
+        v_lo = ordered.gather(0, lo[None]).squeeze(0)
+        v_hi = ordered.gather(0, hi[None]).squeeze(0)
+        out.append(v_lo + (pos - lo.to(pos.dtype)) * (v_hi - v_lo))
+    return out
+
+
 class DistributionHead(nn.Module):
     """Base class of distribution heads.
 
@@ -606,19 +629,8 @@ class DistributionHead(nn.Module):
         """
         observed = observed & self._stats_mask(y64)
         t = self._target_transform(torch.where(observed, y64, torch.ones_like(y64)))
-        flat = torch.where(observed, t, torch.inf).reshape((-1,) + self.event_shape)
-        n = observed.reshape((-1,) + self.event_shape).sum(0)
-        ordered = flat.sort(0).values
-
-        def quantile(q: float) -> Tensor:
-            pos = q * (n - 1).to(ordered.dtype)
-            lo = pos.floor().long()
-            hi = torch.minimum(lo + 1, n - 1)
-            v_lo = ordered.gather(0, lo[None]).squeeze(0)
-            v_hi = ordered.gather(0, hi[None]).squeeze(0)
-            return v_lo + (pos - lo.to(pos.dtype)) * (v_hi - v_lo)
-
-        return quantile(0.5), (quantile(0.75) - quantile(0.25)) / _IQR_PER_STD
+        q = _observed_quantiles(t, observed, self.event_shape, (0.25, 0.5, 0.75))
+        return q[1], (q[2] - q[0]) / _IQR_PER_STD
 
     def _target_moments(self, y64: Tensor, observed: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         """Return the count, mean and std per element of the transformed targets.

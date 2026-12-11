@@ -14,6 +14,7 @@ from kleros.layers.heads._base import (
     ParamSpec,
     _dtype_of,
     _expand_per_element,
+    _observed_quantiles,
     _shape_str,
 )
 
@@ -22,6 +23,9 @@ __all__ = ["IndependentHistogram"]
 _SMOOTHINGS = ("gaussian", "two_hot", "none")
 # Share of the range of the training targets added on each side by bounds="auto".
 _AUTO_MARGIN = 0.05
+# The quantiles of the training targets that robust=True takes as bounds (design 0017,
+# follow-up): the rarest 1 % of targets lies outside and is clamped in training.
+_ROBUST_LEVELS = (0.005, 0.995)
 
 
 def _bounds_loaded(module: nn.Module, incompatible_keys: object) -> None:
@@ -305,7 +309,9 @@ class IndependentHistogram(DistributionHead):
 
         Every element gets the range of its observed targets, widened by 5 % on each
         side, so that targets slightly beyond the training range keep a finite density.
-        Masked entries and NaNs are ignored.
+        With ``robust=True`` it gets instead the 0.5 % and 99.5 % quantiles of its
+        observed targets, so that a few extreme targets cannot spread the bins over
+        values that are almost never seen. Masked entries and NaNs are ignored.
 
         Read more in the :ref:`User Guide <heads-histogram>`.
 
@@ -316,7 +322,11 @@ class IndependentHistogram(DistributionHead):
         mask : Tensor of shape (*N,) or (*N, *event_shape), dtype=bool, default=None
             ``True`` marks observed entries. ``None`` means all observed.
         robust : bool, default=False
-            Not supported: the bounds span every observed target.
+            ``False`` spans every observed target. ``True`` takes the 0.5 % and 99.5 %
+            quantiles, linear between order statistics as :func:`numpy.quantile`; the
+            rarest 1 % of the training targets then lies outside the bounds, where
+            training clamps it and ``log_prob`` is ``-inf``. Prefer it for heavy-tailed
+            targets.
 
         Returns
         -------
@@ -326,8 +336,7 @@ class IndependentHistogram(DistributionHead):
         Raises
         ------
         TypeError
-            If the head was built with fixed bounds, ``robust=True`` is passed, or
-            ``mask`` is not bool.
+            If the head was built with fixed bounds, or ``mask`` is not bool.
         ValueError
             If the shapes do not match, an observed value is infinite, or an element has no
             observed value or zero spread.
@@ -345,17 +354,17 @@ class IndependentHistogram(DistributionHead):
         >>> head = head.estimate_target_stats_(y)
         >>> head.low, head.high
         (tensor([-0.1000, -1.1000]), tensor([2.1000, 1.1000]))
+        >>> y = torch.cat([torch.linspace(-1.0, 1.0, 999), torch.tensor([50.0])])
+        >>> head = kleros.layers.IndependentHistogram(bounds="auto")
+        >>> head = head.estimate_target_stats_(y, robust=True)
+        >>> round(head.low.item(), 3), round(head.high.item(), 3)
+        (-0.99, 0.992)
         """
         name = type(self).__name__
         if not self._auto:
             raise TypeError(
                 f"{name} was built with fixed bounds {self._bounds_repr()}, so it has no target "
                 "stats to estimate; build it with bounds='auto' to set them from the data"
-            )
-        if robust:
-            raise TypeError(
-                f"{name}.estimate_target_stats_ sets the bounds to the range of every observed "
-                "target, so robust=True does not apply; remove it"
             )
         e = len(self.event_shape)
         if y.ndim <= e or tuple(y.shape[y.ndim - e :]) != self.event_shape:
@@ -375,15 +384,26 @@ class IndependentHistogram(DistributionHead):
             )
         dims = tuple(range(y64.ndim - e))
         n = observed.sum(dims)
-        lo = torch.where(observed, y64, torch.inf).amin(dims)
-        hi = torch.where(observed, y64, -torch.inf).amax(dims)
-        if bool((n < 1).any()) or not bool((hi > lo).all()):
+        if bool((n < 1).any()):
             raise ValueError(
                 f"{name}.estimate_target_stats_ needs observed targets with a range per "
-                "element, got an element with no observed value or zero spread; pass "
-                "bounds=(low, high) to the constructor instead"
+                "element, got an element with no observed value; pass bounds=(low, high) "
+                "to the constructor instead"
             )
-        pad = _AUTO_MARGIN * (hi - lo)
+        if robust:
+            lo, hi = _observed_quantiles(y64, observed, self.event_shape, _ROBUST_LEVELS)
+            pad = torch.zeros_like(lo)
+        else:
+            lo = torch.where(observed, y64, torch.inf).amin(dims)
+            hi = torch.where(observed, y64, -torch.inf).amax(dims)
+            pad = _AUTO_MARGIN * (hi - lo)
+        if not bool((hi > lo).all()):
+            extra = ", or use robust=False" if robust else ""
+            raise ValueError(
+                f"{name}.estimate_target_stats_ needs observed targets with a range per "
+                "element, got an element with zero spread; pass bounds=(low, high) to the "
+                f"constructor instead{extra}"
+            )
         self.low.copy_((lo - pad).to(self.low.dtype))
         self.high.copy_((hi + pad).to(self.high.dtype))
         self._ready = True
