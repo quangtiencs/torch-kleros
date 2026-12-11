@@ -1,15 +1,15 @@
-# 0018 — The mixture of ensemble members
+# 0018 — The average distribution of ensemble members
 
-- **Status**: proposed
+- **Status**: accepted
 - **Prototypes**: measured (appendix A, code in `0018/mixture.py`, results in
   `0018/results/`)
-- **Date**: proposed 2026-12-11
+- **Date**: proposed and accepted 2026-12-11
 - **Source**: the prediction rule of deep ensembles, Lakshminarayanan et al. [1]: the
   uniform mixture of the members, with the mean and variance of the mixture; the
   "phase B" deferred by design 0008
-- **Amends**: would add a head (`SPEC.md` §13), an exception to the raw shape of §4/§6
-  (the member dim), `select_members_` (design 0008 D9), and rows in the README, the
-  Agent Skill, `TECHNIQUES.md` and the head evaluation
+- **Amends**: would add a head (`SPEC.md` §13), a rule to the "Ensembles" paragraph of
+  §6 (a head that reduces the member dim), `select_members_` (design 0008 D9), and rows
+  in the README, the Agent Skill, `TECHNIQUES.md` and the head evaluation
 
 An ensemble of `k` members, such as TabM (design 0008), returns `k` predictive
 distributions, params `[B..., k, ...]`. Its prediction is their mixture
@@ -35,7 +35,7 @@ trong 3 tạm hoãn cũng được. Còn các phân bố còn lại có thể t�
 | Group | Members | Mixture | Now |
 |---|---|---|---|
 | 1 | `IndependentCategorical`, `IndependentBernoulli` | the mean of `probs`: a categorical (Bernoulli) again | yes |
-| 1 | `IndependentOrdinalLogistic` | the mean of `probs` over ordered classes; cdf a cumulative sum | yes |
+| 1 | `IndependentOrdinalLogistic` | the mean of `probs`: an `IndependentCategorical` over the ordered classes | yes |
 | 1 | `IndependentHistogram` | the mean of the bin probabilities: a histogram on the same bins | yes |
 | 1 | `IndependentNormal`, `IndependentLaplace`, `IndependentLogistic`, `IndependentLogNormal`, `IndependentStudentT(df)` | `IndependentMixture*` of the same family, `k` equal weights | yes |
 | 1 | `IndependentMixture*`, `MixtureMultivariateNormalDiag` with `K` components | the same head with `k K` components | yes |
@@ -52,62 +52,156 @@ and its accuracy, quantile tiers and ONNX safety are those of that head.
 ## Proposal
 
 - **D1. A head that wraps the member head.**
-  `kleros.layers.EnsembleMixture(*, member, ensemble_size)` takes the place of the member
-  head, as the copula heads wrap their marginal head:
+  `kleros.layers.EnsembleAverageDistribution(*, member, ensemble_size)` (Q1) replaces
+  the member head at the end of the model, the way the copula heads wrap their marginal
+  head:
 
   ```python
   member = kleros.layers.MultivariateNormalTriL(event_shape=3)
-  head = kleros.layers.EnsembleMixture(member=member, ensemble_size=32)
+  member.estimate_target_stats_(y_train)
+  head = kleros.layers.EnsembleAverageDistribution(member=member, ensemble_size=32)
+  backbone = kleros.layers.TabMBackbone(in_features=8, ensemble_size=32)
   proj = kleros.layers.LinearEnsemble(
       in_features=backbone.hidden_size, out_features=head.input_size, ensemble_size=32
   )
-  model = nn.Sequential(backbone, proj, head)   # params [B, 32, ...], summaries [B, ...]
+  model = nn.Sequential(backbone, proj, head)
+  loss_fn = kleros.losses.NLLLoss(head.member)   # each member on its own loss (D5)
+  loss = loss_fn(model(x), head.member_target(y))  # y [B, *E] -> [B, 32, *E]
   ```
 
   `serving.find_head` returns the outermost head, so `export_onnx` and `export_pt2` serve
   the mixture with no change to `kleros.serving`.
-- **D2. The member dim in the raw input.** `forward` takes `[B..., k, member.input_size]`,
-  the output of `LinearEnsemble`, and `input_size` is the member's; the params are the
-  member's, `[B..., k, ...]`, so `include_params=True` serves every member. This is the
-  one head whose raw input has a dim before the features (Q2).
-- **D3. The mixture.** Each method converts the member params into the params of the head
-  of the table above (the *view*) and calls it: the mean of `probs` as logits
-  (`logsumexp` of the members' log-probabilities minus `log k`, which keeps rare classes
-  accurate), or the member locations and scales moved to a component dim with zero
-  logits. For the joint heads, `log_prob` is `logsumexp` of the members' joint
-  `log_prob` minus `log k`; the marginal summaries and quantiles are those of the view of
-  the marginals, `IndependentMixtureNormal` with the members' marginal locations and
-  standard deviations (`IndependentMixtureStudentT(df)` for Student's t members).
-  Samples draw one member per row with one uniform, then the member's sample: a whole
-  vector from one member for the joint heads. No `rsample`. `crps` and `kl_divergence`
-  exist where the view has them in closed form.
-- **D4. Summaries.** Those of the view, plus `noise_stddev`, the root of the mean member
-  variance, and `epistemic_stddev`, the standard deviation of the member means, where the
-  members have a mean and a standard deviation. Their squares add up to the variance of
-  the mixture. The names are those of the last-layer heads, which split the same two
-  parts.
-- **D5. Training stays per member.** `train_nll(p, y)` is the mean over members of the
-  member's `train_nll`; `y` is `[B..., *E]` (every member sees the same target) or
-  `[B..., k, *E]` (`per_member_batches=True`). `NLLLoss(head)` therefore trains as today,
-  without the `expand` of `tabm.rst`, while `log_prob`, `nll`, the summaries and the
-  served graph are those of the mixture: early stopping reads
-  `head.nll(params, y).mean()`. SPEC §10 allows the override; §13 documents it.
-- **D6. The member owns the rest.** Standardisation buffers, `estimate_target_stats_` and
-  `init_bias_` (on a `LinearEnsemble`, design 0008 D10) go to the member.
-  `select_members_` sets `ensemble_size` of every `EnsembleMixture` of the model too.
-- **D7. Errors.** A member outside the scope raises `TypeError` naming the supported
-  heads; params with another member count raise with the expected and received shapes.
+- **D2. Shapes.** `SPEC.md` §6 ("Ensembles") already puts the member dim before the
+  features; a head after `LinearEnsemble` treats it as one more batch dim. This head
+  takes the same raw input, `[B..., k, member.input_size]`, with `input_size` the
+  member's, and reduces the member dim:
+
+  | Tensor | Shape |
+  |---|---|
+  | raw | `[B..., k, member.input_size]` |
+  | params (the member's; `include_params=True` serves every member) | `[B..., k, ...]` |
+  | `y` of `log_prob`, `nll`, `cdf`, `crps` | `[B..., *E]` |
+  | `member_target(y)` | `[B..., *E]` → `[B..., k, *E]` (D5) |
+  | `log_prob`, `cdf`, summaries, quantiles | the shapes of §6 without `k` |
+  | samples | `[*sample_shape, B..., *E]` |
+
+  §6 gains one rule, a head that reduces the member dim. `y` keeps one exact shape for
+  each method; any other raises `ValueError` with both shapes. The losses see the
+  member and its target `[B..., k, *E]`, the rule of §6 "Ensembles" as it stands.
+- **D3. The mixture is an existing head.** Each method converts the member params into
+  the params of the head of the scope table (the *view*) and calls that head, so the
+  formulas, accuracy, quantile tier and ONNX safety are the view's:
+
+  - labels (`IndependentCategorical`, `IndependentBernoulli`, `IndependentOrdinalLogistic`)
+    and `IndependentHistogram`: the mean of the members' probabilities, as logits
+    `logsumexp_i log p_i − log k`, which keeps rare classes accurate. The view of
+    ordinal members is `IndependentCategorical` over the ordered classes, whose cdf and
+    quantiles exist;
+  - location-scale members: their locations and scales moved to a component dim with
+    zero logits, in `IndependentMixture*` of the same family (`df` kept for Student's t);
+  - `IndependentMixture*` and `MixtureMultivariateNormalDiag` members with `K` components:
+    the same head with `k K` components, logits `log_softmax` of each member minus
+    `log k`;
+  - joint members (`MultivariateNormal*`, `MultivariateStudentT*`): `log_prob` is
+    `logsumexp` of the members' joint `log_prob` minus `log k`. `cdf`, summaries and
+    quantiles are marginal (§6 "Joint heads") and come from `IndependentMixtureNormal`
+    (`IndependentMixtureStudentT(df)`) with the members' marginal locations and scales:
+    for `TriL` the row norms of the scale factor, for `LowRank` the root of the diagonal
+    of `W Wᵀ + D`.
+
+  Samples draw one member per row with one uniform, then that member's sample: a whole
+  vector from one member for the joint heads. There is no `rsample`. `crps` and
+  `kl_divergence` exist where the view has them in closed form.
+- **D4. Two extra summaries.** Where the members have a mean and a standard deviation:
+  `noise_stddev`, the root of the mean member variance (the noise each member predicts),
+  and `epistemic_stddev`, the standard deviation of the member means (their
+  disagreement). Their squares add up to the variance of the mixture, `stddev²`. The
+  names are those of the last-layer heads, which split the same two parts. Label and
+  histogram members have none now.
+- **D5. Training goes through the member.** The params of the head are the member's,
+  `[B..., k, ...]`, so every loss takes `head.member`: `NLLLoss(head.member)`,
+  `CRPSLoss(head.member)`, and any later loss, with no hook of its own. Each member is
+  then trained on its own loss, as in [1], never on the loss of the average
+  distribution (design 0008 D8), and the training loss keeps its meaning: the mean
+  member loss, which by Jensen's inequality is never below the NLL of the average.
+  `head.member_target(y)` turns `y` of shape `[B..., *E]` into `[B..., k, *E]`, the
+  same target for every member, a view that copies nothing; it checks the shape and
+  raises `ValueError` with the expected and received shapes. With
+  `per_member_batches=True`, `y` is already `[B..., k, *E]` and goes to the loss as it
+  is. `log_prob`, `nll`, the summaries and the served graph are those of the average
+  distribution, so early stopping reads `head.nll(params, y).mean()`.
+- **D6. The member owns its state.** Standardisation buffers, `estimate_target_stats_`
+  and `init_bias_` (applied to a `LinearEnsemble`, design 0008 D10) are the member's;
+  the head forwards to it. `select_members_` also sets `ensemble_size` of every
+  `EnsembleAverageDistribution` in the model.
+- **D7. Errors and one warning.**
+  - A member outside the scope raises `TypeError` that names the supported heads.
+  - `NLLLoss(head)`, `CRPSLoss(head)` and every loss of `kleros.losses` given this head
+    raise `TypeError`: "EnsembleAverageDistribution is for evaluation and serving: train
+    the members with NLLLoss(head.member) and the target head.member_target(y)".
+  - Raw or params with another member count, and `y` of any shape but those of D2,
+    raise `ValueError` with the expected and received shapes.
+  - `log_prob` and `nll` warn once when gradients are enabled and the head is in
+    training mode, which catches a loss written by hand on the average density (Q7).
+    Evaluation under `model.eval()` or `torch.no_grad()` does not warn.
+- **D8. Usage notes.** The class docstring (Notes), the user guide section and the Agent
+  Skill state these rules, each with a short example, so that the head is not misused:
+
+  1. *Train with `NLLLoss(head.member)` and `head.member_target(y)`*, never with a loss
+     built on `head.nll` or `head.log_prob`. Those are the density of the average
+     distribution. Trained on it, the members split
+     the data between them like the components of one mixture, and their disagreement
+     stops measuring what the model does not know.
+  2. *An `IndependentMixture*` head behind `LinearEnsemble` is not an ensemble*: its
+     components share one raw vector and one mixture loss. Use
+     `EnsembleAverageDistribution` with the single-component member.
+  3. *Separately trained models* (the deep ensemble of [1]): train each model with the
+     member head alone, on its own loss, initialisation and data order. Combine them
+     only to evaluate and serve, stacking their raw outputs into `[B..., k, n]` before
+     `EnsembleAverageDistribution` (Q5). Every model must have the same member
+     configuration and the same standardisation statistics, estimated once on the
+     training targets, because `EnsembleAverageDistribution` maps the `k` raw outputs
+     with the buffers of its one member.
+  4. *Targets*: the loss takes `head.member_target(y)`, the same `y` for every member,
+     or, with `per_member_batches=True`, the `[B..., k, *E]` rows of each member.
+  5. *What the spread means*: `epistemic_stddev` grows where training data is sparse,
+     but TabM members share most weights and disagree less than separate models. Check
+     the coverage of the intervals on held-out data before reading them as calibrated
+     (measured: 0.88–0.90 of the targets inside nominal 90 % intervals where training
+     data was missing).
+  6. *Not for* `Variational*` and `SparseGP*` heads, which own their last layer and have
+     their own `epistemic_stddev`, nor for Monte Carlo dropout, which a deterministic
+     served graph cannot repeat.
+  7. *Cost*: `mean`, `stddev`, `log_prob` and samples are cheap for every member;
+     quantiles of Student's t members bisect `k` costly cdfs (Q6).
 
 ## Questions
 
-| # | Question | Proposed answer |
-|---|---|---|
-| Q1 | Name? | `EnsembleMixture` |
-| Q2 | Raw input of the head? | `[B..., k, member.input_size]` (D2); the alternative, a flat `[B..., k * n]` behind `nn.Flatten(-2)`, keeps the rule of §6 but makes `LinearEnsemble(out_features=head.input_size)` wrong by a factor `k` |
-| Q3 | Training loss? | the mean of the member losses inside `train_nll` (D5); the alternative is `NLLLoss` refusing the head and the member trained as today |
-| Q4 | Extra summaries? | `noise_stddev`, `epistemic_stddev` for the families with moments (D4); none for the labels now (the spread of the members' probabilities, or the mutual information, is a later question) |
-| Q5 | Separately trained models (the deep ensemble of [1])? | later: a module that stacks the raw outputs of `M` models into `[B, M, n]` would feed the same head |
-| Q6 | Quantiles of Student's t mixtures (`IndependentStudentT` and `MultivariateStudentT*` members)? | served as they are, with their cost in the user guide; a cheaper `_bisection_cdf` for Student's t, which `IndependentMixtureStudentT` would share, is a separate `perf` record. See "What the measurements say" |
+| # | Question | Proposed answer | Alternative |
+|---|---|---|---|
+| Q1 | Name? | **decided**: `EnsembleAverageDistribution`. "Mixture" names the `IndependentMixture*` heads, whose components train on one loss together, the reading to avoid; "Average" says the members are combined after training, and "Distribution", spelled out as in every public name, that the distributions are averaged, not the params | `EnsembleMixture`, `EnsembleAverage`, `EnsembleAverageDist` |
+| Q2 | Shapes? | raw `[B..., k, member.input_size]`, the member dim of §6 "Ensembles", reduced by the head (D2) | a flat raw `[B..., k n]` behind `nn.Flatten(-2)`: no new rule in §6, but `head.input_size` becomes `k n` and `LinearEnsemble(out_features=head.input_size)` is wrong by a factor `k` |
+| Q3 | Training loss? | **decided** (option B'): every loss takes `head.member` and `head.member_target(y)`; the losses refuse the head itself (D5, D7) | the head overrides `train_nll` with the mean member loss, so that `NLLLoss(head)` works: shorter, but `CRPSLoss(head)` and later losses would train the average distribution unless each gets its own hook, `NLLLoss(head)` would differ from `head.nll` on the same data, and §6 would accept two shapes of `y` |
+| Q4 | Extra summaries? | `noise_stddev` and `epistemic_stddev` for members with moments (D4) | none; for labels, the spread of the members' probabilities or the mutual information, later |
+| Q5 | Separately trained models? | later: the user guide shows the `torch.stack` of D8 rule 3 | now: a module that stacks the raw outputs of `k` models and shares one set of standardisation statistics, with a measurement of TabM against `k` separate models |
+| Q6 | Quantiles of Student's t members, slow at large `k`? | served as they are, the cost stated in the user guide; a cheaper Student's t cdf inside the bisection, shared with `IndependentMixtureStudentT`, is a separate `perf` record. Before or after this record is the user's choice | Student's t members serve `mean` and `stddev` only |
+| Q7 | Guard against training on the mixture density? | a one-time `UserWarning` from `log_prob` and `nll` with gradients enabled in training mode (D7) | documentation only (D8 rule 1) |
+
+## Decision
+
+Accepted on 2026-12-11. The user chose the scope above, then decided each question:
+
+- Q1: the name `EnsembleAverageDistribution`, after asking whether `EnsembleMixture` would
+  read as one loss rather than `k` (the user proposed "Dist", spelled out here as in every
+  public name);
+- Q3: option B', "Mình đồng ý phương án B'": the losses take `head.member` and
+  `head.member_target(y)`, and refuse the head itself;
+- Q2, Q4, Q5, Q6 and Q7 as proposed: "Các Q còn lại mình đồng ý theo đề xuất".
+
+The user asked for careful usage notes so that the head is not misused (D8), and kept the
+name `member_target`. For Q6 the user chose to implement this record first and the
+cheaper Student's t cdf inside the bisection later, in a separate `perf` record, with no
+further measurement until then.
 
 ## What the measurements say
 
