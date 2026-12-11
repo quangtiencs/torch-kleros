@@ -589,7 +589,10 @@ example when they are computed from the model's own predictions.
     loss_fn = kleros.losses.NLLLoss(head)
 
 **When to use it.** Use it when the targets are noisy or move during training and the
-range is known, or the shape is unknown and the range is known. On clean supervised data it
+range is known, or the shape is unknown and the range is known. On targets computed from
+the model's own predictions, the error of its mean was 20 to 30 % below that of
+:class:`~kleros.layers.IndependentNormal` (design 0017, follow-up), and neither head
+diverged. On clean supervised data it
 does not beat a family that fits, a mixture or the spline quantile head (design 0017): its
 CRPS was within 1 % of theirs on heteroscedastic, heavy-tailed, bimodal and skewed targets,
 and its NLL was higher than the mixture's. Prefer :class:`~kleros.layers.IndependentSplineQuantile` when the
@@ -599,9 +602,13 @@ range is not known.
 ``bounds=(low, high)`` in original units, as scalars or tensors of shape ``event_shape``,
 or ``bounds="auto"`` and call :meth:`~kleros.layers.IndependentHistogram.estimate_target_stats_`
 on the training targets, which sets the range of the observed targets widened by 5 % on
-each side. Until then the head raises. The bounds are buffers, saved with the
-``state_dict`` and exported. A target outside the range gets ``log_prob = -inf``; training
-clamps it to the nearest bound, and the loss warns once with their number.
+each side. Until then the head raises. With heavy-tailed targets the extremes make that
+range wide and most bins nearly empty: the head then learned 30 to 50 % less accurately
+than a normal head in the same time, and bounds at the 0.5 % and 99.5 % quantiles of the
+targets made it the most accurate. Pass such bounds when a few extreme targets may be
+clamped. The bounds are buffers, saved with the ``state_dict`` and exported. A target
+outside the range gets ``log_prob = -inf``; training clamps it to the nearest bound, and
+the loss warns once with their number.
 
 **The training target.** :class:`~kleros.losses.NLLLoss` minimises
 :meth:`~kleros.layers.IndependentHistogram.train_nll`, the cross-entropy between the

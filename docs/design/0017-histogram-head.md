@@ -2,7 +2,8 @@
 
 - **Status**: accepted
 - **Prototypes**: measured (appendix A, code in `0017/histogram.py`, results in
-  `0017/results/histogram.csv`); the library in "As implemented"
+  `0017/results/histogram.csv`); the library in "As implemented"; the follow-up on moving targets in `0017/moving_targets.py`,
+  results in `0017/results/moving_targets.csv`
 - **Date**: proposed 2026-12-10, accepted 2026-12-11
 - **Source**: Imani and White [1] (the histogram loss), Farebrother et al. [2] (HL-Gauss
   and two-hot targets at scale)
@@ -128,6 +129,50 @@ Accepted on 2026-12-11, Q1 to Q3 as proposed: "Mình đồng ý." The user chang
   0.05 nats remain, the estimation error of 32 probabilities per input, and the excess
   grows again after 500 steps (overfitting, finding 5); the third seed stays at 0.054
   against a threshold of 0.042. ONNX graph: 58 nodes.
+
+## Follow-up: targets that move during training (2026-12-12)
+
+The measurements above use fixed targets. The claim of [2] is about targets that move:
+targets computed from the model's own predictions. `0017/moving_targets.py` learns the
+solution of the fixed-point equation `V(x) = E[r(x) + γ V(x')]` on a circle, from noisy
+samples `y = r + γ · mean(x')`, where `mean(x')` is the prediction of a copy of the model
+refreshed every 50 steps. The exact `V` comes from the same equation solved on a grid.
+Settings: γ ∈ {0.9, 0.97}, noise of `r` Gaussian (`0.5 ε`) or heavy-tailed (`0.3 t₃`),
+Adam at 1e-3 and 3e-3, 5 seeds, 4000 steps of 256 rows, an MLP of two layers of 64
+units. The heads are `IndependentNormal` and `IndependentHistogram` (64 bins) with each
+training target, all trained with `NLLLoss`; both get their statistics from the same
+4000 targets computed with the exact `V`. The metric is the RMSE of the predicted mean
+against `V` on the grid. The table gives the median, over the 20 runs of each noise, of
+the RMSE of the histogram divided by that of the normal head in the same run, and in
+parentheses the runs where the histogram is more accurate.
+
+| Noise | Step | `"gaussian"` | `"two_hot"` | `"none"` | `"gaussian"`, bounds at the 0.5 % and 99.5 % quantiles |
+|---|---|---|---|---|---|
+| Gaussian | 250 | 0.80 (20/20) | 0.78 (20/20) | 0.78 (20/20) | 0.63 (20/20) |
+| Gaussian | 1000 | 0.71 (15/20) | 0.72 (17/20) | 0.73 (17/20) | 0.49 (20/20) |
+| Gaussian | 4000 | 0.73 (19/20) | 0.68 (19/20) | 0.69 (19/20) | 0.69 (20/20) |
+| heavy-tailed | 250 | 1.33 (2/20) | 1.29 (2/20) | 1.27 (2/20) | 0.74 (20/20) |
+| heavy-tailed | 1000 | 1.54 (3/20) | 1.55 (3/20) | 1.48 (2/20) | 0.62 (18/20) |
+| heavy-tailed | 4000 | 0.70 (13/20) | 0.66 (14/20) | 0.68 (14/20) | 0.54 (19/20) |
+
+1. **No run diverged**, with either head. With standardisation and Adam the normal head
+   is stable in this regime; what differs is accuracy, not stability.
+2. **The histogram learns the moving target more accurately**: 20 to 30 % lower RMSE
+   with Gaussian noise, at every checkpoint, in 15 to 20 runs of 20.
+3. **`bounds="auto"` is the weak point under heavy tails.** The range of 4000
+   heavy-tailed targets is 1.5 to 6 times that of the Gaussian ones (bins of 0.16 to
+   0.58 against 0.10), so most bins hold rare values and the histogram is 30 to 50 %
+   *less* accurate than the normal head for the first 1000 steps; it catches up by 4000.
+   Bounds at the 0.5 % and 99.5 % quantiles of the same targets make it the most
+   accurate configuration everywhere (0.49 to 0.74), at the price of the 1 % of targets
+   clamped in training and of `log_prob = -inf` for test targets beyond the bounds.
+4. **The training target barely matters here**: `"none"`, `"two_hot"` and `"gaussian"`
+   are within a few percent of each other. The default stays `"gaussian"` (decided on
+   the supervised tasks above, finding 3); this setting gives no reason to change it.
+
+The regime is small: one input dimension, a few thousand steps, no target network
+beyond the copy. It shows the mechanism (bounded gradients, a mean that does not chase
+the noise), not the size of the gain at scale.
 
 ## References
 
