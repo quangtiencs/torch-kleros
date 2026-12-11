@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 import torch
 from scipy import stats
+from torch import nn
 
 import kleros
 
@@ -169,6 +170,58 @@ def test_auto_bounds_survive_a_state_dict_round_trip() -> None:
     fresh.load_state_dict(torch.load(buffer))
     raw = torch.randn(3, 8)
     torch.testing.assert_close(fresh.mean(fresh(raw)), head.mean(head(raw)))
+
+
+@pytest.mark.onnx
+def test_auto_bounds_are_served_after_a_state_dict_round_trip(tmp_path) -> None:
+    import onnx
+    import onnxruntime as ort
+
+    head = kleros.layers.IndependentHistogram(bounds="auto", event_shape=2, num_bins=8)
+    y = torch.randn(64, 2, generator=torch.Generator().manual_seed(0)) * torch.tensor([1.0, 30.0])
+    head.estimate_target_stats_(y + torch.tensor([0.0, 100.0]))
+    # The path of a trained model: save, then load into a fresh head that has no bounds yet.
+    torch.manual_seed(0)
+    trained = nn.Sequential(nn.Linear(4, head.input_size), head)
+    buffer = io.BytesIO()
+    torch.save(trained.state_dict(), buffer)
+    buffer.seek(0)
+    fresh = kleros.layers.IndependentHistogram(bounds="auto", event_shape=2, num_bins=8)
+    model = nn.Sequential(nn.Linear(4, fresh.input_size), fresh).eval()
+    model.load_state_dict(torch.load(buffer))
+    path = tmp_path / "histogram.onnx"
+    levels = (0.01, 0.5, 0.99)
+    kleros.serving.export_onnx(
+        model,
+        torch.randn(8, 4),
+        path,
+        summaries=("mean", "stddev"),
+        quantiles=levels,
+        include_params=True,
+    )
+    meta = json.loads(onnx.load(str(path)).metadata_props[0].value)
+    low, high = head.low.tolist(), head.high.tolist()
+    assert meta["head"]["kwargs"]["bounds"] == [low, high]
+    session = ort.InferenceSession(str(path))
+    x = torch.cat([torch.randn(11, 4), torch.full((2, 4), 40.0), torch.full((2, 4), -40.0)])
+    names = [o.name for o in session.get_outputs()]
+    out = dict(zip(names, session.run(None, {"x": x.numpy()}), strict=True))
+    with torch.no_grad():
+        p = model(x)
+        expected = {"mean": head.mean(p), "stddev": head.stddev(p)}
+        qs = head.quantiles(p, levels)
+    quantile_names = [n for n in names if n.startswith("p") and not n.startswith("params.")]
+    assert len(quantile_names) == len(levels)
+    for i, name in enumerate(quantile_names):
+        expected[name] = qs[..., i]
+    np.testing.assert_allclose(out["params.logits"], p["logits"].numpy(), rtol=1e-4, atol=1e-5)
+    width = float((head.high - head.low).max())  # the scale of the target, as in SPEC tests
+    for name, want in expected.items():
+        np.testing.assert_allclose(
+            out[name], want.numpy(), rtol=1e-4, atol=1e-5 * width, err_msg=name
+        )
+    # The served values lie within the estimated bounds, not within the NaN of a fresh head.
+    assert np.all(out["mean"] >= np.array(low)) and np.all(out["mean"] <= np.array(high))
 
 
 def test_auto_bounds_errors() -> None:
