@@ -230,6 +230,12 @@ A new constraint is added to this table together with its forward map, inverse a
 `[B..., k, *event_shape]`: expand it, `y[:, None].expand(-1, k, *y.shape[1:])`, or take one
 batch per member (§10, §13).
 
+A head that reduces the member dim, `EnsembleAverageDistribution` (§13), takes raw
+`[B..., k, input_size]` and returns the member's params `[B..., k, ...]`. Its `y` is
+`[B..., *event_shape]`, and its other outputs have the shapes of the table, without `k`.
+Its losses take the member head and `head.member_target(y)`, `[B..., k, *event_shape]`
+(§10). Raw or params with another member count raise `ValueError` with both shapes.
+
 **Joint heads** (`head.joint_ndims = 1`, the `Multivariate*` heads) model the last event dim as
 one random vector. `log_prob` and `pdf` are joint, of shape `[B..., *event_shape[:-1]]`, and `nll`
 sums the remaining event dims to `[B...]`. `cdf`, `mean`, `stddev` and quantiles stay marginal,
@@ -575,6 +581,12 @@ loss = loss_fn(params, y, weight=None, mask=None)
   prediction, which couples the members and removes their disagreement. `NLLLoss` with
   `reduction="mean"` on params `[B, k, ...]` and the target `[B, k, ...]` is this mean. The
   ensemble (the mixture of the members) is what is evaluated and early-stopped.
+- Every loss of `kleros.losses` raises `TypeError` for `EnsembleAverageDistribution`
+  (design 0018, D5): it is for evaluation and serving, and the message says to train each
+  member on its own loss, `NLLLoss(head.member)` with the target `head.member_target(y)`.
+  Its `log_prob` and `nll` issue a `UserWarning` when gradients are enabled, the params
+  require them and the head is in training mode, which catches a loss written by hand on
+  the average density.
 - `NLLLoss` raises `TypeError` for a head that is a Bayesian module (a last-layer head): it
   trains with `ELBOLoss`, because without the KL divergence its posterior covariance collapses.
 - `NLLLoss` and `ELBOLoss` raise `TypeError` for a head that maximum likelihood does not
@@ -1258,7 +1270,7 @@ output weights load. Deterministic in `eval` mode (dropout only in training).
 |---|---|---|
 | `TabMBackbone(in_features=, feature_sizes=1, ensemble_size=32, num_layers=3, hidden_size=512, dropout=0.1, activation="relu", sharing="batch", scaling_init="auto", per_member_batches=False)` | `[B..., in]` → `[B..., k, hidden]`: `num_layers` blocks `linear → activation → Dropout` per member. `sharing="batch"` (TabM): BatchEnsemble layers `s_i ⊙ (W (r_i ⊙ h)) + b_i`; `"mini"` (TabM-mini): `r_i ⊙ x`, then a shared MLP of `nn.Linear` | `"batch"`: `blocks.l.0.weight` `W` `[out, in]` and `bias` (equal in every member) uniform `±1/√in`, `r` `[k, in]` random in the first layer and 1 after, `s` `[k, out]` 1; `"mini"`: `affine.weight` `[k, in]` random, `nn.Linear` defaults |
 | `LinearEnsemble(in_features=, out_features=, ensemble_size=, bias=True)` | `[B..., k, in]` → `[B..., k, out]`, `x_i W_i + b_i`; the `proj` before a head | `weight` `[k, in, out]`, `bias` `[k, out]`, uniform `±1/√in` |
-| `select_members_(model, indices)` | keeps members `indices` (distinct, in `[0, k)`) of every `TabMBackbone` and `LinearEnsemble` of `model` at once, in place; returns `model` | — |
+| `select_members_(model, indices)` | keeps members `indices` (distinct, in `[0, k)`) of every `TabMBackbone` and `LinearEnsemble` of `model` at once, in place, and sets `ensemble_size` of every `EnsembleAverageDistribution`; returns `model` | — |
 
 - **First scaling**: one draw per member and feature block (`feature_sizes`: an int, or one
   size per feature summing to `in_features`): `"random-signs"` (±1) or `"normal"`;
@@ -1270,8 +1282,50 @@ output weights load. Deterministic in `eval` mode (dropout only in training).
 - **Per-member batches**: with `per_member_batches=True` the input is `[B..., k, in]` in
   training mode, row `i` of dim −2 for member `i`, and `[B..., in]` in `eval` mode. Dim −2
   must equal `ensemble_size`, otherwise `ValueError`.
-- **Summaries are per member**: an exported model returns `[B..., k, ...]`; the mixture of
-  the members (its mean, its spread, its quantiles) is computed by the caller.
+- **Summaries are per member** after a member head: an exported model returns
+  `[B..., k, ...]`. `EnsembleAverageDistribution` serves the average distribution instead.
+
+**Average of the members** (design 0018; `layers/heads/ensemble_average.py`).
+`EnsembleAverageDistribution(member=, ensemble_size=)` wraps the head of one member and is
+the average distribution `p(y | x) = (1/k) Σ_i p_i(y | x)` of the `k` members, independent
+across elements like the member, and across vectors for joint members.
+
+- **Members**: `IndependentCategorical`, `IndependentOrdinalLogistic`,
+  `IndependentBernoulli`, `IndependentHistogram`, `IndependentNormal`, `IndependentLaplace`,
+  `IndependentLogistic`, `IndependentLogNormal`, `IndependentStudentT`, the five
+  `IndependentMixture*` heads, `MixtureMultivariateNormalDiag`, `MultivariateNormalTriL`,
+  `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`
+  (the exact classes). Any other head raises `TypeError` naming them.
+- **Layout and state**: `param_specs()` is the member's without roles, so `input_size` is
+  the member's and the head owns no buffers. `forward` checks raw `[B..., k, input_size]`
+  and applies the member, with per-row statistics and known values `[B..., ...]` repeated
+  for every member. The member is a submodule: its buffers and weights are in the
+  `state_dict` as `member.*`; `estimate_target_stats_` and `init_bias_` call the member's.
+  `select_members_` sets `ensemble_size` of every such head in the model.
+- **Formulas**: `log_prob` = `logsumexp_i log p_i(y) − log k` (joint for joint members);
+  `cdf` = mean of the members' cdfs; `mean` = mean of the members' means; `stddev² =
+  noise_stddev² + epistemic_stddev²`, with `noise_stddev²` the mean member variance and
+  `epistemic_stddev²` the variance of the member means (centred). `probs` is the mean of
+  the members' probabilities and `mode` its `argmax`.
+- **Quantiles, `crps`, `kl_divergence`** come from a view head given parameters built
+  from the members': for categorical, Bernoulli and histogram members the member with the
+  averaged probabilities as logits (`logsumexp_i log p_i − log k`; for the Bernoulli
+  `logsumexp_i log σ(l_i) − logsumexp_i log σ(−l_i)`); for location-scale members the
+  `IndependentMixture*` head of the family with `k` components and zero logits; for
+  mixture members the same head with `k K` components and logits `log_softmax` of each
+  member; for joint members `IndependentMixtureNormal` (`IndependentMixtureStudentT(df)`)
+  with the members' marginal `loc` and `σ_i` (§13 table). Ordinal members: the smallest
+  class whose cumulative averaged probability reaches `q`; nominal classes have no cdf or
+  quantiles (`NotImplementedError`). `has_kl` for label and histogram members, `has_crps`
+  for `IndependentNormal`, `IndependentMixtureNormal` and `IndependentHistogram` members.
+- **Summaries**: the member's, plus `noise_stddev` and `epistemic_stddev` when the member
+  has `mean` and `stddev`; defaults and default quantiles are the member's.
+- **Noise → sample**: parts `member` `(*E')`, `U(0,1)`, with `E'` the event shape without
+  the joint dim, choosing member `min(⌊u k⌋, k − 1)` per element (per vector), then the
+  member's parts (`noise` for one tensor). The chosen member's params are taken with
+  `gather`, then the member's `transform_noise`. No `rsample`. `to_torch` is a
+  `MixtureSameFamily` with equal weights (the categorical with averaged probabilities for
+  label members).
 
 ## 14. Serving
 

@@ -9,6 +9,7 @@ from torch import Tensor, nn
 from kleros.layers.ensemble._base import BatchEnsembleLinear, ElementwiseScaling
 from kleros.layers.ensemble.linear import LinearEnsemble
 from kleros.layers.ensemble.tabm import TabMBackbone
+from kleros.layers.heads.ensemble_average import EnsembleAverageDistribution
 
 M = TypeVar("M", bound=nn.Module)
 
@@ -20,7 +21,9 @@ def select_members_(model: M, indices: Sequence[int] | Tensor) -> M:
     Slices every :class:`~kleros.layers.TabMBackbone` and
     :class:`~kleros.layers.LinearEnsemble` of ``model`` along the member dim, with the
     same ``indices`` for all of them, so that each member keeps its own backbone and
-    output layer. Member ``j`` of the result is member ``indices[j]`` of the full model.
+    output layer, and sets ``ensemble_size`` of every
+    :class:`~kleros.layers.EnsembleAverageDistribution`. Member ``j`` of the result is
+    member ``indices[j]`` of the full model.
     Serving cost then drops in proportion; calling it is optional, and a model that is
     not pruned serves the full ensemble.
 
@@ -43,7 +46,8 @@ def select_members_(model: M, indices: Sequence[int] | Tensor) -> M:
     Raises
     ------
     ValueError
-        If ``model`` has no ensemble module, its ensemble modules have different
+        If ``model`` has no ensemble module, its ensemble modules and
+        :class:`~kleros.layers.EnsembleAverageDistribution` heads have different
         ``ensemble_size``, or ``indices`` is empty, repeats a member or is out of range.
 
     See Also
@@ -84,9 +88,12 @@ def select_members_(model: M, indices: Sequence[int] | Tensor) -> M:
             f"select_members_ found no TabMBackbone or LinearEnsemble in {type(model).__name__}; "
             "pass the model that holds the ensemble"
         )
-    sizes = {m.ensemble_size for m in modules}
+    heads = [m for m in model.modules() if isinstance(m, EnsembleAverageDistribution)]
+    sizes = {m.ensemble_size for m in [*modules, *heads]}
     if len(sizes) > 1:
-        found = ", ".join(f"{type(m).__name__}(ensemble_size={m.ensemble_size})" for m in modules)
+        found = ", ".join(
+            f"{type(m).__name__}(ensemble_size={m.ensemble_size})" for m in [*modules, *heads]
+        )
         raise ValueError(
             f"select_members_ needs every ensemble module of the model to have the same "
             f"ensemble_size, got {found}; build them with one ensemble_size"
@@ -104,6 +111,8 @@ def select_members_(model: M, indices: Sequence[int] | Tensor) -> M:
                 if getattr(sub, "bias", None) is not None:
                     _slice(sub, "bias", index)
         module.ensemble_size = len(keep)
+    for head in heads:
+        head.ensemble_size = len(keep)
     return model
 
 

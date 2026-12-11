@@ -11,10 +11,12 @@ into an approximate Gaussian process, with no inducing points. **Numerical embed
 turn each column of a table into a vector before the backbone, so that it fits what
 changes abruptly with one feature, and an **ensemble backbone** packs several MLPs into
 one model, whose members disagree where the training data was sparse (epistemic
-uncertainty from one forward pass). The library provides:
+uncertainty from one forward pass); a head serves the average of the members'
+distributions. The library provides:
 
-- 57 distribution heads, from real values, signed integers and survival times to
-  directions, SPD matrices and correlated vectors, and two that assume no family;
+- 58 distribution heads, from real values, signed integers and survival times to
+  directions, SPD matrices and correlated vectors, two that assume no family, and one
+  that averages the members of an ensemble;
 - numerically stable formulations, accurate in float32 as well as float64;
 - deterministic export to ONNX and `.pt2`, tested for every head, with optional
   AOTInductor compilation;
@@ -26,7 +28,8 @@ uncertainty from one forward pass). The library provides:
 - random Fourier features of the RBF and Matérn kernels, with fixed orthogonal frequencies
   and a trained lengthscale;
 - periodic and piecewise-linear embeddings of numerical features for tabular backbones;
-- an ensemble backbone for tabular data, with a distribution head on each member.
+- an ensemble backbone for tabular data, with a distribution head on each member and a
+  head that serves the average of their distributions.
 
 ## Uncertainty = aleatoric + epistemic
 
@@ -47,10 +50,11 @@ kleros models each term with its own component:
 
 | Term | Model | kleros |
 |---|---|---|
-| aleatoric | `p(y \| x, θ)`, a distribution family | 57 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
+| aleatoric | `p(y \| x, θ)`, a distribution family | 58 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
 | epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
 | epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
 | epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` and `ood_rank` exported |
+| epistemic, ensemble | `k` members, each trained on its own loss | `TabMBackbone` and `EnsembleAverageDistribution`: one pass, `noise_stddev` and `epistemic_stddev` exported |
 
 A last-layer head returns both terms from one deterministic forward pass:
 
@@ -91,7 +95,7 @@ alone. That is maximum likelihood, and enough when the model is well determined.
 
 ## Components
 
-**Distribution heads (57).** Each head declares its distribution parameters and maps
+**Distribution heads (58).** Each head declares its distribution parameters and maps
 unconstrained raw outputs to valid values, in the units of `y`:
 
 | Target | Heads |
@@ -109,6 +113,7 @@ unconstrained raw outputs to valid values, in the units of `y`:
 | Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `GaussianCopulaLowRank`, `StudentTCopulaLowRank`, `MixtureMultivariateNormalDiag` |
 | Multimodal | `IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT` |
 | No assumed family | `IndependentSplineQuantile`, `IndependentHistogram` |
+| Average of an ensemble | `EnsembleAverageDistribution` |
 | Aleatoric and epistemic | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical`, `SparseGPRegressionNormal`, `SparseGPClassificationCategorical` |
 
 **Methods**, where the family defines them:
@@ -146,6 +151,11 @@ unconstrained raw outputs to valid values, in the units of `y`:
   `ood_rank` ranks either head's raw score among held-out validation inputs, so that a
   threshold such as 0.99 means the same for every model. The exporters turn the Cholesky
   factor into a constant, since ONNX has none.
+- *Ensembles* (designs 0008, 0018). The members of an ensemble train each on its own
+  loss and disagree where the training data was sparse. `EnsembleAverageDistribution`
+  wraps the head of one member and serves their average distribution, as in deep
+  ensembles: its `log_prob`, quantiles and samples, and `stddev² = noise_stddev² +
+  epistemic_stddev²`, the noise the members predict and their disagreement.
 
 **Spectral layers.** `kleros.layers.SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`,
 `SpectralBatchNorm1d` and `SpectralBatchNorm2d` replace the plain layers and divide their
@@ -180,9 +190,11 @@ MLPs whose members share most of their weights, after TabM (Gorishniy et al., 20
 `LinearEnsemble` is the output layer of each member, so that a head returns one
 distribution per member. The members train in one forward pass, each on its own loss
 (the mean of the member losses, never the loss of their average), and their disagreement
-is an epistemic uncertainty. `select_members_` keeps a subset of the members after
-training for faster serving. The model exports to ONNX and `.pt2` with one output per
-member.
+is an epistemic uncertainty. `EnsembleAverageDistribution` ends the model with the
+average of the members' distributions; it is never trained, and the losses take its
+member head. `select_members_` keeps a subset of the members after training for faster
+serving. The model exports to ONNX and `.pt2`, with the average distribution, or one
+output per member when the member head ends it.
 
 **Training.** `kleros.losses.NLLLoss` takes masks, which may cover NaN targets, and
 per-sample or per-element weights. It checks the support and the target scale eagerly.
@@ -243,15 +255,15 @@ the repository is in
   - the steps needed to converge;
   - latency in each serving format.
 
-  The table is part of the documentation. Of the 57 heads:
-  - 42 keep finite losses and gradients at scale 30;
-  - 41 converge within 500 steps.
+  The table is part of the documentation. Of the 58 heads:
+  - 43 keep finite losses and gradients at scale 30;
+  - 42 converge within 500 steps.
 
   Log densities are in closed form for every head. Quantiles are in closed form for 28
-  heads, and the two copulas take those of their marginal head. 18 heads find the root of
+  heads, and the two copulas take those of their marginal head. 19 heads find the root of
   their cdf, with an implicit gradient: safeguarded Newton for the gamma family and the
-  skew Student's t, Halley for the beta family, bisection for mixtures, the von Mises head
-  and counts. The beta-binomial head sums its mass function. Labels, directions and
+  skew Student's t, Halley for the beta family, bisection for mixtures, the average of an
+  ensemble, the von Mises head and counts. The beta-binomial head sums its mass function. Labels, directions and
   matrices have no quantiles.
 - **Agent Skill.** `skills/kleros` documents the public API for coding agents. Its code
   blocks, catalog and error table are tested against the library.

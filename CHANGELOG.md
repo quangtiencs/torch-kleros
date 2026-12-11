@@ -13,6 +13,16 @@ affected heads.
 
 ### Added
 
+- `kleros.layers.EnsembleAverageDistribution` (design 0018): the average distribution of
+  the `k` members of an ensemble, `p(y | x) = (1/k) Σ_i p_i(y | x)`, as a head that wraps
+  the head of one member after a `LinearEnsemble`. It serves the prediction of the
+  ensemble, not one output per member: `log_prob`, `nll`, `cdf`, `mean`, `stddev`,
+  quantiles and samples, and the split of the variance into `noise_stddev` (the noise the
+  members predict) and `epistemic_stddev` (their disagreement). Categorical, ordinal,
+  Bernoulli, histogram, location-scale, mixture and multivariate normal and Student's t
+  members are supported. It is never trained: every loss refuses it, and the members
+  train with `NLLLoss(head.member)` and the target `head.member_target(y)`.
+  `select_members_` also sets its `ensemble_size`.
 - `IndependentHistogram.estimate_target_stats_(y, robust=True)` sets `bounds="auto"` at the
   0.5 % and 99.5 % quantiles of the targets instead of their range widened by 5 %. With
   heavy-tailed targets the range spreads most bins over values that are almost never

@@ -12,6 +12,10 @@
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 4e-06 (wide 1e-04); quantiles 5e-05 (wide 5e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.83, at 2000 steps 0.009
      - Quantiles: Halley; rsample: yes. Eager 32.25 ms; ONNX 68.44 ms (3361 nodes); .pt2 34.28 ms; AOTI 23.41 ms
+   * - :class:`~kleros.layers.EnsembleAverageDistribution`
+     - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-07 (wide 4e-07); quantiles 3e-07 (wide 4e-04)
+     - **fast**. Steps to remove 90% of the excess NLL: 400. Excess at start 0.90, at 2000 steps 0.029
+     - Quantiles: bisection; rsample: no. Eager 2.58 ms; ONNX 7.40 ms (452 nodes); .pt2 2.88 ms; AOTI 2.89 ms
    * - :class:`~kleros.layers.GaussianCopulaLowRank`
      - **stable to raw x10**. Finite gradients at raw x30: 93.5%. log_prob 1e-05 (wide 3e-04); quantiles 4e-06 (wide 5e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 100. Excess at start 1.75, at 2000 steps 0.031

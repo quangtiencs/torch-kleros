@@ -42,6 +42,7 @@ of one target; `()` means a scalar per sample.
 | real, with an out-of-distribution score | `SparseGPRegressionNormal` (with spectral layers in the backbone) | `VariationalRegressionNormal` (cheaper; misses inputs between clusters) |
 | classes, with out-of-distribution scores | `VariationalDiscriminativeClassificationCategorical` | `VariationalGenerativeClassificationCategorical` (exact probs, fitted feature density) |
 | classes, telling unfamiliar inputs from ambiguous ones | `SparseGPClassificationCategorical` (with spectral layers in the backbone) | `VariationalGenerativeClassificationCategorical` (no distance-aware variance) |
+| the prediction of an ensemble (`TabMBackbone`, or models trained separately) | `EnsembleAverageDistribution` around the member's head (trains with `NLLLoss(head.member)`) | the member head alone (one distribution per member) |
 
 How to decide between close candidates:
 
@@ -166,6 +167,7 @@ trains the head.
 | `GaussianCopulaLowRank` | `marginal` (a head, E >= 2), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no |
 | `StudentTCopulaLowRank` | `marginal` (a head, E >= 2), `df` (fixed), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no |
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no |
+| `EnsembleAverageDistribution` | `member` (a head), `ensemble_size` | the member's, `[B, k, ...]` (`loc`, `scale` for a normal member) | none of its own: the member's | the member's, plus noise_stddev, epistemic_stddev (normal: mean, stddev) | no | no | yes (no `CRPSLoss`: train `head.member`) |
 | `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes | yes | no |
 | `VonMisesFisher` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | no | yes | no |
 | `PowerSpherical` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | yes | no | no |

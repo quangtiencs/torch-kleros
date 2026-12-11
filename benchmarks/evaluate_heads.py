@@ -66,6 +66,11 @@ SETTINGS: dict[str, dict[str, object]] = {
         "rank": 1,
     },
     "MixtureMultivariateNormalDiag": {"event_shape": 3, "num_components": 2},
+    # The average of an ensemble takes the head of one member, given like a marginal.
+    "EnsembleAverageDistribution": {
+        "member": {"class": "IndependentNormal", "kwargs": {"event_shape": 1}},
+        "ensemble_size": 4,
+    },
     "Dirichlet": {"event_shape": 3},
     "PowerSpherical": {"event_shape": 3},
     "VonMisesFisher": {"event_shape": 3},
@@ -108,6 +113,8 @@ NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher", "Wishart", "InverseWis
 # the skew-t) or Halley (incomplete beta function), design 0009.
 NEWTON = {"IndependentGamma", "IndependentHurdleGamma", "IndependentSkewStudentT"}
 HALLEY = {"IndependentBeta", "Dirichlet", "IndependentZeroOneInflatedBeta"}
+# Bisection without a bisection_steps argument: the mixture view of the normal members.
+BISECTION = {"EnsembleAverageDistribution"}
 
 # Verdict thresholds (documented in docs/user_guide/evaluation.rst).
 STABLE_LOGPROB = 1e-4  # float32 log_prob error, relative to 1 + |log_prob|
@@ -138,11 +145,49 @@ def settings(name: str) -> dict[str, object]:
 
 
 def make(name: str) -> kleros.layers.DistributionHead:
-    """Build a head with the evaluation settings; a ``marginal`` setting builds that head."""
+    """Build a head with the evaluation settings.
+
+    A ``marginal`` or ``member`` setting builds that head. The average of an ensemble is in
+    eval mode: it is evaluated, never trained.
+    """
     kwargs = dict(settings(name))
-    if isinstance(m := kwargs.get("marginal"), dict):
-        kwargs["marginal"] = getattr(kleros.layers, m["class"])(**m["kwargs"])
-    return getattr(kleros.layers, name)(**kwargs)
+    for key in ("marginal", "member"):
+        if isinstance(m := kwargs.get(key), dict):
+            kwargs[key] = getattr(kleros.layers, m["class"])(**m["kwargs"])
+    head = getattr(kleros.layers, name)(**kwargs)
+    return head.eval() if ensemble(head) else head
+
+
+def ensemble(head: kleros.layers.DistributionHead) -> bool:
+    """Whether the head averages the members of an ensemble: raw is [B, k, input_size]."""
+    return isinstance(head, kleros.layers.EnsembleAverageDistribution)
+
+
+def raw_shape(head: kleros.layers.DistributionHead, n: int) -> tuple[int, ...]:
+    """Return the shape of ``n`` raw rows: one vector per member for the average of an ensemble."""
+    if ensemble(head):
+        return (n, head.ensemble_size, head.input_size)
+    return (n, head.input_size)
+
+
+class _Members(nn.Module):
+    """Map ``[B, width]`` to raw ``[B, k, input_size]``: one linear output per member."""
+
+    def __init__(self, width: int, head: kleros.layers.DistributionHead, same: bool) -> None:
+        super().__init__()
+        self.k, self.n, self.same = head.ensemble_size, head.input_size, same
+        self.linear = nn.Linear(width, self.n if same else self.k * self.n)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = self.linear(x)
+        if self.same:  # a teacher whose members are equal: its average is one member
+            return out.unsqueeze(-2).expand(*out.shape[:-1], self.k, self.n)
+        return out.unflatten(-1, (self.k, self.n))
+
+
+def output_layer(head: kleros.layers.DistributionHead, width: int, same: bool = False) -> nn.Module:
+    """Return the layer that feeds the head: ``nn.Linear``, or one output per member."""
+    return _Members(width, head, same) if ensemble(head) else nn.Linear(width, head.input_size)
 
 
 def bayesian(head: kleros.layers.DistributionHead) -> bool:
@@ -155,8 +200,23 @@ def crps_trained(head: kleros.layers.DistributionHead) -> bool:
     return head.has_crps and head._nll_error is not None
 
 
+def ensemble_loss(head: kleros.layers.DistributionHead, reduction: str = "mean"):
+    """Return the mean of the members' losses, each on its own prediction (design 0018)."""
+    member_loss = kleros.losses.NLLLoss(
+        head.member, reduction=reduction, validate=reduction == "mean"
+    )
+
+    def loss(p, y):
+        out = member_loss(p, head.member_target(y))
+        return out.mean(-1) if reduction == "none" else out
+
+    return loss
+
+
 def per_sample_loss(head: kleros.layers.DistributionHead):
     """Return the per-sample training loss: NLLLoss, CRPSLoss or a last-layer head's bound."""
+    if ensemble(head):
+        return ensemble_loss(head, "none")
     if crps_trained(head):
         return kleros.losses.CRPSLoss(head, reduction="none", validate=False)
     if not bayesian(head):
@@ -188,7 +248,7 @@ def _accuracy(name: str, head, spread: float, g: torch.Generator) -> dict[str, f
     """Return float32 errors against float64 at the same float32-rounded params and targets."""
     n = 1024
     out: dict[str, float] = {}
-    p32 = head(torch.randn(n, head.input_size, generator=g) * spread)
+    p32 = head(torch.randn(raw_shape(head, n), generator=g) * spread)
     with torch.no_grad():
         y = head.sample(p32, generator=g)
     p64 = {k: v.detach().double() for k, v in p32.items()}
@@ -235,14 +295,14 @@ def stability(name: str) -> dict[str, object]:
     """Measure finite losses at extreme raw values and float32 accuracy."""
     head = make(name)
     g = torch.Generator().manual_seed(0)
-    p32 = head(torch.randn(1024, head.input_size, generator=g))
+    p32 = head(torch.randn(raw_shape(head, 1024), generator=g))
     with torch.no_grad():
         y = head.sample(p32, generator=g)
     y = y[_valid_rows(head, p32, y)]
     out: dict[str, object] = {}
     loss_fn = per_sample_loss(head)
     for scale in (10, 30):
-        raw = (torch.randn(y.shape[0], head.input_size, generator=g) * scale).requires_grad_()
+        raw = (torch.randn(raw_shape(head, y.shape[0]), generator=g) * scale).requires_grad_()
         loss = loss_fn(head(raw), y)
         finite = torch.isfinite(loss)
         (grad,) = torch.autograd.grad(torch.where(finite, loss, 0.0).sum(), raw)
@@ -288,11 +348,13 @@ def convergence(name: str) -> dict[str, object]:
     for seed in SEEDS:
         torch.manual_seed(seed)
         teacher_head = make(name)
-        teacher = nn.Sequential(nn.Linear(4, 32), nn.Tanh(), nn.Linear(32, teacher_head.input_size))
+        last = output_layer(teacher_head, 32, same=True)
+        teacher = nn.Sequential(nn.Linear(4, 32), nn.Tanh(), last)
+        out = last.linear if ensemble(teacher_head) else last
         with torch.no_grad():  # raw outputs that vary by about +-1.5 across the inputs
             nn.init.normal_(teacher[0].weight, std=1.0)
-            nn.init.normal_(teacher[2].weight, std=1.5 / math.sqrt(32))
-            nn.init.zeros_(teacher[2].bias)
+            nn.init.normal_(out.weight, std=1.5 / math.sqrt(32))
+            nn.init.zeros_(out.bias)
         x = torch.rand(N_TRAIN + N_TEST + 1000, 4) * 2 - 1
         if hasattr(teacher_head, "init_inducing_"):
             _sparse_gp_teacher(teacher_head, teacher(x).detach())
@@ -308,7 +370,7 @@ def convergence(name: str) -> dict[str, object]:
         x_train, x_test, y_train, y_test = x[:N_TRAIN], x[N_TRAIN:], y[:N_TRAIN], y[N_TRAIN:]
         p_test = {k: v[N_TRAIN:] for k, v in p_true.items()}
         head = make(name)
-        if head._has_buffers:
+        if (head.member if ensemble(head) else head)._has_buffers:  # the member standardises
             head.estimate_target_stats_(y_train)
         # The CRPS is in the student's standardised units, so the student's head scores
         # the teacher's distribution parameters too.
@@ -318,13 +380,15 @@ def convergence(name: str) -> dict[str, object]:
             nn.SiLU(),
             nn.Linear(64, 64),
             nn.SiLU(),
-            nn.Linear(64, head.input_size),
+            output_layer(head, 64),
             head,
         )
         if hasattr(head, "init_inducing_"):  # a sparse GP head (design 0006)
             with torch.no_grad():
                 head.init_inducing_(model[:-1](x_train))
-        if bayesian(head):
+        if ensemble(head):
+            loss_fn = ensemble_loss(head)
+        elif bayesian(head):
             loss_fn = kleros.losses.ELBOLoss(head, model, num_train=N_TRAIN)
         elif crps_trained(head):
             loss_fn = kleros.losses.CRPSLoss(head)
@@ -379,7 +443,7 @@ def inference(name: str, aoti: bool) -> dict[str, object]:
 
     head = make(name)
     torch.manual_seed(0)
-    model = nn.Sequential(nn.Linear(4, 32), nn.SiLU(), nn.Linear(32, head.input_size), head).eval()
+    model = nn.Sequential(nn.Linear(4, 32), nn.SiLU(), output_layer(head, 32), head).eval()
     x = torch.randn(1024, 4)
     bisects = "bisection_steps" in inspect.signature(type(head).__init__).parameters
     if name in NO_ORDER:
@@ -388,6 +452,8 @@ def inference(name: str, aoti: bool) -> dict[str, object]:
         method = "Newton"
     elif name in HALLEY:
         method = "Halley"
+    elif name in BISECTION:
+        method = "bisection"
     elif bisects:
         method = "integer bisection" if name in DISCRETE else "bisection"
     else:

@@ -10,9 +10,10 @@ into one module whose members share most of their weights, so the ensemble train
 serves in one forward pass.
 
 Below, a plain MLP and two TabM models with an :class:`~kleros.layers.IndependentNormal`
-head on each member learn a target whose training data has a gap. The second TabM is
-trained the wrong way, on the loss of the averaged prediction, to show why each member
-must be trained on its own loss.
+head on each member learn a target whose training data has a gap.
+:class:`~kleros.layers.EnsembleAverageDistribution` turns the members into the
+prediction of the ensemble. The second TabM is trained the wrong way, on the loss of the
+averaged prediction, to show why each member must be trained on its own loss.
 """
 
 # %%
@@ -23,6 +24,7 @@ must be trained on its own loss.
 # where it has seen no data.
 import copy
 import math
+import warnings
 
 import matplotlib.pyplot as plt
 import torch
@@ -65,19 +67,22 @@ x_gap, y_gap = make_data(2000, generator, gap=True)
 # ----------
 # TabM is ``TabMBackbone -> LinearEnsemble -> head``: the backbone gives every member its
 # features, :class:`~kleros.layers.LinearEnsemble` is the output layer of each member, and
-# the head returns distribution parameters of shape ``[B, k, 1]``, one distribution per
-# member. The width is smaller than the default 512 to keep this example fast.
+# the head is :class:`~kleros.layers.EnsembleAverageDistribution` around the head of one
+# member. The params are the member's, of shape ``[B, k, 1]``, one distribution per
+# member; the head's methods give their average. The width is smaller than the default
+# 512 to keep this example fast.
 
 K = 32
 
 
-def make_model(kind: str) -> tuple[nn.Module, kleros.layers.IndependentNormal]:
+def make_model(kind: str) -> tuple[nn.Module, kleros.layers.DistributionHead]:
     torch.manual_seed(0)
-    head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y_train)
+    member = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y_train)
     if kind == "MLP":
-        proj = nn.Linear(128, head.input_size)
+        proj = nn.Linear(128, member.input_size)
         layers = [nn.Linear(3, 128), nn.ReLU(), nn.Linear(128, 128), nn.ReLU()]
-        return nn.Sequential(*layers, proj, head), head
+        return nn.Sequential(*layers, proj, member), member
+    head = kleros.layers.EnsembleAverageDistribution(member=member, ensemble_size=K)
     backbone = kleros.layers.TabMBackbone(
         in_features=3, ensemble_size=K, num_layers=2, hidden_size=128
     )
@@ -90,34 +95,23 @@ def make_model(kind: str) -> tuple[nn.Module, kleros.layers.IndependentNormal]:
 # %%
 # Training: the mean of the member losses
 # ---------------------------------------
-# **Each member is trained on its own loss, and the loss is their mean**: the target is
-# expanded to ``[B, k, 1]`` and :class:`~kleros.losses.NLLLoss` averages over the rows and
-# the members. The wrong way, ``mixture_loss=True`` below, takes the loss of the ensemble's
-# prediction, the mixture of the members: then the members no longer each fit the data, they
-# make up for each other.
+# **Each member is trained on its own loss, and the loss is their mean**:
+# :class:`~kleros.losses.NLLLoss` takes the member head, ``head.member``, and the target
+# repeated for every member, ``head.member_target(y)`` of shape ``[B, k, 1]``, and averages
+# over the rows and the members. The wrong way, ``mixture_loss=True`` below, takes the loss
+# of the ensemble's prediction, ``head.nll``, the density of the average of the members:
+# then the members no longer each fit the data, they make up for each other. The head
+# warns about such a loss; the warning is silenced here on purpose.
 #
-# What is *evaluated* is the ensemble: the validation NLL of the mixture
-# :math:`\frac1k \sum_i p_i(y \mid x)`, computed with ``logsumexp`` over the members, picks
-# the weights to keep (early stopping).
-
-
-def member_log_prob(model, head, x, y):
-    """Log-density of ``y`` under each member, ``[B, k]`` (``[B, 1]`` for the MLP)."""
-    params = model(x)
-    if params["loc"].ndim == 2:  # the MLP: one member
-        return head.log_prob(params, y)
-    k = params["loc"].shape[1]
-    return head.log_prob(params, y[:, None].expand(-1, k, -1))[..., 0]
-
-
-def mixture_nll(log_prob: torch.Tensor) -> torch.Tensor:
-    """NLL of the ensemble, the mixture of its members."""
-    return -(log_prob.logsumexp(1) - math.log(log_prob.shape[1])).mean()
+# What is *evaluated* is the ensemble: the validation NLL of the average distribution
+# :math:`\frac1k \sum_i p_i(y \mid x)`, ``head.nll``, picks the weights to keep (early
+# stopping).
 
 
 def train(kind: str, mixture_loss: bool = False):
     model, head = make_model(kind)
-    loss_fn = kleros.losses.NLLLoss(head)
+    ensemble = isinstance(head, kleros.layers.EnsembleAverageDistribution)
+    loss_fn = kleros.losses.NLLLoss(head.member if ensemble else head)
     optimizer = torch.optim.AdamW(model.parameters(), lr=2e-3)
     batches = torch.Generator().manual_seed(0)
     best_nll, best_state = math.inf, None
@@ -126,18 +120,20 @@ def train(kind: str, mixture_loss: bool = False):
         rows = torch.randint(0, len(x_train), (256,), generator=batches)
         x, y = x_train[rows], y_train[rows]
         if mixture_loss:  # WRONG: the loss of the averaged prediction
-            loss = mixture_nll(member_log_prob(model, head, x, y))
-        elif kind == "MLP":
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                loss = head.nll(model(x), y).mean()
+        elif ensemble:  # right: the mean of the member losses
+            loss = loss_fn(model(x), head.member_target(y))
+        else:
             loss = loss_fn(model(x), y)
-        else:  # right: the mean of the member losses
-            loss = loss_fn(model(x), y[:, None].expand(-1, K, -1))
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
         if step % 100 == 99:  # early stopping on the ensemble
             model.eval()
             with torch.no_grad():
-                nll = mixture_nll(member_log_prob(model, head, x_val, y_val)).item()
+                nll = head.nll(model(x_val), y_val).mean().item()
             if nll < best_nll:
                 best_nll, best_state = nll, copy.deepcopy(model.state_dict())
     model.load_state_dict(best_state)
@@ -153,20 +149,19 @@ models = {
 # %%
 # The ensemble's prediction
 # -------------------------
-# The exported model returns one distribution per member; the caller combines them. The
-# mean of the mixture is the mean of the member means, and its variance is the mean of the
-# member variances (aleatoric) plus the variance of the member means (epistemic).
+# The head and the exported model give the average distribution of the members. Its mean
+# is the mean of the member means, and its variance is the mean of the member variances
+# (``noise_stddev``) plus the variance of the member means (``epistemic_stddev``).
 
 
 def predict(model, head, x):
     with torch.no_grad():
         params = model(x)
-        mean, stddev = head.mean(params)[..., 0], head.stddev(params)[..., 0]
-    if mean.ndim == 1:  # the MLP
-        return mean, stddev, torch.zeros_like(mean), mean[:, None]
-    aleatoric = stddev.pow(2).mean(1)
-    epistemic = mean.var(1, unbiased=False)
-    return mean.mean(1), (aleatoric + epistemic).sqrt(), epistemic.sqrt(), mean
+        mean, stddev = head.mean(params)[:, 0], head.stddev(params)[:, 0]
+        if not isinstance(head, kleros.layers.EnsembleAverageDistribution):  # the MLP
+            return mean, stddev, torch.zeros_like(mean), mean[:, None]
+        members = head.member.mean(params)[..., 0]  # [B, k], to draw a few members
+        return mean, stddev, head.epistemic_stddev(params)[:, 0], members
 
 
 print(f"{'':26} {'NLL':>13} {'90% coverage':>13} {'epistemic sd':>13}")
@@ -175,7 +170,7 @@ for name, (model, head) in models.items():
     row = []
     with torch.no_grad():
         for x, y in ((x_test, y_test), (x_gap, y_gap)):
-            row.append(mixture_nll(member_log_prob(model, head, x, y)).item())
+            row.append(head.nll(model(x), y).mean().item())
     for x, y in ((x_test, y_test), (x_gap, y_gap)):
         mean, stddev, _, _ = predict(model, head, x)
         row.append(((y[:, 0] - mean).abs() < 1.645 * stddev).float().mean().item())
@@ -216,8 +211,20 @@ axes[0].legend(loc="lower left", fontsize=7)
 # Serving cost grows with ``k``. After training, :func:`~kleros.layers.select_members_`
 # keeps a subset of the members, in the backbone and the output layer at once. The members
 # are chosen on the validation rows, greedily: each step adds the member that lowers the
-# ensemble's NLL the most. Calling it is optional: a model that is not pruned serves the
-# full ensemble.
+# ensemble's NLL the most, computed here from the log densities of the members. Calling
+# it is optional: a model that is not pruned serves the full ensemble. It also sets the
+# ``ensemble_size`` of the head.
+
+
+def member_log_prob(model, head, x, y):
+    """Log density of ``y`` under each member, ``[B, k]``."""
+    return head.member.log_prob(model(x), head.member_target(y))[..., 0]
+
+
+def mixture_nll(log_prob: torch.Tensor) -> torch.Tensor:
+    """NLL of the average of the members whose log densities are given."""
+    return -(log_prob.logsumexp(1) - math.log(log_prob.shape[1])).mean()
+
 
 model, head = models["TabM"]
 with torch.no_grad():
@@ -233,9 +240,9 @@ for _ in range(K):
 order = torch.randperm(K, generator=torch.Generator().manual_seed(0)).tolist()
 random_test = [mixture_nll(log_prob_test[:, order[:m]]).item() for m in range(1, K + 1)]
 
-pruned = kleros.layers.select_members_(copy.deepcopy(model), chosen[:8])
+kleros.layers.select_members_(model, chosen[:8])
 with torch.no_grad():
-    print(f"8 members: test NLL {mixture_nll(member_log_prob(pruned, head, x_test, y_test)):.3f}")
+    print(f"{head.ensemble_size} members: test NLL {head.nll(model(x_test), y_test).mean():.3f}")
 
 sizes = range(1, K + 1)
 axes[3].plot(sizes, greedy_test, label="greedy on validation")

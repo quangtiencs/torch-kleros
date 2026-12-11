@@ -53,6 +53,7 @@ numerical methods. A method that is removed loses its row.
 | Deep kernel learning with a bi-Lipschitz feature extractor (DUE) | Uncertainty that grows with the distance from the training data, from one pass | van Amersfoort et al. (2021) | the sparse GP heads on a backbone of spectral layers; `ood_score` | 0006 |
 | BatchEnsemble | An ensemble that shares one weight matrix and keeps a rank-one scaling per member | Wen, Tran and Ba (2020) | the layers of `kleros.layers.TabMBackbone` (`sharing="batch"`) | 0008 |
 | TabM | An ensemble of MLPs for tabular data trained in one forward pass, whose members disagree where the data was sparse | Gorishniy, Kotelnikov and Babenko (2025) | `kleros.layers.TabMBackbone`, `LinearEnsemble`, `select_members_` | 0008 |
+| Deep ensembles | A prediction from members trained separately, each on its own loss: the average of their distributions, whose spread adds what the members disagree on to the noise they predict | Lakshminarayanan, Pritzel and Blundell (2017) | `kleros.layers.EnsembleAverageDistribution`: `log_prob`, quantiles, `noise_stddev`, `epistemic_stddev` | 0018 |
 
 ## Layers of the backbone
 
@@ -201,6 +202,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Kozubowski, T. J. and Inusah, S. (2006). A skew Laplace distribution on integers.
   *Annals of the Institute of Statistical Mathematics* 58(3), 555–571.
   doi:10.1007/s10463-005-0029-1
+- Lakshminarayanan, B., Pritzel, A. and Blundell, C. (2017). Simple and scalable predictive
+  uncertainty estimation using deep ensembles. *NeurIPS*. arXiv:1612.01474
 - Lange, K. L., Little, R. J. A. and Taylor, J. M. G. (1989). Robust statistical modeling
   using the t distribution. *Journal of the American Statistical Association* 84(408),
   881–896. doi:10.1080/01621459.1989.10478852

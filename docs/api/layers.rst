@@ -40,6 +40,7 @@ Distribution heads
    GaussianCopulaLowRank
    StudentTCopulaLowRank
    MixtureMultivariateNormalDiag
+   EnsembleAverageDistribution
    Dirichlet
    IndependentLogNormal
    IndependentWeibull

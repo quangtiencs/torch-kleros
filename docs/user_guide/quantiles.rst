@@ -86,6 +86,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.MultivariateNormalTriL`                              closed form        marginal, ``loc + norm(L_i) * ndtri(q)``
 :class:`~kleros.layers.MultivariateNormalLowRank`                           closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * ndtri(q)``
 :class:`~kleros.layers.MixtureMultivariateNormalDiag`                       bisection          marginal, as :class:`~kleros.layers.IndependentMixtureNormal`
+:class:`~kleros.layers.EnsembleAverageDistribution`                         bisection          of the members' average; the view's tier (:ref:`ensemble-average`)
 :class:`~kleros.layers.Dirichlet`                                           Halley             marginal ``Beta(a_i, a_0 - a_i)``; special tier
 :class:`~kleros.layers.IndependentVonMises`                                 bisection          centred on the mean direction, in ``(m - pi, m + pi]``; erf tier
 :class:`~kleros.layers.VariationalRegressionNormal`                         closed form        ``loc + sqrt(noise_scale**2 + epistemic_scale**2) * z``

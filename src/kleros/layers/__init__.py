@@ -28,6 +28,7 @@ from kleros.layers.heads.cauchy import IndependentCauchy
 from kleros.layers.heads.censored_normal import IndependentCensoredNormal
 from kleros.layers.heads.dirichlet import Dirichlet
 from kleros.layers.heads.discrete_laplace import IndependentDiscreteLaplace
+from kleros.layers.heads.ensemble_average import EnsembleAverageDistribution
 from kleros.layers.heads.gamma import IndependentGamma
 from kleros.layers.heads.gaussian_copula import GaussianCopulaLowRank
 from kleros.layers.heads.gumbel import IndependentGumbel
@@ -95,6 +96,7 @@ __all__ = [
     "BayesianLinear",
     "BayesianModule",
     "Dirichlet",
+    "EnsembleAverageDistribution",
     "MixtureMultivariateNormalDiag",
     "GaussianCopulaLowRank",
     "MultivariateNormalLowRank",

@@ -117,6 +117,8 @@ class _HeadLoss(nn.Module):
             raise TypeError(
                 f"{label} takes the head object, e.g. {label}(head), got {type(head).__name__}"
             )
+        if head._loss_error is not None:
+            raise TypeError(f"{type(head).__name__} {head._loss_error}")
         if reduction not in _REDUCTIONS:
             raise ValueError(f"reduction must be one of {_REDUCTIONS}, got {reduction!r}")
         self._check_head(head)
@@ -653,6 +655,8 @@ class ELBOLoss(nn.Module):
                 f"ELBOLoss takes the head object, e.g. ELBOLoss(head, model, num_train=N), got "
                 f"{type(head).__name__}"
             )
+        if head._loss_error is not None:
+            raise TypeError(f"{type(head).__name__} {head._loss_error}")
         if isinstance(num_train, bool) or not isinstance(num_train, int) or num_train < 1:
             raise ValueError(f"ELBOLoss needs an int num_train >= 1, got {num_train!r}")
         if not (isinstance(kl_weight, int | float) and math.isfinite(kl_weight) and kl_weight >= 0):

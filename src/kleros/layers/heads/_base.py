@@ -245,6 +245,8 @@ class DistributionHead(nn.Module):
     has_crps: ClassVar[bool] = False
     # Why NLLLoss does not train this head and what does, or None when it does (§10).
     _nll_error: ClassVar[str | None] = None
+    # Why no loss of kleros.losses trains this head and what does, or None (design 0018).
+    _loss_error: ClassVar[str | None] = None
     # Trailing event dims that form one random vector (joint heads: 1). log_prob, nll and
     # train_nll are per vector; cdf, mean, stddev and quantiles stay marginal (design D5).
     joint_ndims: ClassVar[int] = 0

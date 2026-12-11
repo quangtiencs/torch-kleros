@@ -78,6 +78,7 @@ def test_named_api_exists() -> None:
     head_classes: list[object] = [getattr(kleros.layers, n) for n in _heads()]
     head_classes.append(kleros.layers.IndependentNormal())
     head_classes.append(kleros.layers.IndependentSplineQuantile())
+    head_classes.append(_ensemble_average())
     for method in sorted(set(re.findall(r"(?<![\w/-])head\.(?!md\b)(\w+)", text))):
         assert any(hasattr(cls, method) for cls in head_classes), f"head.{method} does not exist"
     for name in sorted(
@@ -110,6 +111,7 @@ _REQUIRED = {
     "low": 0.0,
     "in_features": 8,
     "num_train": 100,
+    "ensemble_size": 2,
 }
 _SUMMARIES = (
     "mean",
@@ -141,6 +143,8 @@ def _build(name: str) -> kleros.layers.DistributionHead:
         del kwargs["event_shape"]
     if "marginal" in params:  # a copula takes a marginal head
         kwargs["marginal"] = kleros.layers.IndependentGamma(event_shape=3)
+    if "member" in params:  # the average of an ensemble takes the head of one member
+        kwargs["member"] = kleros.layers.IndependentNormal(event_shape=3)
     if "high" in params:  # truncated and censored heads need low and/or high
         kwargs["low"] = 0.0
     elif "low" in kwargs:
@@ -235,6 +239,11 @@ class _TwoInputs(torch.nn.Module):
 
 
 _y = torch.tensor([[1.0], [2.0], [4.0]])
+
+
+def _ensemble_average() -> kleros.layers.EnsembleAverageDistribution:
+    member = kleros.layers.IndependentNormal(event_shape=1)
+    return kleros.layers.EnsembleAverageDistribution(member=member, ensemble_size=3)
 
 
 def _histogram() -> kleros.layers.DistributionHead:
@@ -337,6 +346,25 @@ TRIGGERS = {
         lambda t: kleros.layers.LinearEnsemble(in_features=4, out_features=2, ensemble_size=3)(
             torch.zeros(5, 2, 4)
         )
+    ),
+    (
+        "EnsembleAverageDistribution is for evaluation and serving: train each member on its own "
+        "loss"
+    ): lambda t: kleros.losses.NLLLoss(_ensemble_average()),
+    "EnsembleAverageDistribution supports the members ...; got": lambda t: (
+        kleros.layers.EnsembleAverageDistribution(
+            member=kleros.layers.IndependentGamma(), ensemble_size=2
+        )
+    ),
+    (
+        "EnsembleAverageDistribution(...) expects raw of shape [B..., ensemble_size, input_size]"
+    ): lambda t: _ensemble_average()(torch.zeros(4, 2)),
+    (
+        "EnsembleAverageDistribution(...) takes the member's params with the member dim last in "
+        "the batch shape"
+    ): lambda t: _ensemble_average().mean(_normal()(torch.zeros(4, 2))),
+    "EnsembleAverageDistribution.member_target expects y of shape [B..., *event_shape]": (
+        lambda t: _ensemble_average().member_target(torch.zeros(4))
     ),
     "select_members_ needs every ensemble module of the model to have the same ensemble_size": (
         lambda t: kleros.layers.select_members_(
@@ -514,6 +542,12 @@ def _few_inducing_export() -> None:
 
 
 WARNING_TRIGGERS = {
+    (
+        "EnsembleAverageDistribution.log_prob and nll are the density of the average "
+        "distribution and are called with gradients enabled in training mode"
+    ): lambda: _ensemble_average().nll(
+        _ensemble_average()(torch.zeros(4, 3, 2, requires_grad=True)), torch.zeros(4, 1)
+    ),
     "...: the inducing points were never initialised": lambda: _first_elbo(
         kleros.layers.SparseGPRegressionNormal(in_features=4, num_inducing=3),
         torch.randn(8, 4, generator=_GEN),

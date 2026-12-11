@@ -682,12 +682,14 @@ the epistemic uncertainty. Defaults (`ensemble_size=32`, `num_layers=3`, `hidden
 **Train each member on its own loss: the loss is the mean of the member losses, never the
 loss of the averaged prediction** (averaged probabilities, mixture density, averaged mean).
 The latter makes the members compensate for each other and destroys their disagreement.
-Expand the target to `[B, k, ...]` and use `NLLLoss` with `reduction="mean"`; evaluate and
-early-stop the ensemble (the mixture), as below.
+
+`kleros.layers.EnsembleAverageDistribution(member=head, ensemble_size=k)` ends the model:
+its methods and the exported graph give the average distribution of the members,
+`p(y | x) = (1/k) Σ_i p_i(y | x)`. It is never trained: every loss raises `TypeError` for
+it. The loss takes `head.member` and `head.member_target(y)` (`[B, *E]` → `[B, k, *E]`),
+which is the mean of the member losses with `reduction="mean"`.
 
 ```python
-import math
-
 import torch
 import torch.nn as nn
 
@@ -696,43 +698,60 @@ import kleros
 torch.manual_seed(0)
 x_train, y_train = torch.randn(256, 6), torch.randn(256, 1)
 k = 8
-head = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y_train)
+member = kleros.layers.IndependentNormal(event_shape=1).estimate_target_stats_(y_train)
+head = kleros.layers.EnsembleAverageDistribution(member=member, ensemble_size=k)
 backbone = kleros.layers.TabMBackbone(in_features=6, ensemble_size=k, hidden_size=32)
 proj = kleros.layers.LinearEnsemble(
     in_features=backbone.hidden_size, out_features=head.input_size, ensemble_size=k
 )
-head.init_bias_(proj, loc=0.0, scale=1.0)  # the same start in every member
+head.init_bias_(proj, loc=0.0, scale=1.0)  # the member's; the same start in every member
 model = nn.Sequential(backbone, proj, head)
-loss_fn = kleros.losses.NLLLoss(head)
+loss_fn = kleros.losses.NLLLoss(head.member)  # NLLLoss(head) raises TypeError
 
-params = model(x_train)  # [B, k, 1] per distribution parameter
-y_k = y_train[:, None].expand(-1, k, -1)  # [B, k, 1]: the target of every member
-loss = loss_fn(params, y_k)  # RIGHT: the mean of the member losses
+params = model(x_train)  # the member's params, [B, k, 1] each
+loss = loss_fn(params, head.member_target(y_train))  # RIGHT: the mean of the member losses
 loss.backward()
 
 model.eval()
-with torch.no_grad():  # evaluate the ensemble: NLL of the mixture of the members
-    log_p = head.log_prob(model(x_train), y_k)[..., 0]  # [B, k]
-    ensemble_nll = -(log_p.logsumexp(1) - math.log(k)).mean()
-    mean = head.mean(model(x_train))  # [B, k, 1]: combine the members yourself
-    prediction = mean.mean(1)  # mixture mean; variance = mean of variances + var of means
+with torch.no_grad():  # evaluate and early-stop the ensemble: the average distribution
+    params = model(x_train)
+    ensemble_nll = head.nll(params, y_train).mean()
+    mean = head.mean(params)  # [B, 1]
+    noise, epistemic = head.noise_stddev(params), head.epistemic_stddev(params)
+    upper = head.quantile(params, 0.95)  # quantile of the average, not mean of quantiles
 
 kleros.layers.select_members_(model, [0, 3, 5])  # optional, after training: 3 members
-assert model(x_train)["loc"].shape == (256, 3, 1)
+assert head.ensemble_size == 3 and model(x_train)["loc"].shape == (256, 3, 1)
 ```
 
+- `head.log_prob` and `head.nll` warn in training mode when their params require
+  gradients: a loss built on them trains the members as one mixture.
+- An `IndependentMixture*` head behind `LinearEnsemble` is not an ensemble; use
+  `EnsembleAverageDistribution` with the one-component member.
+- Members: categorical, ordinal, Bernoulli, histogram, normal, Laplace, logistic,
+  log-normal, Student's t, the `IndependentMixture*` heads, `MixtureMultivariateNormalDiag`
+  and the multivariate normal and Student's t heads. `noise_stddev` and
+  `epistemic_stddev` exist where the member has `mean` and `stddev`
+  (`stddev² = noise_stddev² + epistemic_stddev²`); label members serve `probs` and `mode`.
+- Separately trained models (a deep ensemble) combine only for evaluation and serving:
+  stack their raw outputs into `[B, k, input_size]` before the head. They need the same
+  member configuration and the same target statistics.
+- `epistemic_stddev` of TabM is smaller than that of separate models; check interval
+  coverage on held-out rows.
 - Behind numerical embeddings: `nn.Flatten(-2)` and
   `TabMBackbone(in_features=F * d, feature_sizes=d)`, so each feature gets one random start
   scale per member.
 - `per_member_batches=True`: in training mode the input is `[B, k, in_features]`, one batch
   per member (`idx = torch.stack([torch.randperm(N) for _ in range(k)], 1)`, then
-  `x[idx[i:i + B]]`, `y[idx[i:i + B]]`); in eval mode `[B, in_features]`.
+  `x[idx[i:i + B]]`, `y[idx[i:i + B]]`), and `y[idx]` is already the member target; in
+  eval mode `[B, in_features]`.
 - `select_members_(model, indices)` slices every `TabMBackbone` and `LinearEnsemble` with the
-  same indices. Optional; pick the indices on held-out validation rows, never training rows.
+  same indices and sets `ensemble_size` of the head. Optional; pick the indices on held-out
+  validation rows, never training rows.
 - `sharing="mini"` is lighter (TabM-mini); `activation` also takes `"leaky_relu"`, `"gelu"`,
   `"silu"` for experiments.
-- The exported model returns per-member summaries `[B, k, ...]`; the mixture (mean, total
-  stddev, quantiles) is computed by the caller.
+- Without `EnsembleAverageDistribution` (the member head last), the exported model returns
+  per-member summaries `[B, k, ...]`.
 
 ## Latent variables (VAE)
 

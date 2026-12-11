@@ -59,6 +59,7 @@ correlated real vector                  :class:`~kleros.layers.MultivariateNorma
 correlated vector with outliers         :class:`~kleros.layers.MultivariateStudentTTriL`, :class:`~kleros.layers.MultivariateStudentTLowRank`
 correlated vector, any marginal         :class:`~kleros.layers.GaussianCopulaLowRank`
 multimodal real vector                  :class:`~kleros.layers.MixtureMultivariateNormalDiag`
+the prediction of an ensemble           :class:`~kleros.layers.EnsembleAverageDistribution` (:ref:`ensemble-average`)
 composition (shares that sum to 1)      :class:`~kleros.layers.Dirichlet`
 angle (direction)                       :class:`~kleros.layers.IndependentVonMises`
 unit vector (direction on the sphere)   :class:`~kleros.layers.VonMisesFisher`, :class:`~kleros.layers.PowerSpherical`

@@ -2,12 +2,12 @@
 
 - **Status**: accepted
 - **Prototypes**: measured (appendix A, code in `0018/mixture.py`, results in
-  `0018/results/`)
+  `0018/results/`); the library in "As implemented"
 - **Date**: proposed and accepted 2026-12-11
 - **Source**: the prediction rule of deep ensembles, Lakshminarayanan et al. [1]: the
   uniform mixture of the members, with the mean and variance of the mixture; the
   "phase B" deferred by design 0008
-- **Amends**: would add a head (`SPEC.md` §13), a rule to the "Ensembles" paragraph of
+- **Amends**: adds a head (`SPEC.md` §13), a rule to the "Ensembles" paragraph of
   §6 (a head that reduces the member dim), `select_members_` (design 0008 D9), and rows
   in the README, the Agent Skill, `TECHNIQUES.md` and the head evaluation
 
@@ -202,6 +202,47 @@ The user asked for careful usage notes so that the head is not misused (D8), and
 name `member_target`. For Q6 the user chose to implement this record first and the
 cheaper Student's t cdf inside the bisection later, in a separate `perf` record, with no
 further measurement until then.
+
+## As implemented
+
+- `src/kleros/layers/heads/ensemble_average.py`: `EnsembleAverageDistribution`. The member
+  is a submodule; `param_specs()` is the member's without roles, so the head owns no
+  buffers and its `input_size` is the member's. `forward` checks raw
+  `[B..., k, input_size]`; per-row statistics and known values `[B..., ...]` are repeated
+  for every member. `_check_params` takes the member's batch shape and drops its last
+  dim, `k`, so the base class's public methods run unchanged on the hooks below.
+- D3 as proposed, with three choices made while writing it:
+  - `log_prob` (the `logsumexp`), `cdf` (the mean) and the moments come from the
+    member's own methods for every family; the views serve only quantiles, `crps` and
+    `kl_divergence`. Ordinal members have no view: the head counts the classes whose
+    averaged cumulative probability stays below `q`, and the KL is that of the averaged
+    class probabilities, because `IndependentCategorical` refuses a cdf and quantiles.
+  - Like its member, the head is independent across elements: samples choose a member
+    per element (per vector for joint members), which keeps them consistent with
+    `log_prob`, the product over elements of the average densities.
+  - `log_prob` and `nll` warn only when the params require gradients (D7 says "when
+    gradients are enabled"): evaluation with detached params, as in the doctests, does
+    not warn.
+- D4: `noise_stddev` and `epistemic_stddev` exist for every member with `mean` and
+  `stddev`, including Bernoulli and histogram members: the split of the variance holds
+  for any member. D4 had excluded them; labels without a metric (categorical, ordinal)
+  serve `probs` and `mode` instead.
+- D7: the base class gains `_loss_error`; `_HeadLoss` and `ELBOLoss` raise `TypeError`
+  with it before any other check. `select_members_` also checks that the heads have the
+  `ensemble_size` of the ensemble modules.
+- `has_kl` and `has_crps` are set per instance from the member: KL for label and
+  histogram members, CRPS for `IndependentNormal`, `IndependentMixtureNormal` and
+  `IndependentHistogram` members (the views with a closed form). `to_torch` is a
+  `MixtureSameFamily` with equal weights.
+- Tests: `tests/layers/heads/test_ensemble_average.py` (19 members against the log of the
+  mean density, the mean cdf, `F(Q(q)) = q`, the moments, sample statistics, the CRPS
+  against its integral, the KL of the averaged probabilities, every error, the warning,
+  the member's state, `select_members_`, ONNX for six members and `.pt2`); rows in the
+  Agent Skill's catalog, target table and `errors.md`.
+- Evaluation: stable and fast with four `IndependentNormal` members (`benchmarks/`).
+- Docs: the section `ensemble-average` of the TabM page with the usage rules of D8, the
+  gallery `plot_tabm.py` rewritten with the head (same numbers), `SPEC.md` §6, §10 and
+  §13, `TECHNIQUES.md`, `README.md`, the Agent Skill.
 
 ## What the measurements say
 
