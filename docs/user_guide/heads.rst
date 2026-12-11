@@ -641,6 +641,14 @@ The cdf is linear within each bin, so the quantiles, the mean, the standard devi
 the CRPS and the KL divergence between two predictions are closed form. Samples draw a bin
 and a uniform point in it; there is no ``rsample``.
 
+.. figure:: /auto_examples/images/sphx_glr_plot_histogram_001.png
+   :target: ../auto_examples/plot_histogram.html
+   :align: center
+
+   On targets computed from the model's own predictions, the histogram head learns the
+   solution more accurately than a normal head; with heavy-tailed noise it needs bounds
+   at quantiles of the targets (:ref:`sphx_glr_auto_examples_plot_histogram.py`).
+
 **Costs and limits.**
 
 * ``K`` raw values per element: 64 by default, against 2 to 4 for a family.
