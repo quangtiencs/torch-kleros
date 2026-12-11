@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-11
+
 ### Added
 
 - `kleros.layers.IndependentHistogram` (design 0017): a head that assumes no family. It
