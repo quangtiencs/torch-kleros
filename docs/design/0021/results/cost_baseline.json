@@ -1,0 +1,42 @@
+{
+ "IndependentMixtureStudentT": {
+  "eager_ms": 98.2556664994263,
+  "onnx_export_s": 119.79124291699918,
+  "onnx_nodes": 18571,
+  "onnx_kb": 11718.562,
+  "onnx_ms": 229.63147900009062,
+  "pt2_ms": 107.22235449975415
+ },
+ "IndependentBinomial": {
+  "eager_ms": 54.89397899873438,
+  "onnx_export_s": 120.53288983299717,
+  "onnx_nodes": 18267,
+  "onnx_kb": 11443.431,
+  "onnx_ms": 141.21191649974207,
+  "pt2_ms": 62.23402100113162
+ },
+ "IndependentPoisson": {
+  "eager_ms": 24.82189600050333,
+  "onnx_export_s": 29.622328958001162,
+  "onnx_nodes": 7586,
+  "onnx_kb": 4729.378,
+  "onnx_ms": 95.53979199881724,
+  "pt2_ms": 27.09295850036142
+ },
+ "IndependentZeroInflatedPoisson": {
+  "eager_ms": 35.25412450107979,
+  "onnx_export_s": 28.166937083002267,
+  "onnx_nodes": 7619,
+  "onnx_kb": 4750.955,
+  "onnx_ms": 67.46062499769323,
+  "pt2_ms": 30.839250001008622
+ },
+ "IndependentGamma": {
+  "eager_ms": 5.244437499641208,
+  "onnx_export_s": 3.2025487499995506,
+  "onnx_nodes": 1493,
+  "onnx_kb": 932.748,
+  "onnx_ms": 17.369646000588546,
+  "pt2_ms": 4.966458500348381
+ }
+}

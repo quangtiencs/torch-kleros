@@ -1,0 +1,90 @@
+{
+ "IndependentMixtureStudentT": {
+  "eager_ms": 5.410729001596337,
+  "onnx_export_s": 5.74544720799895,
+  "onnx_nodes": 2251,
+  "onnx_kb": 1363.803,
+  "onnx_ms": 9.910666500218213,
+  "pt2_ms": 6.344041499687592
+ },
+ "IndependentBinomial": {
+  "eager_ms": 9.300229001382831,
+  "onnx_export_s": 7.899063374999969,
+  "onnx_nodes": 3092,
+  "onnx_kb": 1875.785,
+  "onnx_ms": 19.33829150038946,
+  "pt2_ms": 10.521416501433123
+ },
+ "IndependentPoisson": {
+  "eager_ms": 28.328062500804663,
+  "onnx_export_s": 48.41970566600139,
+  "onnx_nodes": 10108,
+  "onnx_kb": 6193.743,
+  "onnx_ms": 108.64558299908822,
+  "pt2_ms": 34.52868699969258
+ },
+ "IndependentZeroInflatedPoisson": {
+  "eager_ms": 50.02737500035437,
+  "onnx_export_s": 57.342315916997904,
+  "onnx_nodes": 10141,
+  "onnx_kb": 6215.089,
+  "onnx_ms": 119.10058349894825,
+  "pt2_ms": 46.5761460000067
+ },
+ "IndependentGamma": {
+  "eager_ms": 5.830499500007136,
+  "onnx_export_s": 4.694206416999805,
+  "onnx_nodes": 1948,
+  "onnx_kb": 1191.274,
+  "onnx_ms": 15.836083000976942,
+  "pt2_ms": 6.153041998913977
+ },
+ "IndependentPoisson:max_stddev=100.0": {
+  "eager_ms": 9.404354001162574,
+  "onnx_export_s": 10.339562082997872,
+  "onnx_nodes": 3052,
+  "onnx_kb": 1862.52,
+  "onnx_ms": 52.54947950015776,
+  "pt2_ms": 10.353313000450726
+ },
+ "IndependentNegativeBinomial": {
+  "eager_ms": 81.19764600087365,
+  "onnx_export_s": 208.415098417001,
+  "onnx_nodes": 17751,
+  "onnx_kb": 10826.576,
+  "onnx_ms": 362.1577290014102,
+  "pt2_ms": 140.56837449788873
+ },
+ "IndependentNegativeBinomial:max_stddev=100.0": {
+  "eager_ms": 32.40322949932306,
+  "onnx_export_s": 22.101882791997923,
+  "onnx_nodes": 5361,
+  "onnx_kb": 3256.669,
+  "onnx_ms": 99.11489600017376,
+  "pt2_ms": 29.376770502494765
+ },
+ "IndependentZeroInflatedPoisson:max_stddev=100.0": {
+  "eager_ms": 24.47095800016541,
+  "onnx_export_s": 15.29219645899866,
+  "onnx_nodes": 4765,
+  "onnx_kb": 2910.154,
+  "onnx_ms": 37.451312000484904,
+  "pt2_ms": 14.153000000078464
+ },
+ "IndependentZeroInflatedNegativeBinomial": {
+  "eager_ms": 77.0593329998519,
+  "onnx_export_s": 210.56248458399932,
+  "onnx_nodes": 17783,
+  "onnx_kb": 10848.008,
+  "onnx_ms": 380.47835450015555,
+  "pt2_ms": 105.89499999878171
+ },
+ "IndependentZeroInflatedNegativeBinomial:max_stddev=100.0": {
+  "eager_ms": 40.04902050110104,
+  "onnx_export_s": 53.08059733299888,
+  "onnx_nodes": 8343,
+  "onnx_kb": 5075.567,
+  "onnx_ms": 107.22804200122482,
+  "pt2_ms": 39.939291498740204
+ }
+}
