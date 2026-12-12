@@ -91,7 +91,9 @@ with torch.no_grad():  # the density of the training features, fitted after trai
 
 
 def auroc(inside: torch.Tensor, out: torch.Tensor) -> float:
-    return float((inside[:, None] > out[None, :]).double().mean())
+    # ties count one half: a softmax probability saturates at exactly 1 in float32
+    above = (inside[:, None] > out[None, :]).double() + 0.5 * (inside[:, None] == out[None, :])
+    return float(above.mean())
 
 
 def scores(x: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -123,6 +125,10 @@ for name in inside:
 # %%
 # The scores over the plane
 # -------------------------
+# The three scores have different units, and the log density spans millions of nats
+# across the plane, so each point is coloured by its rank instead: the share of test
+# points whose score is lower, ties counting one half. That is what the AUROC compares,
+# on one scale for all three panels: 0 means less in-distribution than every test point.
 grid = torch.stack(
     torch.meshgrid(torch.linspace(-10, 10, 161), torch.linspace(-10, 10, 161), indexing="xy"), -1
 )
@@ -134,22 +140,32 @@ panels = (
 )
 fig, axes = plt.subplots(1, 3, figsize=(12, 3.8))
 for ax, (key, title) in zip(axes, panels, strict=True):
+    below = (inside[key][None, :] < s[key][:, None]).double()
+    rank = (below + 0.5 * (inside[key][None, :] == s[key][:, None])).mean(-1)
     image = ax.imshow(
-        s[key].reshape(161, 161), origin="lower", extent=(-10, 10, -10, 10), cmap="viridis"
+        rank.reshape(161, 161),
+        origin="lower",
+        extent=(-10, 10, -10, 10),
+        cmap="viridis",
+        vmin=0,
+        vmax=1,
     )
     ax.scatter(*x_train[::5].T, c=y_train[::5], s=2, cmap="Set1")
     ax.set_title(title, fontsize=9)
-    fig.colorbar(image, ax=ax, shrink=0.8)
+    fig.colorbar(image, ax=ax, shrink=0.8, label="share of test points below")
 fig.tight_layout()
 plt.show()
 
 # %%
 # All three heads classify the test data equally well (accuracy 0.999). The plain
-# softmax ranks the points outside the data as the most confident of all (AUROC 0.11), and
+# softmax gives most test points and every point outside the data the same maximum
+# probability, exactly 1 in float32, so it cannot tell them apart (AUROC 0.51, chance);
 # it is unsure in the hole between the classes only because the hole lies on its decision
 # boundaries. Both variational heads detect the points outside the data with their own
 # score (AUROC 1.00), and here both detect the hole as well: 0.97 for the discriminative
-# epistemic standard deviation, 1.00 for the generative feature density.
+# epistemic standard deviation, 1.00 for the generative feature density. The figure shows
+# the difference in shape: the feature density is high only on the three classes, the
+# epistemic standard deviation stays high along wedges that leave them.
 #
 # The two scores measure different things. The epistemic standard deviation is the distance
 # from one ellipsoid around all the training features, smallest near their centre, so it

@@ -177,8 +177,8 @@ Out-of-distribution scores
 
 Each classification head has scores that rank out-of-distribution inputs below the data,
 where the maximum probability of a plain softmax fails (in
-:ref:`sphx_glr_auto_examples_plot_variational_classification.py`, its AUROC is 0.11 for
-points outside the data):
+:ref:`sphx_glr_auto_examples_plot_variational_classification.py`, it is exactly 1 on
+most of the data and on every point outside it, an AUROC of 0.51):
 
 * the discriminative head's ``epistemic_stddev``, the distance from one ellipsoid around
   the training features. It needs enough features: with 16 features it missed points
