@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-12
+
 ### Added
 
 - `kleros.layers.MatryoshkaLinear` (design 0019): a linear layer with one output for each
