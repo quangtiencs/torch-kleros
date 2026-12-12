@@ -138,9 +138,15 @@ Costs and limits
   most of the plain VAE's coordinates to the prior, so a cut to 8 removed little.
 * That price belongs to tight codes. On a classifier of MNIST digits whose backbone
   ends in 64 features, the regime of [1]_, the nested model was as accurate as a model
-  trained at each size alone at every size, and its NLL matched from 8 features on
-  until the models overfit; it overfit somewhat more after 20 epochs, so stop early on
-  held-out rows as for any model.
+  trained at each size alone from 4 features on, and its NLL matched from 16 features
+  on until the models overfit; it overfit somewhat more after 20 epochs, so stop early
+  on held-out rows as for any model. At 2 features one start in 3 fell 10 points
+  behind.
+* Avoid a ReLU right before ``MatryoshkaLinear`` when the smallest size is a few
+  features. A feature that is negative before the ReLU for every input is 0 for good:
+  no gradient reaches it, and it is lost to every size. In design 0019 one model of 2
+  features in 3 lost both after a ReLU and predicted a single class; none did after a
+  SiLU.
 * The sizes are fixed at construction; a size that was not trained is not a code.
 
 .. figure:: /auto_examples/images/sphx_glr_plot_matryoshka_vae_001.png

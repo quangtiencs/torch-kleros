@@ -21,6 +21,8 @@ classify: the regime of [1], on MNIST digits: an MLP backbone to d = 64 features
        whose first m features feed a new linear classifier trained on them, the
        backbone frozen (a linear probe). Results to results/classify.json, or to
        results/classify_<epochs>_epochs.json for another number of epochs than 20.
+       ``--activation silu``: SiLU instead of the ReLU after the last layer, to
+       results/classify_silu.json (or classify_<epochs>_epochs_silu.json).
 
 Variants of the nested layer: ``separate`` (one weight and bias per size, MRL),
 ``tied`` (one weight, the first m columns, one shared bias, MRL-E) and ``tied_bias``
@@ -372,12 +374,25 @@ def mnist_labels() -> tuple[Tensor, Tensor, Tensor, Tensor]:
     )
 
 
-def run_classify(d: int, sizes: tuple[int, ...] | None, seed: int, data, epochs: int, probe=()):
+def run_classify(
+    d: int,
+    sizes: tuple[int, ...] | None,
+    seed: int,
+    data,
+    epochs: int,
+    probe=(),
+    activation: str = "relu",
+):
     x_train, y_train, x_test, y_test = data
     torch.manual_seed(seed)
     head = kleros.layers.IndependentCategorical(num_categories=10)
     backbone = nn.Sequential(
-        nn.Linear(784, 256), nn.SiLU(), nn.Linear(256, 256), nn.SiLU(), nn.Linear(256, d), nn.ReLU()
+        nn.Linear(784, 256),
+        nn.SiLU(),
+        nn.Linear(256, 256),
+        nn.SiLU(),
+        nn.Linear(256, d),
+        nn.ReLU() if activation == "relu" else nn.SiLU(),
     )
     proj = (
         nn.Linear(d, head.input_size)
@@ -442,17 +457,25 @@ def run_classify(d: int, sizes: tuple[int, ...] | None, seed: int, data, epochs:
     return out
 
 
-def classify(seeds: int, epochs: int) -> dict:
+def classify(seeds: int, epochs: int, activation: str = "relu") -> dict:
     data = mnist_labels()
     d, sizes = 64, (2, 4, 8, 16, 32, 64)
-    out: dict = {"d": d, "sizes": sizes, "epochs": epochs, "rows": len(data[0]), "runs": {}}
+    out: dict = {
+        "d": d,
+        "sizes": sizes,
+        "epochs": epochs,
+        "activation": activation,
+        "rows": len(data[0]),
+        "runs": {},
+    }
     for seed in range(seeds):
-        r = run_classify(d, sizes, seed, data, epochs)
+        r = run_classify(d, sizes, seed, data, epochs, activation=activation)
         out["runs"].setdefault("nested", []).append(r)
         print("nested", seed, [round(v, 4) for v in r["acc"]], round(r["seconds"]), flush=True)
         alone: dict = {"acc": [], "nll": [], "seconds": 0.0}
         for m in sizes:
-            r = run_classify(m, None, seed, data, epochs, probe=sizes[:-1] if m == d else ())
+            probe = sizes[:-1] if m == d else ()
+            r = run_classify(m, None, seed, data, epochs, probe, activation)
             if "probe" in r:
                 probe = r.pop("probe")
                 probe["acc"].append(r["acc"][0])
@@ -488,6 +511,9 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--steps", type=int, default=4000)
+    parser.add_argument(
+        "--activation", choices=["relu", "silu"], default="relu", help="classify: last layer"
+    )
     args = parser.parse_args()
     torch.set_num_threads(args.threads)
     if args.name == "extra":
@@ -501,7 +527,7 @@ def main() -> None:
     if args.name == "vae":
         out = vae(args.seeds, args.epochs, args.only_alone)
     elif args.name == "classify":
-        out = classify(args.seeds, args.epochs)
+        out = classify(args.seeds, args.epochs, args.activation)
     else:
         out = heads(args.seeds, args.steps)
     summarise(out)
@@ -509,6 +535,8 @@ def main() -> None:
     name = "vae_alone" if args.name == "vae" and args.only_alone else args.name
     if args.name == "classify" and args.epochs != 20:
         name = f"classify_{args.epochs}_epochs"
+    if args.name == "classify" and args.activation != "relu":
+        name += f"_{args.activation}"
     (RESULTS / f"{name}.json").write_text(json.dumps(out, indent=1))
 
 

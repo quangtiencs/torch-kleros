@@ -181,34 +181,41 @@ thêm"), on why the nested VAE pays and how much of it can be removed:
 - **The cut plain VAE does not improve with training at the small sizes**: 281 and 195
   nats at 2 and 4 numbers after 100 epochs, against 145 and 123 for the nested VAE.
 
-Second follow-up (appendix D), asked by the user to tell a fault of the implementation
-from a property of the task: the regime of [1], a classifier of MNIST digits whose
-backbone ends in 64 features after a ReLU, `MatryoshkaLinear` at 2, 4, ..., 64 before
-an `IndependentCategorical` head.
-
-- **Accuracy reproduces [1].** The nested model is as accurate as a model trained at each
-  size alone, or more, at every size: 97.8 % against 97.6 % at 4 features, 98.1 to
-  98.2 % against 98.0 % from 8 on, after 20 epochs; one model trained in 9 s, the six
-  alone in 45 s.
-- **The NLL matches until the models overfit.** After 5 epochs it is equal from 8
-  features on (0.083 against 0.086 at 16, 0.082 against 0.081 at 64) and worse at 4
-  (0.165 against 0.127). After 20 epochs every model has overfit (its test NLL rose) and
-  the nested one more: 0.135 against 0.098 at 64. Early stopping on held-out rows
-  applies to it as to any model.
-- **The cut plain model fails at the small sizes**: 36 % and 73 % accuracy at 2 and 4
-  features with a new linear classifier, against 94 % and 98 % nested.
-- **Two features after a ReLU are fragile for every model**: one seed of the model
-  trained alone predicts one digit only (11 %), one nested seed reaches 87 %.
-
-So the layer behaves as in [1]; the cost on the VAE most likely comes from its code of
-16 numbers that each pay a KL, where a prefix has no spare room, against 64 features for
-10 classes here.
-
 Neither change goes into the layer: weights already pass through `weight=` of the losses
 or a per-size factor of the ELBO, and a decoder per size is a model the user builds (a
 `MatryoshkaLinear` does not own the layers after it). The documentation states the
 trade-off and the numbers, and the gallery example repeats the first comparison after
 8 epochs.
+
+Second follow-up (appendix D), asked by the user to tell a fault of the implementation
+from a property of the task: the regime of [1], a classifier of MNIST digits whose
+backbone ends in 64 features after a ReLU (as after the pooling of a ResNet) or a SiLU,
+`MatryoshkaLinear` at 2, 4, ..., 64 before an `IndependentCategorical` head.
+
+- **Accuracy reproduces [1] from 4 features on.** The nested model is as accurate as a
+  model trained at each size alone, or slightly more: after 20 epochs 97.8 % and 97.9 %
+  against 97.6 % and 97.7 % at 4 features (ReLU, SiLU), 98.1 to 98.2 % against 97.9 to
+  98.0 % from 8 on. One model trained in 9 s, the six alone in 45 s.
+- **At 2 features one nested seed in 3 falls behind.** Seed 0 reaches 86.9 % (ReLU) and
+  86.7 % (SiLU), the two other seeds 96.6 to 96.9 %, as the models alone (96.3 to
+  96.8 % when they train). The mean is 93 % against 96.6 % with SiLU. Not studied
+  further: one seed, the same with both activations, so a property of that start, not
+  of the ReLU.
+- **The NLL matches until the models overfit.** After 5 epochs it is equal or better
+  from 16 features on (SiLU: 0.079 against 0.084 at 16, 0.079 against 0.082 at 64) and
+  worse at 4 (0.161 against 0.130). After 20 epochs every model has overfit (its test
+  NLL rose) and the nested one more: 0.124 against 0.100 at 64 (SiLU), 0.135 against
+  0.098 (ReLU). Early stopping on held-out rows applies to it as to any model.
+- **The cut plain model fails at the small sizes**: 36 to 41 % and 72 to 73 % accuracy
+  at 2 and 4 features with a new linear classifier, against 93 % and 98 % nested.
+- **A ReLU before 2 features can kill them.** With the ReLU one model of 2 features
+  trained alone in 3 predicts one digit only (11 %): both its features are dead (below).
+  With the SiLU its 3 seeds reach 96.5 to 96.7 %. A nested model whose first features
+  die loses its small sizes the same way.
+
+So the layer behaves as in [1] from 4 features on; the cost on the VAE most likely comes
+from its code of 16 numbers that each pay a KL, where a prefix has no spare room, against
+64 features for 10 classes here.
 
 ## References
 
@@ -299,10 +306,16 @@ SiLU, ReLU after the last layer as after the pooling of a ResNet; then
 `kleros.losses.NLLLoss` averaged over the sizes. Alone: the backbone ends in m features,
 then `nn.Linear(m, 10)`. Cut + probe: the model alone at 64, backbone frozen, a new
 `nn.Linear(m, 10)` trained for 10 epochs on its first m features (its features are
-exchangeable, so the first m stand for any m chosen blind). Adam, learning rate 1e-3,
-batches of 128, 4 threads; mean over 3 seeds, standard deviations in `results/`. The
+exchangeable, so the first m stand for any m chosen blind). `--activation silu`: a SiLU
+instead of the last ReLU. Adam, learning rate 1e-3, batches of 128, 4 threads; mean over
+3 seeds, standard deviations in `results/`. With the ReLU, the
 alone model at 2 collapsed on seed 2 (11.35 % accuracy, the share of the most common
-digit) and the nested one at 2 reached 86.9 % on seed 0; both enter the means.
+digit) and the nested one at 2 reached 86.9 % on seed 0; both enter the means. Retrained,
+the collapsed model has both features dead: negative before the ReLU on every test
+image (largest values -0.02 and -0.03), so they are 0 for every image, no gradient
+reaches them and nothing revives them. The nested model of seed 0 has both features
+alive, each 0 on 49 % and 41 % of the test images, against 20 % for the good model
+alone of seed 0: a sparser code of 2 numbers, not a dead one.
 
 Test accuracy, %:
 
@@ -314,6 +327,12 @@ Test accuracy, %:
 | nested | 20 | 93.5 | 97.8 | 98.2 | 98.2 | 98.1 | 98.1 |
 | alone | 20 | 68.1 | 97.6 | 98.0 | 98.0 | 98.0 | 98.0 |
 | cut + probe | 20 | 35.8 | 72.6 | 93.8 | 97.7 | 98.2 | 98.0 |
+| nested, SiLU | 5 | 88.7 | 96.9 | 97.6 | 97.7 | 97.7 | 97.6 |
+| alone, SiLU | 5 | 87.9 | 97.1 | 97.3 | 97.5 | 97.5 | 97.6 |
+| cut + probe, SiLU | 5 | 40.0 | 70.1 | 93.9 | 97.2 | 97.8 | 97.6 |
+| nested, SiLU | 20 | 93.3 | 97.9 | 98.1 | 98.2 | 98.2 | 98.2 |
+| alone, SiLU | 20 | 96.6 | 97.7 | 98.0 | 97.9 | 97.9 | 98.0 |
+| cut + probe, SiLU | 20 | 40.9 | 72.1 | 94.1 | 97.6 | 98.2 | 98.0 |
 
 Test NLL, nats per image:
 
@@ -325,6 +344,12 @@ Test NLL, nats per image:
 | nested | 20 | 0.407 | 0.193 | 0.143 | 0.129 | 0.131 | 0.135 |
 | alone | 20 | 1.047 | 0.164 | 0.109 | 0.105 | 0.106 | 0.098 |
 | cut + probe | 20 | 1.595 | 0.725 | 0.209 | 0.092 | 0.077 | 0.098 |
+| nested, SiLU | 5 | 0.562 | 0.161 | 0.094 | 0.079 | 0.077 | 0.079 |
+| alone, SiLU | 5 | 0.544 | 0.130 | 0.088 | 0.084 | 0.079 | 0.082 |
+| cut + probe, SiLU | 5 | 1.449 | 0.807 | 0.205 | 0.093 | 0.076 | 0.082 |
+| nested, SiLU | 20 | 0.427 | 0.198 | 0.141 | 0.123 | 0.121 | 0.124 |
+| alone, SiLU | 20 | 0.549 | 0.157 | 0.107 | 0.111 | 0.100 | 0.100 |
+| cut + probe, SiLU | 20 | 1.418 | 0.762 | 0.203 | 0.089 | 0.074 | 0.100 |
 
 The probe at 32 features after 20 epochs has a lower NLL than the full model it is cut
 from: it is refit for 10 epochs on frozen features, which undoes part of the
