@@ -174,6 +174,14 @@ def test_binomial_warns_when_rows_exceed_the_derived_steps() -> None:
     assert Binomial(total_count=20, bisection_steps=5)._export_warnings(big, ()) == []
 
 
+def test_binomial_load_state_dict_derives_the_steps_again() -> None:
+    head = Binomial(total_count=10)  # 4 steps
+    head.load_state_dict(Binomial(total_count=1000).state_dict())
+    assert head._steps() == 10
+    p = head(torch.zeros(1, 1))
+    assert head.quantile(p, 0.5).item() == 500.0  # the median of Binomial(1000, 0.5)
+
+
 @pytest.mark.onnx
 def test_binomial_derived_steps_export(tmp_path) -> None:
     import onnxruntime as ort

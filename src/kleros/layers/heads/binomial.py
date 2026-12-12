@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Sequence
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -66,7 +67,10 @@ class IndependentBinomial(DistributionHead):
         Halvings of the integer bisection of the quantiles; covers counts up to
         ``2**bisection_steps - 1``. ``None`` means just enough for the ``total_count`` of
         the constructor, :math:`\lceil \log_2(n + 1) \rceil` (5 for ``n = 20``), or 30
-        without one. Each step adds a cdf evaluation to an exported graph.
+        without one; ``load_state_dict`` derives them again from the loaded
+        ``total_count``. A per-row ``total_count`` above it gets wrong quantiles and
+        samples, and warns in the losses and on export. Each step adds a cdf evaluation
+        to an exported graph.
 
     Attributes
     ----------
@@ -134,11 +138,21 @@ class IndependentBinomial(DistributionHead):
         self.bisection_steps = None if bisection_steps is None else check_steps(bisection_steps)
         super().__init__(event_shape=event_shape)
         self._register_known_default("total_count", total_count)
-        # A Python int, fixed here: tracing cannot read the buffer's values.
-        largest = None if total_count is None else float(torch.as_tensor(total_count).max())
+        self._derive_steps()
+
+    def _derive_steps(self) -> None:
+        # A Python int, fixed outside forward: tracing cannot read the buffer's values.
+        default = getattr(self, "total_count", None)
+        largest = None if default is None else float(default.max())
         self._derived_steps = (
             DEFAULT_STEPS if largest is None else max(1, math.ceil(math.log2(largest + 1)))
         )
+
+    def _load_from_state_dict(
+        self, state_dict: dict[str, Any], prefix: str, *args: Any, **kwargs: Any
+    ) -> None:
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
+        self._derive_steps()  # the loaded total_count may need more steps
 
     def _signature_kwargs(self) -> dict[str, object]:
         kwargs = super()._signature_kwargs()
