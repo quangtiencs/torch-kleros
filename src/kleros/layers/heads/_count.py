@@ -58,8 +58,12 @@ def count_steps_warning(name: str, max_stddev: float | None, stddev: Tensor) -> 
     largest = float(stddev.detach().max())
     if not largest > max_stddev:  # also quiet for NaN
         return []
+    fix = (
+        f"Pass max_stddev={math.ceil(largest)} or larger to the constructor."
+        if math.isfinite(largest)
+        else "No max_stddev covers it: drop max_stddev, or keep the params finite."
+    )
     return [
         f"{name} derives its bisection steps from max_stddev={max_stddev:g}, but params have "
-        f"a standard deviation up to {largest:g}: their quantiles and samples can be wrong. "
-        f"Pass max_stddev={math.ceil(largest)} or larger to the constructor."
+        f"a standard deviation up to {largest:g}: their quantiles and samples can be wrong. " + fix
     ]

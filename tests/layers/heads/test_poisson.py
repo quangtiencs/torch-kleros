@@ -124,6 +124,14 @@ def test_max_stddev_warns_beyond_it(name) -> None:
     assert cls(bisection_steps=8)._export_warnings(p, ()) == []
 
 
+def test_max_stddev_warns_for_an_infinite_stddev() -> None:
+    head = kleros.layers.IndependentNegativeBinomial(max_stddev=10.0)
+    p = head(torch.tensor([[100.0, -100.0]]))  # rate 5.5e34, concentration 1e-6
+    assert not bool(torch.isfinite(head._stddev(p)).all())
+    (message,) = head._export_warnings(p, ())
+    assert "up to inf" in message and "No max_stddev covers it" in message
+
+
 @pytest.mark.onnx
 def test_max_stddev_export(tmp_path) -> None:
     import onnxruntime as ort
