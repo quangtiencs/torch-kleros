@@ -20,6 +20,27 @@ affected heads.
   to any of the `nested_sizes` after training, each size with its own predictive
   distribution. `select_size_(m)` keeps one size for serving. `init_bias_` accepts it.
   Gallery: a VAE of MNIST whose code can be stored at 2, 4, 8 or 16 numbers.
+- `fit_posterior_` on `VariationalRegressionStudentT`,
+  `VariationalDiscriminativeClassificationCategorical` and
+  `SparseGPClassificationCategorical` (design 0020), as on the two Gaussian regression heads:
+  the optimum of the bound for fixed features, after training or in place of training the
+  posterior. The Student-t head alternates its weights with the noise (variational EM,
+  `fit_noise=True`); the classification heads set their covariance in closed form and their
+  means by majorize-minimize steps with Böhning's bound, accelerated by SQUAREM, which never
+  raise the bound (`max_iter=1000`, `tol=1e-9`; a warning when not converged).
+  `SparseGPClassificationCategorical` needs `expected_nll="jensen"`. `batches` is read once.
+
+### Changed
+
+- The layer catalog moved from `SPEC.md` §13 to `CATALOG.md`, which is part of the
+  specification, and every rule of `SPEC.md` has an ID such as `§8.6`.
+
+### Fixed
+
+- The OOD gallery example counted ties against the plain softmax: its maximum probability is
+  exactly 1 on most of the data and on every outlier, an AUROC of 0.51, not 0.11. The
+  figure now colours each score by its rank against the test set, where the generative
+  feature density was hidden by a linear scale on a log density.
 
 ## [0.13.0] - 2026-12-12
 
