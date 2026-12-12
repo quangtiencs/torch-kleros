@@ -325,7 +325,7 @@ quantiles), and `InverseWishart`, which serves `mean` only, and nothing when `df
 | Head | Params (shape) | Quantile | Noise → sample | `rsample` |
 |---|---|---|---|---|
 | `IndependentOrdinalLogistic(num_categories=K)` | `loc` (E, real, no role), `cutpoints` (E, K − 1, `source="head"`: `c_0 = θ_0`, `c_k = c_{k−1} + softplus(θ_k) + 1e-6`) | closed form: count of `c_k − loc < logit(q)` | `u ~ U(0,1)`; quantile | no |
-| `IndependentBinomial(total_count=None, bisection_steps=30)` | `logits` (E, `logits_sigmoid`), `total_count` (E, `source="known"`) | integer bisection between Cantelli brackets, capped at `n` | `u`; quantile. `sample` uses `torch.binomial` | no |
+| `IndependentBinomial(total_count=None, bisection_steps=None)` | `logits` (E, `logits_sigmoid`), `total_count` (E, `source="known"`) | integer bisection between Cantelli brackets, capped at `n`; `None` steps: `⌈log₂(n + 1)⌉` for the constructor's `n`, else 30 | `u`; quantile. `sample` uses `torch.binomial` | no |
 | `IndependentBetaBinomial(total_count=None, max_total_count=1000)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`), `total_count` (E, known); no roles | exact: count of the cumulative mass over `0, …, max_total_count`; NaN above | `u`; quantile. `sample` draws `p` from the beta (log-space gammas), then `torch.binomial` | no |
 
 Notes:

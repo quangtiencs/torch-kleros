@@ -565,7 +565,18 @@ def _few_inducing_export() -> None:
         kleros.serving.export_pt2(torch.nn.Sequential(head), torch.randn(4, 2), f"{tmp}/m.pt2")
 
 
+def _binomial_beyond_steps() -> None:
+    head = kleros.layers.IndependentBinomial(total_count=20)
+    params = head(torch.zeros(4, 1), total_count=torch.full((4,), 100.0))
+    kleros.losses.NLLLoss(head)(params, torch.zeros(4))
+
+
 WARNING_TRIGGERS = {
+    (
+        "IndependentBinomial bisects its quantiles in ... steps, enough for the total_count "
+        "of the constructor, up to ... trials; params have total_count up to ..., whose "
+        "quantiles would be wrong. Pass bisection_steps=... to the constructor."
+    ): lambda: _binomial_beyond_steps(),
     (
         "... fit_posterior_ stopped after max_iter=... steps before the bound changed by less "
         "than tol=..."

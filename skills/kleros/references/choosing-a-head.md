@@ -251,7 +251,9 @@ Notes that change how a head is used:
 - `IndependentVonMises` works in radians; quantiles and samples lie in `(m - pi, m + pi]` around
   the mean direction `m`, so wrap them if you need `[-pi, pi)`.
 - `bisection_steps` (default 30) sets the accuracy and the exported graph size of heads whose
-  quantiles bisect (mixtures, counts, zero-inflated counts, von Mises). The gamma, hurdle
+  quantiles bisect (mixtures, counts, zero-inflated counts, von Mises). `IndependentBinomial`
+  defaults to `None`: just enough steps for the `total_count` of its constructor (5 for 20
+  trials), or 30 without one. The gamma, hurdle
   gamma, beta, Dirichlet and power spherical heads take no such argument: their quantiles use
   a fixed number of Newton (gamma) or Halley (beta) steps that reaches the accuracy of the
   cdf.

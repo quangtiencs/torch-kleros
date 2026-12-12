@@ -1,5 +1,6 @@
 """Binomial distribution head: successes out of a known number of trials."""
 
+import math
 from collections.abc import Sequence
 
 import torch
@@ -11,6 +12,9 @@ from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 
 __all__ = ["IndependentBinomial"]
+
+# Bisection steps without a total_count in the constructor: counts up to 2**30 - 1.
+DEFAULT_STEPS = 30
 
 
 def check_total_count(name: str, total_count: float | Tensor | None) -> None:
@@ -58,9 +62,11 @@ class IndependentBinomial(DistributionHead):
     total_count : float or Tensor of shape event_shape, default=None
         Number of trials of every row. ``None`` means that every call passes it per row,
         ``head(raw, total_count=...)``.
-    bisection_steps : int, default=30
+    bisection_steps : int, default=None
         Halvings of the integer bisection of the quantiles; covers counts up to
-        ``2**bisection_steps``.
+        ``2**bisection_steps - 1``. ``None`` means just enough for the ``total_count`` of
+        the constructor, :math:`\lceil \log_2(n + 1) \rceil` (5 for ``n = 20``), or 30
+        without one. Each step adds a cdf evaluation to an exported graph.
 
     Attributes
     ----------
@@ -122,12 +128,17 @@ class IndependentBinomial(DistributionHead):
         *,
         event_shape: int | Sequence[int] = (),
         total_count: float | Tensor | None = None,
-        bisection_steps: int = 30,
+        bisection_steps: int | None = None,
     ) -> None:
         check_total_count(type(self).__name__, total_count)
-        self.bisection_steps = check_steps(bisection_steps)
+        self.bisection_steps = None if bisection_steps is None else check_steps(bisection_steps)
         super().__init__(event_shape=event_shape)
         self._register_known_default("total_count", total_count)
+        # A Python int, fixed here: tracing cannot read the buffer's values.
+        largest = None if total_count is None else float(torch.as_tensor(total_count).max())
+        self._derived_steps = (
+            DEFAULT_STEPS if largest is None else max(1, math.ceil(math.log2(largest + 1)))
+        )
 
     def _signature_kwargs(self) -> dict[str, object]:
         kwargs = super()._signature_kwargs()
@@ -233,9 +244,34 @@ class IndependentBinomial(DistributionHead):
         lo, hi = _math.count_bracket(mean, std, q)
         hi = torch.minimum(hi, n)
         lo = torch.minimum(lo, hi - 1)
-        return _math.integer_bisect(
-            lambda k: self._cdf_at(eta, n, k), lo, hi, q, self.bisection_steps
-        )
+        return _math.integer_bisect(lambda k: self._cdf_at(eta, n, k), lo, hi, q, self._steps())
+
+    def _steps(self) -> int:
+        """Return the bisection steps: given, or enough for the constructor total_count."""
+        # The bracket (lo, hi] lies in (-1, n]: n + 1 integers, halved at every step.
+        return self.bisection_steps if self.bisection_steps is not None else self._derived_steps
+
+    def _steps_warning(self, p: Params) -> list[str]:
+        """Warn when a per-row ``total_count`` exceeds what the derived steps cover."""
+        if self.bisection_steps is not None or getattr(self, "total_count", None) is None:
+            return []
+        steps = self._steps()
+        largest = float(p["total_count"].max())
+        if largest <= 2**steps - 1:
+            return []
+        need = max(1, math.ceil(math.log2(largest + 1)))
+        return [
+            f"{type(self).__name__} bisects its quantiles in {steps} steps, enough for the "
+            f"total_count of the constructor, up to {2**steps - 1} trials; params have "
+            f"total_count up to {largest:g}, whose quantiles would be wrong. Pass "
+            f"bisection_steps={need} to the constructor."
+        ]
+
+    def _loss_warnings(self, p: Params, y: Tensor, observed: Tensor) -> list[str]:
+        return self._steps_warning(p)
+
+    def _export_warnings(self, p: Params, summaries: Sequence[str]) -> list[str]:
+        return self._steps_warning(p)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["logits"]

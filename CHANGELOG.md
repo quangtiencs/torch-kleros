@@ -19,6 +19,15 @@ affected heads.
   calibration and on unseen inputs. The rate scores unseen inputs only against the learned
   marginal, best through a closed-form bound that an exported graph can serve.
 
+### Changed
+
+- `IndependentBinomial(bisection_steps=None)` is the new default: the quantiles bisect
+  in `⌈log₂(n + 1)⌉` steps for the largest `total_count` `n` of the constructor (5 for
+  20 trials instead of 30), or 30 when the head has none. Exported graphs of the binomial
+  head shrink from 18 267 to 3 092 nodes and run 7 times faster. Params with a larger
+  `total_count` warn in `ELBOLoss`/`NLLLoss` and on export, and name the
+  `bisection_steps` to pass (design 0021).
+
 ### Fixed
 
 - `IndependentTruncatedNormal` quantiles next to a bound 20 or more standard

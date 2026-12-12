@@ -144,3 +144,51 @@ def test_beta_binomial_cdf_above_the_bound_is_nan() -> None:
     assert torch.isnan(head.quantiles(p, (0.5,))[1]).all()
     draws = head.sample(p, (200,), generator=torch.Generator().manual_seed(0))
     assert torch.all(draws[:, 1] <= 11)  # direct sampling works for any number of trials
+
+
+@pytest.mark.parametrize(("n", "steps"), [(1, 1), (20, 5), (31, 5), (32, 6), (1000, 10)])
+def test_binomial_steps_follow_the_constructor_total_count(n: int, steps: int) -> None:
+    head = Binomial(total_count=n)
+    assert head._steps() == steps
+    assert Binomial()._steps() == 30
+    assert Binomial(total_count=n, bisection_steps=12)._steps() == 12
+    # every quantile is still exact: against scipy at extreme and central probabilities
+    logits = torch.linspace(-9, 9, 37, dtype=torch.float64)
+    p = head(logits[:, None])
+    levels = (0.001, 0.1, 0.5, 0.9, 0.999)
+    q = head.quantiles(p, levels).numpy()
+    probs = torch.sigmoid(logits).numpy()
+    ref = np.stack([stats.binom.ppf(level, n, probs) for level in levels], -1)
+    np.testing.assert_array_equal(q, ref)
+
+
+def test_binomial_warns_when_rows_exceed_the_derived_steps() -> None:
+    head = Binomial(total_count=20)  # 5 steps: up to 31 trials
+    raw = torch.zeros(4, 1)
+    ok = head(raw, total_count=torch.full((4,), 31.0))
+    assert head._export_warnings(ok, ("mean",)) == []
+    big = head(raw, total_count=torch.full((4,), 100.0))
+    (message,) = head._export_warnings(big, ("mean",))
+    assert "bisection_steps=7" in message
+    assert head._loss_warnings(big, torch.zeros(4), torch.ones(4, dtype=torch.bool)) == [message]
+    assert Binomial(total_count=20, bisection_steps=5)._export_warnings(big, ()) == []
+
+
+@pytest.mark.onnx
+def test_binomial_derived_steps_export(tmp_path) -> None:
+    import onnxruntime as ort
+
+    torch.manual_seed(0)
+    head = Binomial(event_shape=1, total_count=20)  # 5 steps, fixed when constructed
+    model = torch.nn.Sequential(torch.nn.Linear(4, head.input_size), head)
+    path = tmp_path / "binomial.onnx"
+    levels = (0.001, 0.5, 0.999)
+    kleros.serving.export_onnx(model, torch.randn(8, 4), path, quantiles=levels)
+    sess = ort.InferenceSession(str(path))
+    x = torch.cat([torch.randn(11, 4), torch.full((2, 4), 40.0), torch.full((2, 4), -40.0)])
+    names = [o.name for o in sess.get_outputs()]
+    out = dict(zip(names, sess.run(None, {"x": x.numpy()}), strict=True))
+    with torch.no_grad():
+        expected = head.quantiles(model(x), levels)
+    got = np.stack([out["p0_1"], out["p50"], out["p99_9"]], -1)
+    np.testing.assert_array_equal(got, expected.numpy())

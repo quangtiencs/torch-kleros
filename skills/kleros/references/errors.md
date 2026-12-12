@@ -76,6 +76,7 @@ Every kleros error says what was expected, what was received and the fix. The co
 
 | Message starts with | Cause | Fix |
 |---|---|---|
+| `IndependentBinomial bisects its quantiles in ... steps, enough for the total_count of the constructor, up to ... trials; params have total_count up to ..., whose quantiles would be wrong. Pass bisection_steps=... to the constructor.` | A per-row `total_count` larger than the constructor's, with `bisection_steps=None`: the steps derived from the constructor do not cover it. Warned on the first loss and at export. | Pass the `bisection_steps=` the message gives to the constructor. |
 | `... fit_posterior_ stopped after max_iter=... steps before the bound changed by less than tol=...` | A classification fit whose majorize-minimize steps did not converge; the posterior is the last step, never worse than the start. | Pass a larger `max_iter=`, or a larger `tol=` if the fit is close enough. |
 | `... observed targets of this batch lie outside the bounds ... of IndependentHistogram: train_nll clamps them to the nearest bound` | Targets beyond `bounds`, on the first batch of a loss. | Wider `bounds`, or `bounds="auto"` on all the training targets; ignore it for known outliers. |
 | `NLLLoss: the targets of ... in standardised units, expected about 0 and 1` | Targets far from order one for the head's statistics: `estimate_target_stats_` was not called, or was called on other units. | `head.estimate_target_stats_(y_train)` before training, or pass `target_loc=` and `target_scale=`. |

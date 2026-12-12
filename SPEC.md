@@ -368,7 +368,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   design 0002, D10). All are off with `validate=False`, which `torch.compile(fullgraph=True)`
   needs, and the one-time checks are also skipped while `torch.compiler.is_compiling()`. The
   exporters run a second eager check on the example inputs before tracing
-  (`_export_warnings`; W2 and W3 of design 0002, §14). The sparse GP heads warn on the first
+  (`_export_warnings`; W2 and W3 of design 0002, §14). The binomial head warns on the first
+  loss and at export when a per-row `total_count` exceeds what the bisection steps derived
+  from its constructor cover (design 0021). The sparse GP heads warn on the first
   loss and at export when `init_inducing_` has not run, and at export when the lengthscale
   exceeds the largest distance between inducing points, and the classification head at
   export when `num_inducing < 2 · num_categories` (design 0006, D9). No head method and nothing on the
