@@ -6,7 +6,6 @@ import re
 import sys
 import tempfile
 from pathlib import Path
-from unittest import mock
 
 import pytest
 import torch
@@ -204,8 +203,19 @@ def _export(model, inputs, tmp_path, **kwargs) -> None:
 def _no_export_extra(tmp_path) -> None:
     head = kleros.layers.IndependentNormal(event_shape=1)
     model = torch.nn.Sequential(torch.nn.Linear(4, head.input_size), head)
-    with mock.patch.dict(sys.modules, {"onnxscript": None}):
+    # Hide only onnxscript. mock.patch.dict(sys.modules) would also drop on exit every module
+    # imported inside (onnx, protobuf), and importing those C extensions again crashes the
+    # process later, in another test of the same worker.
+    missing = object()
+    saved = sys.modules.get("onnxscript", missing)
+    sys.modules["onnxscript"] = None  # type: ignore[assignment]
+    try:
         kleros.serving.export_onnx(model, torch.randn(4, 4), tmp_path / "m.onnx")
+    finally:
+        if saved is missing:
+            del sys.modules["onnxscript"]
+        else:
+            sys.modules["onnxscript"] = saved  # type: ignore[assignment]
 
 
 def _normal(e=1) -> kleros.layers.DistributionHead:
