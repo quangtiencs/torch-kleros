@@ -80,6 +80,7 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Technique | Problem it solves | Source | In kleros | Design |
 |---|---|---|---|---|
 | Wilson–Hilferty approximation | The incomplete gamma function for large shapes, and the start of the gamma quantile | Wilson and Hilferty (1931) | `_math.wilson_hilferty`, `_math.gammainc` from `a = 300`; `IndependentGamma` quantiles | 0001, D7; 0009, D2 |
+| Asymptotic series of the Mills ratio | The quantile of a normal truncated far into its tail, solved for its offset from the bound so that it keeps its digits | Abramowitz and Stegun (1964), 7.1.23 | `IndependentTruncatedNormal` quantiles more than 20 standard deviations from `loc` | 0021 |
 | Paulson's approximation | The incomplete beta function for large shapes | Paulson (1942) | `_math.betainc` when `ab / (a + b) > 1000` | 0001, Q7 |
 | Hill's normal transform of the Student's t (Algorithm 395) | The tail of a Student's t with a large `df` with relative accuracy, where the incomplete beta series cancels | Hill (1970) | `standard_log_tail` in `layers/heads/student_t.py`, for `df >= 10` and `t² < df` | — |
 | Asymptotic series of the gamma ratio | The normalising constant of a Student's t and its gradient in `df` for large `df`, where the difference of two log-gamma values cancels in float32 | Olver et al. (2010), §5.11 | `log_norm` in `layers/heads/student_t_learned_df.py`, from `df = 20` | 0013, D5 |

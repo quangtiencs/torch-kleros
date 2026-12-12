@@ -18,6 +18,19 @@ _LOG_2 = math.log(2.0)
 _FAR = 1e18
 
 
+def _scaled_sinh(scale: Tensor, w: Tensor) -> Tensor:
+    """Return ``scale * sinh(w)`` without overflow where the product is finite.
+
+    Beyond ``|w| = 20``, ``sinh w = sign(w) exp(|w| - log 2)`` to float64 rounding; adding
+    ``log(scale)`` in the exponent keeps a small scale from meeting an overflowed ``sinh``.
+    """
+    big = w.abs() > 20
+    far = torch.where(big, w.abs(), torch.full_like(w, 20.0))
+    near = torch.where(big, torch.zeros_like(w), w)
+    tail = torch.sign(w) * torch.exp(torch.log(scale) + far - math.log(2.0))
+    return torch.where(big, tail, scale * torch.sinh(near))
+
+
 def _log1p_square(z: Tensor) -> Tensor:
     """Return ``log(1 + z**2)`` without overflowing ``z**2`` for large ``|z|``."""
     big = z.abs() > 1
@@ -189,7 +202,7 @@ class IndependentJohnsonSU(DistributionHead):
             [NormalDist().inv_cdf(q) for q in levels], dtype=loc.dtype, device=loc.device
         )
         gamma, delta = p["skewness"][..., None], p["tailweight"][..., None]
-        return loc + p["scale"][..., None] * torch.sinh((z - gamma) / delta)
+        return loc + _scaled_sinh(p["scale"][..., None], (z - gamma) / delta)
 
     def _draw_noise(
         self,
@@ -202,4 +215,4 @@ class IndependentJohnsonSU(DistributionHead):
 
     def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
         assert isinstance(noise, Tensor)
-        return p["loc"] + p["scale"] * torch.sinh((noise - p["skewness"]) / p["tailweight"])
+        return p["loc"] + _scaled_sinh(p["scale"], (noise - p["skewness"]) / p["tailweight"])

@@ -13,6 +13,18 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 __all__ = ["IndependentWeibull"]
 
 
+def _scaled_exp(scale: Tensor, t: Tensor) -> Tensor:
+    """Return ``scale * exp(t)``, finite wherever the product is.
+
+    The product keeps two roundings; where ``exp(t)`` would overflow or underflow
+    (``|t| > 80``), ``exp(log(scale) + t)`` takes over, whose rounding grows with the
+    exponent but which no longer meets an infinite or zero factor.
+    """
+    far = t.abs() > 80
+    near = torch.where(far, torch.zeros_like(t), t)
+    return torch.where(far, torch.exp(torch.log(scale) + t), scale * torch.exp(near))
+
+
 class IndependentWeibull(DistributionHead):
     r"""Weibull distribution head for positive targets.
 
@@ -63,7 +75,8 @@ class IndependentWeibull(DistributionHead):
     ``concentration`` (``"positive_exp"``, no role). Standardisation is scale-only: ``y``
     and ``scale`` are divided by ``target_scale``. The cdf is :math:`1 - e^{-z^k}`, computed
     with an ONNX-safe ``expm1`` so the lower tail keeps relative accuracy. Quantiles are
-    closed form, :math:`\lambda (-\log(1 - q))^{1/k}`. The mean is
+    closed form, :math:`\lambda (-\log(1 - q))^{1/k}`, finite wherever the quantile is
+    (in log space where the power alone would overflow). The mean is
     :math:`\lambda \Gamma(1 + 1/k)` and the standard deviation
     :math:`\lambda \sqrt{\Gamma(1 + 2/k) - \Gamma(1 + 1/k)^2}`, computed without
     cancellation for large ``k`` (relative error below 3e-6 in float32). Samples are
@@ -175,7 +188,7 @@ class IndependentWeibull(DistributionHead):
             -_math.log1p(-torch.exp(_math.log_ndtr_safe(w))),
             -_math.log_ndtr_safe(-w),
         )
-        return p["scale"] * torch.exp(torch.log(minus_log_s) / p["concentration"])
+        return _scaled_exp(p["scale"], torch.log(minus_log_s) / p["concentration"])
 
     def _mean(self, p: Params) -> Tensor:
         return p["scale"] * _math.weibull_moments(p["concentration"])[0]
@@ -188,7 +201,7 @@ class IndependentWeibull(DistributionHead):
         log_c = torch.tensor(
             [math.log(-math.log1p(-q)) for q in levels], dtype=scale.dtype, device=scale.device
         )
-        return scale * torch.exp(log_c / p["concentration"][..., None])
+        return _scaled_exp(scale, log_c / p["concentration"][..., None])
 
     def _safe_value(self, p: Params) -> Tensor:
         return p["scale"]
@@ -204,7 +217,7 @@ class IndependentWeibull(DistributionHead):
 
     def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
         assert isinstance(noise, Tensor)
-        return p["scale"] * torch.exp(torch.log(noise) / p["concentration"])
+        return _scaled_exp(p["scale"], torch.log(noise) / p["concentration"])
 
     def _to_support(self, y: Tensor) -> Tensor:
         # A positive support: draws that round to 0 or overflow stay inside.

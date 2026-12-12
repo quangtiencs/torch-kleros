@@ -56,3 +56,40 @@ def test_far_tail_samples_are_finite_and_inside() -> None:
     assert all(torch.isfinite(v.grad).all() for v in raw_like.values())
     # The mean of the truncated tail is about 1 / alpha above the bound.
     np.testing.assert_allclose(s.detach().mean(0).numpy(), [1 / 15, 1 / 40], rtol=0.1)
+
+
+def _offset_reference(alpha: float, level: float) -> float:
+    """The exact distance from the lower bound, in units of scale, by mpmath."""
+    import mpmath as mp
+
+    with mp.workdps(60):
+        a = mp.mpf(alpha)
+        target = mp.log(1 - mp.mpf(level)) + mp.log(mp.ncdf(-a))
+        z = mp.findroot(lambda z: mp.log(mp.ncdf(-z)) - target, a + 1 / a)
+        return float(z - a)
+
+
+@pytest.mark.parametrize("alpha", [25.0, 3.6e3, 1e4])
+@pytest.mark.parametrize(("dtype", "rtol"), [(torch.float64, 1e-9), (torch.float32, 1e-4)])
+def test_quantile_next_to_a_far_bound_keeps_its_offset(alpha, dtype, rtol) -> None:
+    # loc is alpha scales below the bound 0, so the quantiles lie within a tiny fraction
+    # of scale above it: loc + scale * z cancelled to one ulp of loc in float32.
+    head = kleros.layers.IndependentTruncatedNormal(low=0.0)
+    scale = 2.76e-4
+    p = {"loc": torch.tensor([-alpha * scale], dtype=dtype), "scale": torch.full((1,), scale)}
+    p["scale"] = p["scale"].to(dtype)
+    loc, s = float(p["loc"]), float(p["scale"])
+    q = head.quantiles(p, LEVELS)[0].double().numpy()
+    ref = [s * _offset_reference(-loc / s, level) for level in LEVELS]
+    np.testing.assert_allclose(q, ref, rtol=rtol)
+
+
+def test_quantile_next_to_a_far_upper_bound() -> None:
+    head = kleros.layers.IndependentTruncatedNormal(high=0.0)
+    for dtype, rtol in ((torch.float64, 1e-9), (torch.float32, 1e-4)):
+        p = {"loc": torch.tensor([2.0], dtype=dtype), "scale": torch.tensor([0.01], dtype=dtype)}
+        q = head.quantiles(p, LEVELS)[0].double().numpy()
+        loc, s = float(p["loc"]), float(p["scale"])
+        # mirror image of the lower bound: the level counted from the bound is 1 - q
+        ref = [-s * _offset_reference(loc / s, 1 - level) for level in LEVELS]
+        np.testing.assert_allclose(q, ref, rtol=rtol)

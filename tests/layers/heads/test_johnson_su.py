@@ -23,3 +23,21 @@ def test_density_stays_finite_far_in_the_tails() -> None:
             assert abs(float(lp[i].detach()) - float(want)) <= 1e-5 * (1 + abs(float(want)))
         (grad,) = torch.autograd.grad(lp.sum(), raw, retain_graph=True)
         assert torch.isfinite(grad).all()
+
+
+def test_quantiles_and_samples_do_not_overflow_before_the_scale() -> None:
+    # sinh((z - gamma) / delta) overflows float32 for a small tailweight, while the
+    # quantile, scale times it, is still a float32 number.
+    head = kleros.layers.IndependentJohnsonSU()
+    params = {"loc": -1.28, "scale": 0.0623, "skewness": -4.09, "tailweight": 0.0196}
+    levels = (0.001, 0.01)  # quantiles of about 1e36 and 4e37
+    p32 = {k: torch.tensor([v]) for k, v in params.items()}
+    p64 = {k: v.double() for k, v in p32.items()}
+    q32, q64 = head.quantiles(p32, levels)[0], head.quantiles(p64, levels)[0]
+    assert torch.isfinite(q32).all()
+    torch.testing.assert_close(q32.double(), q64, rtol=1e-4, atol=0)
+    noise = torch.tensor([[-3.09], [-2.33]])
+    s32 = head.transform_noise(p32, noise)
+    torch.testing.assert_close(
+        s32.double(), head.transform_noise(p64, noise.double()), rtol=1e-4, atol=0
+    )

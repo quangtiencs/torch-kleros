@@ -19,6 +19,17 @@ affected heads.
   calibration and on unseen inputs. The rate scores unseen inputs only against the learned
   marginal, best through a closed-form bound that an exported graph can serve.
 
+### Fixed
+
+- `IndependentTruncatedNormal` quantiles next to a bound 20 or more standard
+  deviations from `loc` kept only one float32 ulp of `loc`: they are now solved for
+  their offset from the bound (Newton on the Mills-ratio series), to 1e-9 relative in
+  float64.
+- `IndependentJohnsonSU`, `IndependentWeibull` and `IndependentRightCensoredWeibull`
+  quantiles and samples overflowed before the multiplication by `scale` where the
+  result was finite: beyond the range where the exponential alone is finite, they are
+  computed as one exponential in log space.
+
 ## [0.14.0] - 2026-12-12
 
 ### Added

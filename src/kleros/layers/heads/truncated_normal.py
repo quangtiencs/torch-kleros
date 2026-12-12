@@ -1,5 +1,6 @@
 """Truncated normal distribution head."""
 
+import math
 from collections.abc import Callable, Sequence
 
 import torch
@@ -11,6 +12,32 @@ from kleros.layers.heads import _bounds
 from kleros.layers.heads._location_scale import _LocationScaleHead
 
 __all__ = ["IndependentTruncatedNormal"]
+
+
+# Beyond FAR standard deviations from loc, quantiles next to a bound are offsets from it.
+FAR = 20.0
+
+
+def _log_mills_series(x: Tensor) -> Tensor:
+    """``log(x * R(x))`` for ``x >= FAR``, ``R`` the normal Mills ratio, from its series."""
+    r = 1 / (x * x)
+    return _math.log1p(r * (-1 + r * (3 + r * (-15 + r * 105))))
+
+
+def _tail_offset(a: Tensor, t: Tensor) -> Tensor:
+    """Return ``d >= 0`` with ``log Phi(-(a + d)) - log Phi(-a) = t``, for ``a >= FAR``.
+
+    With the Mills ratio ``R``, the left side is ``-a d - d^2 / 2 - log1p(d / a)`` plus the
+    difference of :func:`_log_mills_series`, all of the size of the result. Newton's
+    method from ``d = -t / a``, the exponential limit, converges in three steps.
+    """
+    d = -t / a
+    for _ in range(3):
+        x = a + d
+        h = -d * (a + 0.5 * d) - _math.log1p(d / a) + _log_mills_series(x)
+        h = h - _log_mills_series(a) - t
+        d = (d + h / (x + 1 / x)).clamp(min=0.0)
+    return d
 
 
 class IndependentTruncatedNormal(_LocationScaleHead):
@@ -87,8 +114,12 @@ class IndependentTruncatedNormal(_LocationScaleHead):
     :math:`\mu + \sigma \Phi^{-1}(\Phi(\alpha) + q Z)`. Its level is formed in log space,
     as :math:`\log \Phi(\beta) + \log(q + (1 - q) \Phi(\alpha) / \Phi(\beta))` below the
     median and the mirror above it, and inverted by the ONNX-safe ``ndtri_log`` ("erf"
-    tier). ``transform_noise``, ``sample`` and ``rsample`` apply it to ``U(0, 1)`` noise;
-    ``rsample`` differentiates through it. ``to_torch`` raises ``NotImplementedError``.
+    tier). When a bound lies more than 20 standard deviations from ``loc``, the quantile
+    is the bound plus ``scale`` times its distance from it, solved for by three Newton
+    steps on the series of the Mills ratio: :math:`\mu + \sigma z` would cancel there,
+    in float32 down to one ulp of ``loc``. ``transform_noise``, ``sample`` and
+    ``rsample`` apply it to ``U(0, 1)`` noise; ``rsample`` differentiates through it.
+    ``to_torch`` raises ``NotImplementedError``.
 
     Examples
     --------
@@ -240,7 +271,24 @@ class IndependentTruncatedNormal(_LocationScaleHead):
         alpha, beta = (t[..., None] + torch.zeros_like(q) for t in self._alpha_beta(p))
         narrow, a, b = self._narrow(alpha, beta)
         z = torch.where(narrow, _bounds.narrow_quantile(a, b, q), z)
-        y = p["loc"][..., None] + p["scale"][..., None] * z
+        scale = p["scale"][..., None]
+        y = p["loc"][..., None] + scale * z
+        # A bound far in the tail: loc + scale * z cancels, and z itself cannot hold its
+        # small distance from the bound, so that distance is solved for directly.
+        far_low, far_high = (alpha >= FAR) & ~narrow, (beta <= -FAR) & ~narrow
+        safe = torch.full_like(alpha, FAR)
+        a_low = torch.where(far_low, alpha, safe)
+        b_low = torch.where(far_low, beta, torch.full_like(beta, math.inf))
+        a_high = torch.where(far_high, -beta, safe)
+        b_high = torch.where(far_high, -alpha, torch.full_like(alpha, math.inf))
+        log_ndtr = _math.log_ndtr_safe
+        # log of the level's share of the mass, counted from the near bound
+        expm1, log1p = _math.expm1, _math.log1p
+        t_low = log1p(q * expm1(log_ndtr(-b_low) - log_ndtr(-a_low)))
+        t_high = log1p((1 - q) * expm1(log_ndtr(-b_high) - log_ndtr(-a_high)))
+        d_low, d_high = _tail_offset(a_low, t_low), _tail_offset(a_high, t_high)
+        y = torch.where(far_low, self._lo + scale * d_low, y)
+        y = torch.where(far_high, self._hi - scale * d_high, y)
         return y.clamp(self._lo, self._hi)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:

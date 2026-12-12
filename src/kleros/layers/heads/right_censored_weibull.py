@@ -14,7 +14,7 @@ from kleros.layers.heads._right_censored import (
     uncensored_warnings,
     valid_indicator,
 )
-from kleros.layers.heads.weibull import IndependentWeibull
+from kleros.layers.heads.weibull import IndependentWeibull, _scaled_exp
 
 __all__ = ["IndependentRightCensoredWeibull"]
 
@@ -196,7 +196,7 @@ class IndependentRightCensoredWeibull(DistributionHead):
         log_c = torch.tensor(
             [math.log(-math.log1p(-q)) for q in levels], dtype=scale.dtype, device=scale.device
         )
-        return scale * torch.exp(log_c / p["concentration"][..., None])
+        return _scaled_exp(scale, log_c / p["concentration"][..., None])
 
     def _safe_value(self, p: Params) -> Tensor:
         return p["scale"]
@@ -212,7 +212,7 @@ class IndependentRightCensoredWeibull(DistributionHead):
 
     def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
         assert isinstance(noise, Tensor)
-        return p["scale"] * torch.exp(torch.log(noise) / p["concentration"])
+        return _scaled_exp(p["scale"], torch.log(noise) / p["concentration"])
 
     def _to_support(self, y: Tensor) -> Tensor:
         return _math.clamp_positive(y)
