@@ -79,7 +79,8 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 
 | Technique | Problem it solves | Source | In kleros | Design |
 |---|---|---|---|---|
-| Wilson–Hilferty approximation | The incomplete gamma function for large shapes, and the start of the gamma quantile | Wilson and Hilferty (1931) | `_math.wilson_hilferty`, `_math.gammainc` from `a = 300`; `IndependentGamma` quantiles | 0001, D7; 0009, D2 |
+| Wilson–Hilferty approximation | The start of the gamma quantile | Wilson and Hilferty (1931) | `_math.wilson_hilferty`; `IndependentGamma` quantiles | 0001, D7; 0009, D2 |
+| Temme's uniform asymptotic expansion of the incomplete gamma function | `P(a, x)` and `Q(a, x)` for large shapes, uniformly in `x`, with relative accuracy in both tails: a normal tail plus a correction series in `η`, where the series of the shape grows too long | Temme (1979); Olver et al. (2010), §8.12 | `_math._TemmeAt`, used by `_math.gammainc` and `_math.log_gammainc_pair` from `a = 300`; gamma and Poisson heads | 0021 |
 | Asymptotic series of the Mills ratio | The quantile of a normal truncated far into its tail, solved for its offset from the bound so that it keeps its digits | Abramowitz and Stegun (1964), 7.1.23 | `IndependentTruncatedNormal` quantiles more than 20 standard deviations from `loc` | 0021 |
 | Paulson's approximation | The incomplete beta function for large shapes | Paulson (1942) | `_math.betainc` when `ab / (a + b) > 1000` | 0001, Q7 |
 | Hill's normal transform of the Student's t (Algorithm 395) | The tail of a Student's t with a large `df` with relative accuracy, where the incomplete beta series cancels | Hill (1970) | `standard_log_tail` in `layers/heads/student_t.py`, for `df >= 10` and `t² < df` | — |
@@ -88,7 +89,7 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Start of the inverse incomplete beta function | A first guess of a beta quantile that a few Halley steps refine | Press et al. (2007), §6.4 (`invbetai`); Abramowitz and Stegun (1964), 26.5.22 | `IndependentBeta`, `Dirichlet`, `PowerSpherical` quantiles | 0009, D2 |
 | Complementary error function for single precision | A normal cdf accurate in the lower tail in float32 | Press et al. (2007), §6.2 (`erfcc`) | `_math.ndtr`, `_math.log_ndtr_safe` in float32 | 0001, D7 |
 | Uniform asymptotic expansion of Bessel functions | `log I_ν(κ)` for large orders and arguments without overflow | Olver (1954) | `_math.log_bessel_iv_scaled`, `_math.bessel_ratio_moments`; `VonMisesFisher` | 0005 |
-| Safeguarded Newton and Halley iterations with an implicit gradient | Quantiles of a cdf that has no closed-form inverse, in a fixed number of steps that an exported graph can unroll | measured in the design; the implicit-function gradient is `SPEC.md` §9 | `_math.newton_root`, `_math.halley_root`, `_math.bisect`, `_math.implicit_gradient` | 0009 |
+| Safeguarded Newton and Halley iterations with an implicit gradient | Quantiles of a cdf that has no closed-form inverse, in a fixed number of steps that an exported graph can unroll | measured in the design; the implicit-function gradient is `SPEC.md` §9 | `_math.newton_root`, `_math.halley_root`, `_math.bisect` (with a Newton polish of the mixture quantiles in float64), `_math.implicit_gradient` | 0009; 0021 |
 
 ## Implemented, no source recorded
 
@@ -278,6 +279,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   *UAI*. arXiv:1506.02785
 - Tancik, M. et al. (2020). Fourier features let networks learn high frequency functions in
   low dimensional domains. *NeurIPS*. arXiv:2006.10739
+- Temme, N. M. (1979). The asymptotic expansion of the incomplete gamma functions. *SIAM
+  Journal on Mathematical Analysis* 10(4), 757–766.
 - van Amersfoort, J., Smith, L., Jesson, A., Key, O. and Gal, Y. (2021). On feature collapse
   and deep kernel learning for single forward pass uncertainty. arXiv:2102.11409
 - Varadhan, R. and Roland, C. (2008). Simple and globally convergent methods for

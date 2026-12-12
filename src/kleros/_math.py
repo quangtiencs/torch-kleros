@@ -139,13 +139,21 @@ def log1p(x: Tensor) -> Tensor:
 
 
 def bisect(
-    cdf: Callable[[Tensor], Tensor], lo: Tensor, hi: Tensor, levels: Tensor, steps: int
+    cdf: Callable[[Tensor], Tensor],
+    lo: Tensor,
+    hi: Tensor,
+    levels: Tensor,
+    steps: int,
+    density: Callable[[Tensor], Tensor] | None = None,
+    newton_steps: int = 0,
 ) -> Tensor:
     """Solve ``cdf(x) = levels`` by bisection between ``lo`` and ``hi``.
 
     ``lo``, ``hi`` and the result have shape ``[..., S]``; ``levels`` broadcasts against
     them. ``cdf`` is elementwise in ``x``. The loop is unrolled into ``steps`` iterations
-    of ONNX-safe operations.
+    of ONNX-safe operations. With ``density`` (the derivative of ``cdf``), ``newton_steps``
+    safeguarded Newton steps follow from the midpoint of the last bracket: a step is kept
+    only where it stays inside that bracket and lowers ``|cdf(x) - levels|`` (design 0021).
 
     Gradients follow the implicit function theorem: ``cdf(x; theta) = levels(theta)``
     gives ``dx/dtheta = -(dcdf/dtheta - dlevels/dtheta) / cdf'(x)``. Autograd through the
@@ -160,6 +168,16 @@ def bisect(
             lo = torch.where(below, mid, lo)
             hi = torch.where(below, hi, mid)
         x = (lo + hi) / 2
+        if density is not None and newton_steps > 0:
+            residual = cdf(x) - levels
+            for _ in range(newton_steps):
+                trial = x - residual / density(x)
+                inside = (trial >= lo) & (trial <= hi)  # False where trial is nan
+                trial = torch.where(inside, trial, x)
+                trial_residual = cdf(trial) - levels
+                better = trial_residual.abs() < residual.abs()
+                x = torch.where(better, trial, x)
+                residual = torch.where(better, trial_residual, residual)
     return implicit_gradient(x, cdf, levels)
 
 
@@ -765,6 +783,275 @@ def wilson_hilferty(a: Tensor, x: Tensor) -> Tensor:
     return normal_cdf(z)
 
 
+# Temme's uniform expansion of Q(a, x) (design 0021): C_k(eta) for k < TEMME_TERMS.
+# Taylor coefficients in eta, used where |eta| <= TEMME_ETA_SPLIT; derived with sympy
+# from the recurrence C_k = C'_{k-1} / eta + (-1)^k gamma_k / (lambda - 1).
+_TEMME_TAYLOR: tuple[tuple[float, ...], ...] = (
+    (
+        -0.3333333333333333,
+        0.08333333333333333,
+        -0.014814814814814815,
+        0.0011574074074074073,
+        0.0003527336860670194,
+        -0.0001787551440329218,
+        3.919263178522438e-05,
+        -2.185448510679992e-06,
+        -1.85406221071516e-06,
+        8.296711340953087e-07,
+        -1.7665952736826078e-07,
+        6.707853543401498e-09,
+        1.0261809784240309e-08,
+        -4.382036018453353e-09,
+        9.14769958223679e-10,
+        -2.5514193994946248e-11,
+        -5.830772132550426e-11,
+        2.4361948020667415e-11,
+        -5.0276692801141755e-12,
+        1.1004392031956135e-13,
+    ),
+    (
+        -0.001851851851851852,
+        -0.003472222222222222,
+        0.0026455026455026454,
+        -0.0009902263374485596,
+        0.00020576131687242798,
+        -4.018775720164609e-07,
+        -1.8098550334489977e-05,
+        7.64916091608111e-06,
+        -1.6120900894563446e-06,
+        4.647127802807434e-09,
+        1.378633446915721e-07,
+        -5.752545603517705e-08,
+        1.1951628599778148e-08,
+        -1.7543241719747647e-11,
+        -1.0091543710600413e-09,
+        4.162792991842583e-10,
+        -8.56390702649298e-11,
+        6.067215101604758e-14,
+        7.1624989648114856e-12,
+        -2.933186643771437e-12,
+    ),
+    (
+        0.004133597883597883,
+        -0.0026813271604938273,
+        0.0007716049382716049,
+        2.0093878600823047e-06,
+        -0.0001073665322636516,
+        5.2923448829120125e-05,
+        -1.2760635188618728e-05,
+        3.423578734096138e-08,
+        1.3721957309062934e-06,
+        -6.298992138380055e-07,
+        1.4280614206064242e-07,
+        -2.0477098421990866e-10,
+        -1.409252991086752e-08,
+        6.228974084922022e-09,
+        -1.3670488396617114e-09,
+        9.428356159014678e-13,
+        1.2872252400089318e-10,
+        -5.5645956134363323e-11,
+        1.197593554636698e-11,
+        -4.1689782251838634e-15,
+    ),
+    (
+        0.0006494341563786008,
+        0.00022947209362139917,
+        -0.0004691894943952557,
+        0.00026772063206283885,
+        -7.561801671883977e-05,
+        -2.396505113867297e-07,
+        1.1082654115347302e-05,
+        -5.6749528269915965e-06,
+        1.4230900732435883e-06,
+        -2.7861080291528143e-11,
+        -1.6958404091930278e-07,
+        8.099464905388083e-08,
+        -1.9111168485973655e-08,
+        2.3928620439808118e-12,
+        2.0620131815488797e-09,
+        -9.460496661855133e-10,
+        2.1541049775774907e-10,
+        -1.388823336813903e-14,
+        -2.1894761681963938e-11,
+        9.790998951171684e-12,
+    ),
+    (
+        -0.0008618882909167117,
+        0.0007840392217200666,
+        -0.0002990724803031902,
+        -1.4638452578843418e-06,
+        6.641498215465122e-05,
+        -3.968365047179435e-05,
+        1.1375726970678419e-05,
+        2.507497226237533e-10,
+        -1.6954149536558305e-06,
+        8.907507532205309e-07,
+        -2.292934834000805e-07,
+        2.956794137544049e-11,
+        2.8865829742708783e-08,
+        -1.4189739437803219e-08,
+        3.4463580499464896e-09,
+        -2.3024517174528067e-13,
+        -3.9409233028046403e-10,
+        1.86023389685045e-10,
+        -4.356323005056618e-11,
+        1.278600101629623e-15,
+    ),
+    (
+        -0.00033679855336635813,
+        -6.972813758365857e-05,
+        0.0002772753244959392,
+        -0.00019932570516188847,
+        6.797780477937208e-05,
+        1.419062920643967e-07,
+        -1.3594048189768693e-05,
+        8.018470256334202e-06,
+        -2.291481176508095e-06,
+        -3.252473551298454e-10,
+        3.4652846491085265e-07,
+        -1.8447187191171344e-07,
+        4.8240967037894184e-08,
+        -1.7989466721743514e-14,
+        -6.306194500013523e-09,
+        3.162417628774568e-09,
+        -7.840924253697429e-10,
+        5.192679165254041e-15,
+        9.358944242306784e-11,
+        -4.513426216163278e-11,
+    ),
+)
+# Above it, C_k = TEMME_ETA[k] / eta^(2k + 1) + sum_j TEMME_INV_L[k][j - 1] / (lambda - 1)^j.
+_TEMME_ETA = (-1.0, 1.0, -3.0, 15.0, -105.0, 945.0)
+_TEMME_INV_L: tuple[tuple[float, ...], ...] = (
+    (1.0,),
+    (-0.08333333333333333, -1.0, -1.0),
+    (0.003472222222222222, 0.08333333333333333, 2.0833333333333335, 5.0, 3.0),
+    (
+        0.0026813271604938273,
+        -0.003472222222222222,
+        -0.1701388888888889,
+        -6.416666666666667,
+        -26.25,
+        -35.0,
+        -15.0,
+    ),
+    (
+        -0.00022947209362139917,
+        -0.0026813271604938273,
+        0.004263117283950618,
+        0.5173611111111112,
+        26.177083333333332,
+        156.91666666666666,
+        341.25,
+        315.0,
+        105.0,
+    ),
+    (
+        -0.0007840392217200666,
+        0.00022947209362139917,
+        0.005592126414609054,
+        -0.0074266975308641976,
+        -2.0822337962962965,
+        -132.95486111111111,
+        -1072.3854166666667,
+        -3330.25,
+        -4908.75,
+        -3465.0,
+        -945.0,
+    ),
+)
+TEMME_ETA_SPLIT = 0.5
+
+
+# Terms of Temme's expansion by dtype: (k terms, Taylor terms in eta). The next term is
+# below 3e-11 (float32) and 1e-16 (float64) at a = 300, and the Taylor tail at
+# |eta| = 1/2 below 5e-10 and 1e-17 (design 0021).
+TEMME_TERMS = {torch.float32: (3, 10), torch.float64: (6, 20)}
+
+
+def _powers(v: Tensor, first: int, count: int, stride: int = 1) -> Tensor:
+    """Return ``v ** (first + stride * i)`` for ``i < count`` in a trailing dim, by products."""
+    step = v if stride == 1 else v**stride
+    out = [torch.ones_like(v) if first == 0 else v if first == 1 else v**first]
+    for _ in range(count - 1):
+        out.append(out[-1] * step)
+    return torch.stack(out, -1)
+
+
+class _TemmeAt:
+    """Temme's uniform expansion of ``Q(a, x)`` for ``a >= 300``, with ``a`` fixed.
+
+    ``Q = Phi(-eta sqrt(a)) + R`` and ``P = Phi(eta sqrt(a)) - R``, with
+    ``R = exp(-a eta^2 / 2) / sqrt(2 pi a) sum_k C_k(eta) / a^k``,
+    ``eta^2 / 2 = lambda - 1 - log(lambda)``, ``lambda = x / a`` and the sign of
+    ``lambda - 1`` (Temme, 1979; DLMF 8.12). ``TEMME_TERMS`` terms (3 in float32, 6 in
+    float64) leave less than the dtype's rounding from ``a = 300``. ``C_k`` is a Taylor
+    series in ``eta`` for ``|eta| <= TEMME_ETA_SPLIT`` and its closed form in ``1 / eta``
+    and ``1 / (lambda - 1)`` above; each sum is one ``matmul`` of the powers with a table
+    of coefficients, so the graph stays small where ``a`` changes at every call. The terms
+    that depend only on ``a`` are computed once, outside the root finders.
+    """
+
+    def __init__(self, a: Tensor) -> None:
+        dtype, device = a.dtype, a.device
+        k_terms, n_terms = TEMME_TERMS.get(dtype, TEMME_TERMS[torch.float64])
+        self.k_terms, self.n_terms = k_terms, n_terms
+        rows = _TEMME_INV_L[:k_terms]
+        self.width = len(rows[-1])
+
+        def table(values: list[list[float]]) -> Tensor:
+            return torch.tensor(values, dtype=dtype, device=device).T
+
+        self.taylor = table([list(row[:n_terms]) for row in _TEMME_TAYLOR[:k_terms]])
+        self.inv_l = table([list(row) + [0.0] * (self.width - len(row)) for row in rows])
+        self.eta_coef = torch.tensor(_TEMME_ETA[:k_terms], dtype=dtype, device=device)
+        self.a, self.sqrt_a = a, torch.sqrt(a)
+        self.a_powers = _powers(1 / a, 0, k_terms)
+        self.log_norm = -0.5 * torch.log(2 * math.pi * a)
+
+    def parts(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """Return ``eta sqrt(a)``, the sum ``S`` and ``log`` of the prefactor of ``R``."""
+        a = self.a
+        x = x.clamp(min=torch.finfo(x.dtype).tiny)
+        lm1 = (x - a) / a  # x - a is exact where x is near a
+        series = lm1.clamp(-0.01, 0.01)
+        poly = torch.zeros_like(series)
+        for m in range(8, -1, -1):  # lm1 - log1p(lm1) = lm1^2 sum_m (-1)^m lm1^m / (m + 2)
+            poly = (-1) ** m / (m + 2) + series * poly
+        phi = torch.where(
+            lm1.abs() < 0.01,
+            series * series * poly,
+            torch.where(x < a / 2, lm1 - (torch.log(x) - torch.log(a)), lm1 - log1p(lm1)),
+        )
+        eta = torch.sqrt(2 * phi) * torch.where(lm1 < 0, -1.0, 1.0)
+        near = eta.abs() <= TEMME_ETA_SPLIT
+        c_near = _powers(torch.where(near, eta, torch.zeros_like(eta)), 0, self.n_terms)
+        inv_e = 1 / torch.where(near, torch.ones_like(eta), eta)
+        inv_l = 1 / torch.where(near, torch.ones_like(lm1), lm1)
+        c_far = _powers(inv_l, 1, self.width) @ self.inv_l
+        c_far = c_far + _powers(inv_e, 1, self.k_terms, 2) * self.eta_coef
+        c = torch.where(near[..., None], c_near @ self.taylor, c_far)
+        s = (c * self.a_powers).sum(-1)
+        return eta * self.sqrt_a, s, -a * phi + self.log_norm
+
+    def lower(self, x: Tensor) -> Tensor:
+        """Return ``P(a, x)``, with an absolute error."""
+        z, s, log_pref = self.parts(x)
+        return normal_cdf(z) - s * torch.exp(log_pref)
+
+    def log_pair(self, x: Tensor) -> tuple[Tensor, Tensor]:
+        """Return ``log P`` and ``log Q``, each relative to its normal tail (design 0021).
+
+        Each is the log of the normal tail plus a ``log1p`` of the correction relative to
+        it, so both keep their relative accuracy far below the underflow of ``P`` or ``Q``.
+        """
+        z, s, log_pref = self.parts(x)
+        log_tail_q, log_tail_p = log_ndtr_safe(-z), log_ndtr_safe(z)
+        log_q = log_tail_q + log1p(s * torch.exp(log_pref - log_tail_q))
+        log_p = log_tail_p + log1p(-s * torch.exp(log_pref - log_tail_p))
+        return log_p, log_q
+
+
 GAMMAINC_TERMS = 256
 GAMMAINC_SWITCH = 300.0
 # Terms per block of the series (design 0009, D5). The 255 terms of gammainc fit in one
@@ -773,25 +1060,60 @@ GAMMAINC_SWITCH = 300.0
 GAMMAINC_BLOCK = 256
 
 
-def _gammainc_log_sum(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
+# Series terms below the split x <= a + sqrt(a) + 1 for a < 300, by dtype (design 0021):
+# there the terms fall under the dtype's rounding within 113 (float32) and 174 (float64)
+# terms; above the split, Legendre's continued fraction takes over.
+GAMMAINC_SPLIT_TERMS = {torch.float32: 120, torch.float64: 180}
+
+
+def _gammainc_log_sum(
+    a: Tensor, x: Tensor, terms: int = GAMMAINC_TERMS - 1
+) -> tuple[Tensor, Tensor]:
     """Return the log of ``sum_n x^n / ((a + 1) ... (a + n))`` and of its last term."""
 
     def log_step(n: Tensor) -> Tensor:
         return torch.log(x[..., None] / (a[..., None] + 1 + n))
 
-    return log_sum_exp_series_blocks(x, log_step, GAMMAINC_TERMS - 1, GAMMAINC_BLOCK)
+    return log_sum_exp_series_blocks(x, log_step, terms, GAMMAINC_BLOCK)
+
+
+def _split_terms(dtype: torch.dtype) -> int:
+    return GAMMAINC_SPLIT_TERMS.get(dtype, GAMMAINC_SPLIT_TERMS[torch.float64])
+
+
+def _log_gammaincc_cf(ac: Tensor, xc: Tensor, log_norm_q: Tensor) -> Tensor:
+    """Return ``log Q(a, x)`` from Legendre's continued fraction, for ``x > a + 1``.
+
+    ``log_norm_q`` is ``log(a)/2 - log(2 pi)/2 - r(a)``, hoisted by the caller.
+    ``GAMMAINCC_CF_STEPS`` steps of the modified Lentz method.
+    """
+    tiny = torch.finfo(ac.dtype).tiny * 1e10
+    b = xc + 1 - ac
+    c = torch.full_like(b, 1 / tiny)
+    d = 1 / b
+    h = d
+    for i in range(1, GAMMAINCC_CF_STEPS.get(ac.dtype, 16) + 1):
+        an = -i * (i - ac)
+        b = b + 2
+        d = an * d + b
+        d = torch.where(d.abs() < tiny, torch.full_like(d, tiny), d)
+        c = b + an / c
+        c = torch.where(c.abs() < tiny, torch.full_like(c, tiny), c)
+        d = 1 / d
+        h = h * d * c
+    return -ac * phi_ratio(xc, ac) + log_norm_q + torch.log(h)
 
 
 def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
     """Return ``x -> gammainc(a, x)`` with every term that depends only on ``a`` computed once.
 
     Root finders call the result once per step, so hoisting the Stirling remainder, the
-    normalisation and the Wilson-Hilferty constants keeps exported graphs small.
+    normalisation and the coefficients of Temme's expansion keeps exported graphs small.
     """
     ac = a.clamp(max=GAMMAINC_SWITCH)
     log_norm = -0.5 * torch.log(2 * math.pi * ac) - stirling_rem(ac)
     use_series = a < GAMMAINC_SWITCH
-    wh_shift, wh_scale = 1 / (9 * a), 3 * torch.sqrt(a)
+    temme = _TemmeAt(a.clamp(min=GAMMAINC_SWITCH))
 
     def evaluate(x: Tensor) -> Tensor:
         log_pref = -ac * phi_ratio(x, ac) + log_norm
@@ -800,9 +1122,8 @@ def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
         # Peak of the terms beyond the series: more than 10 standard deviations above.
         truncated = (last - log_sum) > math.log(1e-7)
         series = torch.where(truncated, torch.ones_like(series), series)
-        u = ((x - a) / a).clamp(min=-1.0)
-        wh = normal_cdf((_cbrt1p_minus_1(u) + wh_shift) * wh_scale)
-        return torch.where(use_series, series, wh)
+        large = temme.lower(x)
+        return torch.where(use_series, series, large)
 
     return evaluate
 
@@ -815,7 +1136,9 @@ def gammainc(a: Tensor, x: Tensor) -> Tensor:
     summed in log space (:func:`log_sum_exp_series_blocks`). When the last
     term is still significant the peak of the terms lies beyond the series, which happens
     only more than 10 standard deviations above the mean, so the result is 1. From
-    ``a = 300``, Wilson-Hilferty. Absolute error <= 2e-5.
+    ``a = 300``, Temme's uniform expansion (:class:`_TemmeAt`, design 0021). Absolute error
+    below 1e-5 in float32; in float64 1e-7 for ``a < 300`` (where the 256 terms run out,
+    far in the upper tail) and 2e-15 from ``a = 300``.
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
     return gammainc_at(a)(x)
@@ -836,11 +1159,12 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     continued fraction converges in a few steps, ``log Q`` is
     the centred prefactor ``-a phi(x/a) + log(a)/2 - log(2 pi)/2 - r(a)`` plus the log of
     Legendre's continued fraction, ``GAMMAINCC_CF_STEPS`` steps of the modified Lentz
-    method, and ``log P = log1p(-Q)``. From ``a = 300``, the Wilson-Hilferty score in
-    :func:`log_ndtr`. Error of either log below 5e-5 in float32 and 1e-11 in float64 for
-    ``a`` from 0.05 to 299 and ``x`` a normal float (design 0004, P2; design 0009, F1): the
-    sum of 255 log terms keeps ``log P`` to about 1e-12, and ``1 - P`` near the split
-    multiplies that by ``P / Q``. ONNX-safe.
+    method, and ``log P = log1p(-Q)``. From ``a = 300``, Temme's uniform expansion
+    (:class:`_TemmeAt`, design 0021). Error of either log below 5e-5 in float32 and 1e-11
+    in float64 for ``a`` from 0.05 to 299 and ``x`` a normal float (design 0004, P2;
+    design 0009, F1): the sum of 255 log terms keeps ``log P`` to about 1e-12, and
+    ``1 - P`` near the split multiplies that by ``P / Q``. From ``a = 300``, 2e-4 in
+    float32 and 1e-12 in float64, relative to ``max(1, |log|)``. ONNX-safe.
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
     ac = a.clamp(max=GAMMAINC_SWITCH)
@@ -848,31 +1172,13 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     lower = x <= split
     # Series, used below the split; above, it gets the harmless x = split.
     xs = torch.where(lower, x, split).clamp(min=torch.finfo(x.dtype).tiny)
-    log_norm = -0.5 * torch.log(2 * math.pi * ac) - stirling_rem(ac)
-    log_p_series = -ac * phi_ratio(xs, ac) + log_norm + _gammainc_log_sum(ac, xs)[0]
+    rem = stirling_rem(ac)
+    log_norm = -0.5 * torch.log(2 * math.pi * ac) - rem
+    terms = _split_terms(x.dtype)
+    log_p_series = -ac * phi_ratio(xs, ac) + log_norm + _gammainc_log_sum(ac, xs, terms)[0]
     # Continued fraction, used where x > a + 1.
     xc = torch.where(lower, split, x)
-    tiny = torch.finfo(a.dtype).tiny * 1e10
-    b = xc + 1 - ac
-    c = torch.full_like(b, 1 / tiny)
-    d = 1 / b
-    h = d
-    for i in range(1, GAMMAINCC_CF_STEPS.get(a.dtype, 16) + 1):
-        an = -i * (i - ac)
-        b = b + 2
-        d = an * d + b
-        d = torch.where(d.abs() < tiny, torch.full_like(d, tiny), d)
-        c = b + an / c
-        c = torch.where(c.abs() < tiny, torch.full_like(c, tiny), c)
-        d = 1 / d
-        h = h * d * c
-    log_q_cf = (
-        -ac * phi_ratio(xc, ac)
-        + 0.5 * torch.log(ac)
-        - LOG_SQRT_2PI
-        - stirling_rem(ac)
-        + torch.log(h)
-    )
+    log_q_cf = _log_gammaincc_cf(ac, xc, 0.5 * torch.log(ac) - LOG_SQRT_2PI - rem)
     # Small a below the split: Q is small already near x = 1, where 1 - P loses it.
     small = lower & (ac < 0.5)
     # Elsewhere the branch gets a = x = 1/2, so that its overflow cannot reach a gradient.
@@ -882,10 +1188,10 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     log_q_lower = torch.where(small, log_q_small, log1mexp(log_p_series))
     log_p = torch.where(lower, log_p_series, log1mexp(log_q_cf))
     log_q = torch.where(lower, log_q_lower, log_q_cf)
-    u = ((x - a) / a).clamp(min=-1.0)
-    z = (_cbrt1p_minus_1(u) + 1 / (9 * a)) * 3 * torch.sqrt(a)
     big = a >= GAMMAINC_SWITCH
-    return torch.where(big, log_ndtr_safe(z), log_p), torch.where(big, log_ndtr_safe(-z), log_q)
+    # From a = 300, Temme's expansion; elsewhere it gets a = 300, so it stays finite.
+    big_log_p, big_log_q = _TemmeAt(a.clamp(min=GAMMAINC_SWITCH)).log_pair(x)
+    return torch.where(big, big_log_p, log_p), torch.where(big, big_log_q, log_q)
 
 
 GAMMAINCC_SMALL_TERMS = 30

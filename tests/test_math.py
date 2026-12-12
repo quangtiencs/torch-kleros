@@ -84,7 +84,7 @@ def test_gammainc_at_quantiles(dtype) -> None:
         x = x[x > 1e-30] if dtype == F32 else x  # float32 underflows below
         got = _math.gammainc(torch.full((len(x),), a, dtype=dtype), _t(x, dtype)).double().numpy()
         worst = max(worst, np.max(np.abs(got - special.gammainc(a, x))))
-    assert worst <= 2e-5  # Wilson-Hilferty above a = 300 sets the bound in both dtypes
+    assert worst <= 2e-5  # the series below a = 300 in float32; Temme's expansion above
 
 
 @pytest.mark.parametrize("dtype", [F64, F32])
@@ -686,3 +686,25 @@ def test_log_betainc_lower_keeps_relative_accuracy_below_the_smallest_float(dtyp
     ).reshape(a.shape)
     tol = 1e-12 if dtype == torch.float64 else 2e-6
     assert torch.all((got.double() - want).abs() <= tol * want.abs().clamp(min=1.0))
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 2e-12), (F32, 3e-4)])
+def test_log_gammainc_pair_temme(dtype, tol) -> None:
+    # From a = 300, Temme's expansion keeps both logs far into their tails (design 0021).
+    mpmath.mp.dps = 40
+    worst = 0.0
+    for a in (300.0, 1e3, 1e4, 1e6):
+        x = np.array([a + z * math.sqrt(a) for z in np.linspace(-30, 30, 61)])
+        x = _t(x[x > 0], dtype).double().numpy()  # the reference at the rounded argument
+        a_t = torch.full((len(x),), a, dtype=dtype)
+        log_p, log_q = (v.double().numpy() for v in _math.log_gammainc_pair(a_t, _t(x, dtype)))
+        for xi, lp, lq in zip(x, log_p, log_q, strict=True):
+            q = mpmath.gammainc(a, xi, mpmath.inf, regularized=True)
+            # Below a, P = x^a e^-x 1F1(1; a + 1; x) / Gamma(a + 1), whose series converges.
+            series = mpmath.hyp1f1(1, a + 1, xi, maxterms=10**6)
+            log_p = a * mpmath.log(xi) - xi - mpmath.loggamma(a + 1) + mpmath.log(series)
+            ref_p = float(log_p if xi < a else mpmath.log(1 - q))
+            ref_q = float(mpmath.log(q))
+            worst = max(worst, abs(lp - ref_p) / max(1, abs(ref_p)))
+            worst = max(worst, abs(lq - ref_q) / max(1, abs(ref_q)))
+    assert worst <= tol

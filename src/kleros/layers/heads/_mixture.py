@@ -11,6 +11,9 @@ from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads._location_scale import _LocationScaleHead
 
+# Newton steps after the bisection of the quantiles, in float64 only (design 0021).
+MIXTURE_NEWTON_STEPS = 2
+
 
 class _MixtureHead(DistributionHead):
     """``K`` components of one location-scale family per element, with weights ``logits``.
@@ -218,8 +221,28 @@ class _MixtureHead(DistributionHead):
         component_q = loc[..., None] + p["scale"][..., None] * z  # [B..., *E, K, S]
         lo, hi = component_q.amin(-2), component_q.amax(-2)
         target = torch.tensor(levels, dtype=loc.dtype, device=loc.device)
-        t = _math.bisect(lambda x: self._cdf_at(p, x), lo, hi, target, self.bisection_steps)
+        # float64 polishes the root with Newton: 30 steps leave up to 3e-5 in level where the
+        # components lie far apart, 2 Newton steps 3e-12. float32 is at its rounding after
+        # the bisection, so it gains nothing (design 0021).
+        polish = MIXTURE_NEWTON_STEPS if loc.dtype == torch.float64 else 0
+        t = _math.bisect(
+            lambda x: self._cdf_at(p, x),
+            lo,
+            hi,
+            target,
+            self.bisection_steps,
+            density=lambda x: self._density_at(p, x),
+            newton_steps=polish,
+        )
         return self._from_space(t)
+
+    def _density_at(self, p: Params, x: Tensor) -> Tensor:
+        """Density at points ``x`` of the target space (of ``log y`` for log targets)."""
+        log_w = torch.log_softmax(p["logits"], -1)[..., None]
+        scale = p["scale"][..., None]
+        z = (x[..., None, :] - p["loc"][..., None]) / scale
+        comp = self._comp._standard_log_prob(z) - torch.log(scale)
+        return torch.exp(torch.logsumexp(log_w + comp, -2))
 
     def _safe_value(self, p: Params) -> Tensor:
         first = p["loc"][..., 0]

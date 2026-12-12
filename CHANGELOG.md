@@ -27,6 +27,15 @@ affected heads.
   head shrink from 18 267 to 3 092 nodes and run 7 times faster. Params with a larger
   `total_count` warn in `ELBOLoss`/`NLLLoss` and on export, and name the
   `bisection_steps` to pass (design 0021).
+- The incomplete gamma function uses Temme's uniform expansion from a shape of 300, in
+  place of Wilson–Hilferty (design 0021): the float64 error of `gammainc` there falls
+  from 4e-6 to 2e-15, and `log P` and `log Q` keep their relative accuracy in their
+  tails (1e-12 in float64, was 0.6). This affects the gamma, Poisson, zero-inflated
+  Poisson and hurdle gamma heads at large shapes or rates. Their graphs grow by about
+  30 % and serve about 10 % slower.
+- In float64, the quantiles of the mixture heads add two safeguarded Newton steps after
+  the bisection: the level error falls from up to 3e-5 (components far apart) to about
+  1e-12. float32 graphs are unchanged (design 0021).
 
 ### Fixed
 

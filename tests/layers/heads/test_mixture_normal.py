@@ -1,8 +1,10 @@
 import math
 
+import numpy as np
 import pytest
 import torch
 import torch.nn as nn
+from scipy import stats
 
 import kleros
 
@@ -69,3 +71,20 @@ def test_probs_alias() -> None:
     torch.testing.assert_close(torch.softmax(p["logits"], -1), torch.tensor([[0.25, 0.75]] * 2))
     with pytest.raises(ValueError, match="probs alias"):
         head.init_bias_(proj, logits=torch.zeros(2), probs=torch.tensor([0.5, 0.5]))
+
+
+def test_mixture_quantiles_polish_with_newton_in_float64() -> None:
+    # Components 1e4 apart: 30 bisection steps alone leave about 3e-5 in level.
+    head = kleros.layers.IndependentMixtureNormal(num_components=3)
+    g = torch.Generator().manual_seed(0)
+    p = {
+        "logits": torch.randn(200, 3, generator=g, dtype=torch.float64),
+        "loc": 1e4 * torch.randn(200, 3, generator=g, dtype=torch.float64),
+        "scale": torch.exp(torch.randn(200, 3, generator=g, dtype=torch.float64)),
+    }
+    levels = [1e-4, 0.01, 0.3, 0.5, 0.9, 1 - 1e-4]
+    q = head.quantiles(p, levels).numpy()
+    w = torch.softmax(p["logits"], -1).numpy()[:, None, :]
+    z = (q[..., None] - p["loc"].numpy()[:, None, :]) / p["scale"].numpy()[:, None, :]
+    level = (w * stats.norm.cdf(z)).sum(-1)
+    assert np.max(np.abs(level - np.array(levels))) <= 1e-11

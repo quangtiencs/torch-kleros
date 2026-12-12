@@ -81,7 +81,10 @@ class IndependentMixtureStudentT(_MixtureHead):
     Quantiles bisect the ONNX-safe cdf for ``bisection_steps`` steps between the exact
     bracket ``min_k`` and ``max_k`` of the component quantiles; the component cdf is the
     ONNX-safe incomplete beta function, so they meet the "special" tier :math:`|F(Q(q))
-    - q| \le 10^{-4}`. Every step adds one cdf evaluation to an exported graph.
+    - q| \le 10^{-4}`. Every step adds one cdf evaluation to an exported graph. In
+    float64, two safeguarded Newton steps follow the bisection, which brings the level
+    error from up to 3e-5 (components far apart) to about 1e-12; float32 is at its
+    rounding after the bisection and skips them.
     ``rsample`` does not exist, because the component choice is discrete.
 
     Examples
