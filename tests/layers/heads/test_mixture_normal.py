@@ -16,7 +16,7 @@ def test_hyper_parameters_validated() -> None:
 
 
 def test_bracket_is_exact() -> None:
-    """At lo every component cdf is <= q and at hi >= q (SPEC §13)."""
+    """At lo every component cdf is <= q and at hi >= q (CATALOG.md)."""
     head = kleros.layers.IndependentMixtureNormal(num_components=4, event_shape=1)
     p = head(torch.randn(200, head.input_size, dtype=torch.float64) * 3)
     q = 0.3

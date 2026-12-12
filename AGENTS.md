@@ -82,6 +82,8 @@ examples/                  # sphinx-gallery scripts, plot_<topic>.py (each must 
 skills/kleros/             # Agent Skill for users of the library: SKILL.md + references/
 README.md                  # goal, what is implemented, principles, non-goals
 TECHNIQUES.md              # the methods from papers and books that the code implements
+SPEC.md                    # the rules, each with an ID such as §8.6
+CATALOG.md                 # every layer; part of the specification (SPEC §13)
 benchmarks/
   evaluate_heads.py        # stability, convergence and inference of every head
   results/head_evaluation.json
@@ -104,7 +106,7 @@ benchmarks/
 - `SPEC.md` §2 defines the terms for contributors, `docs/glossary.rst` for users, each
   worded for its readers. A term added to or removed from §2, or a definition changed
   there, changes the glossary in the same commit. `tests/test_spec.py` keeps the two
-  term lists equal, the catalog (§13) naming every public layer with its distribution
+  term lists equal, `CATALOG.md` naming every public layer with its distribution
   parameters, the namespaces (§4.0) equal to the packages, and the tree above pointing
   at files that exist.
 - `TECHNIQUES.md` lists the methods from papers and books that the code implements: the
@@ -161,7 +163,7 @@ One change contains all of:
    `layers/last_layer/<task>.py`, `layers/spectral/<name>.py`,
    `layers/embeddings/<name>.py`, `layers/random_features/<name>.py`,
    `layers/ensemble/<name>.py` or `layers/matryoshka/<name>.py`, re-exported from `kleros/layers/__init__.py`.
-2. Its entry in `SPEC.md` §13 (and a new constraint in §5, if any).
+2. Its entry in `CATALOG.md` (and a new constraint in `SPEC.md` §5, if any).
 3. For heads: an entry in `tests/layers/heads/cases.py` (so the contract and golden layout tests
    cover it), plus `test_<family>.py` for formulas specific to it and its restrictions.
 4. A full docstring, its entry in `docs/api/`, and a section in `docs/user_guide/`
@@ -329,7 +331,7 @@ English:
 | `perf` | Faster or smaller (including ONNX graph size), same results |
 | `refactor` | Code change with no change in behaviour |
 | `test` | Tests only |
-| `docs` | Docstrings, `docs/`, `examples/`, `SPEC.md`, `AGENTS.md`, `README` |
+| `docs` | Docstrings, `docs/`, `examples/`, `SPEC.md`, `CATALOG.md`, `AGENTS.md`, `README` |
 | `build` | `pyproject.toml`, dependencies, extras, packaging |
 | `ci` | CI configuration |
 | `chore` | Anything else that ships no code (tooling, `.gitignore`) |
@@ -349,7 +351,7 @@ English:
 | `matryoshka` | `layers/matryoshka/` |
 | `constraints`, `losses`, `infer`, `serving` | The namespace of that name |
 | `core` | `__init__.py`, `_math.py`, `_typing.py` |
-| `spec` | `SPEC.md` |
+| `spec` | `SPEC.md`, `CATALOG.md` |
 | `agents` | `AGENTS.md` |
 | `user-guide`, `api`, `gallery` | `docs/user_guide/`, `docs/api/`, `examples/` |
 | `skills` | `skills/` |
@@ -359,7 +361,7 @@ prefix. Name the object with its public path or family: `feat(heads): add Indepe
 `fix(serving): keep the quantile levels exact in metadata`.
 
 **Body** (optional for trivial changes): wrapped at 72 characters, says *why* and what a user
-notices, not how. Cite the rules it follows or changes as `SPEC §8`.
+notices, not how. Cite the rules it follows or changes by their IDs, as `SPEC §8.6`.
 
 **Breaking changes**: add `!` after the scope and a `BREAKING CHANGE: <what breaks and how to
 migrate>` footer. This applies to every change of the raw layout (SPEC §15, which also needs a
@@ -385,7 +387,7 @@ Examples:
 ```
 feat(heads): add IndependentStudentT
 
-Heavy tails make the fit robust to outliers (SPEC §13). df is fixed,
+Heavy tails make the fit robust to outliers (CATALOG.md). df is fixed,
 which allows df <= 2 and keeps a closed-form CRPS.
 ```
 

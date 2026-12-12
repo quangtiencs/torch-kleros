@@ -398,7 +398,7 @@ class DistributionHead(nn.Module):
     def default_summaries(self) -> tuple[str, ...]:
         """Return the summaries that ``export_onnx`` serves by default.
 
-        The defaults are listed per head in SPEC §13; quantile levels are separate, see
+        The defaults are listed per head in CATALOG.md; quantile levels are separate, see
         :meth:`default_quantiles`.
 
         Returns

@@ -1,0 +1,668 @@
+# Kleros layer catalog
+
+Part of the specification: `SPEC.md` holds the rules every layer follows, this file what
+each layer is. Where the code and this file disagree, this file wins. Every public layer of
+`kleros.layers` has its entry here, added in the same change that adds its code;
+`tests/test_spec.py` checks that each is named and that the distribution parameters of
+every head are listed.
+
+Contents: Layers (heads, ordinal and binomial heads, directional heads, last-layer heads,
+Bayesian modules, spectral layers, numerical embeddings, random features, ensemble layers,
+the average of the members, nested features) · Special functions
+
+---
+
+## Layers
+
+An entry states: params (shape, constraint, role), the target transform if any, how quantiles and
+`transform_noise` are computed, whether `rsample` exists, overrides of `safe_value` or
+`train_nll`, extra summaries, and restrictions.
+
+Unless stated otherwise, `loc` is `real` / `location`, `scale` is `positive` / `scale`, and `logits`
+is `logits_softmax` with no role.
+
+| Head | Params (shape) | Quantile | Noise → sample | `rsample` |
+|---|---|---|---|---|
+| `IndependentNormal` | `loc`, `scale` (E) | closed form, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·ε` | yes |
+| `IndependentLaplace` | `loc`, `scale` (E) | closed form, `z = −sign(q − ½)·log(1 − 2·abs(q − ½))` | `ε ~ Laplace(0,1)`; `loc + scale·ε` | yes |
+| `IndependentLogNormal` | `loc`, `scale` (E) of `log y` | `exp` of the Normal quantile | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
+| `IndependentStudentT(df=)` | `loc`, `scale` (E) | closed form, `_math.student_t_ppf` in Python | `ε ~ StudentT(df)`; `loc + scale·ε` | yes |
+| `IndependentStudentTLearnedDf` | `loc`, `scale` (E), `df` (E, `source="head"`: `ν = 2 + 1e-6 + exp(θ_max − softplus(θ_max − θ))`, `θ_max = log(1000 − 2 − 1e-6)`) | closed form, `_math.student_t_ppf` in Python for the head's current `ν`, frozen by the exporters | `ε ~ StudentT(ν)` of the head's current `ν`; `loc + scale·ε`. `sample` and `rsample` draw directly (implicit reparameterisation of the gamma) | yes |
+| `IndependentMixtureNormal(num_components=K)` | `logits`, `loc`, `scale` (E, K) | bisection | `{"u": U(0,1), "eps": N(0,1)}`; component `k = min(Σ_j [cumsum(probs)_j < u], K − 1)` via `gather`, then `loc_k + scale_k·ε` | no |
+| `IndependentLogistic` | `loc`, `scale` (E) | closed form, `loc + scale·log(q/(1 − q))` | `ε = log(u) − log1p(−u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
+| `IndependentGumbel` | `loc`, `scale` (E) | closed form, `loc − scale·log(−log q)` | `ε = −log(−log u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
+| `IndependentCauchy` | `loc`, `scale` (E) | closed form, `loc + scale·tan(π(q − ½))`, tan in Python | `ε ~ Cauchy(0,1)`; `loc + scale·ε` | yes |
+| `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E; `asymmetry` is `positive_exp`, no role) | closed form, piecewise around `p₀ = κ²/(1 + κ²)` | `{"neg": Exp(1), "pos": Exp(1)}`; `loc + scale·(pos/κ − κ·neg)` | yes |
+| `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
+| `IndependentSplineQuantile(num_knots=19, levels=None)` | `loc` (E), `gaps` (E, K − 1; `positive`, `scale`), `left_scale`, `right_scale` (E; `positive`, `scale`) | closed form: the piece of each level is found in Python, `loc + offset_i + gaps_i·share`, or a tail with the logarithm of a constant | `u ~ U(0,1)` kept in the open interval; `Q(u)`, every piece adding its clamped share | yes |
+| `IndependentHistogram(bounds=, num_bins=64)` | `logits` (E, K) | closed form: the first bin whose cumulative mass reaches `q`, found with a comparison and a sum, then linear within it | `u ~ U(0,1)` kept in the open interval; `Q(u)` | no |
+| `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
+| `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
+| `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
+| `IndependentBeta` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | safeguarded Halley in `logit y` (7 steps, `invbetai` start), bracket from the dtype's least subnormal to its mirror, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
+| `IndependentPoisson(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
+| `IndependentNegativeBinomial(bisection_steps=30)` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | integer bisection between Cantelli brackets | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
+| `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
+| `IndependentTruncatedNormal(low=, high=)` | `loc`, `scale` (E) of the parent normal | closed form, `loc + scale·ndtri_log(log(Φ(α) + qZ), log(Φ(−β) + (1 − q)Z))`, levels formed in log space; quadrature on narrow intervals | `u ~ U(0,1)`; quantile, also for `sample` and `rsample` | yes |
+| `IndependentCensoredNormal(low=, high=)` | `loc`, `scale` (E) of the latent normal | closed form, `clamp(loc + scale·z_q, low, high)` | `ε ~ N(0,1)`; `clamp(loc + scale·ε, low, high)` | yes |
+| `IndependentMixtureLaplace(num_components=K)`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
+| `IndependentHurdleLogNormal` | `gate_logits` (E, `logits_sigmoid`), `loc`, `scale` (E) of `log y` for `y > 0` | `q ≤ π`: 0, else `exp(loc + scale·ndtri((q − π)/(1 − π), (1 − q)/(1 − π)))` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
+| `IndependentHurdleGamma` | `gate_logits`, `concentration` (`positive_exp`), `scale` (E) | `q ≤ π`: 0, else the gamma quantile of `(q − π)/(1 − π)` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
+| `IndependentZeroInflatedPoisson(bisection_steps=30)` | `gate_logits`, `rate` (E, `positive_exp`, `scale`) | 0 if `q ≤ π`, else the base's integer bisection at `(q − π)/(1 − π)` | `u ~ U(0,1)`; inverse cdf. `sample` draws the gate and the base | no |
+| `IndependentZeroInflatedNegativeBinomial(bisection_steps=30)` | `gate_logits`, `rate` (`positive_exp`, `scale`), `concentration` (`positive_exp`) | 0 if `q ≤ π`, else the base's integer bisection at `(q − π)/(1 − π)` | as the zero-inflated Poisson head | no |
+| `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, role `scale`: row `i` times `target_scale[i]`) | marginal closed form, `σ_i = ‖L_i·‖` | `ε ~ N(0, I)`; `loc + L ε` | yes |
+| `MultivariateNormalLowRank(rank)` | `loc` (E), `cov_factor` (E, R, role `scale`), `scale_diag` (E, `positive`); `Σ = W Wᵀ + diag(d²)` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`; `loc + W ε₁ + d ⊙ ε₂` | yes |
+| `MultivariateStudentTTriL(df=)` | as `MultivariateNormalTriL` | marginal closed form, `t_ν(loc_i, σ_i)`, `σ_i = ‖L_i·‖` | noise parts `eps` `(E,)`, `w` `()` (`Gamma(ν/2, ν/2)`, one per vector); `loc + L ε / √w` | yes |
+| `MultivariateStudentTLowRank(df=, rank=)` | as `MultivariateNormalLowRank` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`, `w` `()`; `loc + (W ε₁ + d ⊙ ε₂) / √w` | yes |
+| `GaussianCopulaLowRank(marginal=, rank=)` | the marginal's, then `cov_factor` (E, R, `real`, no role), `scale_diag` (E, `positive`, no role); `C` from the unit rows of `[W, d]` | the marginal's | noise parts `factor` `(R,)`, `diag` `(E,)`; `z = W̃ε₁ + d̃ ⊙ ε₂`, `y_i = F_i⁻¹(Φ(z_i))` | no |
+| `StudentTCopulaLowRank(marginal=, df=, rank=)` | as `GaussianCopulaLowRank` | the marginal's | noise parts `factor` `(R,)`, `diag` `(E,)`, `w` `()` (`Gamma(ν/2, ν/2)`); `t = (W̃ε₁ + d̃ ⊙ ε₂)/√w`, `z_i = Φ⁻¹(T_ν(t_i))`, `y_i = F_i⁻¹(Φ(z_i))` | no |
+| `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
+| `Dirichlet` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` quantile, as `IndependentBeta` | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
+| `IndependentVonMises(bisection_steps=30)` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | bisection of the centred cdf on `(m − π, m + π]`, `m = wrap(loc)` | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
+| `IndependentSkewStudentT(df=)` | `loc`, `scale`, `asymmetry` (E; `asymmetry` `positive_exp`, no role) | safeguarded Newton on the active half-t tail (`standard_from_log_tail`), implicit gradient | `{"u": U(0,1), "t": StudentT(df)}`; `loc + scale·where(u < p₀, −|t|/γ, γ|t|)` | no |
+| `Wishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | Bartlett factor `A`; `(L A)(L A)ᵀ` | yes |
+| `InverseWishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | `B = A⁻ᵀ` from Bartlett factor `A`; `(L B)(L B)ᵀ` | yes |
+| `IndependentRightCensoredWeibull(uncensored=1.0)` | `scale`, `concentration` (`positive_exp`), `uncensored` (`source="known"`) (E) | closed form of the latent Weibull, `scale·exp(log(c_q)/k)` | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
+| `IndependentRightCensoredLogNormal(uncensored=1.0)` | `loc`, `scale` (of `log y`), `uncensored` (`source="known"`) (E) | closed form of the latent LogNormal, `exp(loc + scale·z_q)` | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
+| `IndependentDiscreteLaplace` | `rate_pos`, `rate_neg` (E; `positive_exp`, no role) | closed form integer quantiles (exact tier, no bisection) | `{"neg": Exp(1), "pos": Exp(1)}`; `⌊−pos/log p₊⌋ − ⌊−neg/log p₋⌋` | no |
+| `IndependentZeroOneInflatedBeta` | `gate_logits` `(E, 3)` (`logits_softmax`), `proportion` (`unit_interval`), `concentration` (`positive_exp`); no roles | 0 for `q ≤ p₀`, 1 for `q ≥ p₀ + p_mid`, safeguarded Halley beta quantile in between | `u ~ U(0,1)`; inverse cdf. `sample` draws gate + log-space gammas | no |
+
+Notes:
+
+- **`IndependentLogNormal`**: `y > 0`; target transform `log y`, so its statistics describe
+  `log y`. `mean = exp(loc + scale²/2)`, which is not `exp(median)`. `safe_value` is
+  `exp(loc.clamp(-80, 80))`.
+- **`IndependentStudentT`**: `df > 0`, fixed: a learned `df` would need the gradient of the
+  incomplete beta function in `df`. `mean` needs `df > 1` and `stddev` needs `df > 2`, otherwise
+  `ValueError`. Its cdf, `_math.betainc(ν/2, ½, ν/(ν + z²), z²/(ν + z²))` mirrored below the
+  median, is ONNX-safe; no extra is needed (design 0001, Q8).
+- **`IndependentStudentTLearnedDf`** (design 0013): `ν` is the head's weight `df_raw`, one per
+  element, shared by every row, starting at 5; `2 < ν < 1000`, so `mean` and `stddev` always
+  exist. The normalising constant is `lgamma((ν + 1)/2) − lgamma(ν/2) − ½ log(νπ)` below
+  `ν = 20` and its series `−½ log 2π − 1/(4ν) + 1/(24ν³) − 1/(20ν⁵)` from 20 on. Quantiles are
+  computed in Python on every call, never cached; the exporters enter `_export_constants`,
+  which freezes `ν` as Python floats. The cdf is that of `IndependentStudentT` with a tensor
+  `ν`. No CRPS. `base_noise` depends on the head's `ν`, a weight that is constant in an
+  exported graph.
+- **`IndependentMixtureNormal`**: a mixture **per element**, not over the whole vector.
+  `safe_value` is `loc[..., 0]`. Quantile bracket per level: with `c_k = loc_k + scale_k·z_q`,
+  `lo = min_k c_k`, `hi = max_k c_k`. This is exact: at `lo` every component cdf is ≤ q, at `hi`
+  it is ≥ q.
+- **`IndependentLogistic`**: the cdf is `exp(−softplus(−z))`, which keeps relative accuracy in
+  the lower tail in ONNX (`sigmoid` underflows there in onnxruntime). `to_torch` builds a
+  `TransformedDistribution` of `Uniform(0, 1)`.
+- **`IndependentGumbel`**: `loc` is the mode; `mean = loc + γ·scale` (Euler–Mascheroni `γ`),
+  `stddev = scale·π/√6`.
+- **`IndependentCauchy`**: `mean` and `stddev` do not exist and raise `ValueError`. The cdf is
+  `½ + atan(z)/π`, computed as `atan(−1/z)/π` for `z < 0` (relative accuracy in the lower
+  tail).
+- **`IndependentAsymmetricLaplace`**: scipy's `laplace_asymmetric` with `kappa = asymmetry`.
+  `loc` is the `p₀`-quantile, not the median. `log p₀ = −softplus(−2 log κ)` and
+  `log(1 − p₀) = −softplus(2 log κ)`, so nothing overflows for extreme `κ`. `to_torch` raises
+  `NotImplementedError`: torch has no equivalent family.
+- **`IndependentJohnsonSU`**: scipy's `johnsonsu(a=skewness, b=tailweight)`. With
+  `w = exp(1/tailweight²)`: `mean = loc − scale·√w·sinh(skewness/tailweight)`,
+  `var = ½·scale²·(w − 1)(w·cosh(2·skewness/tailweight) + 1)`, `w − 1` from `_math.expm1`. In
+  float32 the moments overflow when `tailweight < 0.107`; quantiles overflow only when the
+  quantile itself exceeds the float32 range. `to_torch` raises
+  `NotImplementedError`.
+- **`IndependentSplineQuantile`** (design 0010): a piecewise-linear quantile function with
+  an exponential tail on each side, `Q(a) = k_1 + s_l·log(a/a_1)` below the first level,
+  linear between the knots `k_i` at the levels `a_i`, `Q(a) = k_K − s_r·log((1 − a)/(1 − a_K))`
+  above the last. The levels are constants of the head: `i/(K + 1)` for an odd
+  `num_knots = K ≥ 3` (default 19), or `levels=`, at least 2, increasing, inside (0, 1).
+  `loc` is the knot at the level nearest to 0.5 (`loc_level`; the lower one of a tie),
+  `gaps` are the differences of consecutive knots, and `left_scale`, `right_scale` the
+  tail scales: `K + 2` raw values per element, in the layout `loc`, `gaps` (row-major, the
+  piece index fastest), `left_scale`, `right_scale`.
+  - Every formula works with `y − loc` and the offsets of the knots from `loc`, sums of
+    the gaps outwards from the anchor, never with differences of knots, which are `0/0`
+    in float32 when a gap is at `min_positive`.
+  - **Trained with `CRPSLoss`**: `has_crps`; `NLLLoss` raises `TypeError` (SPEC §10), because
+    the gradient of a piecewise-constant density only narrows the piece that holds `y`.
+    The CRPS splits each piece at `y` clamped into it, with `t = clamp((y − k_i)/g_i, 0, 1)`
+    and `f = a_i + (a_{i+1} − a_i)·t`:
+    `g_i·[t·(a_i² + a_i·f + f²) + (1 − t)·((1 − f)² + (1 − f)(1 − a_{i+1}) + (1 − a_{i+1})²)]/3`,
+    and a tail adds `a_1²·s_l/2 + d + 2·a_1·s_l·expm1(−d/s_l)` with `d ≥ 0` the distance of
+    `y` beyond the outer knot. Its gradient in `y` is bounded by 1.
+  - `log_prob` (for evaluation) reads a table of `K + 1` values, the two tails and
+    `log((a_{i+1} − a_i)/g_i)`, at the number of knots at or below `y` (`gather`); the
+    density at a knot is that of the piece to its right. The cdf sums the left tail, the
+    clamped share of every piece and the right tail, without a branch.
+  - `mean = loc + a_1·(o_1 − s_l) + Σ (a_{i+1} − a_i)(o_i + g_i/2) + (1 − a_K)(o_K + s_r)`
+    with `o_i` the offsets; the variance is a sum of non-negative terms around the mean,
+    `(a_{i+1} − a_i)(u² + uv + v²)/3` per piece with `u, v` its ends minus the mean and
+    `a_1·((o_1 − s_l − mean)² + s_l²)` per tail. Both always exist.
+  - Quantiles are of the exact tier and cannot cross: a level inside a piece starts from
+    the knot nearer to `loc` and is clamped to the other one. `safe_value` is `loc`.
+    `to_torch` and `kl_divergence` raise `NotImplementedError`.
+- **`IndependentHistogram`** (design 0017): `K = num_bins ≥ 2` equal bins of width
+  `w = (high − low)/K` over `[low, high]`, density `π_k / w` in bin `k`, `π = softmax(logits)`,
+  0 outside (`log_prob = −inf`). `K` raw values per element, the bin index fastest.
+  - **Bounds** are required: `bounds=(low, high)`, scalars or tensors of shape E, finite,
+    `high > low`; or `bounds="auto"`, which leaves the float32 buffers `low`, `high` at NaN
+    until `estimate_target_stats_(y, mask)` sets them to the range of the observed targets
+    widened by 5 % on each side, or, with `robust=True`, to their 0.5 % and 99.5 %
+    quantiles (interpolated as `robust=True` of SPEC §7), with no margin. Until then `forward` and every method raise
+    `RuntimeError` naming the fix; the check is a Python flag, set again by
+    `load_state_dict`. `bounds=None` raises `ValueError` naming both options. With fixed
+    bounds `estimate_target_stats_` raises `TypeError`, as for heads without a role (SPEC §7);
+    `logits` has no role, so there is no standardisation.
+  - **`train_nll`** is the cross-entropy `−Σ_k t_k log π_k + log w` of a target `t` over
+    the bins, with `y` clamped into `[low, high]` first: `"none"`, one-hot, equals
+    `−log_prob`; `"two_hot"` splits the mass between the two bins whose centres surround
+    `y`, which keeps the mean; `"gaussian"` (default) gives each bin the mass of
+    `N(y, (smoothing_width·w)²)` in it, normalised over `[low, high]`. Smoothing is not a
+    proper score for the histogram: it trains a distribution wider by about the
+    smoothing, as a regulariser. The loss warns once (SPEC §10) with the number of targets
+    outside the bounds.
+  - In bin units `u = (y − low)/w`: the cdf is the exclusive cumulative sum at
+    `j = clamp(floor(u), 0, K − 1)` plus `π_j·(u − j)`; `mean = low + w·Σ π_k (k + ½)`;
+    the variance is `w²·(Σ π_k (k + ½ − m)² + 1/12)` around the mean `m` in bin units.
+    Quantiles are of the exact tier and cannot cross. The CRPS splits each bin at `y`
+    clamped into it, with `t = clamp(u − k, 0, 1)`, `F_k` the cdf at its left edge,
+    `G_k = 1 − F_{k+1}` from a reversed cumulative sum, `f = F_k + π_k t` and
+    `g = G_k + π_k (1 − t)`: `w·[t(F_k² + F_k f + f²) + (1 − t)(g² + g G_k + G_k²)]/3`,
+    plus the distance of `y` beyond a bound. `safe_value` is the middle of the range;
+    `_to_support` clamps samples into `[low, high]`. `to_torch` raises
+    `NotImplementedError`.
+- **`IndependentBernoulli`**: no standardisation (no role). `y` in any real, integer or bool
+  dtype; values other than 0 and 1 have `log_prob = −inf`. `log_prob` is
+  `−binary_cross_entropy_with_logits`; `p = exp(−softplus(−logits))` and `1 − p` likewise, so
+  rare events keep relative accuracy in ONNX. The cdf is a step. `safe_value` is 0.
+  `init_bias_(proj, probs=...)` works through the alias.
+- **`IndependentWeibull`**: `y > 0`, scale-only standardisation. The cdf is
+  `−expm1(−(y/scale)^k)` with `_math.expm1`; `mean` and `stddev` come from
+  `_math.weibull_moments`. `safe_value` is `scale`.
+- **`IndependentGamma`**: `y > 0`, scale-only. `log_prob` is centred:
+  `−log y − k·φ(z/k) + ½log(k/2π) − r(k)` with `z = y/θ`. The cdf is `_math.gammainc`; quantiles
+  meet the special tier. `sample` and `rsample` use `torch.distributions.Gamma.rsample`
+  (`generator=` supported); `transform_noise` agrees with them in distribution only (design
+  0001, D9). `to_torch` passes `rate = 1/scale`. `safe_value` is the mean.
+- **`IndependentBeta`**: mean-precision parameterisation, `α = proportion·concentration`,
+  `β = (1 − proportion)·concentration` (design 0001, Q1). No standardisation. `log_prob` is
+  `_math.log_beta_prefactor(α, β, y, 1 − y) − log y − log(1 − y)` (centred). `y` equal to 0 or
+  1 has `log_prob = −inf`. Quantiles meet the special tier; float32 cannot resolve `y` within
+  `6e-8` of 1. Log-space gamma draws, `log G(a) = log G(a + 1) + log(U)/a`, neither underflow
+  for small concentrations nor lose `generator=`. `safe_value` is `proportion`.
+- **`IndependentPoisson`**: counts in any dtype; non-integer or negative `y` has
+  `log_prob = −inf`. Scale-only on `rate`: `y` is never transformed and there is no NLL offset
+  (a mass has no Jacobian). `log_prob` is centred, `−k·φ(λ/k) − ½log(2πk) − r(k)` for `k ≥ 1`
+  and `−λ` for `k = 0`. The cdf is `1 − gammainc(⌊y⌋ + 1, λ)`. Quantiles may be off by one when
+  `q` lies within 1e-4 of a jump of `F`; float32 represents counts exactly up to `2^24`.
+  `safe_value` is 0.
+- **`IndependentNegativeBinomial`**: NB2, `rate` = mean `μ`, `concentration` = `r`,
+  `var = μ + μ²/r`; `rate` differs from NumPyro's `GammaPoisson` rate. Scale-only on `rate`, as
+  for Poisson. `log_prob = log_beta_prefactor(r, k + 1, p, 1 − p) − log(k + r) − log(1 − p)` with
+  `p = r/(r + μ)`, `1 − p = μ/(r + μ)` (centred). The cdf is `betainc(r, ⌊y⌋ + 1, p, 1 − p)`.
+  `to_torch` passes `total_count = r`, `logits = log(μ/r)`. `safe_value` is 0.
+- **`IndependentCategorical`**: `y` holds class indices of exact shape `[B..., *E]` in any
+  dtype; other values have `log_prob = −inf`. No standardisation. `cdf` and `quantiles` raise
+  `NotImplementedError`; `mean` and `stddev` do not exist. Summaries `probs` (`[B..., *E, K]`)
+  and `mode` (`argmax`, `int64`), both head methods; the default is `probs`. `safe_value` is 0.
+- **`IndependentTruncatedNormal`**: `low`, `high` are Python floats in original units (at least
+  one; `None` for an open side; `low < high`). `α = (low − loc)/scale`, `β = (high − loc)/scale`,
+  `Z = Φ(β) − Φ(α)` in one of three forms (both bounds below the median, both above, across),
+  `log Z` from `log_ndtr` with sanitised branch inputs on the training path. In float32 the
+  moments and quantiles lose precision when the interval keeps less than about 0.1 % of the
+  parent mass, and `Z` underflows below about 1e-38. `safe_value` is
+  `clamp(loc, low, high)`. `to_torch` raises `NotImplementedError`.
+- **`IndependentCensoredNormal`** (Tobit): `y == low` contributes `log Φ(α)`, `y == high`
+  contributes `log Φ(−β)`, other `y` the normal density; the comparison is exact, so users pass
+  clipped data. The cdf is `Φ(z)` on `[low, high)` and 1 from `high`. The variance is the
+  centred integral of the clipped variable, in which the `1/Z` terms cancel; narrow intervals
+  use quadrature. `safe_value` is `clamp(loc, low, high)`. `to_torch` raises
+  `NotImplementedError`.
+- **Mixtures of other families** share a private base with `IndependentMixtureNormal`
+  (`layers/heads/_mixture.py`). Component cdfs are ONNX-safe: Laplace and logistic in closed
+  form, log-normal via `ndtr` of `log y`, Student's t via `betainc(ν/2, ½, ·, ·)` (special
+  tier). The log-normal mixture lives on `log y` (transform, Jacobian and statistics as for
+  `IndependentLogNormal`). Moments exist when the components' do. `to_torch` builds a
+  `MixtureSameFamily`.
+- **Hurdle and zero-inflated heads** share a private base (`layers/heads/_zero.py`): a gate
+  `π = sigmoid(gate_logits)` and a base head whose distribution parameters follow
+  `gate_logits` in the raw layout. `P(0) = π + (1 − π)·P_c(0)`, `P(y) = (1 − π)·P_c(y)`;
+  continuous bases have `P_c(0) = 0` (hurdle). Hurdle heads standardise over `y > 0` only.
+  Moments are centred: `var = (1 − π)·Var_c + π(1 − π)·E_c²`. `safe_value` is 0. `to_torch`
+  raises `NotImplementedError`. `init_bias_` accepts `gate_probs=`.
+- **Joint heads** (`joint_ndims = 1`, SPEC §6): `MultivariateNormalTriL` takes `event_shape = E ≥ 2`
+  only. `log_prob` uses `solve_triangular` and the log of the diagonal; with a per-element mask
+  the loss uses the masked covariance `M Σ M + (I − M)`, the exact marginal of the observed
+  elements, through the QR decomposition of `[M L, I − M]ᵀ` (never `L Lᵀ`, whose condition number
+  is squared). `to_torch` returns `MultivariateNormal`.
+- `MultivariateNormalLowRank` evaluates `log_prob` with the Woodbury identity in `O(E R²)`:
+  the capacitance factor comes from the QR decomposition of `[I; D⁻¹W]`, and the quadratic form
+  is the sum of squares `‖r̃ − W̃z‖² + ‖z‖²`, never a difference. With a mask, unobserved
+  elements get `W = 0`, `d = 1` and residual 0, which gives the exact marginal.
+- `MultivariateStudentTTriL` and `MultivariateStudentTLowRank` (design 0004) have a fixed
+  `df`. `log_prob` is `log Γ((ν + n)/2) − log Γ(ν/2) − (n/2) log(νπ) − log|L| −
+  (ν + n)/2 · log1p(m/ν)`, with `m` and `log|L|` from the triangular solve or the
+  Woodbury form of the normal heads; `log1p(m/ν)` is `2 log s + log1p(‖u/s‖²/ν + s⁻² − 1)` from
+  the whitened residual `u`, `s = max(1, maxᵢ|uᵢ|)` (a constant for autograd), so it stays finite
+  where `m` itself overflows float32; `n` is `E`, or the number of observed elements under a
+  mask, whose sub-vector is a multivariate t with the same `ν` (exact marginal). Element `i`
+  is `t_ν(loc_i, σ_i)`: `mean` for `ν > 1`, `stddev` `σ_i √(ν/(ν − 2))` for `ν > 2`;
+  default `mean`, or nothing for `ν ≤ 1`. `to_torch` raises `NotImplementedError`.
+- `GaussianCopulaLowRank` (design 0004) wraps a marginal head of `event_shape = (E,)`,
+  `E ≥ 2`, one of Normal, LogNormal, Logistic, Laplace, Gumbel, Weibull, Cauchy,
+  StudentT, Gamma (`TypeError` for the others). It owns the standardisation, by the
+  marginal's roles; a marginal with its own statistics raises `ValueError`. `log_prob` is
+  `Σ log f_i − ½‖u‖² + ½‖z‖² − log|C|^½` with `u` from the Woodbury whitening of the
+  scores `z`; a mask uses the observed sub-copula (exact). The scores come from two
+  private hooks of the marginal families: `_normal_score(p, y) = Φ⁻¹(F(y))` from
+  `ndtri_log(log F, log(1 − F))`, each log accurate in its own tail (closed forms;
+  `betainc` at small `x` for Student-t; `log_gammainc_pair` for Gamma: series, a small-`a`
+  form of `Q`, and Legendre's continued fraction above `a + √a + 1`), and
+  `_from_normal_score(p, w) = F⁻¹(Φ(w))` (closed forms; for Student-t and Gamma, eight steps
+  of safeguarded Newton, `newton_bisect`, on the log of the smaller tail, in `asinh t` and
+  `log x`). Never `ndtri(F)`: from `F` alone every score beyond about 5 is
+  wrong in float32. `cdf`, quantiles and summaries are the marginal's.
+- `StudentTCopulaLowRank` couples the same continuous marginals through a Student's t copula
+  with fixed `df > 0` and unit-row correlation `C`, giving symmetric tail dependence. Scores
+  `t_i = T_ν⁻¹(Φ(z_i))` come from the marginal's tail-accurate normal scores by safeguarded
+  Newton on the log tail with exact chain-rule gradients `φ(z_i)/t_ν(t_i)`. `log_prob` uses
+  Woodbury whitening and `_log1p_maha`; a mask gives the exact observed sub-copula. `cdf`,
+  quantiles and summaries are the marginal's. The Student's t log tail (`standard_log_tail`)
+  keeps its relative accuracy for every `df`: below `df = 10` the incomplete beta series;
+  from `df = 10` on, Hill's transform (ACM 395) at `t² < df`, where the series would cancel,
+  and the series without its symmetry, in log space, beyond.
+- `MixtureMultivariateNormalDiag` shares the weights across the vector: `log_prob` is
+  `logsumexp_k(log π_k + Σ_i log N(y_i | μ_ik, σ_ik))`; a mask drops unobserved elements from the
+  sum (exact marginal). Marginal methods use the per-element mixture with the same weights.
+- `Dirichlet` is joint (`joint_ndims = 1`) over the last dim of `event_shape = (..., E)`, `E ≥ 2`. Its support is shares in `(0, 1]` that sum to 1
+  within `1e-6·E`; for a partially observed vector, the observed shares sum to at most 1
+  (`_in_support_observed`). `log_prob` is centred: `−Σ α_i φ(y_i α₀/α_i) + ½(Σ log α_i − log α₀)`
+  plus Stirling remainders, with `φ(r) = r − 1 − log r` (direct form for `r > 2`). With a mask,
+  the observed shares and their remainder follow `Dirichlet(α_O, Σ_{i∉O} α_i)`. `safe_value`
+  is the mean.
+- `IndependentVonMises`: `log_prob = −2κ sin²((y − μ)/2) − log(2π i0e(κ))` (centred, periodic:
+  every finite `y` is in the support). Summaries `mean` (`loc` wrapped to `[−π, π)` with
+  `floor`) and `circular_stddev` (`√(−2 log(I₁/I₀))`); `stddev` does not exist. cdf, quantiles
+  and samples cut the circle opposite `m = wrap(loc)` (as scipy): `cdf(y) = ½ + G(wrap(y − m))`.
+  The cdf is Hill's algorithm (ACM 518): 52-term series with backward Bessel ratios below
+  `κ = 50`, `ndtr(2√κ sin(d/2)/i0e·√(2πκ))` above; error ≤ 3e-6 ("erf" tier). `safe_value`
+  is `m`. `_math.log1p` replaces `log1p`, which ONNX lacks.
+- **`IndependentSkewStudentT`**: two-piece Student's t (Fernández & Steel, 1998) with fixed
+  `df > 0` and learned `asymmetry` `γ > 0`; `γ = 1` recovers `IndependentStudentT`. `mean`
+  exists for `df > 1` and `stddev` (centred, `(M₂ − M₁²)(γ − γ⁻¹)² + M₂`) for `df > 2`.
+  Quantiles meet the special tier. `to_torch` raises `NotImplementedError`.
+- **`Wishart` and `InverseWishart`**: joint (`joint_ndims = 2`) over `(..., p, p)` SPD
+  matrices (`p ≥ 2`) with fixed `df > p − 1`. `log_prob` uses `cholesky_ex` and triangular
+  solves (`‖L⁻¹ L_Y‖_F²` for Wishart, `‖L_Y⁻¹ L‖_F²` for InverseWishart); non-SPD or
+  asymmetric targets get `−inf`, and a partial mask puts a matrix out of support.
+  `InverseWishart` `mean` exists for `df > p + 1` and `stddev` for `df > p + 3`. Both have
+  closed-form centred KL divergences and `rsample` via Bartlett factors; `safe_value` is `I_p`.
+  No standardisation role: `min_positive` is an absolute floor on the diagonal of
+  `scale_tril`, and `init_bias_(proj, scale_tril=...)` starts the head at the data's scale.
+- **`IndependentRightCensoredWeibull` and `IndependentRightCensoredLogNormal`**: survival
+  heads with a known `uncensored ∈ {0, 1}` indicator (`source="known"`). Its constructor
+  default `1.0` lets serving run without an indicator input, since no summary depends on it;
+  a training call that forgets `head(raw, uncensored=...)` falls back to it, so the loss warns
+  once (SPEC §10) when no observed target of the batch is censored. `uncensored == 1` contributes
+  the log density and `uncensored == 0` the log survival function (`−(y/λ)^k` for Weibull;
+  `_math.log_ndtr(−z)` for LogNormal). Summaries, quantiles, samples and KL are those of the
+  latent uncensored survival time. `to_torch` raises `NotImplementedError`.
+- **`IndependentDiscreteLaplace`**: asymmetric discrete Laplace on `ℤ` (Kozubowski & Inusah,
+  2006), the difference of two independent geometric variables of means `rate_pos` and
+  `rate_neg`. No standardisation (signed targets). Closed-form PMF, CDF, integer quantiles,
+  moments and `transform_noise`. `safe_value` is 0; `to_torch` raises `NotImplementedError`.
+  No location parameter: the mode is always 0 and `stddev >= |mean|`.
+- **`IndependentZeroOneInflatedBeta`**: proportions on closed `[0, 1]` (Ospina & Ferrari,
+  2010), with a 3-way `gate_logits` `(E, 3)` for `(0, (0, 1), 1)` and beta `proportion` and
+  `concentration`. Centred variance; Halley beta quantiles in the interior (special tier).
+  `safe_value` is `proportion`; `init_bias_` accepts `gate_probs=`; `to_torch` raises
+  `NotImplementedError`.
+
+**Default summaries** (SPEC §14): `mean`, `p50`, `p90` for every head above, except
+`IndependentStudentT` and `IndependentSkewStudentT`, which drop `mean` when `df <= 1` and do
+not support `stddev` when `df <= 2`, `IndependentCauchy`, which serves `p50` and `p90` only,
+`IndependentBernoulli`, which serves `mean` only, `Wishart`, which serves `mean` only (no
+quantiles), and `InverseWishart`, which serves `mean` only, and nothing when `df <= p + 1`
+(`stddev` needs `df > p + 3`).
+
+**Ordinal and binomial heads** (design 0003)
+
+| Head | Params (shape) | Quantile | Noise → sample | `rsample` |
+|---|---|---|---|---|
+| `IndependentOrdinalLogistic(num_categories=K)` | `loc` (E, real, no role), `cutpoints` (E, K − 1, `source="head"`: `c_0 = θ_0`, `c_k = c_{k−1} + softplus(θ_k) + 1e-6`) | closed form: count of `c_k − loc < logit(q)` | `u ~ U(0,1)`; quantile | no |
+| `IndependentBinomial(total_count=None, bisection_steps=30)` | `logits` (E, `logits_sigmoid`), `total_count` (E, `source="known"`) | integer bisection between Cantelli brackets, capped at `n` | `u`; quantile. `sample` uses `torch.binomial` | no |
+| `IndependentBetaBinomial(total_count=None, max_total_count=1000)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`), `total_count` (E, known); no roles | exact: count of the cumulative mass over `0, …, max_total_count`; NaN above | `u`; quantile. `sample` draws `p` from the beta (log-space gammas), then `torch.binomial` | no |
+
+Notes:
+
+- **`IndependentOrdinalLogistic`**: `P(y <= k) = σ(c_k − loc)`. `log_prob` is
+  `log(σ(a) − σ(b))` as `b + log expm1(a − b) − softplus(a) − softplus(b)`, mirrored where
+  `a + b > 0`, never a difference of sigmoids. Summaries `probs`, `mode`; default `probs` and
+  the quantile `p50`; no `mean` or `stddev`. `estimate_class_cutpoints_(y)` sets the cutpoints
+  to the training class shares (each count plus 0.5). `to_torch` returns a `Categorical`.
+  `safe_value` is 0.
+- **`IndependentBinomial`**: `log_prob` is `log_beta_prefactor(k + 1, n − k + 1, p, 1 − p) −
+  log p − log(1 − p) − log(n + 1)`, with `p` clamped at the smallest normal float and the exact
+  log difference added back only where it underflows. The cdf is `betainc(n − k, k + 1, 1 − p,
+  p)`. Probabilities on the serving path use `exp(−softplus(−x))`. `mean` `np`, `stddev`
+  `√(np(1 − p))`; default `mean`. `safe_value` is 0.
+- **`IndependentBetaBinomial`**: `α = πc`, `β = (1 − π)c`. `log_prob` is
+  `−c KL(π ‖ p̃) − (n + 2) KL(p₁ ‖ p̃) − log p̃ − log(1 − p̃) − log(n + 1)` plus moderate
+  logarithms and Stirling remainders, `p̃ = (k + α)/(n + c)`, `p₁ = (k + 1)/(n + 2)`. `mean`
+  `nπ`, `stddev` `√(nπ(1 − π)(c + n)/(c + 1))`; default `mean`. `to_torch` raises
+  `NotImplementedError`. `safe_value` is 0.
+
+**Directional heads** (design 0005): joint (`joint_ndims = 1`) over the last dim of
+`event_shape = (..., E)`, `E ≥ 2`, for unit vectors; leading dims index independent
+directions.
+
+| Head | Params (shape) | Quantile | Noise → sample | `rsample` |
+|---|---|---|---|---|
+| `PowerSpherical` | `loc` (E, `unit_vector`), `concentration` (`event_shape[:-1]`, `positive_exp`); no roles | none: no order (`NotImplementedError`) | `{"u": U(0,1) (...), "v": N(0,I) (..., E − 1)}`; `s` and `1 − s` from the beta quantile of `Beta(β + κ, β)`, `β = (E − 1)/2`, `t = 2s − 1`, then the frame step. `sample`/`rsample`: `s` from log-space gamma draws | yes (implicit) |
+| `VonMisesFisher` | as `PowerSpherical` | none: no order | `{"z": Beta(β, β) (..., 16), "u": U(0,1) (..., 16), "v": N(0,I) (..., E − 1)}`; Wood's rejection on 16 candidates, the first accepted one (the last if none, probability < 1.2e-8), then the frame step | no |
+
+Notes:
+
+- **Support**: finite `y` with `|‖y‖² − 1| <= 1e-6 · E`. A direction is observed whole: with a
+  mask, a partially observed vector is out of support (`_in_support_observed`) and its
+  `_log_prob_observed` is `−inf`. `safe_value` is `loc`; `to_torch` raises.
+- **`PowerSpherical`**: `log_prob = κ log((1 + t)/2) − (E − 1) log 2 − β log π + lgamma(α + β) −
+  lgamma(α)`, `t = μᵀy`, `α = β + κ`, with `log((1 + t)/2) = log1p(−‖y − μ‖²/4)` where
+  `‖y − μ‖² < 2` and `2 log(‖y + μ‖/2)` otherwise, and the `lgamma` difference with Stirling
+  remainders (`β log(α + β) − α φ((α + β)/α) − ½ log1p(β/α) + rem(α + β) − rem(α)`). The density
+  is 0 at `y = −μ`. Moments: `R = κ/(κ + E − 1)`, `E[1 − t²] = 4αβ/((α + β)(α + β + 1))`,
+  `Var(t) = E[1 − t²]/(α + β)`. `kl_divergence_uniform`: `κ(ψ(α) − ψ(α + β)) + lgamma(α + β) −
+  lgamma(α) − (E − 1) log 2 − β log π + log|S^{E−1}|`, centred with Stirling's series.
+- **`VonMisesFisher`**: `log_prob = −κ‖y − μ‖²/2 − (E/2) log 2π − g_ν(κ)`, `ν = E/2 − 1`,
+  `g_ν = _math.log_bessel_iv_scaled`. Moments from `_math.bessel_ratio_moments`: `R = A`,
+  `Var(t) = A'`, `E[1 − t²] = (E − 1)A/κ`. Wood's sampler without cancellation:
+  `κb = m/(2 + √(4 + (m/κ)²))`, `m = E − 1`, `1 − w = 2bz/den`, `1 + w = 2(1 − z)/den`,
+  `den = (1 − z) + bz`, accepted when `2κb(1 − 2z)/((1 + b)den) + m(log1p((1 − b)z/den) − log 2
+  + log1p(b)) >= log u`.
+- **Summaries**: `mean = R μ` (inside the ball) and the per-coordinate `stddev`
+  `√(Var(t) μᵢ² + E[1 − t²] Σ_{j≠i} μⱼ²/(E − 1))`, with `Σ_{j≠i}` from exclusive prefix and
+  suffix sums (no cancellation). Default: `mean`.
+- **Frame step**: `x₀ = [−σt, √(1 − t²) v/‖v‖]`, then the Householder reflection with
+  `u = e₁ + σμ`, `σ = sign(μ₁)` (`+1` at 0), which maps `e₁` to `−σμ`; `‖u‖² >= 2`. The result
+  is normalised.
+
+**Last-layer heads** (design 0002; `layers/last_layer/`). Input: features `φ` of size
+`in_features`, `φ̃ = [φ, 1]` with `bias=True`. Prior scales `s = (prior_scale, …,
+bias_prior_scale)`; `prior_scale=None` means `1/√in_features`. Posterior covariance of a weight
+row `D_s L̃ L̃ᵀ D_s` with `L̃` lower triangular (`covariance="dense"`, packed as
+`lower_cholesky`) or diagonal, diagonal `softplus + 1e-6`, `L̃ = init_scale·I` at the start.
+The KL is `½[Σ φ(c d̃²) + c Σ L̃_ik² + ‖m ⊘ s‖²]` per row. No `rsample` for the categorical
+heads; no cdf or quantiles for them (labels have no order).
+
+| Head | Params (shape) | `train_nll` | Predictive (`log_prob`, summaries) | Noise → sample |
+|---|---|---|---|---|
+| `VariationalRegressionNormal(in_features=, event_shape=(), covariance="dense", shared_covariance=True, bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `loc` (E, location), `noise_scale` (E, `positive`, scale), `epistemic_scale` (E, `positive`, scale) | `−log N(y \| loc, noise) + ½(epistemic/noise)²` | `N(loc, √(noise² + epistemic²))`; quantiles closed form | `ε ~ N(0,1)`; `rsample` yes |
+| `VariationalRegressionStudentT(in_features=, num_train=, kl_weight=1.0, noise_prior_concentration=1.0, noise_prior_rate=0.01, …)` | as the Normal head | the Normal head's plus `−½(ψ(α) − log α)`, `α = a₀ + num_train/(2 kl_weight)` | `t_{2α}(loc, √(noise² + epistemic²))`; `df = 2α` constant, quantiles closed form | `ε ~ t_df`; `rsample` yes |
+| `SparseGPRegressionNormal(in_features=, event_shape=(), num_inducing=50)` | as the Normal head, plus `ood_score` and `ood_rank` (`()`, `real`, no role; `ood_rank` NaN until estimated) | as the Normal head, `epistemic = σ_f` | as the Normal head | as the Normal head |
+| `SparseGPClassificationCategorical(in_features=, num_categories=K, num_inducing=50, expected_nll="jensen")` | `logits` (K, `logits_softmax`) `= μ`, `epistemic_scale` (`()`, `positive`) `= σ_f`, `ood_score` (`()`, `real`), `feature_log_density` and `ood_rank` (`()`, NaN until estimated and in training mode); no roles | `"jensen"`: `CE(μ, y) + ½σ_f²`; `"delta"`: `CE(μ, y) + ½σ_f² Σ_k p_k(1 − p_k)`, `p = softmax(μ)` | mean field `softmax(μ/√(1 + λ_K σ_f²))` | as the discriminative head, `event_shape = ()` |
+| `VariationalDiscriminativeClassificationCategorical(in_features=, num_categories=K, event_shape=(), covariance="dense", bias=True, prior_scale=None, bias_prior_scale=1.0, init_scale=0.1)` | `logits` (E, K, `logits_softmax`), `epistemic_scale` (E, `positive`); no roles | `CE(logits, y) + ½ epistemic²` | mean field `softmax(logits/√(1 + λ_K v))`, `λ_K = (π/8)K/(K − 1)`, `v = epistemic²` | `{"eps": N(0,1) (E, K), "u": U(0,1) (E)}`: logits drawn, then the inverse cdf (exact predictive) |
+| `VariationalGenerativeClassificationCategorical(in_features=, num_categories=K, class_probs=None, prior_scale=1.0, init_scale=0.1)` | `logits` (K) `= log π + log N(φ \| m, Σ + S)`, `bound_logits` (K), `feature_log_density` (`()`, NaN until estimated and in training mode); no roles | `logsumexp(logits) − bound_logits_y` | `softmax(logits)`, exact | `u ~ U(0,1)`; inverse cdf |
+
+Notes:
+
+- **Regression heads**: with `shared_covariance=True` the rows share `L̃`, scaled per output by
+  `c_j = exp(γ_j − mean γ)` (`cov_log_scale`); otherwise one `L̃` per output. `noise_scale` is
+  `softplus(noise_rho) + min_positive` in standardised units. Summaries `mean`, `stddev`,
+  `noise_stddev`, `epistemic_stddev`; defaults `mean`, `p5`, `p50`, `p90`. The Student-t head
+  fixes its Gamma shape at the closed-form optimum, so its `df` grows with `num_train`; its KL
+  adds `a₀ log σ² + b₀/σ²` plus a constant. `safe_value` is `loc`.
+- **Sparse GP heads** (designs 0006, 0014): one isotropic kernel
+  `k(φ, φ') = σ₀² ρ(‖φ − φ'‖/ℓ)`, `kernel={"rbf", "matern32", "matern52"}, default="rbf"`:
+  `ρ(r) = exp(−r²/2)`, `(1 + √3 r) exp(−√3 r)` or `(1 + √5 r + 5r²/3) exp(−√5 r)`, the
+  Matérn ones with `r = √max(r², 1e-30)` so that their gradient at `r = 0` is 0, not NaN;
+  learned `ℓ` and `σ₀²` (`softplus + 1e-6`, both starting at 1), `M = num_inducing` inducing points `Z` (a parameter), and per latent function
+  `j` a constant `c_j` and a whitened mean `m_j`; one whitened covariance `S = L_S L_Sᵀ`
+  (`lower_cholesky`, starting at `I`) shared by every latent function. With
+  `a = L⁻¹ k(Z, φ)`: `μ_j = c_j + aᵀ m_j`, `σ_f² = max(0, σ₀² − ‖a‖² + ‖L_Sᵀ a‖²)` and
+  `ood_score = min(1, σ_f²/σ₀²)`. KL `J/2 (tr S − M − log|S|) + ½ Σ_j ‖m_j‖²`, centred as
+  `factor_kl`. The regression head has `J = prod(event_shape)` latent functions in
+  standardised units and the noise of the regression heads; summaries `mean`, `stddev`,
+  `noise_stddev`, `epistemic_stddev`, `ood_score`; defaults `mean`, `p5`, `p50`, `p90`.
+  `safe_value` is `loc`. The classification head has `J = K` latent functions, the logits,
+  and `event_shape = ()`; `expected_nll` changes `train_nll` only. Summaries `probs`, `mode`,
+  `entropy` (`−Σ_k p_k log p_k` of the mean-field `probs`), `ood_score` (and
+  `feature_log_density`, fitted by `estimate_feature_density_` with the estimator of the
+  generative head and the class shares of its batches as prior); default `probs`.
+  `safe_value` is 0. **OOD rank** (design 0006, Q3, Q6): `estimate_ood_reference_(batches)`
+  stores `R = 1001` quantiles (levels `0, 1/1000, …, 1`, linear interpolation between order
+  statistics in float64) of the raw score `r` on validation features as the buffer
+  `ood_reference`: `r = ood_score` for regression, `r = −feature_log_density` for
+  classification, which raises until `estimate_feature_density_` has run and drops the
+  reference when it runs again. Then `ood_rank = ½(mean(r > ref) + mean(r ≥ ref))`, the
+  mid-rank, computed with comparisons and a mean only (no `searchsorted`, SPEC §8); NaN until
+  estimated, and in training mode for classification. `ood_rank` is then a supported
+  summary of both heads.
+- **Discriminative head**: one covariance for all `E·K` rows (design 0002, Q1). Summaries
+  `probs`, `mode` (`argmax logits`), `epistemic_stddev`; default `probs`. `safe_value` is 0.
+- **Generative head**: diagonal `Σ` (point estimate, floor 1e-6) and diagonal `S_k`; fixed class
+  prior `π`; `event_shape = ()`. Log densities are computed directly from `φ − m_k`, never in
+  the expanded form. `estimate_feature_density_(batches)` fits per-class means and full
+  covariances by maximum likelihood after training (centred batch merges in float64, jitter
+  `1e-4` times the mean variance) and stores means, inverse Cholesky factors and log
+  normalisers as buffers; `feature_log_density` is then a supported summary, computed with one
+  matmul per class in `eval` mode. Summaries `probs`, `mode` (and `feature_log_density`);
+  default `probs`. `safe_value` is 0.
+
+**Bayesian modules**
+
+| Module | Replaces | Parameters | Sampling |
+|---|---|---|---|
+| `BayesianLinear(in_features=, out_features=, bias=True, prior_scale=None, init_scale=0.1)` | `nn.Linear` | `weight_loc`, `weight_rho` `[out, in]`; `bias_loc`, `bias_rho` `[out]` | local reparameterisation |
+| `BayesianConv1d`, `BayesianConv2d(in_channels=, out_channels=, kernel_size=, stride=1, padding=0, dilation=1, groups=1, bias=True, prior_scale=None, init_scale=0.1)` | `nn.Conv1d`, `nn.Conv2d` | `weight_*` `[out, in / groups, *kernel]`, `bias_*` `[out]`; `fan_in = in / groups · prod(kernel)` | local reparameterisation: `conv(x, μ)`, `conv(x², σ²)` |
+| `BayesianEmbedding(num_embeddings=, embedding_dim=, prior_scale=1.0, init_scale=0.1)` | `nn.Embedding` | `weight_loc`, `weight_rho` `[num, dim]`; means start from the prior | each looked-up row drawn, a new draw per index; KL over the whole table |
+
+**Spectral layers** (design 0006, D8; `layers/spectral/`). Each divides its weight by
+`max(1, σ̂ / coeff)`: weights whose Lipschitz constant `σ̂` is already below `coeff` are left
+unchanged (soft normalisation, as in DUE), unlike `torch.nn.utils.spectral_norm`, which always
+divides by `σ̂`. `coeff` is a finite float `> 0`, required. The power iteration that estimates
+`σ̂` runs in training mode only, without gradient, `n_power_iterations` steps per forward pass
+(default 1) and 15 when the layer is built or reset; `σ̂ = uᵀ A v` carries the gradient. In
+`eval` mode the stored vectors are used as they are, so the layer is deterministic and exports
+to ONNX and `.pt2` like the plain layer. `σ̂` is computed in at least float32 with autocast
+off (SPEC §8). The vectors are buffers, saved in the `state_dict`.
+
+| Layer | Replaces | Buffers | `σ̂` |
+|---|---|---|---|
+| `SpectralLinear(in_features=, out_features=, coeff=, bias=True, n_power_iterations=1)` | `nn.Linear` | `weight_u` `[out]`, `weight_v` `[in]` | spectral norm of `weight` |
+| `SpectralConv1d`, `SpectralConv2d(in_channels=, out_channels=, kernel_size=, input_size=, coeff=, stride=1, padding=0, dilation=1, groups=1, bias=True, n_power_iterations=1)` | `nn.Conv1d`, `nn.Conv2d` | `weight_u` `[1, out, *output_size]`, `weight_v` `[1, in, *input_size]` | operator norm of the convolution on inputs of spatial size `input_size`, by the convolution and its adjoint (`torch.nn.grad.conv*d_input`); another input size raises `ValueError` |
+| `SpectralBatchNorm1d`, `SpectralBatchNorm2d(num_features=, coeff=, eps=1e-5, momentum=0.1, affine=True)` | `nn.BatchNorm1d`, `nn.BatchNorm2d` | `running_mean`, `running_var`, `num_batches_tracked` | `max_j abs(γ_j) / sqrt(running_var_j + eps)`: the slope of the `eval`-mode map; `γ` is divided, the batch statistics still normalise in training; `momentum=None` is not supported |
+
+**Numerical embeddings** (design 0007; `layers/embeddings/`), ported from
+`rtdl_num_embeddings` 0.0.12 (Gorishniy et al., NeurIPS 2022; Apache 2.0, its notice in
+`LICENSE`). Input `[B..., num_features]`, any batch shape; output
+`[B..., num_features, embedding_dim]` (the encoding: `[B..., num_features · num_bins]`); the
+attribute `output_shape` is the output shape without the batch dims. Parameter names are
+those of `rtdl_num_embeddings`, so its weights load. The input is cast to the dtype of the
+weights; the periodic phase `2π c x`, its cosine and sine, and the piecewise-linear offsets
+are computed in `promote_types(x.dtype, weight or buffer dtype, float32)` with autocast off
+(SPEC §8). Deterministic: no mode changes the output.
+
+| Layer | Map of one feature `x_i` | Weights, start |
+|---|---|---|
+| `LinearEmbeddings(num_features=, embedding_dim=)` | `w_i x_i + b_i` | `weight`, `bias` `[F, d]`, uniform `±1/√d` |
+| `LinearReLUEmbeddings(num_features=, embedding_dim=32)` | `ReLU(w_i x_i + b_i)` | `linear` as above |
+| `PeriodicEmbeddings(num_features=, embedding_dim=24, num_frequencies=48, frequency_init_scale=0.01, activation=True, lite=)` | `ReLU(W_i [cos(2π c_i x_i), sin(2π c_i x_i)] + b_i)`; no ReLU with `activation=False`; `W, b` shared by every feature with `lite=True`, which needs `activation=True` | `periodic.weight` `c` `[F, k]`, `N(0, σ²)` truncated at `±3σ`; `linear` `[F, 2k, d]` and `[F, d]` (or `nn.Linear(2k, d)`), uniform `±1/√(2k)` |
+| `PiecewiseLinearEncoding(num_features=, num_bins=48)` | `ple(x_i) ∈ R^num_bins` below | none |
+| `PiecewiseLinearEmbeddings(num_features=, embedding_dim=, num_bins=48, activation=False, version="B")` | `"B"`: `w_i x_i + b_i + φ(V_i ple(x_i))`; `"A"`: `φ(V_i ple(x_i) + c_i)`; `φ` = ReLU if `activation` | `linear0` (`"B"`) as `LinearEmbeddings`; `linear.weight` `V` `[F, num_bins, d]`, zero for `"B"` (no bias), uniform `±1/√num_bins` for `"A"` (bias `c`) |
+
+- **Bin edges**: `estimate_bins_` (SPEC §11) sorts each feature in float64 and takes the quantiles
+  at levels `0, 1/num_bins, …, 1` by linear interpolation between order statistics (the
+  result of `torch.quantile`, without its limit of `2²⁴` rows), casts them to the buffer
+  dtype, and merges equal ones, so a feature has `T ≤ num_bins` bins. Buffers:
+  `bin_edges` `[F, num_bins + 1]` (the last edge repeated after the `T + 1` used),
+  `bin_counts` `[F]` (long), `bins_estimated` (bool). The affine map and the clamp bounds are
+  derived, not saved, and rebuilt by `load_state_dict`, so a new layer of the same
+  `num_bins` loads a trained one (SPEC §15). No tree-based bins: they would need scikit-learn.
+- **Encoding** `ple(x)`: component `t` of a feature with edges `b_0 < … < b_T` is
+  `clamp((x − b_{t−1}) / (b_t − b_{t−1}), l_t, u_t)`, centred, with `l = 0` and `u = 1` except
+  `l_1 = −∞` and `u_T = +∞`; a single bin is not clamped (min-max scaling). The first
+  `T − 1` bins fill the first components, the last bin the last component, and the
+  components between are 0 (padding). `rtdl_num_embeddings` drops the padding of the
+  encoding; here it is kept, so that the size is fixed. Exported with `Sub`, `Mul`, `Max`,
+  `Min`.
+
+**Random features** (designs 0012, 0014; `layers/random_features/`), after Rahimi and Recht
+(NeurIPS 2007). Input `[B..., in_features]`, any batch shape; output `[B..., out_features]`.
+The inner product of two outputs estimates the kernel `ρ(‖x − x'‖ / ℓ)` of the sparse GP
+heads (`kernel=`, default `"rbf"`) of the two inputs, without bias; with independent
+frequencies its variance would be `(1 + k(2Δ) − 2k(Δ)²) / out_features`, and the orthogonal
+draw lowers it. Deterministic: no mode changes the output, and nothing is drawn after
+construction.
+
+| Layer | Map | Buffers | Weights, start |
+|---|---|---|---|
+| `RandomFourierFeatures(in_features=, out_features=, kernel="rbf", lengthscale=None)` | `√(2/R) [cos z, sin z]`, `z = Ω (x − c) / ℓ`, `R` = `out_features` (even) | `frequencies` `Ω` `[R/2, in_features]` from the spectral density of the kernel, orthogonal in blocks, redrawn by `reset_parameters()`; `input_loc` `c` `[in_features]`, 0; `lengthscale_initialised` (bool) | `lengthscale_rho` `[]`, `ℓ = softplus(ρ) + 1e-6`: the argument, or set by `estimate_lengthscale_` (SPEC §11) |
+
+- **A cosine and a sine per frequency**, not one cosine with a random phase: every output
+  has norm exactly 1, so the estimate is exact for `x = x'`, and its variance is lower for
+  every pair of inputs (design 0012, D2).
+- **Norm 1, not order 1 per feature**: a weight vector `N(0, I)` on the output is then a draw
+  of a Gaussian process of amplitude 1, so a last-layer head on top takes `prior_scale=1.0`;
+  its default `1/√in_features` assumes outputs `√R` times larger and triggers W1 of design
+  0002. The same model with outputs of order 1 and the default prior converges more slowly
+  under Adam (design 0012, D3).
+- **Orthogonal frequencies** (design 0014, D4): each block of `in_features` rows of `Ω` has
+  the directions of the reduced QR factor `Q` of a standard normal matrix, with the signs of
+  `R`'s diagonal moved into `Q`; the last block is cut. Lengths are independent: `χ` with
+  `in_features` degrees of freedom, times `√(2ν/u)`, `u ~ χ²(2ν)`, for a Matérn kernel of
+  smoothness `ν` (its spectral density is a standard Student's t with `2ν` degrees of
+  freedom). Every row keeps its distribution, so the estimate stays unbiased. Drawn in
+  float64 from the global generator.
+- **The frequencies are never trained**: a model that moves its frequencies fits the data
+  with them and is no longer an estimate of the kernel. The lengthscale, one scalar, is a
+  parameter trained by the loss of the model, as for the sparse GP heads;
+  `lengthscale_rho.requires_grad_(False)` fixes it.
+- **Centred phase**: `input_loc` is subtracted before the projection. The kernel does not
+  depend on it; in float32 it keeps the error of an output 10 times smaller for inputs
+  centred 250 spreads from 0 (SPEC §8). The phase, its cosine and its sine are computed in
+  `promote_types(x.dtype, buffer dtype, float32)` with autocast off and returned in that
+  dtype. Exported with `Sub`, `MatMul`, `Cos`, `Sin`, `Concat`, `Mul`.
+- **Limits**: a Bayesian linear layer on `R` outputs has `R` directions of uncertainty.
+  Once the training rows have filled them, its epistemic spread is small everywhere,
+  also far from the data, where a Gaussian process returns to its prior; the sparse GP
+  heads keep that property. One lengthscale for every input dim.
+
+**Ensemble layers** (design 0008; `layers/ensemble/`), ported from `tabm` 0.0.3 (Gorishniy
+et al., ICLR 2025; Apache 2.0, its notice in `LICENSE`). The member dim is dim −2 (SPEC §6).
+Parameter names are those of `tabm`, and a seed draws the same weights, so its backbone and
+output weights load. Deterministic in `eval` mode (dropout only in training).
+
+| Name | Map | Weights, start |
+|---|---|---|
+| `TabMBackbone(in_features=, feature_sizes=1, ensemble_size=32, num_layers=3, hidden_size=512, dropout=0.1, activation="relu", sharing="batch", scaling_init="auto", per_member_batches=False)` | `[B..., in]` → `[B..., k, hidden]`: `num_layers` blocks `linear → activation → Dropout` per member. `sharing="batch"` (TabM): BatchEnsemble layers `s_i ⊙ (W (r_i ⊙ h)) + b_i`; `"mini"` (TabM-mini): `r_i ⊙ x`, then a shared MLP of `nn.Linear` | `"batch"`: `blocks.l.0.weight` `W` `[out, in]` and `bias` (equal in every member) uniform `±1/√in`, `r` `[k, in]` random in the first layer and 1 after, `s` `[k, out]` 1; `"mini"`: `affine.weight` `[k, in]` random, `nn.Linear` defaults |
+| `LinearEnsemble(in_features=, out_features=, ensemble_size=, bias=True)` | `[B..., k, in]` → `[B..., k, out]`, `x_i W_i + b_i`; the `proj` before a head | `weight` `[k, in, out]`, `bias` `[k, out]`, uniform `±1/√in` |
+| `select_members_(model, indices)` | keeps members `indices` (distinct, in `[0, k)`) of every `TabMBackbone` and `LinearEnsemble` of `model` at once, in place, and sets `ensemble_size` of every `EnsembleAverageDistribution`; returns `model` | — |
+
+- **First scaling**: one draw per member and feature block (`feature_sizes`: an int, or one
+  size per feature summing to `in_features`): `"random-signs"` (±1) or `"normal"`;
+  `scaling_init="auto"` takes `"normal"` when some feature size is above 1 (embeddings).
+  The members differ only there at the start (`tabm_init=True` of `tabm`).
+- **Activations**: `"relu"` (TabM), `"leaky_relu"` (slope 0.01), `"gelu"`, `"silu"`; all
+  export to ONNX. `tabm-packed`, other activations and normalisation layers are not
+  provided.
+- **Per-member batches**: with `per_member_batches=True` the input is `[B..., k, in]` in
+  training mode, row `i` of dim −2 for member `i`, and `[B..., in]` in `eval` mode. Dim −2
+  must equal `ensemble_size`, otherwise `ValueError`.
+- **Summaries are per member** after a member head: an exported model returns
+  `[B..., k, ...]`. `EnsembleAverageDistribution` serves the average distribution instead.
+
+**Average of the members** (design 0018; `layers/heads/ensemble_average.py`).
+`EnsembleAverageDistribution(member=, ensemble_size=)` wraps the head of one member and is
+the average distribution `p(y | x) = (1/k) Σ_i p_i(y | x)` of the `k` members, independent
+across elements like the member, and across vectors for joint members.
+
+| Head | Params (shape) | Quantile | Noise → sample | `rsample` |
+|---|---|---|---|---|
+| `EnsembleAverageDistribution(member=, ensemble_size=)` | the member's, without roles, `[B..., k, ...]` | from a view head (below) | parts `member` and the member's (below) | no |
+
+- **Members**: `IndependentCategorical`, `IndependentOrdinalLogistic`,
+  `IndependentBernoulli`, `IndependentHistogram`, `IndependentNormal`, `IndependentLaplace`,
+  `IndependentLogistic`, `IndependentLogNormal`, `IndependentStudentT`, the five
+  `IndependentMixture*` heads, `MixtureMultivariateNormalDiag`, `MultivariateNormalTriL`,
+  `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`
+  (the exact classes). Any other head raises `TypeError` naming them.
+- **Layout and state**: `param_specs()` is the member's without roles, so `input_size` is
+  the member's and the head owns no buffers. `forward` checks raw `[B..., k, input_size]`
+  and applies the member, with per-row statistics and known values `[B..., ...]` repeated
+  for every member. The member is a submodule: its buffers and weights are in the
+  `state_dict` as `member.*`; `estimate_target_stats_` and `init_bias_` call the member's.
+  `select_members_` sets `ensemble_size` of every such head in the model.
+- **Formulas**: `log_prob` = `logsumexp_i log p_i(y) − log k` (joint for joint members);
+  `cdf` = mean of the members' cdfs; `mean` = mean of the members' means; `stddev² =
+  noise_stddev² + epistemic_stddev²`, with `noise_stddev²` the mean member variance and
+  `epistemic_stddev²` the variance of the member means (centred). `probs` is the mean of
+  the members' probabilities and `mode` its `argmax`.
+- **Quantiles, `crps`, `kl_divergence`** come from a view head given parameters built
+  from the members': for categorical, Bernoulli and histogram members the member with the
+  averaged probabilities as logits (`logsumexp_i log p_i − log k`; for the Bernoulli
+  `logsumexp_i log σ(l_i) − logsumexp_i log σ(−l_i)`); for location-scale members the
+  `IndependentMixture*` head of the family with `k` components and zero logits; for
+  mixture members the same head with `k K` components and logits `log_softmax` of each
+  member; for joint members `IndependentMixtureNormal` (`IndependentMixtureStudentT(df)`)
+  with the members' marginal `loc` and `σ_i` (the head table above). Ordinal members: the smallest
+  class whose cumulative averaged probability reaches `q`; nominal classes have no cdf or
+  quantiles (`NotImplementedError`). `has_kl` for label and histogram members, `has_crps`
+  for `IndependentNormal`, `IndependentMixtureNormal` and `IndependentHistogram` members.
+- **Summaries**: the member's, plus `noise_stddev` and `epistemic_stddev` when the member
+  has `mean` and `stddev`; defaults and default quantiles are the member's.
+- **Noise → sample**: parts `member` `(*E')`, `U(0,1)`, with `E'` the event shape without
+  the joint dim, choosing member `min(⌊u k⌋, k − 1)` per element (per vector), then the
+  member's parts (`noise` for one tensor). The chosen member's params are taken with
+  `gather`, then the member's `transform_noise`. No `rsample`. `to_torch` is a
+  `MixtureSameFamily` with equal weights (the categorical with averaged probabilities for
+  label members).
+
+**Nested features** (design 0019; `layers/matryoshka/`), after Kusupati et al. (NeurIPS
+2022, the MRL variant). The nested dim is dim −2 of the output (SPEC §6). Deterministic: no mode
+changes the output.
+
+| Layer | Map | Weights, start |
+|---|---|---|
+| `MatryoshkaLinear(in_features=, out_features=, nested_sizes=, bias=True)` | `[B..., in]` → `[B..., g, out]`, row `i` = `x[..., :m_i] W_i + b_i`; after `select_size_(m)`, `[B..., in]` or `[B..., m]` → `[B..., out]` | `weight` `[Σ m_i, out]`, the `W_i` stacked in order of size; `bias` `[g, out]`; each size uniform `±1/√m_i` |
+
+- **`nested_sizes`** is required: strictly increasing positive ints that end at
+  `in_features`, otherwise `ValueError` with an example. No default: the sizes are a choice
+  about how the input will be cut after training.
+- **Separate weights per size**, never tied (MRL-E): with tied weights the output of a long
+  prefix is that of a short one plus the term of the added coordinates, so the same weights
+  must give the wide distribution of the short prefix and the narrow one of the long one
+  (design 0019, D4 and appendix A).
+- **Training**: any loss on the output trains every size; the mean over the nested dim is
+  the objective of the paper with equal weights, divided by `g`. Per-size weights go through
+  the per-sample `weight` of the losses, `[B..., g]`. A VAE whose decoder starts with the
+  layer adds the KL of the first `m_i` coordinates to row `i`, the `cumsum` of the
+  per-element KL of a diagonal latent.
+- **`select_size_(m)`**, in place, under `no_grad`, returns the layer: keeps `W_i` and `b_i`
+  of size `m` (`weight` `[m, out]`, `bias` `[out]`), sets `selected_size`, and drops the
+  nested dim. A size not in `nested_sizes`, or a second size, raises `ValueError`. Call it
+  before `load_state_dict` of a state saved after it.
+- **Cost**: one `MatMul` per size, `Σ m_i · out` multiply-adds (about twice one
+  `nn.Linear` for sizes in powers of two), in the dtype of the input. Exported with
+  `Slice`, `MatMul`, `Concat`, `Add`. Inside one forward pass a shorter prefix saves only
+  this layer; the saving is in storing or sending the input cut to `m`.
+
+## Special functions
+
+The torch ops that `SPEC.md` §8 forbids on the serving path have ONNX-safe replacements in
+`_math.py`, the same code in eager and exported graphs (design 0001, D7):
+
+| Function | Method | Absolute error |
+|---|---|---|
+| `lgamma` | Lanczos (g = 7, n = 9) | relative 2e-6 (float32) |
+| `ndtr`, `ndtri(p, 1 − p)` | `erf` above −1.5, rational `erfc` approximations below (Cephes in float64, Numerical Recipes in float32); `ndtri`: Acklam's approximation and two log-space Newton steps | `ndtr` relative 1e-13 (float64) and 6e-7 (float32) in the lower tail; `ndtri` 1e-13 (float64), 2e-6 (float32) |
+| `gammainc(a, x)` | centred prefactor and a 256-term series, summed in one block, for `a < 300`, Wilson–Hilferty above | 2e-5 |
+| `log_gammainc_pair(a, x)` | `log P` from the series of `gammainc` below `a + √a + 1`, `log Q` from Legendre's continued fraction above (16 steps in float32, 48 in float64), a small-`a` form of `Q`, `log1mexp` for the other log; Wilson–Hilferty from `a = 300` | either log 1e-11 (float64), 5e-5 (float32), for normal-float `x` |
+| `expm1(x)` | Taylor series for `abs(x) < 0.1` (to `x⁶` in float32, `x¹²` in float64), `exp(x) − 1` above | relative 3e-16 / 1e-15 (float64), 2e-7 / 6e-7 (float32), below / above the switch |
+| `betainc(a, b, x, 1 − x)` | centred prefactor and a 512-term series (swap at `x > ½`), summed in blocks of 128, for `ab/(a + b) ≤ 1000`, Paulson's approximation above | 3e-5 (float32, `min(a, b) < 1e5`), 2e-6 (float64) |
+| `weibull_moments(k)` | `lgamma`, and a zeta series for `k ≥ 4` | relative 3e-6 (float32) |
+| `student_t_ppf(q, df)` | pure Python, bisection on the float64 cdf | relative 1e-10 |
+| `log_ndtr_safe(x)` (serving path) | the log of `ndtr`'s `erfc` factors below `x = -1.5`, so it never underflows; `log1p(-ndtr(-x))` above | relative 2e-12 (float64), 2e-7 (float32) |
+| `ndtri_log(log p, log(1 − p))` | Acklam's tail formula from `log t` of the smaller tail and three Newton steps on `log_ndtr_safe`, with the Mills ratio taken directly | relative 1e-15 (float64), 2e-6 (float32), for `log p` down to `-6e8` |
+| `log_bessel_iv_scaled(ν, κ)` (design 0005) | `log I_ν(κ) − ν log κ − κ`: power series (40 terms) for `√(ν² + κ²) < 15`, Debye's uniform expansion (8 terms, in `s = √(ν² + κ²)` and `ν/s`, regular at `ν = 0`) above | relative 1e-9 (float64), 3e-7 (float32), `ν <= 511.5`, `κ <= 1e6` |
+| `bessel_ratio_moments(ν, κ)` | `log A` and `A' = Var(μᵀy)` for `A = I_{ν+1}/I_ν`: the term-by-term difference of two Debye expansions and its derivative, or the ratio of the series | relative 5e-7 (float64), 5e-5 (float32) for `1 − A` and `A'` |
+| `log_ndtr(x)` (training path) | the asymptotic series below `x = -10` (float32) or `-40` (float64), so that float32 gradients stay correct (torch's are 0 at `x = -1e6`); `log1p(-ndtr(-x))` above `x = 5`, where torch's value loses its relative accuracy (8 % at `x = 15` in float64); `torch.special.log_ndtr` in between | relative 2e-6 (float32) for values and gradients |
+| `ein_exp(t)` (training path, design 0011) | `Ein(e^t)`, the entire exponential integral `∫₀^x (1 − e^{−u})/u du`: its power series (30 terms) up to `t = 1.375`, `t + γ + E₁(e^t)` from 20 steps of the continued fraction of `E₁` above, which never forms `log(e^t)` | relative 1e-15 (float64), 3e-7 (float32); 1e-6 for the derivative |
+| `erf_small(x)` (training path) | the Maclaurin series of `erf` (13 terms) for `abs(x) <= ½`; `torch.erf` is accurate in absolute terms only, 1e-4 of `erf(0.003)` in float32 | relative 5e-16 (float64), 2e-7 (float32) |
+
+Truncated series return 1 when their terms peak beyond the series length, which happens only
+far above the mean. `tests/test_math.py` checks every bound against scipy.

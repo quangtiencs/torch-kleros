@@ -1,9 +1,9 @@
-"""SPEC.md, its glossary and AGENTS.md agree with each other and with the code.
+"""SPEC.md, CATALOG.md, the glossary and AGENTS.md agree with each other and the code.
 
 Every fact the repository keeps in two places is either generated or checked here
-(AGENTS.md, "Repository"): the terms of SPEC §2 against docs/glossary.rst, the layer
-catalog of SPEC §13 against the public layers, the namespaces of SPEC §4.0 against the
-packages, and the paths AGENTS.md names against the tree.
+(AGENTS.md, "Repository"): the terms of SPEC §2 against docs/glossary.rst, CATALOG.md
+against the public layers, the namespaces of SPEC §4.0 against the packages, the paths
+AGENTS.md names against the tree, and every cited rule ID against SPEC.
 """
 
 import re
@@ -16,6 +16,7 @@ from test_skill import _build, _heads
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = (ROOT / "SPEC.md").read_text()
+CATALOG = (ROOT / "CATALOG.md").read_text()
 AGENTS = (ROOT / "AGENTS.md").read_text()
 GLOSSARY = (ROOT / "docs" / "glossary.rst").read_text()
 
@@ -30,7 +31,8 @@ def _section(number: int) -> str:
 
 
 def _catalog() -> str:
-    return _section(13)
+    """The layers of CATALOG.md, without its table of special functions."""
+    return CATALOG.split("\n## Layers")[1].split("\n## Special functions")[0]
 
 
 # ---------------------------------------------------------------- terms
@@ -103,14 +105,14 @@ def test_catalog_names_every_public_layer_once() -> None:
     public = set(kleros.layers.__all__) - _BASES
     missing = sorted(public - set(counts))
     twice = sorted(n for n in public if counts.get(n, 0) > 1)
-    assert not missing, f"SPEC.md §13 has no table row naming {missing} in full in its first cell"
-    assert not twice, f"SPEC.md §13 names {twice} in the first cell of more than one row"
+    assert not missing, f"CATALOG.md has no table row naming {missing} in full in its first cell"
+    assert not twice, f"CATALOG.md names {twice} in the first cell of more than one row"
 
 
 def test_catalog_names_only_public_layers() -> None:
     public = set(kleros.layers.__all__)
     unknown = sorted({n for _, names, _ in _catalog_rows() for n in names} - public)
-    assert not unknown, f"SPEC.md §13 lists {unknown}, which kleros.layers does not export"
+    assert not unknown, f"CATALOG.md lists {unknown}, which kleros.layers does not export"
 
 
 def test_base_classes_are_described() -> None:
@@ -131,7 +133,7 @@ def _head_rows() -> dict[str, list[str]]:
 @pytest.mark.parametrize("name", sorted(_heads()))
 def test_catalog_lists_the_distribution_parameters(name: str) -> None:
     rows = _head_rows()
-    assert name in rows, f"SPEC.md §13 has no row for {name} in a table headed 'Head'"
+    assert name in rows, f"CATALOG.md has no row for {name} in a table headed 'Head'"
     cell = rows[name][1]
     # A cell may start from the params of another head: "as `X`", "as the Normal head", or
     # those of the head it wraps, which _build makes an IndependentGamma (a copula's
@@ -149,7 +151,7 @@ def test_catalog_lists_the_distribution_parameters(name: str) -> None:
             break
     spans = set(re.findall(r"`(\w+)`", cell))
     missing = [p for p in _build(name).param_specs() if p not in spans]
-    assert not missing, f"the params cell of {name} in SPEC.md §13 lacks {missing}: {rows[name][1]}"
+    assert not missing, f"the params cell of {name} in CATALOG.md lacks {missing}: {rows[name][1]}"
 
 
 # ---------------------------------------------------------------- namespaces
@@ -220,3 +222,47 @@ def test_the_tree_has_every_layer_package() -> None:
     )
     missing = [p for p in packages if p not in tree]
     assert not missing, f"AGENTS.md, 'Repository', lacks the packages {missing}"
+
+
+# ---------------------------------------------------------------- rule IDs
+
+_RULE_ID = re.compile(r"^(?:- )?\*\*(\d+\.\d+)[ *]", re.M)
+# Inside SPEC.md and CATALOG.md a rule is cited as §8.6; elsewhere as SPEC §8.6 (or SPEC.md
+# §8.6), which tells it from the sections of a book.
+_CITED_INSIDE = re.compile(r"§(\d+\.\d+)")
+_CITED = re.compile(r"SPEC(?:\.md)?`? §(\d+\.\d+)")
+
+
+def _cited_files() -> list[Path]:
+    files = [ROOT / n for n in ("SPEC.md", "CATALOG.md", "AGENTS.md", "README.md", "TECHNIQUES.md")]
+    for folder, pattern in (
+        ("src", "*.py"),
+        ("tests", "*.py"),
+        ("skills", "*.md"),
+        ("docs/user_guide", "*.rst"),
+        ("examples", "*.py"),
+    ):
+        files += sorted((ROOT / folder).rglob(pattern))
+    return files + [ROOT / "docs" / "glossary.rst"]
+
+
+def test_rule_ids_are_unique() -> None:
+    ids = _RULE_ID.findall(SPEC)
+    twice = sorted({i for i in ids if ids.count(i) > 1})
+    assert not twice, f"SPEC.md gives the rule IDs {twice} to more than one rule"
+    for rule in ids:
+        section = int(rule.split(".")[0])
+        assert f"\n## {section}. " in SPEC, rule
+
+
+def test_every_cited_rule_exists() -> None:
+    ids = set(_RULE_ID.findall(SPEC))
+    wrong = [
+        f"{path.relative_to(ROOT)}: §{rule}"
+        for path in _cited_files()
+        for rule in (_CITED_INSIDE if path.name in ("SPEC.md", "CATALOG.md") else _CITED).findall(
+            path.read_text()
+        )
+        if rule not in ids
+    ]
+    assert not wrong, f"these cite rule IDs that SPEC.md does not have: {wrong}"
