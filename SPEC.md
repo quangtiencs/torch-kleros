@@ -121,7 +121,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
    | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, random features, ensemble layers and `select_members_`, `MatryoshkaLinear`, `DistributionHead`, `BayesianModule`, `ParamSpec` |
    | `kleros.losses` | `NLLLoss`, `CRPSLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
-   | `kleros.serving` | `export_onnx`, `find_head` |
+   | `kleros.serving` | `export_onnx`, `export_pt2`, `load_pt2`, `ServedProgram`, `find_head` |
    | `kleros.constraints` | the constraint registry (§5) |
 
    A new kind of component (for example optimizers) gets its own namespace, added to this table.
@@ -776,7 +776,7 @@ is `logits_softmax` with no role.
 | `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
 | `IndependentTruncatedNormal(low=, high=)` | `loc`, `scale` (E) of the parent normal | closed form, `loc + scale·ndtri_log(log(Φ(α) + qZ), log(Φ(−β) + (1 − q)Z))`, levels formed in log space; quadrature on narrow intervals | `u ~ U(0,1)`; quantile, also for `sample` and `rsample` | yes |
 | `IndependentCensoredNormal(low=, high=)` | `loc`, `scale` (E) of the latent normal | closed form, `clamp(loc + scale·z_q, low, high)` | `ε ~ N(0,1)`; `clamp(loc + scale·ε, low, high)` | yes |
-| `IndependentMixtureLaplace(num_components=K)`, `…Logistic`, `…LogNormal`, `…StudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
+| `IndependentMixtureLaplace(num_components=K)`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
 | `IndependentHurdleLogNormal` | `gate_logits` (E, `logits_sigmoid`), `loc`, `scale` (E) of `log y` for `y > 0` | `q ≤ π`: 0, else `exp(loc + scale·ndtri((q − π)/(1 − π), (1 − q)/(1 − π)))` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
 | `IndependentHurdleGamma` | `gate_logits`, `concentration` (`positive_exp`), `scale` (E) | `q ≤ π`: 0, else the gamma quantile of `(q − π)/(1 − π)` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
 | `IndependentZeroInflatedPoisson(bisection_steps=30)` | `gate_logits`, `rate` (E, `positive_exp`, `scale`) | 0 if `q ≤ π`, else the base's integer bisection at `(q − π)/(1 − π)` | `u ~ U(0,1)`; inverse cdf. `sample` draws the gate and the base | no |
@@ -1301,6 +1301,10 @@ output weights load. Deterministic in `eval` mode (dropout only in training).
 `EnsembleAverageDistribution(member=, ensemble_size=)` wraps the head of one member and is
 the average distribution `p(y | x) = (1/k) Σ_i p_i(y | x)` of the `k` members, independent
 across elements like the member, and across vectors for joint members.
+
+| Head | Params (shape) | Quantile | Noise → sample | `rsample` |
+|---|---|---|---|---|
+| `EnsembleAverageDistribution(member=, ensemble_size=)` | the member's, without roles, `[B..., k, ...]` | from a view head (below) | parts `member` and the member's (below) | no |
 
 - **Members**: `IndependentCategorical`, `IndependentOrdinalLogistic`,
   `IndependentBernoulli`, `IndependentHistogram`, `IndependentNormal`, `IndependentLaplace`,

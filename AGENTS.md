@@ -101,6 +101,12 @@ benchmarks/
   the example, compares the head table and the counts with the code, checks
   every `kleros.*` path and the non-goals of `SPEC.md` §1, and fails while "Not yet
   implemented" lists something that exists.
+- `SPEC.md` §2 defines the terms for contributors, `docs/glossary.rst` for users, each
+  worded for its readers. A term added to or removed from §2, or a definition changed
+  there, changes the glossary in the same commit. `tests/test_spec.py` keeps the two
+  term lists equal, the catalog (§13) naming every public layer with its distribution
+  parameters, the namespaces (§4.0) equal to the packages, and the tree above pointing
+  at files that exist.
 - `TECHNIQUES.md` lists the methods from papers and books that the code implements: the
   problem each solves, its source, where it lives and its design record. A change that
   implements such a method adds its row in the same commit, next to the reference in the
