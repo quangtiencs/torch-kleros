@@ -407,6 +407,16 @@ TRIGGERS = {
     "... fit_posterior_ found a posterior narrower than the head can store": lambda t: (
         _narrow_posterior()
     ),
+    "... fit_posterior_ expects class indices 0, ... in y, got": lambda t: (
+        kleros.layers.VariationalDiscriminativeClassificationCategorical(
+            in_features=2, num_categories=3
+        ).fit_posterior_([(torch.randn(4, 2), torch.tensor([0, 1, 2, 3]))])
+    ),
+    'SparseGPClassificationCategorical.fit_posterior_ needs expected_nll="jensen"': lambda t: (
+        kleros.layers.SparseGPClassificationCategorical(
+            in_features=2, num_categories=3, num_inducing=4, expected_nll="delta"
+        ).fit_posterior_([(torch.randn(4, 2), torch.tensor([0, 1, 2, 0]))])
+    ),
     (
         "SparseGPClassificationCategorical.estimate_ood_reference_ ranks feature_log_density, "
         "which is not fitted yet"
@@ -556,6 +566,12 @@ def _few_inducing_export() -> None:
 
 
 WARNING_TRIGGERS = {
+    (
+        "... fit_posterior_ stopped after max_iter=... steps before the bound changed by less "
+        "than tol=..."
+    ): lambda: kleros.layers.VariationalDiscriminativeClassificationCategorical(
+        in_features=2, num_categories=3
+    ).fit_posterior_([(torch.randn(30, 2), torch.arange(30) % 3)], max_iter=1),
     (
         "EnsembleAverageDistribution.log_prob and nll are the density of the average "
         "distribution and are called with gradients enabled in training mode"

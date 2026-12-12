@@ -24,6 +24,13 @@ from kleros.layers.last_layer._base import (
     raw_factor,
     singular_range,
 )
+from kleros.layers.last_layer._fit import (
+    check_fit_args,
+    check_mm_args,
+    fit_discriminative,
+    fit_sparse_gp_classification,
+    warn_not_converged,
+)
 from kleros.layers.last_layer._gp import _SparseGP, check_kernel, check_num_inducing
 
 __all__ = [
@@ -336,6 +343,140 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
         return ()
 
     # ------------------------------------------------------------------ posterior
+
+    def fit_posterior_(
+        self,
+        batches: Iterable[tuple[Tensor, ...]],
+        *,
+        num_train: int | None = None,
+        kl_weight: float = 1.0,
+        max_iter: int = 1000,
+        tol: float = 1e-9,
+    ) -> "VariationalDiscriminativeClassificationCategorical":
+        r"""Set the posterior to the optimum of the bound for fixed features, in place.
+
+        Read more in the :ref:`User Guide <last-layer-fit>`.
+
+        For fixed features, the bound that :class:`~kleros.losses.ELBOLoss` minimises,
+        the Jensen bound plus the KL divergence, separates: its covariance has a closed
+        form, and its means minimise a convex function, solved by majorize-minimize steps
+        (generalized EM). This method reads ``batches`` once, solves both, and writes
+        ``weight_loc``, ``bias_loc`` and ``scale_tril_raw``. It adds no parameter, changes
+        nothing else and keeps nothing between calls; the means start from the current
+        ones.
+
+        Call it after training, with the layers below in ``eval`` mode, on the training
+        features; skipping it is safe. When the features are fixed (a
+        :class:`RandomFourierFeatures` layer, a frozen backbone), call it in place of
+        training the head. Call it again whenever the layers below change.
+
+        Parameters
+        ----------
+        batches : iterable of tuple of Tensor
+            Pairs ``(features, y)`` or triples ``(features, y, mask)``: features of shape
+            ``(*batch_shape, in_features)``, class indices of shape
+            ``(*batch_shape, *event_shape)``, and a bool mask of shape ``batch_shape`` or
+            ``(*batch_shape, *event_shape)``, ``True`` = observed, as the loss takes them.
+            For example ``[(backbone(x), y)]`` or a generator over a data loader: it is
+            read once.
+        num_train : int, default=None
+            ``num_train`` of the :class:`~kleros.losses.ELBOLoss` whose bound is
+            minimised. ``None`` means the number of rows of ``batches``; pass the training
+            set size when ``batches`` holds a sample of it.
+        kl_weight : float, default=1.0
+            ``kl_weight`` of that loss, ``> 0``.
+        max_iter : int, default=1000
+            Largest number of accelerated majorize-minimize steps.
+        tol : float, default=1e-9
+            The steps stop when the bound changes by less than ``tol``, relative.
+
+        Returns
+        -------
+        VariationalDiscriminativeClassificationCategorical
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If a batch is not a pair or a triple of tensors of matching shapes, an observed
+            label is not a class index, ``batches`` has no row, ``num_train``,
+            ``kl_weight``, ``max_iter`` or ``tol`` is invalid, or the posterior is narrower
+            than the head can store (a standard deviation below ``2e-6`` times the
+            prior's).
+        TypeError
+            If ``mask`` is not a bool tensor.
+
+        Warns
+        -----
+        UserWarning
+            If the steps reach ``max_iter`` before converging. The posterior is then the
+            last step, never worse than the start.
+
+        See Also
+        --------
+        kleros.losses.ELBOLoss : The bound this method minimises.
+        SparseGPClassificationCategorical.fit_posterior_ : The same for the sparse GP
+            classifier.
+
+        Notes
+        -----
+        With the whitened features :math:`u = s \odot \tilde\phi` and
+        :math:`G = \sum u u^\top` over the observed labels, scaled by ``num_train`` over
+        the number of rows, the covariance shared by the :math:`E K` weight rows is
+
+        .. math::
+
+            C^{-1} = I + \frac{G}{\beta E K},
+
+        with :math:`\beta` = ``kl_weight``; a diagonal covariance takes
+        :math:`1 / \operatorname{diag} C^{-1}`. It depends on neither the labels nor the
+        means, because the Jensen bound adds the same variance to every logit.
+        The means minimise a convex function, an L2-penalised multinomial logistic loss,
+        by majorize-minimize steps [1]_ [2]_: Böhning's bound
+        :math:`\tfrac12 (I - \mathbf{1}\mathbf{1}^\top / K)` on the Hessian of the
+        cross-entropy in the logits [3]_ gives a quadratic majorizer with a fixed matrix,
+        factored once, whose minimiser is the next step; so the bound never rises, and the
+        steps reach the optimum from any start. SQUAREM extrapolation [4]_ cuts their
+        number about tenfold (15 to 40 steps in design 0020); an extrapolation is kept
+        only when it lowers the bound. The features of ``batches`` are kept for the
+        duration of the call at their own precision (float32 for float32 features), about
+        :math:`N n` floats for :math:`N` rows; each step is one pass over them in float64
+        chunks, :math:`O(N n K)`.
+
+        References
+        ----------
+        .. [1] A. P. Dempster, N. M. Laird and D. B. Rubin, "Maximum likelihood from
+           incomplete data via the EM algorithm", J. R. Stat. Soc. B 39, 1977.
+           :doi:`10.1111/j.2517-6161.1977.tb01600.x`
+        .. [2] D. R. Hunter and K. Lange, "A tutorial on MM algorithms", The American
+           Statistician 58, 2004. :doi:`10.1198/0003130042836`
+        .. [3] D. Böhning, "Multinomial logistic regression algorithm", Annals of the
+           Institute of Statistical Mathematics 44, 1992. :doi:`10.1007/BF00048682`
+        .. [4] R. Varadhan and C. Roland, "Simple and globally convergent methods for
+           accelerating the convergence of any EM algorithm", Scandinavian Journal of
+           Statistics 35, 2008. :doi:`10.1111/j.1467-9469.2007.00585.x`
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> _ = torch.manual_seed(0)
+        >>> phi = torch.randn(600, 2)
+        >>> y = (phi @ torch.tensor([[2.0, -1.0, -1.0], [0.0, 1.7, -1.7]])).argmax(-1)
+        >>> head = kleros.layers.VariationalDiscriminativeClassificationCategorical(
+        ...     in_features=2, num_categories=3
+        ... )
+        >>> head = head.fit_posterior_([(phi, y)])
+        >>> accuracy = (head.mode(head(phi)) == y).float().mean()
+        >>> bool(accuracy > 0.9)
+        True
+        """
+        name = type(self).__name__
+        check_fit_args(name, num_train, kl_weight)
+        check_mm_args(name, max_iter, tol)
+        if not fit_discriminative(self, batches, num_train, float(kl_weight), max_iter, tol):
+            warn_not_converged(name, max_iter, tol)
+        return self
 
     def _factor(self) -> Tensor:
         n = self.in_features + int(self._layer_bias)
@@ -1642,6 +1783,150 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
             "feature_log_density": density,
             "ood_rank": rank,
         }
+
+    def fit_posterior_(
+        self,
+        batches: Iterable[tuple[Tensor, ...]],
+        *,
+        num_train: int | None = None,
+        kl_weight: float = 1.0,
+        max_iter: int = 1000,
+        tol: float = 1e-9,
+    ) -> "SparseGPClassificationCategorical":
+        r"""Set ``q(u)`` to the optimum of the bound for fixed features, in place.
+
+        Read more in the :ref:`User Guide <sparse-gp-fit>`.
+
+        For fixed features and hyper-parameters, the bound that
+        :class:`~kleros.losses.ELBOLoss` minimises with ``expected_nll="jensen"``
+        separates: the covariance of the whitened ``q(u)`` has a closed form, and its
+        means and ``constant`` minimise a convex function, solved by majorize-minimize
+        steps (generalized EM). This method reads ``batches`` once, solves both, and
+        writes ``inducing_loc``, ``constant`` and ``scale_tril_raw``. The inducing points,
+        the kernel hyper-parameters, the feature density and everything else are
+        unchanged; the means start from the current ones.
+
+        Call it after training, with the layers below in ``eval`` mode, on the training
+        features; skipping it is safe. When the features and hyper-parameters are fixed,
+        call it in place of training ``q(u)``. Call it again whenever they change.
+
+        Parameters
+        ----------
+        batches : iterable of tuple of Tensor
+            Pairs ``(features, y)`` or triples ``(features, y, mask)``: features of shape
+            ``(*batch_shape, in_features)``, class indices of shape
+            ``(*batch_shape, *event_shape)``, and a bool mask of shape ``batch_shape`` or
+            ``(*batch_shape, *event_shape)``, ``True`` = observed, as the loss takes them.
+            For example ``[(backbone(x), y)]`` or a generator over a data loader: it is
+            read once.
+        num_train : int, default=None
+            ``num_train`` of the :class:`~kleros.losses.ELBOLoss` whose bound is
+            minimised. ``None`` means the number of rows of ``batches``; pass the training
+            set size when ``batches`` holds a sample of it.
+        kl_weight : float, default=1.0
+            ``kl_weight`` of that loss, ``> 0``.
+        max_iter : int, default=1000
+            Largest number of accelerated majorize-minimize steps.
+        tol : float, default=1e-9
+            The steps stop when the bound changes by less than ``tol``, relative.
+
+        Returns
+        -------
+        SparseGPClassificationCategorical
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If ``expected_nll="delta"``, a batch is not a pair or a triple of tensors of
+            matching shapes, an observed label is not a class index, ``batches`` has no
+            row, ``num_train``, ``kl_weight``, ``max_iter`` or ``tol`` is invalid, or the
+            posterior is narrower than the head can store (a standard deviation below
+            ``2e-6`` times the prior's).
+        TypeError
+            If ``mask`` is not a bool tensor.
+
+        Warns
+        -----
+        UserWarning
+            If the steps reach ``max_iter`` before converging. The posterior is then the
+            last step, never worse than the start.
+
+        See Also
+        --------
+        kleros.losses.ELBOLoss : The bound this method minimises.
+        VariationalDiscriminativeClassificationCategorical.fit_posterior_ : The same for
+            linear logits.
+        SparseGPRegressionNormal.fit_posterior_ : The closed form of the regression head.
+
+        Notes
+        -----
+        With the rows :math:`a = L^{-1} k(Z, \phi)` and :math:`G_a = \sum a a^\top` over
+        the observed labels, scaled by ``num_train`` over the number of rows, the
+        covariance of the whitened ``q(u)``, one for the :math:`K` latent functions, is
+
+        .. math::
+
+            S^{-1} = I + \frac{G_a}{\beta K},
+
+        with :math:`\beta` = ``kl_weight``. The ``constant`` has no prior. Only the
+        ``"jensen"`` objective is a bound whose variance term does not depend on the
+        means; ``"delta"`` couples them through the probabilities and raises.
+        The means minimise a convex function, an L2-penalised multinomial logistic loss,
+        by majorize-minimize steps [1]_ [2]_: Böhning's bound
+        :math:`\tfrac12 (I - \mathbf{1}\mathbf{1}^\top / K)` on the Hessian of the
+        cross-entropy in the logits [3]_ gives a quadratic majorizer with a fixed matrix,
+        factored once, whose minimiser is the next step; so the bound never rises, and the
+        steps reach the optimum from any start. SQUAREM extrapolation [4]_ cuts their
+        number about tenfold (15 to 40 steps in design 0020); an extrapolation is kept
+        only when it lowers the bound. The features of ``batches`` are kept for the
+        duration of the call at their own precision (float32 for float32 features), about
+        :math:`N n` floats for :math:`N` rows; each step is one pass over them in float64
+        chunks, :math:`O(N n K)`.
+
+        References
+        ----------
+        .. [1] A. P. Dempster, N. M. Laird and D. B. Rubin, "Maximum likelihood from
+           incomplete data via the EM algorithm", J. R. Stat. Soc. B 39, 1977.
+           :doi:`10.1111/j.2517-6161.1977.tb01600.x`
+        .. [2] D. R. Hunter and K. Lange, "A tutorial on MM algorithms", The American
+           Statistician 58, 2004. :doi:`10.1198/0003130042836`
+        .. [3] D. Böhning, "Multinomial logistic regression algorithm", Annals of the
+           Institute of Statistical Mathematics 44, 1992. :doi:`10.1007/BF00048682`
+        .. [4] R. Varadhan and C. Roland, "Simple and globally convergent methods for
+           accelerating the convergence of any EM algorithm", Scandinavian Journal of
+           Statistics 35, 2008. :doi:`10.1111/j.1467-9469.2007.00585.x`
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> _ = torch.manual_seed(0)
+        >>> x = torch.randn(400, 2)
+        >>> y = (x[:, 0] > 0).long() + (x[:, 1] > 0).long()
+        >>> head = kleros.layers.SparseGPClassificationCategorical(
+        ...     in_features=2, num_categories=3, num_inducing=20
+        ... )
+        >>> head = head.init_inducing_(x)
+        >>> head = head.fit_posterior_([(x, y)])
+        >>> accuracy = (head.mode(head(x)) == y).float().mean()
+        >>> bool(accuracy > 0.9)
+        True
+        """
+        name = type(self).__name__
+        if self._expected_nll != "jensen":
+            raise ValueError(
+                f'{name}.fit_posterior_ needs expected_nll="jensen", got '
+                f'{self._expected_nll!r}: "delta" is not a bound, and its variance term '
+                'depends on the means; train with Adam, or build the head with "jensen"'
+            )
+        check_fit_args(name, num_train, kl_weight)
+        check_mm_args(name, max_iter, tol)
+        if not fit_sparse_gp_classification(
+            self, batches, num_train, float(kl_weight), max_iter, tol
+        ):
+            warn_not_converged(name, max_iter, tol)
+        return self
 
     def _ood_raw(self, raw: Tensor) -> Tensor:
         return -self._density(raw)

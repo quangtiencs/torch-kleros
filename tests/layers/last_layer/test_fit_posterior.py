@@ -1,4 +1,4 @@
-"""``fit_posterior_`` of the Gaussian last layers (design 0016): the optimum of the bound."""
+"""``fit_posterior_`` of the regression last layers (designs 0016, 0020): the optimum."""
 
 import math
 
@@ -9,6 +9,7 @@ import torch
 import kleros
 
 Normal = kleros.layers.VariationalRegressionNormal
+StudentT = kleros.layers.VariationalRegressionStudentT
 GP = kleros.layers.SparseGPRegressionNormal
 F64 = torch.float64
 VLL_POSTERIOR = ("weight_loc", "bias_loc", "scale_tril_raw", "cov_log_scale")
@@ -121,6 +122,60 @@ def test_noise_refit_is_a_stationary_point_of_the_noise_too() -> None:
     gp = gp.double().fit_posterior_([(x, t)], fit_noise=True)
     grads = _bound_grads(gp, x, t)
     assert max(grads[k] for k in (*GP_POSTERIOR, "noise_rho")) < 1e-5
+
+
+@pytest.mark.parametrize("covariance", ["dense", "diagonal"])
+@pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.parametrize("kl_weight", [1.0, 0.1])
+def test_student_t_bound_is_stationary_in_the_weights_and_the_noise(
+    covariance, shared, kl_weight
+) -> None:
+    """Design 0020: variational EM, the Gamma prior of the noise precision included."""
+    phi, y = _regression_data(E=2)
+    head = StudentT(
+        in_features=5,
+        num_train=len(phi),
+        kl_weight=kl_weight,
+        event_shape=2,
+        covariance=covariance,
+        shared_covariance=shared,
+        target_loc=0.5,
+        target_scale=2.0,
+    ).double()
+    head.fit_posterior_([(phi[:100], y[:100]), (phi[100:], y[100:])], fit_noise=True)
+    grads = _bound_grads(head, phi, y, kl_weight)
+    for name in (*VLL_POSTERIOR, "noise_rho"):
+        if name in grads:
+            assert grads[name] < 1e-5, (name, grads)
+
+
+def test_student_t_weights_are_those_of_the_normal_head() -> None:
+    """For a fixed noise, the two bounds differ by a constant in the weights."""
+    phi, y = _regression_data(E=2)
+    t = StudentT(in_features=5, num_train=len(phi), kl_weight=0.5, event_shape=2).double()
+    n = Normal(in_features=5, event_shape=2).double()
+    _set_noise(t, [0.3, 2.0])
+    _set_noise(n, [0.3, 2.0])
+    t.fit_posterior_([(phi, y)])
+    n.fit_posterior_([(phi, y)], num_train=len(phi), kl_weight=0.5)
+    for name in VLL_POSTERIOR:
+        np.testing.assert_allclose(
+            getattr(t, name).detach(), getattr(n, name).detach(), rtol=1e-10, atol=1e-12
+        )
+
+
+def test_student_t_noise_with_few_rows_follows_the_prior() -> None:
+    """sigma^2 = (R + 2 beta b0) / (n + 2 beta a0): the prior counts as 2 a0 rows."""
+    phi, y = _regression_data(N=12, E=1)
+    y = y[:, 0]
+    rate = 50.0
+    head = StudentT(
+        in_features=5, num_train=12, noise_prior_concentration=6.0, noise_prior_rate=rate
+    ).double()
+    head.fit_posterior_([(phi, y)], fit_noise=True)
+    sigma2 = float(head._noise().detach()[0]) ** 2
+    assert sigma2 > rate / (6.0 + 6.0)  # at least the prior's part, 2 b0 / (n + 2 a0)
+    assert _bound_grads(head, phi, y)["noise_rho"] < 1e-5
 
 
 # ---------------------------------------------------------------- batches
@@ -236,6 +291,14 @@ def test_argument_errors(kwargs, match) -> None:
     head = Normal(in_features=2)
     with pytest.raises(ValueError, match=match):
         head.fit_posterior_([(torch.randn(4, 2), torch.randn(4))], **kwargs)
+
+
+def test_student_t_argument_errors() -> None:
+    head = StudentT(in_features=2, num_train=4)
+    with pytest.raises(ValueError, match="fit_noise=True or False"):
+        head.fit_posterior_([(torch.randn(4, 2), torch.randn(4))], fit_noise=1)
+    with pytest.raises(TypeError, match="num_train"):
+        head.fit_posterior_([(torch.randn(4, 2), torch.randn(4))], num_train=4)
 
 
 def test_batch_errors() -> None:

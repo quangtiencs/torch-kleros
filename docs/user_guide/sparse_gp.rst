@@ -234,8 +234,8 @@ few raw inputs. The default stays ``"rbf"``. The kernel is not saved in the
 
 .. _sparse-gp-fit:
 
-Fitting ``q(u)`` in closed form
--------------------------------
+Fitting ``q(u)`` for fixed features
+-----------------------------------
 
 As for the variational regression head (:ref:`last-layer-fit`), the bound of the
 regression head is maximised in closed form over :math:`q(u)` and the constant when the
@@ -256,6 +256,14 @@ Adam needed 16 000 steps (13 s) to come within 0.01 nats of it; the fit took 0.0
 inducing points, the lengthscale and the output scale have no closed form and stay with
 gradient descent; ``fit_noise=True`` also sets the noise, as for the linear head. It
 costs :math:`O(N M^2)` for the statistics and :math:`O(J M^3)` for the solve.
+
+:meth:`~kleros.layers.SparseGPClassificationCategorical.fit_posterior_` takes the same
+call. With ``expected_nll="jensen"`` the covariance of :math:`q(u)` is closed form, and
+its means and the constant minimise a convex function, by the majorize-minimize steps of
+the discriminative head (:ref:`last-layer-fit`); ``"delta"`` is not a bound and raises.
+In design 0020 it lowered the test NLL in 19 of 20 runs after joint training, by up to
+0.05 nats, most after short training; with the hyper-parameters fixed it took 0.01 s
+where Adam needed 4000 steps to come within 0.001 nats of its bound.
 
 .. _sparse-gp-rank:
 

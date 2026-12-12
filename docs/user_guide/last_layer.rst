@@ -117,8 +117,8 @@ the prior spread on the batch is outside :math:`[0.1, 10]` and suggests a value.
 
 .. _last-layer-fit:
 
-The posterior in closed form
-----------------------------
+Fitting the posterior for fixed features
+----------------------------------------
 
 For fixed features and a fixed noise level, the bound of
 :class:`~kleros.losses.ELBOLoss` is a quadratic in the posterior mean of
@@ -161,10 +161,31 @@ standardised with the head's statistics: per-row statistics passed to ``forward`
 per-sample weights are not supported. The statistics are float64 on the CPU, even for a
 head on MPS, which has no float64: in float32 the solve failed for nearly collinear
 features. They hold :math:`E\,n^2` floats, with :math:`n` the number of features plus
-one, and the solve costs :math:`O(E\,n^3)`. The heads with another likelihood
-(:class:`~kleros.layers.VariationalRegressionStudentT`, the classification heads) have
-no closed form and do not offer the method; the sparse GP regression head has its own
+one, and the solve costs :math:`O(E\,n^3)`. The sparse GP heads have their own
 (:ref:`sparse-gp-fit`).
+
+The other heads fit the same way, with the same call (design 0020):
+
+* :meth:`~kleros.layers.VariationalRegressionStudentT.fit_posterior_` uses the head's
+  own ``num_train`` and ``kl_weight``. Its weights are fitted as above; with
+  ``fit_noise=True`` the noise alternates with them in closed form, the Gamma prior of
+  the noise precision counting as :math:`2 a_0` rows (variational EM [6]_).
+* :meth:`~kleros.layers.VariationalDiscriminativeClassificationCategorical.fit_posterior_`
+  has no closed form for its means, but its bound is convex in them and its
+  covariance is closed form, :math:`C^{-1} = I + G / (\beta E K)` with :math:`G` the
+  sum of :math:`u u^\top` over the features of the head. The means are found by
+  majorize-minimize steps: Böhning's bound on the curvature of the cross-entropy [7]_
+  turns each step into a quadratic with a fixed matrix, so the bound never rises, and
+  SQUAREM extrapolation [8]_ cuts the steps to 15 to 40. The features of the batches are
+  kept for the call, :math:`N n` floats (2.5 MB for 10 000 rows of 64 float32
+  features). It warns if ``max_iter=1000`` steps do not converge.
+
+In design 0020, after joint training, the classification fit lowered the test NLL in 36
+of 40 runs (spirals and MNIST, both classification heads), by up to 0.05 nats; on fixed
+features it reached a lower bound than Adam after 16 000 steps in every run, in 0.01 to
+0.1 s against 20 to 72 s, with a test NLL within 0.025 nats of Adam's. The generative
+head has no fit: its conditional bound has no tractable optimum, and refitting its
+class Gaussians to the features' likelihood made it overconfident (design 0020, D5).
 
 .. _last-layer-density:
 
@@ -251,3 +272,9 @@ References
 .. [5] H. Salimbeni, S. Eleftheriadis and J. Hensman, "Natural gradients in practice:
    non-conjugate variational inference in Gaussian process models", AISTATS 2018.
    :arxiv:`1803.09151`
+.. [6] C. M. Bishop, "Pattern Recognition and Machine Learning", Springer, 2006, §10.1.
+.. [7] D. Böhning, "Multinomial logistic regression algorithm", Annals of the Institute
+   of Statistical Mathematics 44, 1992. :doi:`10.1007/BF00048682`
+.. [8] R. Varadhan and C. Roland, "Simple and globally convergent methods for
+   accelerating the convergence of any EM algorithm", Scandinavian Journal of
+   Statistics 35, 2008. :doi:`10.1111/j.1467-9469.2007.00585.x`

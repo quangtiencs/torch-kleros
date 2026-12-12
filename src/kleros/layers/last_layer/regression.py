@@ -896,6 +896,113 @@ class VariationalRegressionStudentT(_RegressionHead):
         """
         return ("mean",) if self.df > 1 else ()
 
+    def fit_posterior_(
+        self,
+        batches: Iterable[tuple[Tensor, ...]],
+        *,
+        fit_noise: bool = False,
+    ) -> "VariationalRegressionStudentT":
+        r"""Set the posterior to the optimum of the bound for fixed features, in place.
+
+        Read more in the :ref:`User Guide <last-layer-fit>`.
+
+        For a fixed noise level, the bound that :class:`~kleros.losses.ELBOLoss` maximises
+        is, in the weights, that of :class:`VariationalRegressionNormal` plus a constant,
+        so its optimum is the same posterior of Bayesian linear regression. With
+        ``fit_noise=True`` the noise level alternates with the weights until both stop
+        moving: coordinate ascent on the bound, or variational EM [1]_, whose update of the
+        Gamma posterior of the noise precision is closed form. The method accumulates the
+        sufficient statistics of ``batches`` in float64 on the CPU in one pass and writes
+        ``weight_loc``, ``bias_loc``, ``scale_tril_raw`` and ``cov_log_scale``, and
+        ``noise_rho`` with ``fit_noise=True``. It adds no parameter, changes nothing else
+        and keeps nothing between calls. The bound is that of the head's own ``num_train``
+        and ``kl_weight``, which the loss checks.
+
+        Call it after training, with the layers below in ``eval`` mode, on the training
+        features; skipping it is safe. When the features are fixed (a
+        :class:`RandomFourierFeatures` layer, a frozen backbone), call it with
+        ``fit_noise=True`` in place of training the head. Call it again whenever the
+        layers below change.
+
+        Parameters
+        ----------
+        batches : iterable of tuple of Tensor
+            Pairs ``(features, y)`` or triples ``(features, y, mask)``: features of shape
+            ``(*batch_shape, in_features)``, targets of shape
+            ``(*batch_shape, *event_shape)`` in original units, and a bool mask of shape
+            ``batch_shape`` or ``(*batch_shape, *event_shape)``, ``True`` = observed, as
+            the loss takes it. For example ``[(backbone(x), y)]`` or a generator over a
+            data loader. Masked targets may be NaN. When ``batches`` holds fewer rows
+            than ``num_train``, the statistics are scaled up to ``num_train``.
+        fit_noise : bool, default=False
+            Also set the noise level. On the training features of a backbone trained with
+            the head, it shrinks the noise below its true value; use it for fixed
+            features, or after short training.
+
+        Returns
+        -------
+        VariationalRegressionStudentT
+            The head itself.
+
+        Raises
+        ------
+        ValueError
+            If a batch is not a pair or a triple of tensors of matching shapes, an observed
+            target is not finite, ``batches`` has no row, ``fit_noise`` is not a bool, or
+            the posterior is narrower than the head can store (a standard deviation below
+            ``2e-6`` times the prior's).
+        TypeError
+            If ``mask`` is not a bool tensor.
+
+        See Also
+        --------
+        VariationalRegressionNormal.fit_posterior_ : The same weights, with
+            ``num_train`` and ``kl_weight`` as arguments.
+        kleros.losses.ELBOLoss : The bound this method maximises.
+
+        Notes
+        -----
+        The weights are fitted as by
+        :meth:`VariationalRegressionNormal.fit_posterior_`. The posterior of the noise
+        precision of output :math:`j` is :math:`\mathrm{Gamma}(\alpha, \alpha
+        \sigma_j^2)` with :math:`\alpha` fixed by the constructor, and the optimum of the
+        bound in :math:`\sigma_j` is
+
+        .. math::
+
+            \sigma_j^2 = \frac{R_j + 2 \beta b_0}{n_j + 2 \beta a_0},
+
+        with :math:`R_j` the expected sum of squared standardised residuals under the
+        posterior of the weights and :math:`n_j` the number of observed rows, both scaled
+        to ``num_train``, and :math:`\beta` = ``kl_weight``. This is the exact
+        coordinate-ascent update: the rate :math:`b_0 + R_j / (2\beta)` that it gives
+        equals :math:`\alpha \sigma_j^2`, so the head's family holds the optimum.
+
+        References
+        ----------
+        .. [1] C. M. Bishop, "Pattern Recognition and Machine Learning", Springer, 2006,
+           §10.1.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> _ = torch.manual_seed(0)
+        >>> phi = torch.randn(500, 3)
+        >>> y = phi @ torch.tensor([1.0, -2.0, 0.5]) + 0.1 * torch.randn(500)
+        >>> head = kleros.layers.VariationalRegressionStudentT(in_features=3, num_train=500)
+        >>> head = head.fit_posterior_([(phi, y)], fit_noise=True)
+        >>> head.weight_loc.detach().round(decimals=1)
+        tensor([[ 1.0000, -2.0000,  0.5000]])
+        >>> round(float(head.noise_stddev(head(phi)).detach()[0]), 1)
+        0.1
+        """
+        check_fit_args(type(self).__name__, None, self.kl_weight, fit_noise)
+        fit_regression(
+            self, batches, self.num_train, self.kl_weight, fit_noise, (self._a0, self._b0)
+        )
+        return self
+
     def _z(self, p: Params, y: Tensor) -> tuple[Tensor, Tensor]:
         scale = self._predictive_scale(p)
         return (y - p["loc"]) / scale, scale

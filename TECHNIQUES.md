@@ -50,6 +50,9 @@ numerical methods. A method that is removed loses its row.
 | Feature density by Gaussian discriminant analysis | Telling unfamiliar inputs from ambiguous ones: a class-conditional Gaussian density of the features, fitted after training | Mukhoti et al. (2023) | `feature_log_density` of `VariationalGenerativeClassificationCategorical` and `SparseGPClassificationCategorical` | 0002, 0006 |
 | Sparse variational Gaussian process, whitened | A Gaussian process over the features at a cost set by the number of inducing points, trained on minibatches | Hensman, Fusi and Lawrence (2013); Hensman, Matthews and Ghahramani (2015) | `kleros.layers.SparseGPRegressionNormal`, `SparseGPClassificationCategorical` | 0006 |
 | Closed-form posterior of the Gaussian last layers | The optimum of the variational bound for fixed features in one pass, where gradient descent converges slowly: the posterior of Bayesian linear regression, and the optimal `q(u)` of the sparse GP; one natural-gradient step of size 1 | Rasmussen and Williams (2006), §2.1.1; Hensman, Fusi and Lawrence (2013); Salimbeni, Eleftheriadis and Hensman (2018) | `VariationalRegressionNormal.fit_posterior_`, `SparseGPRegressionNormal.fit_posterior_` | 0016 |
+| Variational EM for the noise of a Bayesian linear layer | The noise level and the weights at their joint optimum for fixed features, where the Gamma posterior of the noise precision has a closed-form update | Bishop (2006), §10.1 | `VariationalRegressionStudentT.fit_posterior_` with `fit_noise=True` | 0020 |
+| Majorize-minimize with Böhning's bound | The optimum of a multinomial logistic bound with a fixed-curvature quadratic per step, factored once; the bound never rises | Böhning (1992); Krishnapuram et al. (2005); Hunter and Lange (2004) | `VariationalDiscriminativeClassificationCategorical.fit_posterior_`, `SparseGPClassificationCategorical.fit_posterior_` | 0020 |
+| SQUAREM extrapolation | Fewer steps of a monotone fixed-point iteration (EM or MM), kept only when it lowers the objective | Varadhan and Roland (2008) | the same two `fit_posterior_` | 0020 |
 | Deep kernel learning with a bi-Lipschitz feature extractor (DUE) | Uncertainty that grows with the distance from the training data, from one pass | van Amersfoort et al. (2021) | the sparse GP heads on a backbone of spectral layers; `ood_score` | 0006 |
 | BatchEnsemble | An ensemble that shares one weight matrix and keeps a rank-one scaling per member | Wen, Tran and Ba (2020) | the layers of `kleros.layers.TabMBackbone` (`sharing="batch"`) | 0008 |
 | TabM | An ensemble of MLPs for tabular data trained in one forward pass, whose members disagree where the data was sparse | Gorishniy, Kotelnikov and Babenko (2025) | `kleros.layers.TabMBackbone`, `LinearEnsemble`, `select_members_` | 0008 |
@@ -139,6 +142,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   of Sciences* 116(32), 15849–15854. doi:10.1073/pnas.1903070116
 - Bishop, C. M. (1994). Mixture density networks. Technical report NCRG/94/004, Aston
   University.
+- Bishop, C. M. (2006). *Pattern Recognition and Machine Learning*. Springer.
+- Böhning, D. (1992). Multinomial logistic regression algorithm. *Annals of the Institute of
+  Statistical Mathematics* 44(1), 197–200. doi:10.1007/BF00048682
 - Castro-Camilo, D., Huser, R. and Rue, H. (2022). Practical strategies for generalized
   extreme value-based regression models for extremes. *Environmetrics* 33(6).
 - De Cao, N. and Aziz, W. (2020). The power spherical distribution. arXiv:2006.04437
@@ -188,6 +194,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Hill, G. W. (1977). Algorithm 518: Incomplete Bessel function I0. The von Mises
   distribution. *ACM Transactions on Mathematical Software* 3(3), 279–284.
   doi:10.1145/355744.355753
+- Hunter, D. R. and Lange, K. (2004). A tutorial on MM algorithms. *The American
+  Statistician* 58(1), 30–37. doi:10.1198/0003130042836
 - Jordan, A., Krüger, F. and Lerch, S. (2019). Evaluating probabilistic forecasts with
   scoringRules. *Journal of Statistical Software* 90(12). doi:10.18637/jss.v090.i12
 - Imani, E. and White, M. (2018). Improving regression performance with distributional
@@ -203,6 +211,10 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Kozubowski, T. J. and Inusah, S. (2006). A skew Laplace distribution on integers.
   *Annals of the Institute of Statistical Mathematics* 58(3), 555–571.
   doi:10.1007/s10463-005-0029-1
+- Krishnapuram, B., Carin, L., Figueiredo, M. A. T. and Hartemink, A. J. (2005). Sparse
+  multinomial logistic regression: fast algorithms and generalization bounds. *IEEE
+  Transactions on Pattern Analysis and Machine Intelligence* 27(6), 957–968.
+  doi:10.1109/TPAMI.2005.127
 - Kusupati, A., Bhatt, G., Rege, A., Wallingford, M., Sinha, A., Ramanujan, V.,
   Howard-Snyder, W., Chen, K., Kakade, S., Jain, P. and Farhadi, A. (2022). Matryoshka
   representation learning. *NeurIPS*. arXiv:2205.13147
@@ -267,6 +279,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   low dimensional domains. *NeurIPS*. arXiv:2006.10739
 - van Amersfoort, J., Smith, L., Jesson, A., Key, O. and Gal, Y. (2021). On feature collapse
   and deep kernel learning for single forward pass uncertainty. arXiv:2102.11409
+- Varadhan, R. and Roland, C. (2008). Simple and globally convergent methods for
+  accelerating the convergence of any EM algorithm. *Scandinavian Journal of Statistics*
+  35(2), 335–353. doi:10.1111/j.1467-9469.2007.00585.x
 - Wang, Z., Gehring, C., Kohli, P. and Jegelka, S. (2018). Batched large-scale Bayesian
   optimization in high-dimensional spaces. *AISTATS*. arXiv:1706.01445
 - Wen, Y., Tran, D. and Ba, J. (2020). BatchEnsemble: an alternative approach to efficient

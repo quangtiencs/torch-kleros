@@ -1,9 +1,13 @@
-"""Closed-form posterior of the Gaussian last layers (design 0016).
+"""Posterior fits of the last-layer heads for fixed features (designs 0016 and 0020).
 
 For fixed features and a fixed noise level, the bound that ``ELBOLoss`` maximises is a
 quadratic in the posterior mean and a convex function of its covariance, so its maximiser
 is closed form: the posterior of Bayesian linear regression, or the optimal ``q(u)`` of
-the sparse variational GP, with the prior scaled by ``kl_weight``. Everything here works
+the sparse variational GP, with the prior scaled by ``kl_weight``. The Student-t head adds
+the Gamma posterior of its noise precision, whose optimum alternates with the weights
+(variational EM). The classification heads have a closed-form covariance and a convex
+problem in the means, solved by majorize-minimize steps with Boehning's bound on the
+Hessian of the cross-entropy, accelerated by SQUAREM (design 0020). Everything here works
 in whitened coordinates (``v ~ N(0, I)`` a priori) on float64 statistics on the CPU, and
 never forms an inverse: the covariance factor comes from the Cholesky factor of the
 precision, reversed (design 0016, D4).
@@ -12,10 +16,12 @@ precision, reversed (design 0016, D4).
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING
 
 import torch
+import torch.nn.functional as F
 from torch import Tensor
 
 from kleros import _math, constraints
@@ -23,9 +29,14 @@ from kleros.layers.heads._base import _expand_per_element, _shape_str
 from kleros.layers.last_layer._base import TRIL_FLOOR
 
 if TYPE_CHECKING:
+    from kleros.layers.last_layer._base import _LastLayerHead
+    from kleros.layers.last_layer.classification import (
+        SparseGPClassificationCategorical,
+        VariationalDiscriminativeClassificationCategorical,
+    )
     from kleros.layers.last_layer.regression import (
         SparseGPRegressionNormal,
-        VariationalRegressionNormal,
+        _RegressionHead,
         _RegressionOutputs,
     )
 
@@ -37,9 +48,13 @@ NOISE_ROUNDS = 200
 # The fixed point of the shared covariance's output scales c_j stops at this change of log c.
 SHARED_TOL = 1e-12
 SHARED_ROUNDS = 500
+# Rows per float64 chunk of the majorize-minimize steps of the classification fits.
+CHUNK = 16_384
 
 
-def check_fit_args(name: str, num_train: object, kl_weight: object, fit_noise: object) -> None:
+def check_fit_args(
+    name: str, num_train: object, kl_weight: object, fit_noise: object = False
+) -> None:
     """Raise ``ValueError`` for an invalid ``num_train``, ``kl_weight`` or ``fit_noise``."""
     if num_train is not None and (
         isinstance(num_train, bool) or not isinstance(num_train, int) or num_train < 1
@@ -62,20 +77,31 @@ def check_fit_args(name: str, num_train: object, kl_weight: object, fit_noise: o
         raise ValueError(f"{name}.fit_posterior_ takes fit_noise=True or False, got {fit_noise!r}")
 
 
-def standardised_batches(
-    head: VariationalRegressionNormal | SparseGPRegressionNormal,
-    batches: Iterable[object],
-) -> Iterator[tuple[Tensor, Tensor, Tensor]]:
-    """Yield ``(features [B, D], y~ [B, E], observed [B, E])`` per batch, float64 on the CPU.
+def check_mm_args(name: str, max_iter: object, tol: object) -> None:
+    """Raise ``ValueError`` for an invalid ``max_iter`` or ``tol``."""
+    if isinstance(max_iter, bool) or not isinstance(max_iter, int) or max_iter < 1:
+        raise ValueError(f"{name}.fit_posterior_ takes an int max_iter >= 1, got {max_iter!r}")
+    if not (
+        isinstance(tol, int | float)
+        and not isinstance(tol, bool)
+        and math.isfinite(tol)
+        and tol > 0
+    ):
+        raise ValueError(f"{name}.fit_posterior_ takes a finite tol > 0, got {tol!r}")
 
-    ``y~`` is standardised with the head's statistics and 0 where not observed.
+
+def batch_rows(
+    head: _LastLayerHead, batches: Iterable[object]
+) -> Iterator[tuple[Tensor, Tensor, Tensor]]:
+    """Yield ``(features [B, D], y [B, E], observed [B, E])`` per batch, on the CPU.
+
+    The features keep their dtype, at least float32; ``y`` is float64. Raises for a batch
+    that is not a pair or a triple of tensors of matching shapes, or a non-finite observed
+    target.
     """
     name = type(head).__name__
     D = head.in_features
     event = head.event_shape
-    E = math.prod(event)
-    loc = head.target_loc.detach().to(CPU).to(F64)
-    scale = head.target_scale.detach().to(CPU).to(F64)
     for batch in batches:
         if not isinstance(batch, tuple | list) or len(batch) not in (2, 3):
             raise ValueError(
@@ -109,13 +135,29 @@ def standardised_batches(
                 f"{name}.fit_posterior_ found {int(bad.sum())} observed targets that are NaN or "
                 "infinite; set those entries to False in mask"
             )
-        ys = torch.where(observed, (yd - loc) / scale, torch.zeros_like(yd))
         n = math.prod(lead)
+        dtype = torch.promote_types(features.dtype, torch.float32)
         yield (
-            features.detach().to(CPU).to(F64).reshape(n, D),
-            ys.reshape(n, E),
-            observed.reshape(n, E),
+            features.detach().to(CPU).to(dtype).reshape(n, D),
+            yd.reshape(n, -1),
+            observed.reshape(n, -1),
         )
+
+
+def standardised_batches(
+    head: _RegressionOutputs, batches: Iterable[object]
+) -> Iterator[tuple[Tensor, Tensor, Tensor]]:
+    """Yield ``(features [B, D], y~ [B, E], observed [B, E])`` per batch, float64 on the CPU.
+
+    ``y~`` is standardised with the head's statistics and 0 where not observed.
+    """
+    event = head.event_shape
+    E = math.prod(event)
+    loc = torch.broadcast_to(head.target_loc.detach().to(CPU).to(F64), event).reshape(-1)
+    scale = torch.broadcast_to(head.target_scale.detach().to(CPU).to(F64), event).reshape(-1)
+    for phi, yd, observed in batch_rows(head, batches):
+        ys = torch.where(observed, (yd - loc) / scale, torch.zeros_like(yd))
+        yield phi.to(F64), ys.reshape(-1, E), observed.reshape(-1, E)
 
 
 class Statistics:
@@ -212,15 +254,22 @@ def em(
     solve: Callable[[Tensor], Tensor],
     count: Tensor,
     fit_noise: bool,
+    noise_prior: tuple[float, float] = (0.0, 0.0),
 ) -> None:
-    """Run ``solve(sigma^2) -> E_q[sum of squared residuals]`` to a fixed point of the noise."""
+    """Run ``solve(sigma^2) -> E_q[sum of squared residuals]`` to a fixed point of the noise.
+
+    ``noise_prior = (2 beta a0, 2 beta b0)`` adds the Gamma prior of the noise precision
+    (the Student-t head): the optimal ``sigma^2`` is ``(R + 2 beta b0) / (n + 2 beta a0)``.
+    """
+    shape, rate = noise_prior
     for _ in range(NOISE_ROUNDS if fit_noise else 1):
         sigma = head._noise().detach().to(CPU).to(F64)
         resid = solve(sigma * sigma)
         if not fit_noise:
             return
-        new = torch.sqrt(resid.clamp_min(0) / count.clamp_min(1))
-        noise_std(head, new, count)
+        weight = count + shape
+        new = torch.sqrt((resid.clamp_min(0) + rate) / weight.clamp_min(1e-300))
+        noise_std(head, new, weight)
         moved = head._noise().detach().to(CPU).to(F64)
         if float(((moved - sigma).abs() / sigma).max()) < NOISE_TOL:
             break
@@ -229,13 +278,18 @@ def em(
 
 @torch.no_grad()
 def fit_regression(
-    head: VariationalRegressionNormal,
+    head: _RegressionHead,
     batches: Iterable[object],
     num_train: int | None,
     kl_weight: float,
     fit_noise: bool,
+    noise_prior: tuple[float, float] = (0.0, 0.0),
 ) -> None:
-    """Set the posterior of a ``VariationalRegressionNormal`` to the optimum of the bound."""
+    """Set the posterior of a linear regression head to the optimum of the bound.
+
+    ``noise_prior`` is the Gamma prior ``(a0, b0)`` of the noise precision of the
+    Student-t head, ``(0, 0)`` for the Normal head.
+    """
     name = type(head).__name__
     D = head.in_features
     E = math.prod(head.event_shape)
@@ -294,7 +348,8 @@ def fit_regression(
         quad = torch.einsum("ei,eik,ek->e", mu, G, mu)
         return r - 2 * (b * mu).sum(-1) + quad + trace
 
-    em(head, solve, count, fit_noise)
+    a0, b0 = noise_prior
+    em(head, solve, count, fit_noise, (2 * beta * a0, 2 * beta * b0))
     mu, factor, c = out["mu"], out["factor"], out["c"]
     check_floor(name, torch.diagonal(factor, dim1=-2, dim2=-1) if dense else factor.sqrt())
     w = mu * s
@@ -364,3 +419,237 @@ def fit_sparse_gp(
     head.inducing_loc.copy_(mu[:, :M].to(head.inducing_loc.dtype))
     head.constant.copy_(mu[:, M].to(head.constant.dtype))
     write_dense_factor(head.scale_tril_raw, factor[None])
+
+
+# ---------------------------------------------------------------- classification (design 0020)
+
+
+def class_rows(
+    head: _LastLayerHead, batches: Iterable[object], K: int
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Return ``features [N, D]``, ``labels [N, E]`` (int64) and ``observed [N, E]``.
+
+    One pass over ``batches``; the features keep their dtype, at least float32. Raises for
+    an observed label that is not a class index ``0, ..., K - 1``.
+    """
+    name = type(head).__name__
+    feats, labels, masks = [], [], []
+    for phi, yd, observed in batch_rows(head, batches):
+        bad = observed & ((yd != torch.round(yd)) | (yd < 0) | (yd > K - 1))
+        if bool(bad.any()):
+            value = float(yd[bad][0])
+            raise ValueError(
+                f"{name}.fit_posterior_ expects class indices 0, ..., {K - 1} in y, got "
+                f"{value:g}; set unobserved entries to False in mask"
+            )
+        feats.append(phi)
+        labels.append(torch.where(observed, yd, torch.zeros_like(yd)).long())
+        masks.append(observed)
+    if not feats:
+        raise ValueError(f"{name}.fit_posterior_ got no rows in batches")
+    dtype = feats[0].dtype
+    for f in feats[1:]:
+        dtype = torch.promote_types(dtype, f.dtype)
+    return torch.cat([f.to(dtype) for f in feats]), torch.cat(labels), torch.cat(masks)
+
+
+def _helmert(K: int) -> Tensor:
+    """Return an orthonormal ``Q [K, K]`` whose first column is ``1 / sqrt(K)``."""
+    A = torch.eye(K, dtype=F64)
+    A[:, 0] = 1.0
+    Q: Tensor = torch.linalg.qr(A)[0]
+    return Q if float(Q[0, 0]) > 0 else -Q
+
+
+class _Multinomial:
+    """``f(V) = k sum_{n,e} o_ne CE(V_e u_n, y_ne) + beta/2 sum prior * V^2`` and its MM step.
+
+    ``U [N, n]`` holds the whitened rows (with the bias or constant column), ``V [E, K, n]``
+    the whitened means of the logits, ``prior [n]`` is 1 for a column with a standard
+    normal prior and 0 for one without (the constant of the GP head). The step minimises
+    the quadratic majorizer given by Boehning's bound ``(I - 1 1^T / K) / 2`` on the
+    Hessian of the cross-entropy in the logits: in a Helmert basis its first direction (a
+    constant added to every logit) has curvature 0, the others 1/2, so the majorizer of
+    output ``e`` has the fixed matrix ``G_e / 2 + beta diag(prior)`` on those, factored
+    once.
+    """
+
+    def __init__(
+        self, U: Tensor, Y: Tensor, mask: Tensor, K: int, prior: Tensor, beta: float, k: float
+    ) -> None:
+        self.U, self.Y, self.mask = U, Y, mask
+        self.K, self.prior, self.beta, self.k = K, prior, beta, k
+        self.Q = _helmert(K)
+        n = U.shape[1]
+        E = Y.shape[1]
+        self.gram = torch.zeros(E, n, n, dtype=F64)
+        for start in range(0, U.shape[0], CHUNK):
+            u = U[start : start + CHUNK].to(F64)
+            o = mask[start : start + CHUNK].to(F64)
+            for e in range(E):
+                self.gram[e] += (u * o[:, e : e + 1]).T @ u
+        self.gram *= k
+        self.chol = torch.linalg.cholesky(0.5 * self.gram + beta * torch.diag(prior))
+
+    def value_grad(self, V: Tensor) -> tuple[float, Tensor]:
+        """Return ``f(V)`` and its gradient ``[E, K, n]``."""
+        total = torch.zeros((), dtype=F64)
+        grad = torch.zeros_like(V)
+        for start in range(0, self.U.shape[0], CHUNK):
+            u = self.U[start : start + CHUNK].to(F64)
+            y = self.Y[start : start + CHUNK]
+            o = self.mask[start : start + CHUNK].to(F64)
+            logp = torch.log_softmax(torch.einsum("nd,ekd->nek", u, V), -1)
+            total -= (torch.gather(logp, -1, y[..., None])[..., 0] * o).sum()
+            resid = (logp.exp() - F.one_hot(y, self.K).to(F64)) * o[..., None]
+            grad += torch.einsum("nek,nd->ekd", resid, u)
+        penalty = 0.5 * self.beta * (V * V * self.prior).sum()
+        return float(total * self.k + penalty), grad * self.k + self.beta * V * self.prior
+
+    def step(self, V: Tensor, grad: Tensor) -> Tensor:
+        """Return the minimiser of the majorizer at ``V``."""
+        gq = torch.einsum("kj,ekd->ejd", self.Q, grad)
+        dq = torch.empty_like(gq)
+        dq[:, 0] = -torch.einsum("kj,ekd->ejd", self.Q, V)[:, 0] * self.prior
+        rhs = gq[:, 1:].transpose(-1, -2)  # [E, n, K - 1]
+        dq[:, 1:] = -torch.cholesky_solve(rhs, self.chol).transpose(-1, -2)
+        return V + torch.einsum("kj,ejd->ekd", self.Q, dq)
+
+    def minimise(self, V: Tensor, max_iter: int, tol: float) -> tuple[Tensor, bool]:
+        """Run SQUAREM-accelerated MM steps from ``V``; the bound never rises.
+
+        Returns the last iterate and whether the relative change of the bound fell below
+        ``tol`` within ``max_iter`` steps.
+        """
+        f, g = self.value_grad(V)
+        for _ in range(max_iter):
+            V1 = self.step(V, g)
+            _, g1 = self.value_grad(V1)
+            V2 = self.step(V1, g1)
+            f2, g2 = self.value_grad(V2)
+            r, v = V1 - V, V2 - 2 * V1 + V
+            vv = float((v * v).sum())
+            alpha = -math.sqrt(float((r * r).sum()) / vv) if vv > 0 else -1.0
+            if alpha < -1.0:  # an extrapolation, kept only if it lowers the bound
+                Vx = V - 2 * alpha * r + alpha * alpha * v
+                fx, gx = self.value_grad(Vx)
+                if fx < f2:
+                    V2, f2, g2 = Vx, fx, gx
+            done = abs(f - f2) <= tol * max(1.0, abs(f2))
+            V, f, g = V2, f2, g2
+            if done:
+                return V, True
+        return V, False
+
+
+def warn_not_converged(name: str, max_iter: int, tol: float) -> None:
+    """Warn that the majorize-minimize steps stopped at ``max_iter``."""
+    warnings.warn(
+        f"{name}.fit_posterior_ stopped after max_iter={max_iter} steps before the bound "
+        f"changed by less than tol={tol:g}, relative; the posterior is the last step, never "
+        "worse than the start. Pass a larger max_iter",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
+@torch.no_grad()
+def fit_discriminative(
+    head: VariationalDiscriminativeClassificationCategorical,
+    batches: Iterable[object],
+    num_train: int | None,
+    kl_weight: float,
+    max_iter: int,
+    tol: float,
+) -> bool:
+    """Set the posterior of the discriminative head to the optimum of its Jensen bound.
+
+    Returns whether the steps converged.
+    """
+    name = type(head).__name__
+    K, D = head.num_categories, head.in_features
+    E = math.prod(head.event_shape)
+    bias = head._layer_bias
+    phi, labels, observed = class_rows(head, batches, K)
+    s = torch.full((D + int(bias),), head._layer_prior_scale, dtype=F64)
+    if bias:
+        s[D] = head._layer_bias_prior_scale
+    U = phi * s[:D].to(phi.dtype)
+    if bias:
+        U = torch.cat([U, U.new_full((len(U), 1), head._layer_bias_prior_scale)], -1)
+    k = 1.0 if num_train is None else num_train / len(U)
+    beta = float(kl_weight)
+    n = U.shape[1]
+    problem = _Multinomial(U, labels, observed, K, torch.ones(n, dtype=F64), beta, k)
+    # All E K rows share one covariance: C^-1 = I + sum_e G_e / (beta E K).
+    A = torch.eye(n, dtype=F64) + problem.gram.sum(0) / (beta * E * K)
+    dense = head._layer_covariance == "dense"
+    factor = inverse_factor(A[None]) if dense else 1 / torch.diagonal(A)[None]
+    check_floor(name, torch.diagonal(factor, dim1=-2, dim2=-1) if dense else factor.sqrt())
+    W = head.weight_loc.detach().to(CPU).to(F64)
+    if bias:
+        assert head.bias_loc is not None
+        W = torch.cat([W, head.bias_loc.detach().to(CPU).to(F64)[..., None]], -1)
+    V, converged = problem.minimise(W / s, max_iter, tol)
+    V = V * s
+    head.weight_loc.copy_(V[..., :D].to(head.weight_loc.dtype))
+    if head.bias_loc is not None:
+        head.bias_loc.copy_(V[..., D].to(head.bias_loc.dtype))
+    if dense:
+        write_dense_factor(head.scale_tril_raw, factor)
+    else:
+        raw = _math.inverse_softplus(factor.sqrt() - TRIL_FLOOR)
+        head.scale_tril_raw.copy_(raw.to(head.scale_tril_raw.dtype))
+    return converged
+
+
+@torch.no_grad()
+def fit_sparse_gp_classification(
+    head: SparseGPClassificationCategorical,
+    batches: Iterable[object],
+    num_train: int | None,
+    kl_weight: float,
+    max_iter: int,
+    tol: float,
+) -> bool:
+    """Set ``q(u)`` and ``constant`` of the sparse GP classifier to the optimum (Jensen).
+
+    Returns whether the steps converged.
+    """
+    name = type(head).__name__
+    K, M = head.num_categories, head.num_inducing
+    device = head.inducing_points.device
+    dtype = head._cholesky_dtype()
+    phi, labels, observed = class_rows(head, batches, K)
+    rows = []
+    for start in range(0, len(phi), CHUNK):
+        chunk = phi[start : start + CHUNK].to(device, dtype)
+        rows.append(head._basis(chunk)[0].to(CPU).to(phi.dtype))  # L^-1 k(Z, phi)
+    a = torch.cat(rows)
+    U = torch.cat([a, a.new_ones(len(a), 1)], -1)  # the constant's column, without prior
+    k = 1.0 if num_train is None else num_train / len(U)
+    beta = float(kl_weight)
+    prior = torch.ones(M + 1, dtype=F64)
+    prior[M] = 0.0
+    if not bool(observed.any()):
+        raise ValueError(
+            f"{name}.fit_posterior_ found no observed label: the constant has no prior; pass "
+            "rows where the label is observed"
+        )
+    problem = _Multinomial(U, labels, observed, K, prior, beta, k)
+    # One whitened S for the K latent functions: S^-1 = I + G_a / (beta K).
+    eye = torch.eye(M, dtype=F64)
+    factor = inverse_factor((eye + problem.gram[0, :M, :M] / (beta * K))[None])
+    check_floor(name, torch.diagonal(factor, dim1=-2, dim2=-1))
+    V = torch.cat(
+        [
+            head.inducing_loc.detach().to(CPU).to(F64),
+            head.constant.detach().to(CPU).to(F64)[:, None],
+        ],
+        -1,
+    )[None]
+    V, converged = problem.minimise(V, max_iter, tol)
+    head.inducing_loc.copy_(V[0, :, :M].to(head.inducing_loc.dtype))
+    head.constant.copy_(V[0, :, M].to(head.constant.dtype))
+    write_dense_factor(head.scale_tril_raw, factor)
+    return converged

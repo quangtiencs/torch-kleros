@@ -442,6 +442,16 @@ Notes:
   normalisers as buffers; `feature_log_density` is then a supported summary, computed with one
   matmul per class in `eval` mode. Summaries `probs`, `mode` (and `feature_log_density`);
   default `probs`. `safe_value` is 0.
+- **Posterior fit** (SPEC §11.7; designs 0016, 0020): `fit_posterior_` writes the optimum of
+  the bound for fixed features, in whitened coordinates. Regression:
+  `A_j = G_j/(β σ_j²) + I`, mean `A_j⁻¹ b_j/(β σ_j²)`, covariance `A_j⁻¹` (shared: a fixed
+  point of `c_j`); the noise, with `fit_noise=True`, `σ_j² = (R_j + 2β b₀)/(n_j + 2β a₀)`
+  (`a₀ = b₀ = 0` for the Normal heads). Discriminative: `C⁻¹ = I + G/(β E K)`; the GP
+  classifier: `S⁻¹ = I + G_a/(β K)`; their means by majorize-minimize steps with the fixed
+  matrix `G_e/2 + β diag(prior)` on the `K − 1` directions orthogonal to `1` (Böhning's bound
+  `½(I − 11ᵀ/K)`) and the penalty alone on `1`, accelerated by SQUAREM (an extrapolation kept
+  only when it lowers the bound), stopped at a relative change of the bound below `tol`.
+  The generative head has none.
 
 **Bayesian modules**
 

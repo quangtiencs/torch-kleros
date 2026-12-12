@@ -654,21 +654,34 @@ constraint's inverse.
   at the prior; it sets the buffer `inducing_initialised` and returns the head. Fewer rows
   than `num_inducing`, the wrong width, non-finite or all-equal features raise `ValueError`.
   Not k-means (design 0006, §6).
-- **11.7 Closed-form posterior** (design 0016), optional: `VariationalRegressionNormal` and
-  `SparseGPRegressionNormal` have `fit_posterior_(batches, *, num_train=None, kl_weight=1.0,
-  fit_noise=False)`, called under `torch.no_grad()` after training, or in place of training
-  the posterior when the features are fixed. `batches` yields `(features, y)` or
-  `(features, y, mask)` as the loss takes them; targets are standardised with the head's
-  buffers, and per-row statistics and weights are not supported. The sufficient statistics
-  are float64 on the CPU (also for a head on MPS). It writes the maximiser of the bound of
+- **11.7 Posterior fit** (designs 0016 and 0020), optional: `VariationalRegressionNormal`
+  and `SparseGPRegressionNormal` have `fit_posterior_(batches, *, num_train=None,
+  kl_weight=1.0, fit_noise=False)`; `VariationalRegressionStudentT` has
+  `fit_posterior_(batches, *, fit_noise=False)`, with its own `num_train` and `kl_weight`;
+  `VariationalDiscriminativeClassificationCategorical` and
+  `SparseGPClassificationCategorical` have `fit_posterior_(batches, *, num_train=None,
+  kl_weight=1.0, max_iter=1000, tol=1e-9)`. It is called under `torch.no_grad()` after
+  training, or in place of training the posterior when the features are fixed. `batches`
+  yields `(features, y)` or `(features, y, mask)` as the loss takes them and is read once,
+  so a generator works; targets are standardised with the head's buffers, and per-row
+  statistics and weights are not supported. It writes the optimum of the bound of
   `ELBOLoss(head, model, num_train, kl_weight)` for the given features into the existing
   posterior parameters (`weight_loc`, `bias_loc`, `scale_tril_raw`, `cov_log_scale`; or
   `inducing_loc`, `constant`, `scale_tril_raw`), and `noise_rho` by alternating (EM) with
-  `fit_noise=True`; it adds no parameter or buffer, keeps nothing between calls and returns
-  the head. The covariance factor comes from the Cholesky factor of the precision, reversed,
-  never from an inverse. A malformed batch, an observed non-finite target, no rows, an
-  invalid argument, an output of the GP head with no observed target, or a posterior
-  standard deviation below `2e-6` times the prior's raise `ValueError`.
+  `fit_noise=True`, the Gamma prior of the Student-t's noise precision included; it adds no
+  parameter or buffer, keeps nothing between calls and returns the head. The regression
+  heads accumulate sufficient statistics in float64 on the CPU (also for a head on MPS) and
+  solve in closed form. The classification heads keep the features of `batches` for the
+  call, set the covariance in closed form, and minimise the convex problem in the means by
+  majorize-minimize steps with Böhning's bound on the Hessian of the cross-entropy,
+  accelerated by SQUAREM and computed in float64: the bound never rises, and reaching
+  `max_iter` before its relative change falls below `tol` warns (`UserWarning`) and keeps
+  the last step. `SparseGPClassificationCategorical` needs `expected_nll="jensen"`. The
+  generative classifier has no fit (design 0020, D5). Covariance factors come from the
+  Cholesky factor of the precision, reversed, never from an inverse. A malformed batch, an
+  observed non-finite target or a label that is not a class index, no rows, an invalid
+  argument, `expected_nll="delta"`, an output of the GP head with no observed target, or a
+  posterior standard deviation below `2e-6` times the prior's raise `ValueError`.
 - **11.8 Piecewise-linear embeddings** need `layer.estimate_bins_(x_train)` before training, under
   `torch.no_grad()`: `x_train` is `[N, num_features]` with `N > num_bins`; the bin edges become
   its quantiles (`CATALOG.md`). It sets the buffer `bins_estimated` and returns the layer. The wrong
