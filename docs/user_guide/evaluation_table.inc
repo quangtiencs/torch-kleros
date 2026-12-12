@@ -38,8 +38,8 @@
      - Quantiles: closed form; rsample: no. Eager 80.76 ms; ONNX 68.47 ms (1257 nodes); .pt2 51.71 ms; AOTI 16.28 ms
    * - :class:`~kleros.layers.IndependentBinomial`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 1e-06 (wide 1e-06); quantiles exact 100% (wide 100%)
-     - **fast**. Steps to remove 90% of the excess NLL: 25. Excess at start 2.73, at 2000 steps 0.015
-     - Quantiles: integer bisection; rsample: no. Eager 64.90 ms; ONNX 139.58 ms (18267 nodes); .pt2 73.09 ms; AOTI 122.32 ms
+     - **fast**. Steps to remove 90% of the excess NLL: 25. Excess at start 2.75, at 2000 steps 0.014
+     - Quantiles: integer bisection; rsample: no. Eager 9.13 ms; ONNX 22.57 ms (3092 nodes); .pt2 10.66 ms; AOTI 11.47 ms
    * - :class:`~kleros.layers.IndependentCategorical`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 9e-08 (wide 1e-07); no quantiles
      - **fast**. Steps to remove 90% of the excess NLL: 25. Excess at start 0.34, at 2000 steps 0.010
@@ -58,8 +58,8 @@
      - Quantiles: closed form; rsample: no. Eager 0.28 ms; ONNX 0.14 ms (57 nodes); .pt2 0.16 ms; AOTI 0.18 ms
    * - :class:`~kleros.layers.IndependentGamma`
      - **stable to raw x10**. Finite gradients at raw x30: 99.6%. log_prob 1e-06 (wide 2e-06); quantiles 3e-06 (wide 8e-06)
-     - **fast**. Steps to remove 90% of the excess NLL: 75. Excess at start 0.87, at 2000 steps 0.016
-     - Quantiles: Newton; rsample: yes. Eager 11.06 ms; ONNX 16.33 ms (1493 nodes); .pt2 12.76 ms; AOTI 6.04 ms
+     - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.91, at 2000 steps 0.020
+     - Quantiles: Newton; rsample: yes. Eager 5.10 ms; ONNX 11.77 ms (1948 nodes); .pt2 5.78 ms; AOTI 3.43 ms
    * - :class:`~kleros.layers.IndependentGumbel`
      - **limited: non-finite at raw x10**. Finite gradients at raw x30: 77.4%. log_prob 2e-07 (wide 3e-07); quantiles 2e-07 (wide 5e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 1.27, at 2000 steps 0.042
@@ -70,16 +70,16 @@
      - Quantiles: closed form; rsample: no. Eager 0.25 ms; ONNX 0.21 ms (58 nodes); .pt2 0.37 ms; AOTI 0.15 ms
    * - :class:`~kleros.layers.IndependentHurdleGamma`
      - **stable to raw x10**. Finite gradients at raw x30: 99.7%. log_prob 1e-06 (wide 1e-06); quantiles 2e-06 (wide 5e-05)
-     - **fast**. Steps to remove 90% of the excess NLL: 100. Excess at start 0.58, at 2000 steps 0.014
-     - Quantiles: Newton; rsample: no. Eager 10.58 ms; ONNX 16.81 ms (1695 nodes); .pt2 6.68 ms; AOTI 4.38 ms
+     - **fast**. Steps to remove 90% of the excess NLL: 75. Excess at start 0.68, at 2000 steps 0.014
+     - Quantiles: Newton; rsample: no. Eager 5.33 ms; ONNX 16.47 ms (2150 nodes); .pt2 6.15 ms; AOTI 3.61 ms
    * - :class:`~kleros.layers.IndependentHurdleLogNormal`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 3e-07 (wide 1e-04); quantiles 4e-05 (wide 6e-04)
      - **fast**. Steps to remove 90% of the excess NLL: 225. Excess at start 0.64, at 2000 steps 0.023
      - Quantiles: closed form; rsample: no. Eager 0.27 ms; ONNX 0.62 ms (225 nodes); .pt2 0.37 ms; AOTI 0.58 ms
    * - :class:`~kleros.layers.IndependentJohnsonSU`
-     - **stable to raw x10**. Finite gradients at raw x30: 98.4%. log_prob 2e-07 (wide 5e-07); quantiles 7e-07 (wide 9e-01)
-     - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 29.36, at 2000 steps 24.457
-     - Quantiles: closed form; rsample: yes. Eager 0.10 ms; ONNX 0.10 ms (38 nodes); .pt2 0.15 ms; AOTI 0.26 ms
+     - **stable to raw x10**. Finite gradients at raw x30: 98.4%. log_prob 2e-07 (wide 5e-07); quantiles 7e-07 (wide 5e-05)
+     - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 18.26, at 2000 steps 13.437
+     - Quantiles: closed form; rsample: yes. Eager 0.12 ms; ONNX 0.12 ms (52 nodes); .pt2 0.16 ms; AOTI 0.07 ms
    * - :class:`~kleros.layers.IndependentLaplace`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 1e-07 (wide 2e-07); quantiles 1e-07 (wide 5e-05)
      - **moderate**. Steps to remove 90% of the excess NLL: 525. Excess at start 0.63, at 2000 steps 0.023
@@ -94,24 +94,24 @@
      - Quantiles: closed form; rsample: yes. Eager 0.07 ms; ONNX 0.06 ms (19 nodes); .pt2 0.23 ms; AOTI 0.15 ms
    * - :class:`~kleros.layers.IndependentMixtureLaplace`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-07 (wide 3e-07); quantiles 4e-07 (wide 3e-04)
-     - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 0.33, at 2000 steps 0.038
-     - Quantiles: bisection; rsample: no. Eager 2.79 ms; ONNX 7.93 ms (571 nodes); .pt2 3.22 ms; AOTI 1.41 ms
+     - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 0.34, at 2000 steps 0.034
+     - Quantiles: bisection; rsample: no. Eager 2.78 ms; ONNX 8.05 ms (571 nodes); .pt2 3.03 ms; AOTI 0.84 ms
    * - :class:`~kleros.layers.IndependentMixtureLogNormal`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 4e-07 (wide 5e-04); quantiles 9e-07 (wide 4e-04)
-     - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 0.49, at 2000 steps 0.045
-     - Quantiles: bisection; rsample: no. Eager 6.32 ms; ONNX 10.03 ms (1776 nodes); .pt2 6.30 ms; AOTI 1.31 ms
+     - **moderate**. Steps to remove 90% of the excess NLL: 625. Excess at start 0.54, at 2000 steps 0.042
+     - Quantiles: bisection; rsample: no. Eager 5.38 ms; ONNX 10.50 ms (1776 nodes); .pt2 6.21 ms; AOTI 1.15 ms
    * - :class:`~kleros.layers.IndependentMixtureLogistic`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-07 (wide 5e-07); quantiles 2e-07 (wide 1e-03)
-     - **moderate**. Steps to remove 90% of the excess NLL: 875. Excess at start 0.28, at 2000 steps 0.028
-     - Quantiles: bisection; rsample: no. Eager 2.42 ms; ONNX 6.46 ms (511 nodes); .pt2 3.13 ms; AOTI 1.66 ms
+     - **moderate**. Steps to remove 90% of the excess NLL: 1050. Excess at start 0.32, at 2000 steps 0.029
+     - Quantiles: bisection; rsample: no. Eager 2.86 ms; ONNX 8.70 ms (511 nodes); .pt2 3.13 ms; AOTI 0.99 ms
    * - :class:`~kleros.layers.IndependentMixtureNormal`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-07 (wide 2e-07); quantiles 6e-07 (wide 2e-03)
-     - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 0.49, at 2000 steps 0.045
-     - Quantiles: bisection; rsample: no. Eager 2.58 ms; ONNX 6.27 ms (451 nodes); .pt2 2.93 ms; AOTI 1.41 ms
+     - **moderate**. Steps to remove 90% of the excess NLL: 625. Excess at start 0.54, at 2000 steps 0.042
+     - Quantiles: bisection; rsample: no. Eager 2.68 ms; ONNX 8.32 ms (451 nodes); .pt2 2.93 ms; AOTI 0.64 ms
    * - :class:`~kleros.layers.IndependentMixtureStudentT`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 1e-07 (wide 4e-07); quantiles 6e-07 (wide 1e-04)
-     - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 0.29, at 2000 steps 0.041
-     - Quantiles: bisection; rsample: no. Eager 101.31 ms; ONNX 245.76 ms (18571 nodes); .pt2 107.52 ms; AOTI 53.98 ms
+     - **moderate**. Steps to remove 90% of the excess NLL: 975. Excess at start 0.34, at 2000 steps 0.035
+     - Quantiles: bisection; rsample: no. Eager 5.78 ms; ONNX 10.47 ms (2251 nodes); .pt2 6.38 ms; AOTI 0.70 ms
    * - :class:`~kleros.layers.IndependentNegativeBinomial`
      - **stable to raw x10**. Finite gradients at raw x30: 98.5%. log_prob 2e-06 (wide 4e-06); quantiles exact 100% (wide 100%)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.35, at 2000 steps 0.009
@@ -126,16 +126,16 @@
      - Quantiles: closed form; rsample: no. Eager 0.39 ms; ONNX 0.27 ms (86 nodes); .pt2 0.32 ms; AOTI 0.26 ms
    * - :class:`~kleros.layers.IndependentPoisson`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 8e-07 (wide 1e-06); quantiles exact 100% (wide 100%)
-     - **fast**. Steps to remove 90% of the excess NLL: 25. Excess at start 0.86, at 2000 steps 0.008
-     - Quantiles: integer bisection; rsample: no. Eager 61.95 ms; ONNX 81.98 ms (7586 nodes); .pt2 69.59 ms; AOTI 19.25 ms
+     - **fast**. Steps to remove 90% of the excess NLL: 25. Excess at start 0.88, at 2000 steps 0.010
+     - Quantiles: integer bisection; rsample: no. Eager 25.69 ms; ONNX 70.49 ms (10108 nodes); .pt2 28.57 ms; AOTI 21.40 ms
    * - :class:`~kleros.layers.IndependentRightCensoredLogNormal`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 3e-07 (wide 1e-05); quantiles 3e-07 (wide 7e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 300. Excess at start 0.98, at 2000 steps 0.022
      - Quantiles: closed form; rsample: yes. Eager 0.09 ms; ONNX 0.08 ms (24 nodes); .pt2 0.14 ms; AOTI 0.25 ms
    * - :class:`~kleros.layers.IndependentRightCensoredWeibull`
-     - **limited: non-finite at raw x10**. Finite gradients at raw x30: 79.2%. log_prob 4e-07 (wide 2e-05); quantiles 3e-07 (wide 1e-01)
-     - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 17.29, at 2000 steps 0.043
-     - Quantiles: closed form; rsample: yes. Eager 0.30 ms; ONNX 0.32 ms (117 nodes); .pt2 0.45 ms; AOTI 0.43 ms
+     - **limited: non-finite at raw x10**. Finite gradients at raw x30: 79.2%. log_prob 4e-07 (wide 2e-05); quantiles 3e-07 (wide 5e-05)
+     - **fast**. Steps to remove 90% of the excess NLL: 200. Excess at start 11.50, at 2000 steps 0.048
+     - Quantiles: closed form; rsample: yes. Eager 0.32 ms; ONNX 0.47 ms (126 nodes); .pt2 0.48 ms; AOTI 0.07 ms
    * - :class:`~kleros.layers.IndependentSkewStudentT`
      - **stable to raw x10**. Finite gradients at raw x30: 99.8%. log_prob 2e-07 (wide 3e-07); quantiles 2e-07 (wide 4e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 250. Excess at start 0.97, at 2000 steps 0.038
@@ -153,25 +153,25 @@
      - **moderate**. Steps to remove 90% of the excess NLL: 550. Excess at start 0.67, at 2000 steps 0.023
      - Quantiles: closed form; rsample: yes. Eager 0.10 ms; ONNX 0.06 ms (19 nodes); .pt2 0.13 ms; AOTI 0.28 ms
    * - :class:`~kleros.layers.IndependentTruncatedNormal`
-     - **stable**. Finite gradients at raw x30: 100.0%. log_prob 4e-06 (wide 5e-02); quantiles 2e-05 (wide 1e+00)
-     - **fast**. Steps to remove 90% of the excess NLL: 200. Excess at start 1.03, at 2000 steps 0.017
-     - Quantiles: closed form; rsample: yes. Eager 2.66 ms; ONNX 7.09 ms (2515 nodes); .pt2 3.83 ms; AOTI 1.12 ms
+     - **stable**. Finite gradients at raw x30: 100.0%. log_prob 4e-06 (wide 3e-02); quantiles 2e-05 (wide 5e-05)
+     - **fast**. Steps to remove 90% of the excess NLL: 75. Excess at start 1.05, at 2000 steps 0.014
+     - Quantiles: closed form; rsample: yes. Eager 3.36 ms; ONNX 8.89 ms (3364 nodes); .pt2 4.82 ms; AOTI 0.63 ms
    * - :class:`~kleros.layers.IndependentVonMises`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-07 (wide 4e-06); quantiles 1e-07 (wide 3e-06)
      - **fast**. Steps to remove 90% of the excess NLL: 75. Excess at start 0.48, at 2000 steps 0.014
      - Quantiles: bisection; rsample: no. Eager 8.18 ms; ONNX 31.90 ms (9868 nodes); .pt2 11.39 ms; AOTI 5.80 ms
    * - :class:`~kleros.layers.IndependentWeibull`
-     - **limited: non-finite at raw x10**. Finite gradients at raw x30: 79.2%. log_prob 4e-07 (wide 2e-05); quantiles 3e-07 (wide 1e-01)
-     - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 17.29, at 2000 steps 0.043
-     - Quantiles: closed form; rsample: yes. Eager 0.30 ms; ONNX 0.36 ms (117 nodes); .pt2 0.44 ms; AOTI 0.15 ms
+     - **limited: non-finite at raw x10**. Finite gradients at raw x30: 79.2%. log_prob 4e-07 (wide 2e-05); quantiles 3e-07 (wide 5e-05)
+     - **fast**. Steps to remove 90% of the excess NLL: 200. Excess at start 11.50, at 2000 steps 0.048
+     - Quantiles: closed form; rsample: yes. Eager 0.34 ms; ONNX 0.32 ms (126 nodes); .pt2 0.49 ms; AOTI 0.07 ms
    * - :class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`
      - **stable to raw x10**. Finite gradients at raw x30: 99.2%. log_prob 3e-06 (wide 3e-06); quantiles exact 100% (wide 100%)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.37, at 2000 steps 0.006
      - Quantiles: integer bisection; rsample: no. Eager 65.51 ms; ONNX 148.12 ms (17783 nodes); .pt2 81.40 ms; AOTI 49.88 ms
    * - :class:`~kleros.layers.IndependentZeroInflatedPoisson`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 8e-07 (wide 7e-07); quantiles exact 100% (wide 100%)
-     - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.40, at 2000 steps 0.011
-     - Quantiles: integer bisection; rsample: no. Eager 23.35 ms; ONNX 75.84 ms (7619 nodes); .pt2 25.40 ms; AOTI 16.33 ms
+     - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.69, at 2000 steps 0.010
+     - Quantiles: integer bisection; rsample: no. Eager 26.03 ms; ONNX 75.73 ms (10141 nodes); .pt2 30.31 ms; AOTI 20.08 ms
    * - :class:`~kleros.layers.IndependentZeroOneInflatedBeta`
      - **stable to raw x10**. Finite gradients at raw x30: 99.9%. log_prob 4e-06 (wide 3e-06); quantiles 2e-05 (wide 5e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.94, at 2000 steps 0.011
@@ -182,8 +182,8 @@
      - Quantiles: none; rsample: yes. Eager 0.14 ms; ONNX 0.10 ms (22 nodes); .pt2 0.19 ms; AOTI 0.24 ms
    * - :class:`~kleros.layers.MixtureMultivariateNormalDiag`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-07 (wide 4e-07); quantiles 7e-07 (wide 2e-04)
-     - **moderate**. Steps to remove 90% of the excess NLL: 725. Excess at start 0.70, at 2000 steps 0.051
-     - Quantiles: bisection; rsample: no. Eager 4.86 ms; ONNX 8.23 ms (454 nodes); .pt2 5.18 ms; AOTI 2.43 ms
+     - **fast**. Steps to remove 90% of the excess NLL: 375. Excess at start 0.73, at 2000 steps 0.033
+     - Quantiles: bisection; rsample: no. Eager 4.98 ms; ONNX 8.30 ms (454 nodes); .pt2 5.27 ms; AOTI 1.19 ms
    * - :class:`~kleros.layers.MultivariateNormalLowRank`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 3e-07 (wide 7e-06); quantiles 9e-08 (wide 4e-07)
      - **fast**. Steps to remove 90% of the excess NLL: 300. Excess at start 0.66, at 2000 steps 0.026

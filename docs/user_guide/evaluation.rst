@@ -140,16 +140,21 @@ Reading the results
 * **Serving cost** follows the quantile method. Closed-form heads serve 1024 rows in under
   half a millisecond in every format, and onnxruntime is often the fastest; the truncated
   normal, whose quantiles work in log space so that a vanishing interval mass cannot
-  underflow, takes about 3 ms eager and 6 ms in onnxruntime. Heads whose quantiles are
+  underflow, takes about 3 ms eager and 9 ms in onnxruntime. Heads whose quantiles are
   found by root finding evaluate the cdf at every step. Newton's and Halley's methods
   need few steps: the gamma and hurdle gamma heads take about 5 ms, the beta head 12 ms
-  and the Dirichlet head 27 ms. Bisection needs more: most mixtures take 2 to 6 ms (the Student-t mixture,
-  whose cdf is an incomplete beta function, 95 ms), the von Mises and Poisson heads 8 to
-  22 ms, and the negative binomial, binomial and zero-inflated heads 45 to 110 ms, with
-  ONNX graphs of up to 35 000 nodes. For them onnxruntime is 1.3 to 3.7 times slower than
-  eager PyTorch, and AOTInductor is faster than eager for every one: 1.9 to 5 times for
-  mixtures, 1.2 to 1.5 times for the gamma, beta, Dirichlet and count heads. Serve fewer
-  levels, or ``mean`` and ``stddev`` only, when latency matters.
+  and the Dirichlet head 32 ms. Bisection needs more: the mixtures take 3 to 6 ms (the
+  Student-t mixture bisects on a Chebyshev series of its cdf, design 0021), the von
+  Mises and binomial heads 8 to 9 ms (the binomial bisects in as many steps as the
+  ``total_count`` of its constructor needs), the Poisson heads 26 ms and the negative
+  binomial heads 54 to 66 ms, with ONNX graphs of up to 18 000 nodes. For them
+  onnxruntime is 1.7 to 3.9 times slower than eager PyTorch. AOTInductor is 2.9 to 8
+  times faster than eager for the mixtures and 1.2 to 1.5 times for the gamma, beta,
+  Dirichlet, Poisson and zero-inflated heads, but slower for the binomial and negative
+  binomial heads. These numbers use the default 30 steps of the count heads; with
+  ``max_stddev=100`` their graphs are 2.1 to 3.3 times smaller and onnxruntime serves
+  them 2 to 3.7 times faster (design 0021). Serve fewer levels, or ``mean`` and
+  ``stddev`` only, when latency matters.
 * A negative excess NLL at the end (beta) is sampling noise of the 4000 test targets, about
   0.02 nats.
 * The spline quantile head removes 90 % of its excess in 25 steps partly because it starts
