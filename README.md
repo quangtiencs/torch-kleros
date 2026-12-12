@@ -12,7 +12,9 @@ turn each column of a table into a vector before the backbone, so that it fits w
 changes abruptly with one feature, and an **ensemble backbone** packs several MLPs into
 one model, whose members disagree where the training data was sparse (epistemic
 uncertainty from one forward pass); a head serves the average of the members'
-distributions. The library provides:
+distributions. A **nested layer** trains every prefix of a vector of features or a
+latent code at once, so that it can be cut to fewer numbers after training. The library
+provides:
 
 - 58 distribution heads, from real values, signed integers and survival times to
   directions, SPD matrices and correlated vectors, two that assume no family, and one
@@ -29,7 +31,9 @@ distributions. The library provides:
   and a trained lengthscale;
 - periodic and piecewise-linear embeddings of numerical features for tabular backbones;
 - an ensemble backbone for tabular data, with a distribution head on each member and a
-  head that serves the average of their distributions.
+  head that serves the average of their distributions;
+- a linear layer that reads nested prefixes of its input, for features and latent codes
+  that are cut to fewer numbers after training.
 
 ## Uncertainty = aleatoric + epistemic
 
@@ -196,6 +200,15 @@ member head. `select_members_` keeps a subset of the members after training for 
 serving. The model exports to ONNX and `.pt2`, with the average distribution, or one
 output per member when the member head ends it.
 
+**Nested features** (design 0019). `kleros.layers.MatryoshkaLinear` reads the first
+`m_1 < … < m_g` coordinates of its input with weights of its own for each size, after
+Matryoshka representation learning (Kusupati et al., 2022). The layers and the head after
+it treat the sizes as one more batch dim, so one loss trains every prefix, and the network
+before it learns to put what matters most first. A VAE whose decoder starts with it has a
+code that can be stored at any of the sizes, each with its own distribution over the data;
+`select_size_` keeps one size for serving. It saves storage and transfer of the vector,
+not computation inside one forward pass.
+
 **Training.** `kleros.losses.NLLLoss` takes masks, which may cover NaN targets, and
 per-sample or per-element weights. It checks the support and the target scale eagerly.
 `kleros.losses.CRPSLoss` does the same with the continuous ranked probability score, for
@@ -320,6 +333,7 @@ The documentation has three parts:
   - spectral layers and random Fourier features;
   - numerical embeddings;
   - TabM ensembles;
+  - nested features;
   - serving;
   - the evaluation of every head.
 - **Gallery:** complete tasks, each comparing alternatives.

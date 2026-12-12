@@ -19,5 +19,6 @@ User guide
    random_features
    numerical_embeddings
    tabm
+   matryoshka
    serving
    evaluation

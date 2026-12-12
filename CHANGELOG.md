@@ -11,6 +11,16 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `kleros.layers.MatryoshkaLinear` (design 0019): a linear layer with one output for each
+  nested prefix of its input, `[B..., in_features]` to `[B..., g, out_features]`, after
+  Matryoshka representation learning (Kusupati et al., 2022), with separate weights per
+  size. One loss trains every prefix, so a latent code or a vector of features can be cut
+  to any of the `nested_sizes` after training, each size with its own predictive
+  distribution. `select_size_(m)` keeps one size for serving. `init_bias_` accepts it.
+  Gallery: a VAE of MNIST whose code can be stored at 2, 4, 8 or 16 numbers.
+
 ## [0.13.0] - 2026-12-12
 
 ### Added

@@ -342,6 +342,20 @@ TRIGGERS = {
     ): lambda t: kleros.layers.TabMBackbone(in_features=3, per_member_batches=True)(
         torch.zeros(4, 3)
     ),
+    (
+        "MatryoshkaLinear needs nested_sizes as strictly increasing positive ints that end at "
+        "in_features="
+    ): lambda t: kleros.layers.MatryoshkaLinear(in_features=8, out_features=2, nested_sizes=(4, 2)),
+    "MatryoshkaLinear(in_features=..., nested_sizes=...) expects x of shape [B..., ...], got": (
+        lambda t: kleros.layers.MatryoshkaLinear(
+            in_features=8, out_features=2, nested_sizes=(2, 8)
+        )(torch.zeros(5, 4))
+    ),
+    "MatryoshkaLinear(...) already serves size": lambda t: (
+        kleros.layers.MatryoshkaLinear(in_features=8, out_features=2, nested_sizes=(2, 8))
+        .select_size_(2)
+        .select_size_(8)
+    ),
     "LinearEnsemble(ensemble_size=...) expects x of shape [B..., ensemble_size, in_features]": (
         lambda t: kleros.layers.LinearEnsemble(in_features=4, out_features=2, ensemble_size=3)(
             torch.zeros(5, 2, 4)

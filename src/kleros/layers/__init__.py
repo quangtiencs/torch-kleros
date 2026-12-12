@@ -84,6 +84,7 @@ from kleros.layers.last_layer.regression import (
     VariationalRegressionNormal,
     VariationalRegressionStudentT,
 )
+from kleros.layers.matryoshka.linear import MatryoshkaLinear
 from kleros.layers.random_features.fourier import RandomFourierFeatures
 from kleros.layers.spectral.batchnorm import SpectralBatchNorm1d, SpectralBatchNorm2d
 from kleros.layers.spectral.conv import SpectralConv1d, SpectralConv2d
@@ -152,6 +153,7 @@ __all__ = [
     "LinearEmbeddings",
     "LinearEnsemble",
     "LinearReLUEmbeddings",
+    "MatryoshkaLinear",
     "ParamSpec",
     "PeriodicEmbeddings",
     "PiecewiseLinearEmbeddings",

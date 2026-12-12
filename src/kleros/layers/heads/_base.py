@@ -12,6 +12,7 @@ from torch import Tensor, nn
 from kleros import _math, constraints
 from kleros._typing import Noise, Params
 from kleros.layers.ensemble.linear import LinearEnsemble
+from kleros.layers.matryoshka.linear import MatryoshkaLinear
 
 __all__ = ["BoundDistribution", "DistributionHead", "ParamSpec"]
 
@@ -1825,7 +1826,7 @@ default=None
     @torch.no_grad()
     def init_bias_(
         self,
-        proj: nn.Linear | LinearEnsemble,
+        proj: nn.Linear | LinearEnsemble | MatryoshkaLinear,
         zero_weight: bool = False,
         **values: float | Tensor,
     ) -> None:
@@ -1836,13 +1837,14 @@ default=None
 
         Parameters
         ----------
-        proj : torch.nn.Linear, torch.nn.LazyLinear or LinearEnsemble
+        proj : torch.nn.Linear, torch.nn.LazyLinear, LinearEnsemble or MatryoshkaLinear
             The projection feeding the head, with ``out_features == input_size``. For a
-            :class:`~kleros.layers.LinearEnsemble`, every member gets the same bias.
+            :class:`~kleros.layers.LinearEnsemble`, every member gets the same bias, and
+            for a :class:`~kleros.layers.MatryoshkaLinear` every nested size.
         zero_weight : bool, default=False
             Also zero the matching rows of ``proj.weight`` (the matching columns of every
-            member for a ``LinearEnsemble``), so the head starts exactly at the values for
-            every input.
+            member for a ``LinearEnsemble``, of every size for a ``MatryoshkaLinear``), so
+            the head starts exactly at the values for every input.
         **values : float or Tensor
             Values in original units, keyed by distribution-parameter name (or the probs
             alias of a ``logits`` name). Each is a scalar, exactly ``event_shape`` (trailing
@@ -1873,10 +1875,11 @@ default=None
         """
         name = type(self).__name__
         ensemble = isinstance(proj, LinearEnsemble)
-        if not (isinstance(proj, nn.Linear) or ensemble):
+        nested = isinstance(proj, MatryoshkaLinear)
+        if not (isinstance(proj, nn.Linear) or ensemble or nested):
             raise ValueError(
-                "proj must be the nn.Linear or kleros.layers.LinearEnsemble feeding the head, "
-                f"got {type(proj)}"
+                "proj must be the nn.Linear, kleros.layers.LinearEnsemble or "
+                f"kleros.layers.MatryoshkaLinear feeding the head, got {type(proj)}"
             )
         if isinstance(proj.weight, nn.parameter.UninitializedParameter):
             raise ValueError(
@@ -1888,6 +1891,7 @@ default=None
                 f"proj has out_features={proj.out_features}, but {self._call_repr()} expects "
                 f"{self.input_size}; build it as nn.Linear(n, head.input_size)"
                 + (" or LinearEnsemble(..., out_features=head.input_size)" if ensemble else "")
+                + (" or MatryoshkaLinear(..., out_features=head.input_size)" if nested else "")
             )
         if proj.bias is None:
             raise ValueError("proj has no bias; build it with bias=True")
@@ -1961,8 +1965,8 @@ default=None
         for target, raw in raws.items():
             _, offset, size = specs[target]
             flat = constraints.get(specs[target][0].constraint).flatten(raw, specs[target][0].shape)
-            if ensemble:  # bias [k, out], weight [k, in, out]: the same start in every member
-                proj.bias[:, offset : offset + size] = flat.to(proj.bias.dtype)
+            if ensemble or nested:  # out last: the same start in every member or size
+                proj.bias[..., offset : offset + size] = flat.to(proj.bias.dtype)
                 if zero_weight:
                     proj.weight[..., offset : offset + size] = 0
             else:

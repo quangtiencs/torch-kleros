@@ -23,6 +23,7 @@ from kleros._typing import Params
 from kleros.layers.bayesian._base import BayesianModule
 from kleros.layers.ensemble.linear import LinearEnsemble
 from kleros.layers.heads._base import DistributionHead, _dtype_of
+from kleros.layers.matryoshka.linear import MatryoshkaLinear
 
 # Jitter of the fitted class covariances of the feature density, relative to the mean
 # feature variance.
@@ -193,7 +194,7 @@ class _LastLayerHead(DistributionHead, BayesianModule):
 
     def init_bias_(
         self,
-        proj: nn.Linear | LinearEnsemble,
+        proj: nn.Linear | LinearEnsemble | MatryoshkaLinear,
         zero_weight: bool = False,
         **values: float | Tensor,
     ) -> None:

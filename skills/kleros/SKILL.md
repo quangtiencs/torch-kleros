@@ -81,6 +81,9 @@ assert interval.shape == (5, 1, 2) and draws.shape == (100, 5, 1)
 - **Rows with their own scale** (an exposure, a series' history, a group): pass
   `head(raw, target_loc=..., target_scale=...)` of shape `[B..., *event_shape]`, computed
   without the row's own target. See "Per-row statistics" in [training.md](references/training.md).
+- **Nested sizes** (`MatryoshkaLinear`): its output has a nested dim before the features,
+  like an ensemble's member dim; expand the target over it. See "Nested features" in
+  [training.md](references/training.md).
 - **Constructors are keyword-only**: `IndependentNormal(event_shape=1)`, not
   `IndependentNormal(1)`.
 - **`mask` is bool, `True` = observed.** Masked targets may be NaN. `weight` and `mask` are

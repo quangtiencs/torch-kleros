@@ -133,6 +133,18 @@ pruning of members after training. See :ref:`tabm`.
    LinearEnsemble
    select_members_
 
+Nested features
+---------------
+
+A linear layer whose nested input prefixes each give an output, so that its input can be
+cut to a smaller size after training. See :ref:`matryoshka`.
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   MatryoshkaLinear
+
 Last-layer heads
 ----------------
 

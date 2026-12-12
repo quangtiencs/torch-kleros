@@ -208,7 +208,7 @@ def test_init_bias_errors_for_a_linear_ensemble() -> None:
         head.init_bias_(
             L.LinearEnsemble(in_features=4, out_features=2, ensemble_size=2, bias=False), loc=0.0
         )
-    with pytest.raises(ValueError, match="nn.Linear or kleros.layers.LinearEnsemble"):
+    with pytest.raises(ValueError, match="nn.Linear, kleros.layers.LinearEnsemble or"):
         head.init_bias_(nn.Conv1d(1, 2, 1), loc=0.0)  # type: ignore[arg-type]
 
 

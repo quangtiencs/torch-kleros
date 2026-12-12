@@ -785,6 +785,49 @@ loss.backward()
 - Quantiles have correct gradients, also where they bisect (implicit differentiation), so a
   pinball or interval loss on `head.quantiles(...)` trains; count quantiles have none.
 
+## Nested features: codes that can be cut
+
+`kleros.layers.MatryoshkaLinear(in_features=, out_features=, nested_sizes=)` reads the first
+`m_i` coordinates of its input for each nested size, with weights of its own per size:
+`[B, in_features]` becomes `[B, g, out_features]`, and the layers and head after it treat `g`
+as a batch dim. One loss trains every prefix, so the vector before it (a VAE code, stored
+features) can be cut to any of the sizes after training. It saves storage, not compute
+inside one pass; with a head that needs two numbers (one scalar target) it brings nothing.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+x = torch.bernoulli(torch.full((64, 20), 0.3))
+sizes = (2, 4, 8)
+latent = kleros.layers.IndependentNormal(event_shape=8)
+encoder = nn.Sequential(nn.Linear(20, 32), nn.SiLU(), nn.Linear(32, latent.input_size), latent)
+pixels = kleros.layers.IndependentBernoulli(event_shape=20)
+nested = kleros.layers.MatryoshkaLinear(in_features=8, out_features=32, nested_sizes=sizes)
+decoder = nn.Sequential(nested, nn.SiLU(), nn.Linear(32, pixels.input_size), pixels)
+
+q = encoder(x)
+prior = {"loc": torch.zeros_like(q["loc"]), "scale": torch.ones_like(q["scale"])}
+z = latent.rsample(q)
+reconstruction = pixels.nll(decoder(z), x[:, None].expand(-1, len(sizes), -1))  # [B, 3]
+kl = latent.kl_divergence(q, prior).cumsum(-1)[:, [m - 1 for m in sizes]]  # KL of each prefix
+loss = (reconstruction + kl).mean()  # the negative ELBO of every size
+loss.backward()
+
+nested.select_size_(4)  # after training: one size, no nested dim
+assert decoder(q["loc"][:, :4].detach())["logits"].shape == (64, 20)
+```
+
+- `nested_sizes` is required, strictly increasing, ending at `in_features`.
+- The target of a head after the layer is expanded over the nested dim:
+  `y[:, None].expand(-1, g, *y.shape[1:])`; per-size weights go in `weight=` as `[B, g]`.
+- `select_size_(m)` drops the other sizes in place; the layer then takes `[B, m]` (the stored
+  prefix) or `[B, in_features]`. Call it on a copy to serve several sizes, and before
+  `load_state_dict` of a state saved after it. `head.init_bias_(proj, ...)` sets every size.
+- Every layer after it runs once per size, in training and when every size is served.
+
 ## Optimizer and weight decay
 
 Any optimizer works; the docs use `torch.optim.Adam`. Weight decay pulls parameters towards

@@ -34,6 +34,7 @@ from kleros.layers.heads.multivariate_student_t import (
 from kleros.layers.heads.normal import IndependentNormal
 from kleros.layers.heads.ordinal_logistic import IndependentOrdinalLogistic
 from kleros.layers.heads.student_t import IndependentStudentT
+from kleros.layers.matryoshka.linear import MatryoshkaLinear
 
 __all__ = ["EnsembleAverageDistribution"]
 
@@ -576,7 +577,7 @@ default=None
 
     def init_bias_(
         self,
-        proj: nn.Linear | LinearEnsemble,
+        proj: nn.Linear | LinearEnsemble | MatryoshkaLinear,
         zero_weight: bool = False,
         **values: float | Tensor,
     ) -> None:

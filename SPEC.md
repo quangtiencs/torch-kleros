@@ -31,6 +31,10 @@ Kleros provides probabilistic layers for PyTorch:
   module whose members share most of their weights (design 0008, after `tabm`); a head on
   each member gives an ensemble of predictive distributions, whose disagreement measures the
   epistemic uncertainty, from one forward pass.
+- **Nested features**: `MatryoshkaLinear` reads nested prefixes of its input, the first
+  `m_1 < … < m_g` coordinates, and trains every prefix on the loss of the model at once, so
+  that a vector of features or a latent code can be cut to any of these sizes after training,
+  each size with its own predictive distribution (design 0019, after Kusupati et al., 2022).
 - **Out-of-distribution scores**: the sparse Gaussian-process last layers (design 0006) serve,
   next to their prediction, a score of how far an input lies from the training data, from the
   same deterministic forward pass; the classification head also serves the entropy of its
@@ -61,6 +65,7 @@ These words have one meaning everywhere in the code and docs.
 | **numerical embedding** | A layer that maps numerical features `[B..., num_features]` to one vector per feature, `[B..., num_features, embedding_dim]`, before the backbone (§13). Deterministic: not a Bayesian module. |
 | **random features** | The output of a layer that applies fixed random projections and a nonlinearity, `[B..., in_features]` to `[B..., out_features]`, so that the inner product of two outputs estimates a kernel of the two inputs (§13). The projections are buffers, never trained. Deterministic once drawn: not a Bayesian module. |
 | **ensemble member** | One of the `k` networks of an ensemble module (`TabMBackbone`, `LinearEnsemble`). The member dim is dim −2 of their tensors, `[B..., k, features]`; a head on top treats it as one more batch dim, so params are `[B..., k, ...]` (§6, §13). |
+| **nested size** | One of the sizes `m_1 < … < m_g = in_features` of a `MatryoshkaLinear`: the layer reads the first `m_i` coordinates of its input for output `i`. The nested dim is dim −2 of its output, `[B..., g, out_features]`; the layers and the head after it treat it as one more batch dim (§6, §13). |
 | **bin edges** | The quantiles of each training feature that split its range into the bins of a piecewise-linear embedding: set by `estimate_bins_`, saved in the `state_dict` (§11, §13). |
 | **last-layer head** | A head that owns the last layer of the network and a posterior over its weights: a head and a Bayesian module at once. Its input is the features, not raw, and it integrates over its posterior in closed form instead of sampling (§12, §13, design 0002). The sparse GP heads are last-layer heads whose posterior is over the values of a Gaussian process at inducing points (design 0006). |
 | **inducing points** | The `M` points `Z` in feature space at which a sparse GP head keeps its posterior; variational parameters, not a model choice: more points never lower the optimal bound. `init_inducing_` sets them to training features (§11). |
@@ -113,7 +118,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
 
    | Namespace | Contents |
    |---|---|
-   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, random features, ensemble layers and `select_members_`, `DistributionHead`, `BayesianModule`, `ParamSpec` |
+   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, random features, ensemble layers and `select_members_`, `MatryoshkaLinear`, `DistributionHead`, `BayesianModule`, `ParamSpec` |
    | `kleros.losses` | `NLLLoss`, `CRPSLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
    | `kleros.serving` | `export_onnx`, `find_head` |
@@ -235,6 +240,12 @@ A head that reduces the member dim, `EnsembleAverageDistribution` (§13), takes 
 `[B..., *event_shape]`, and its other outputs have the shapes of the table, without `k`.
 Its losses take the member head and `head.member_target(y)`, `[B..., k, *event_shape]`
 (§10). Raw or params with another member count raise `ValueError` with both shapes.
+
+**Nested sizes.** `MatryoshkaLinear` adds the nested dim before the features:
+`[B..., in_features]` maps to `[B..., g, out_features]`, one row per nested size. The layers
+after it and the head treat `g` as one more batch dim, so params are `[B..., g, ...]` and the
+target is exactly `[B..., g, *event_shape]`: `y[:, None].expand(-1, g, *y.shape[1:])`. After
+`select_size_(m)` the layer returns `[B..., out_features]`, without the nested dim.
 
 **Joint heads** (`head.joint_ndims = 1`, the `Multivariate*` heads) model the last event dim as
 one random vector. `log_prob` and `pdf` are joint, of shape `[B..., *event_shape[:-1]]`, and `nll`
@@ -640,9 +651,10 @@ constraint's inverse.
 - Keywords are distribution-parameter names or the probs alias. Unknown keywords, out-of-constraint values and
   wrong shapes (§6) raise `ValueError`.
 - Distribution parameters not passed keep their current bias.
-- `proj` must be the `nn.Linear`, `nn.LazyLinear` or `LinearEnsemble` feeding the head, with
-  `out_features == input_size`. A `LinearEnsemble` gets the same bias in every member
-  (`zero_weight=True` zeroes the matching columns of every member's weight). An uninitialised `LazyLinear` raises
+- `proj` must be the `nn.Linear`, `nn.LazyLinear`, `LinearEnsemble` or `MatryoshkaLinear`
+  feeding the head, with `out_features == input_size`. A `LinearEnsemble` gets the same bias
+  in every member, a `MatryoshkaLinear` in every nested size (`zero_weight=True` zeroes the
+  matching columns of every member's or size's weight). An uninitialised `LazyLinear` raises
   `ValueError("proj is a LazyLinear that has not been initialised yet; run one forward pass first, e.g. model(x[:2])")`.
 - Last-layer heads have no `proj`: their `init_bias_` raises `TypeError`, pointing to
   `estimate_target_stats_`, which sets their starting point (`loc ≈ target_loc`,
@@ -1326,6 +1338,35 @@ across elements like the member, and across vectors for joint members.
   `gather`, then the member's `transform_noise`. No `rsample`. `to_torch` is a
   `MixtureSameFamily` with equal weights (the categorical with averaged probabilities for
   label members).
+
+**Nested features** (design 0019; `layers/matryoshka/`), after Kusupati et al. (NeurIPS
+2022, the MRL variant). The nested dim is dim −2 of the output (§6). Deterministic: no mode
+changes the output.
+
+| Layer | Map | Weights, start |
+|---|---|---|
+| `MatryoshkaLinear(in_features=, out_features=, nested_sizes=, bias=True)` | `[B..., in]` → `[B..., g, out]`, row `i` = `x[..., :m_i] W_i + b_i`; after `select_size_(m)`, `[B..., in]` or `[B..., m]` → `[B..., out]` | `weight` `[Σ m_i, out]`, the `W_i` stacked in order of size; `bias` `[g, out]`; each size uniform `±1/√m_i` |
+
+- **`nested_sizes`** is required: strictly increasing positive ints that end at
+  `in_features`, otherwise `ValueError` with an example. No default: the sizes are a choice
+  about how the input will be cut after training.
+- **Separate weights per size**, never tied (MRL-E): with tied weights the output of a long
+  prefix is that of a short one plus the term of the added coordinates, so the same weights
+  must give the wide distribution of the short prefix and the narrow one of the long one
+  (design 0019, D4 and appendix A).
+- **Training**: any loss on the output trains every size; the mean over the nested dim is
+  the objective of the paper with equal weights, divided by `g`. Per-size weights go through
+  the per-sample `weight` of the losses, `[B..., g]`. A VAE whose decoder starts with the
+  layer adds the KL of the first `m_i` coordinates to row `i`, the `cumsum` of the
+  per-element KL of a diagonal latent.
+- **`select_size_(m)`**, in place, under `no_grad`, returns the layer: keeps `W_i` and `b_i`
+  of size `m` (`weight` `[m, out]`, `bias` `[out]`), sets `selected_size`, and drops the
+  nested dim. A size not in `nested_sizes`, or a second size, raises `ValueError`. Call it
+  before `load_state_dict` of a state saved after it.
+- **Cost**: one `MatMul` per size, `Σ m_i · out` multiply-adds (about twice one
+  `nn.Linear` for sizes in powers of two), in the dtype of the input. Exported with
+  `Slice`, `MatMul`, `Concat`, `Add`. Inside one forward pass a shorter prefix saves only
+  this layer; the saving is in storing or sending the input cut to `m`.
 
 ## 14. Serving
 

@@ -52,6 +52,8 @@ src/kleros/
     ensemble/              # TabM ensemble backbone (design 0008, tabm)
       _base.py             # argument checks, scalings, BatchEnsemble layer
       tabm.py · linear.py · select.py
+    matryoshka/            # nested features: each prefix feeds the next layer (design 0019)
+      linear.py            # MatryoshkaLinear
   losses.py                # kleros.losses
   infer.py                 # kleros.infer
   serving.py               # kleros.serving
@@ -68,6 +70,7 @@ tests/                     # mirrors src/kleros
   layers/embeddings/       # formulas vs explicit references, export, rtdl_num_embeddings parity
   layers/random_features/  # the map vs explicit references, kernel error, lengthscale, export
   layers/ensemble/         # members vs explicit MLPs, select_members_, export, tabm parity
+  layers/matryoshka/       # every size vs an explicit linear layer, select_size_, export
   test_constraints.py · test_losses.py · test_infer.py · test_serving.py
 docs/
   conf.py
@@ -150,8 +153,8 @@ One change contains all of:
 
 1. The code in its own file: `layers/heads/<family>.py`, `layers/bayesian/<name>.py`,
    `layers/last_layer/<task>.py`, `layers/spectral/<name>.py`,
-   `layers/embeddings/<name>.py`, `layers/random_features/<name>.py` or
-   `layers/ensemble/<name>.py`, re-exported from `kleros/layers/__init__.py`.
+   `layers/embeddings/<name>.py`, `layers/random_features/<name>.py`,
+   `layers/ensemble/<name>.py` or `layers/matryoshka/<name>.py`, re-exported from `kleros/layers/__init__.py`.
 2. Its entry in `SPEC.md` §13 (and a new constraint in §5, if any).
 3. For heads: an entry in `tests/layers/heads/cases.py` (so the contract and golden layout tests
    cover it), plus `test_<family>.py` for formulas specific to it and its restrictions.
@@ -337,6 +340,7 @@ English:
 | `embeddings` | `layers/embeddings/` |
 | `random-features` | `layers/random_features/` |
 | `ensemble` | `layers/ensemble/` |
+| `matryoshka` | `layers/matryoshka/` |
 | `constraints`, `losses`, `infer`, `serving` | The namespace of that name |
 | `core` | `__init__.py`, `_math.py`, `_typing.py` |
 | `spec` | `SPEC.md` |
