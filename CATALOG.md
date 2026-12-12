@@ -216,7 +216,8 @@ Notes:
 - **Mixtures of other families** share a private base with `IndependentMixtureNormal`
   (`layers/heads/_mixture.py`). Component cdfs are ONNX-safe: Laplace and logistic in closed
   form, log-normal via `ndtr` of `log y`, Student's t via `betainc(ν/2, ½, ·, ·)` (special
-  tier). The log-normal mixture lives on `log y` (transform, Jacobian and statistics as for
+  tier). Inside the quantile bisection the Student's t cdf is a Chebyshev series fitted once
+  for `ν` (`student_t_cdf_cheb`, design 0021); `cdf` keeps `betainc`. The log-normal mixture lives on `log y` (transform, Jacobian and statistics as for
   `IndependentLogNormal`). Moments exist when the components' do. `to_torch` builds a
   `MixtureSameFamily`.
 - **Hurdle and zero-inflated heads** share a private base (`layers/heads/_zero.py`): a gate
@@ -666,6 +667,7 @@ The torch ops that `SPEC.md` §8 forbids on the serving path have ONNX-safe repl
 | `betainc(a, b, x, 1 − x)` | centred prefactor and a 512-term series (swap at `x > ½`), summed in blocks of 128, for `ab/(a + b) ≤ 1000`, Paulson's approximation above | 3e-5 (float32, `min(a, b) < 1e5`), 2e-6 (float64) |
 | `weibull_moments(k)` | `lgamma`, and a zeta series for `k ≥ 4` | relative 3e-6 (float32) |
 | `student_t_ppf(q, df)` | pure Python, bisection on the float64 cdf | relative 1e-10 |
+| `student_t_cdf_cheb(z, df, coeffs)` (design 0021) | `F(z) = w^{ν/2} h(u)` for `z ≤ 0`, `w = ν/(ν + z²)`, `u = −|z|/√(ν + z²)`, with `h` a Chebyshev series in `u` (Clenshaw); `student_t_cdf_chebyshev(df, dtype)` fits it once in Python (Lentz continued fraction at 96 nodes) with the fewest terms that meet the dtype, or returns `None` beyond 41 terms | absolute 1e-14 (float64, `ν ≤ 100`), 1e-8 (float32, `ν ≤ 1000`) |
 | `log_ndtr_safe(x)` (serving path) | the log of `ndtr`'s `erfc` factors below `x = -1.5`, so it never underflows; `log1p(-ndtr(-x))` above | relative 2e-12 (float64), 2e-7 (float32) |
 | `ndtri_log(log p, log(1 − p))` | Acklam's tail formula from `log t` of the smaller tail and three Newton steps on `log_ndtr_safe`, with the Mills ratio taken directly | relative 1e-15 (float64), 2e-6 (float32), for `log p` down to `-6e8` |
 | `log_bessel_iv_scaled(ν, κ)` (design 0005) | `log I_ν(κ) − ν log κ − κ`: power series (40 terms) for `√(ν² + κ²) < 15`, Debye's uniform expansion (8 terms, in `s = √(ν² + κ²)` and `ν/s`, regular at `ν = 0`) above | relative 1e-9 (float64), 3e-7 (float32), `ν <= 511.5`, `κ <= 1e6` |

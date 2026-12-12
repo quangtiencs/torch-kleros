@@ -6,7 +6,7 @@ Every function used on the serving path is built from ONNX-safe operations only 
 import functools
 import math
 import statistics
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import torch
 from torch import Tensor
@@ -1657,6 +1657,111 @@ def _student_t_cdf_float(t: float, df: float) -> float:
     y = 1 / (1 + df / (t * t)) if t != 0 else 0.0
     tail = 0.5 * _betainc_float(df / 2, 0.5, x, y)
     return 1 - tail if t > 0 else tail
+
+
+# Chebyshev form of the standard Student's t cdf for a fixed df (design 0021). Coefficients
+# come from STUDENT_T_CHEB_NODES points; a dtype keeps the terms above its tolerance, at most
+# STUDENT_T_CHEB_MAX_DEGREE + 1, and None (use the exact cdf) when that is not enough.
+STUDENT_T_CHEB_NODES = 96
+STUDENT_T_CHEB_MAX_DEGREE = 40
+STUDENT_T_CHEB_TOL = {torch.float32: 1e-8, torch.float64: 1e-14}
+
+
+def _betacf_float(a: float, b: float, x: float) -> float:
+    """Return the continued fraction of ``I_x(a, b) = x^a (1 - x)^b / (a B(a, b)) * cf``.
+
+    The modified Lentz method on the even and odd terms of the classical fraction; it
+    converges quickly for ``x < (a + 1) / (a + b + 2)`` and keeps relative accuracy.
+    """
+    tiny = 1e-300
+    c, d = 1.0, 1.0 - (a + b) * x / (a + 1)
+    d = 1 / (d if abs(d) > tiny else tiny)
+    h = d
+    for m in range(1, 2000):
+        m2 = 2 * m
+        for num in (
+            m * (b - m) * x / ((a + m2 - 1) * (a + m2)),
+            -(a + m) * (a + b + m) * x / ((a + m2) * (a + m2 + 1)),
+        ):
+            d = 1 + num * d
+            d = 1 / (d if abs(d) > tiny else tiny)
+            c = 1 + num / c
+            c = c if abs(c) > tiny else tiny
+            h *= d * c
+        if abs(d * c - 1) < 1e-17:
+            break
+    return h
+
+
+def _student_t_h_float(u: float, df: float) -> float:
+    """Return ``h(u) = F(t) / w^(df/2)`` for ``u in (-1, 0)``, ``w = 1 - u^2``.
+
+    ``t = u sqrt(df / w)`` is the point with ``u = t / sqrt(df + t^2)``. With ``x = w`` and
+    ``a = df / 2``, ``F(t) = I_x(a, 1/2) / 2``, so ``h = |u| cf / (2 a B(a, 1/2))`` from the
+    continued fraction of :func:`_betacf_float`, which keeps relative accuracy and never
+    forms ``w^a``. Beyond its range of fast convergence, ``F = (1 - I_{u^2}(1/2, a)) / 2``
+    is not small and ``w^a >= ((a + 1) / (a + 5/2))^a > e^-1.5``.
+    """
+    w = (1 - u) * (1 + u)
+    a = df / 2
+    if w < (a + 1) / (a + 2.5):
+        log_b = math.lgamma(a) + math.lgamma(0.5) - math.lgamma(a + 0.5)
+        return abs(u) * _betacf_float(a, 0.5, w) / (2 * a) * math.exp(-log_b)
+    return 0.5 * (1 - _betainc_float(0.5, a, u * u, w)) / math.pow(w, a)
+
+
+@functools.lru_cache(maxsize=1024)
+def _student_t_cheb_all(df: float) -> tuple[float, ...]:
+    """All Chebyshev coefficients of ``h(u(s))``, ``u = (s - 1) / 2``, on ``s in [-1, 1]``."""
+    n = STUDENT_T_CHEB_NODES
+    nodes = [math.cos(math.pi * (j + 0.5) / n) for j in range(n)]
+    values = [_student_t_h_float((s - 1) / 2, df) for s in nodes]
+    coeffs = []
+    for k in range(n):
+        c = sum(v * math.cos(math.pi * k * (j + 0.5) / n) for j, v in enumerate(values))
+        coeffs.append(c * (1 if k == 0 else 2) / n)
+    return tuple(coeffs)
+
+
+def student_t_cdf_chebyshev(df: float, dtype: torch.dtype) -> tuple[float, ...] | None:
+    """Return the Chebyshev coefficients of :func:`student_t_cdf_cheb` for ``df`` and a dtype.
+
+    The degree is the smallest after which the coefficients stay below a quarter of the
+    dtype's tolerance (``STUDENT_T_CHEB_TOL``), the absolute error of the cdf. ``None`` when more
+    than ``STUDENT_T_CHEB_MAX_DEGREE + 1`` terms would be needed: for large ``df``, where
+    ``h`` dips by many orders of magnitude, the exact cdf is used instead.
+    """
+    coeffs = _student_t_cheb_all(float(df))
+    tol = STUDENT_T_CHEB_TOL.get(dtype, STUDENT_T_CHEB_TOL[torch.float64])
+    # The coefficients fall geometrically to a floor of rounding, about 1e-16: the degree
+    # is where the next six are all below a quarter of the tolerance.
+    for k in range(STUDENT_T_CHEB_MAX_DEGREE + 2):
+        if max(abs(c) for c in coeffs[k : k + 6]) < tol / 4:
+            return coeffs[:k]
+    return None
+
+
+def student_t_cdf_cheb(z: Tensor, df: float, coeffs: Sequence[float]) -> Tensor:
+    """Return the standard Student's t cdf at ``z`` from its Chebyshev form, ONNX-safe.
+
+    For ``z <= 0``, ``F(z) = w^(df/2) h(u)`` with ``w = df / (df + z^2)`` and
+    ``u = -|z| / sqrt(df + z^2)``: ``h`` is analytic on ``[-1, 0]``, so its Chebyshev series
+    in ``s = 2u + 1`` converges geometrically, and the factor ``w^(df/2)``, formed in log
+    space, carries the polynomial tail. ``F(z) = 1 - F(-z)`` above 0. The error is absolute,
+    below the tolerance that chose the coefficients (:func:`student_t_cdf_chebyshev`).
+    """
+    a = z.abs()
+    zz = a * a
+    log_w = -log1p(zz / df)
+    s = 1 - 2 * a / torch.sqrt(df + zz)  # 2u + 1; at z^2 = inf it is 1, where w^(df/2) = 0
+    two_s = 2 * s
+    b1 = torch.zeros_like(z)
+    b2 = torch.zeros_like(z)
+    for c in reversed(coeffs[1:]):  # Clenshaw's recurrence
+        b1, b2 = c + two_s * b1 - b2, b1
+    h = coeffs[0] + s * b1 - b2
+    lower = torch.exp(df / 2 * log_w) * h
+    return torch.where(z <= 0, lower, 1 - lower)
 
 
 @functools.lru_cache(maxsize=4096)

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 
 from torch import Tensor
 
+from kleros import _math
 from kleros.layers.heads._location_scale import _LocationScaleHead
 from kleros.layers.heads._mixture import _MixtureHead
 from kleros.layers.heads.student_t import IndependentStudentT
@@ -79,12 +80,16 @@ class IndependentMixtureStudentT(_MixtureHead):
     with the component means :math:`m_k` and standard deviations :math:`s_k`.
 
     Quantiles bisect the ONNX-safe cdf for ``bisection_steps`` steps between the exact
-    bracket ``min_k`` and ``max_k`` of the component quantiles; the component cdf is the
-    ONNX-safe incomplete beta function, so they meet the "special" tier :math:`|F(Q(q))
-    - q| \le 10^{-4}`. Every step adds one cdf evaluation to an exported graph. In
-    float64, two safeguarded Newton steps follow the bisection, which brings the level
-    error from up to 3e-5 (components far apart) to about 1e-12; float32 is at its
-    rounding after the bisection and skips them.
+    bracket ``min_k`` and ``max_k`` of the component quantiles. Inside the bisection the
+    component cdf is a Chebyshev series fitted once for ``df`` (design 0021): with
+    :math:`w = \nu / (\nu + z^2)`, :math:`F(z) = w^{\nu/2} h(u)` for :math:`z \le 0`,
+    where :math:`h` is analytic in :math:`u = -|z| / \sqrt{\nu + z^2} \in [-1, 0]`. Its
+    absolute error is below 1e-8 in float32 (9 to 35 terms) and 1e-14 in float64 (16 to
+    33 terms, up to ``df = 100``); above, or where float64 needs more than 41 terms, the
+    ONNX-safe incomplete beta function is used, as by :meth:`cdf`. Every step adds one
+    cdf evaluation to an exported graph. In float64, two safeguarded Newton steps follow
+    the bisection, which brings the level error from up to 3e-5 (components far apart)
+    to about 1e-12; float32 is at its rounding after the bisection and skips them.
     ``rsample`` does not exist, because the component choice is discrete.
 
     Examples
@@ -123,6 +128,12 @@ class IndependentMixtureStudentT(_MixtureHead):
             min_positive=min_positive,
             bisection_steps=bisection_steps,
         )
+
+    def _bisection_cdf(self, z: Tensor) -> Tensor:
+        coeffs = _math.student_t_cdf_chebyshev(self.df, z.dtype)  # a choice on the dtype
+        if coeffs is None:
+            return super()._bisection_cdf(z)
+        return _math.student_t_cdf_cheb(z, self.df, coeffs)
 
     def _make_component(self) -> tuple[_LocationScaleHead, _LocationScaleHead]:
         student = IndependentStudentT(df=self.df)

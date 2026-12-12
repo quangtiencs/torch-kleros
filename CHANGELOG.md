@@ -27,6 +27,10 @@ affected heads.
   head shrink from 18 267 to 3 092 nodes and run 7 times faster. Params with a larger
   `total_count` warn in `ELBOLoss`/`NLLLoss` and on export, and name the
   `bisection_steps` to pass (design 0021).
+- `IndependentMixtureStudentT` bisects its quantiles on a Chebyshev series of the
+  Student's t cdf fitted once for `df` (design 0021): 2 251 instead of 18 571 ONNX
+  nodes, 23 times faster in onnxruntime, with an absolute error of the cdf below 1e-14
+  in float64 (`df ≤ 100`) and 1e-8 in float32. `cdf` keeps the incomplete beta function.
 - The incomplete gamma function uses Temme's uniform expansion from a shape of 300, in
   place of Wilson–Hilferty (design 0021): the float64 error of `gammainc` there falls
   from 4e-6 to 2e-15, and `log P` and `log Q` keep their relative accuracy in their

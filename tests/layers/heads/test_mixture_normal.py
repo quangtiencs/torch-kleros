@@ -73,6 +73,28 @@ def test_probs_alias() -> None:
         head.init_bias_(proj, logits=torch.zeros(2), probs=torch.tensor([0.5, 0.5]))
 
 
+@pytest.mark.parametrize("df", [0.7, 4.0, 1000.0])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_mixture_student_t_quantiles_use_an_accurate_cdf(df, dtype) -> None:
+    # The bisection runs on the Chebyshev cdf (design 0021), or on the incomplete beta
+    # function where float64 needs too many terms (df = 1000); both meet the level.
+    head = kleros.layers.IndependentMixtureStudentT(num_components=2, df=df)
+    p = {
+        "logits": torch.tensor([[0.3, -0.4]], dtype=dtype),
+        "loc": torch.tensor([[-2.0, 5.0]], dtype=dtype),
+        "scale": torch.tensor([[0.5, 3.0]], dtype=dtype),
+    }
+    levels = [1e-4, 0.01, 0.3, 0.5, 0.9, 1 - 1e-4]
+    q = head.quantiles(p, levels)[0].double().numpy()
+    w = torch.softmax(p["logits"].double(), -1)[0].numpy()
+    loc, scale = p["loc"][0].double().numpy(), p["scale"][0].double().numpy()
+    level = (w * stats.t.cdf((q[:, None] - loc) / scale, df)).sum(-1)
+    # float64: Newton after the bisection (design 0021), on the Chebyshev cdf or, for
+    # df = 1000, on the incomplete beta function, accurate to 1e-7 absolute.
+    tol = {torch.float32: 1e-5, torch.float64: 1e-6 if df > 100 else 1e-12}[dtype]
+    assert np.max(np.abs(level - levels)) <= tol
+
+
 def test_mixture_quantiles_polish_with_newton_in_float64() -> None:
     # Components 1e4 apart: 30 bisection steps alone leave about 3e-5 in level.
     head = kleros.layers.IndependentMixtureNormal(num_components=3)

@@ -688,6 +688,28 @@ def test_log_betainc_lower_keeps_relative_accuracy_below_the_smallest_float(dtyp
     assert torch.all((got.double() - want).abs() <= tol * want.abs().clamp(min=1.0))
 
 
+# ---------------------------------------------------------------- Student's t cdf, Chebyshev
+
+
+@pytest.mark.parametrize("df", [0.3, 1.0, 4.0, 30.0, 100.0])
+@pytest.mark.parametrize(("dtype", "atol"), [(F64, 1e-14), (F32, 5e-7)])
+def test_student_t_cdf_chebyshev(df, dtype, atol) -> None:
+    coeffs = _math.student_t_cdf_chebyshev(df, dtype)
+    assert coeffs is not None and len(coeffs) <= _math.STUDENT_T_CHEB_MAX_DEGREE + 1
+    z = np.concatenate([-np.geomspace(1e-6, 1e12, 3000), [0.0], np.geomspace(1e-6, 1e12, 3000)])
+    z = _t(z, dtype).double().numpy()  # the reference at the rounded argument
+    # The arctan form of df = 1 is exact; scipy's betainc loses 1e-11 there.
+    ref = 0.5 + np.arctan(z) / np.pi if df == 1.0 else stats.t.cdf(z, df)
+    got = _math.student_t_cdf_cheb(_t(z, dtype), df, coeffs).double().numpy()
+    assert np.max(np.abs(got - ref)) <= atol
+
+
+def test_student_t_cdf_chebyshev_falls_back_for_large_df() -> None:
+    # float64 would need more than STUDENT_T_CHEB_MAX_DEGREE + 1 terms; float32 does not.
+    assert _math.student_t_cdf_chebyshev(1000.0, F64) is None
+    assert _math.student_t_cdf_chebyshev(1000.0, F32) is not None
+
+
 @pytest.mark.parametrize(("dtype", "tol"), [(F64, 2e-12), (F32, 3e-4)])
 def test_log_gammainc_pair_temme(dtype, tol) -> None:
     # From a = 300, Temme's expansion keeps both logs far into their tails (design 0021).
