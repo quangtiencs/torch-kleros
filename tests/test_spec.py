@@ -228,9 +228,16 @@ def test_the_tree_has_every_layer_package() -> None:
 
 _RULE_ID = re.compile(r"^(?:- )?\*\*(\d+\.\d+)[ *]", re.M)
 # Inside SPEC.md and CATALOG.md a rule is cited as §8.6; elsewhere as SPEC §8.6 (or SPEC.md
-# §8.6), which tells it from the sections of a book.
+# §8.6, or SPEC §4.2, §4.3), which tells it from the sections of a book.
 _CITED_INSIDE = re.compile(r"§(\d+\.\d+)")
-_CITED = re.compile(r"SPEC(?:\.md)?`? §(\d+\.\d+)")
+_CITED = re.compile(r"SPEC(?:\.md)?`? §\d+\.\d+(?:,? (?:and )?§\d+\.\d+)*")
+
+
+def _cited(path: Path) -> list[str]:
+    text = path.read_text()
+    if path.name in ("SPEC.md", "CATALOG.md"):
+        return _CITED_INSIDE.findall(text)
+    return [r for m in _CITED.finditer(text) for r in _CITED_INSIDE.findall(m.group(0))]
 
 
 def _cited_files() -> list[Path]:
@@ -260,9 +267,7 @@ def test_every_cited_rule_exists() -> None:
     wrong = [
         f"{path.relative_to(ROOT)}: §{rule}"
         for path in _cited_files()
-        for rule in (_CITED_INSIDE if path.name in ("SPEC.md", "CATALOG.md") else _CITED).findall(
-            path.read_text()
-        )
+        for rule in _cited(path)
         if rule not in ids
     ]
     assert not wrong, f"these cite rule IDs that SPEC.md does not have: {wrong}"

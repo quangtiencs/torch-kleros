@@ -3,9 +3,26 @@
 Probabilistic layers for PyTorch: distribution heads and Bayesian modules, trained with NLL or
 the ELBO and served as deterministic ONNX graphs.
 
-**`SPEC.md` holds the standards. This file says how to work in the repository.**
-If code and `SPEC.md` disagree, `SPEC.md` wins. If `SPEC.md` looks wrong or unclear, stop and
-propose the change in the PR description; never change behaviour silently.
+**`SPEC.md` holds the standards, `CATALOG.md` what each layer is; both are the
+specification. This file says how to work in the repository.**
+If code and the specification disagree, the specification wins. If it looks wrong or
+unclear, stop and propose the change in the PR description; never change behaviour silently.
+
+## Before a change: what to read
+
+Read the sections of `SPEC.md` that your change touches, whole, not only the rule you came
+for. Each rule starts with its ID (`§8.6`); cite rules by ID in commits and reviews.
+
+| Change | `SPEC.md` | Also |
+|---|---|---|
+| A new head, or a change to one | §4 to §9, §11, §14 | its row in `CATALOG.md`; "Adding a layer" |
+| A layer that is not a head (spectral, embeddings, random features, ensemble, nested) | §4, §6, §8, §11, §15 | its entry in `CATALOG.md`; "Adding a layer" |
+| A Bayesian module or a last-layer head | §8 to §12 | `CATALOG.md`, "Last-layer heads" and "Bayesian modules" |
+| A loss, or `kleros.infer` | §6, §8, §10, §12 | |
+| Export or serving | §8, §14 | |
+| `_math.py` | §8 | `CATALOG.md`, "Special functions"; rerun the heads it affects ("Adding a layer", step 6) |
+| A constraint or the raw layout | §5, §15 | `tests/layers/heads/test_golden_layout.py` first |
+| Docs, examples, the skill | §2 | "Documentation" below |
 
 ## Scope
 
@@ -16,7 +33,8 @@ propose the change in the PR description; never change behaviour silently.
 ## Repository
 
 Public namespaces follow `SPEC.md` §4.0. Like `torch.nn`, each namespace re-exports names that live
-in private files below it, so files can be split without changing import paths.
+in private files below it, so files can be split without changing import paths. The tree
+shows every package and the files that define its structure, not every file.
 
 ```
 src/kleros/
@@ -134,17 +152,23 @@ sphinx-build -W --keep-going -b html docs docs/_build/html   # warnings are erro
 python examples/plot_<topic>.py
 ```
 
-## Rules (details in SPEC.md)
+## Rules
 
-1. Heads return a plain dict of tensors and keep no hidden state except mode flags (§4).
-2. Constructors are keyword-only. A head declares only `param_specs()` (§5).
-3. Shapes are exact; no implicit right-aligned broadcasting. `mask` is bool, `True` = observed (§6).
-4. Head methods take and return original units. Callers never standardise or transform (§4, §7).
-5. Serving-path methods use ONNX-safe ops only. Training-path code has no `.item()` and no Python
-   `if` on tensor values (§8).
-6. Use centred formulas, and compute in at least float32 (§8).
-7. Import optional dependencies lazily, inside functions (§16).
-8. Every error says what was expected, what was received, and the exact fix.
+The rules most often at stake, in one line each; the text in `SPEC.md` wins.
+
+1. Heads return a plain dict of tensors and keep no hidden state except mode flags
+   (SPEC §4.2, §4.3).
+2. Constructors are keyword-only (SPEC §4.1). A head declares only `param_specs()`
+   (SPEC §5.1, §5.2).
+3. Shapes are exact; no implicit right-aligned broadcasting. `mask` is bool, `True` =
+   observed (SPEC §6.5, §6.8).
+4. Head methods take and return original units. Callers never standardise or transform
+   (SPEC §4.5, §7.6).
+5. Serving-path methods use ONNX-safe ops only (SPEC §8.8). Training-path code has no
+   `.item()` and no Python `if` on tensor values (SPEC §8.6).
+6. Use centred formulas, and compute in at least float32 (SPEC §8.1, §8.3).
+7. Import optional dependencies lazily, inside functions (SPEC §16.3).
+8. Every error says what was expected, what was received, and the exact fix (SPEC §4.7).
 9. Docs and examples write `import kleros` (no alias) and full paths such as
    `kleros.layers.IndependentNormal`. They use named variables (`head`, `proj`), never
    `model[-1]`. Use the terms in `SPEC.md` §2 with exactly that meaning; write "distribution
