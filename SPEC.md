@@ -848,8 +848,8 @@ served module with `torch.export.export` (`export_kwargs` go there).
 - **16.1** Python ≥ 3.11, `torch >= 2.14`. CI runs 2.14 and the latest release. No compatibility code for
   older versions.
 - **16.2** Extras: `[export]` = onnx, onnxscript and onnxruntime;
-  `[docs]` = sphinx, numpydoc, sphinx-gallery, matplotlib and torchvision (for the gallery)
-  and the theme;
-  `[dev]` = every extra plus scipy (the test references), pytest, ruff, mypy and pre-commit.
+  `[docs]` = sphinx, numpydoc, sphinx-gallery, matplotlib, torchvision and scipy (for the
+  gallery; scipy is the reference of the accuracy example, design 0021) and the theme;
+  `[dev]` = every extra plus pytest, ruff, mypy and pre-commit.
 - **16.3** Optional dependencies are imported lazily inside functions, never at module import or in
   constructors. A missing one raises `ImportError` naming the extra.

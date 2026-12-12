@@ -45,10 +45,10 @@ docs = [
     "pydata-sphinx-theme>=0.16",
     "matplotlib>=3.8",
     "torchvision>=0.29",
+    "scipy>=1.11",
 ]
 dev = [
     "torch-kleros[export,docs]",
-    "scipy>=1.11",
     "pytest>=8",
     "pytest-xdist>=3.6",
     "ruff>=0.8",

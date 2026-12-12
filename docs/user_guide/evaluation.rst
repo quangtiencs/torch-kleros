@@ -48,6 +48,22 @@ Verdicts:
 * **limited**: a criterion fails at ``x10``, at typical distribution parameters, or the
   convergence runs produce ``NaN``; the verdict names it.
 
+*Accuracy against SciPy.* The float32 accuracy above compares a head with itself in
+float64, so it cannot see an error that both dtypes share. The gallery example
+:ref:`sphx_glr_auto_examples_plot_numerical_accuracy.py` compares both dtypes with SciPy:
+the special functions that Kleros computes itself because ONNX lacks them (the
+incomplete gamma and beta functions, the normal cdf and its inverse, ...), and the
+``log_prob``, ``cdf`` and quantiles of every head that SciPy also has. In float64 most
+heads agree with SciPy to :math:`10^{-13}` or better; float32 stays within a few
+roundings of its precision.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_numerical_accuracy_001.png
+   :width: 100%
+
+   Largest error against SciPy of the special functions (left) and of the heads, in
+   float32 (middle) and float64 (right). The dashed lines mark each dtype's machine
+   epsilon.
+
 Convergence
 ~~~~~~~~~~~
 

@@ -18,6 +18,9 @@ affected heads.
   `MixtureMultivariateNormalDiag` marginal, compared with the Bayesian last-layer heads on
   calibration and on unseen inputs. The rate scores unseen inputs only against the learned
   marginal, best through a closed-form bound that an exported graph can serve.
+- Gallery: the accuracy of the special functions and of `log_prob`, `cdf` and the
+  quantiles of every head that SciPy also has, in float32 and float64, against SciPy
+  (design 0021). SciPy joins the `[docs]` extra for it.
 
 - `max_stddev=` on `IndependentPoisson`, `IndependentNegativeBinomial`,
   `IndependentZeroInflatedPoisson` and `IndependentZeroInflatedNegativeBinomial`: the
