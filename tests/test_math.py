@@ -717,6 +717,7 @@ def test_log_gammainc_pair_temme(dtype, tol) -> None:
     worst = 0.0
     for a in (300.0, 1e3, 1e4, 1e6):
         x = np.array([a + z * math.sqrt(a) for z in np.linspace(-30, 30, 61)])
+        x = np.concatenate([x, a * np.array([1e-4, 1e-2, 0.1, 10.0, 100.0, 1e3])])
         x = _t(x[x > 0], dtype).double().numpy()  # the reference at the rounded argument
         a_t = torch.full((len(x),), a, dtype=dtype)
         log_p, log_q = (v.double().numpy() for v in _math.log_gammainc_pair(a_t, _t(x, dtype)))
@@ -730,3 +731,22 @@ def test_log_gammainc_pair_temme(dtype, tol) -> None:
             worst = max(worst, abs(lp - ref_p) / max(1, abs(ref_p)))
             worst = max(worst, abs(lq - ref_q) / max(1, abs(ref_q)))
     assert worst <= tol
+
+
+@pytest.mark.parametrize("dtype", [F32, F64])
+@pytest.mark.parametrize("fn", [_math.gammainc, _math.log_gammainc_pair])
+def test_gammainc_gradients_are_finite(fn, dtype) -> None:
+    # torch.where sends 0 * inf = NaN back through a branch it does not select, so every
+    # branch, Temme's expansion included (run at x = a below a = 300), must stay smooth on
+    # the arguments it sees (design 0021).
+    a0 = np.concatenate([np.geomspace(0.05, 1e6, 30), [299.9, 300.0, 300.1]])
+    a_grid, x_grid = np.meshgrid(a0, np.geomspace(1e-30, 1e9, 80))
+    a_np = np.concatenate([a_grid.ravel(), a0, a0 * (1 + 1e-3), a0 * (1 - 1e-3)])
+    x_np = np.concatenate([x_grid.ravel(), a0, a0, a0])
+    a = torch.tensor(a_np, dtype=dtype, requires_grad=True)
+    x = torch.tensor(x_np, dtype=dtype, requires_grad=True)
+    out = fn(a, x)
+    outs = out if isinstance(out, tuple) else (out,)
+    assert all(bool(o.isfinite().all()) for o in outs)
+    sum(o.sum() for o in outs).backward()
+    assert bool(a.grad.isfinite().all()) and bool(x.grad.isfinite().all())

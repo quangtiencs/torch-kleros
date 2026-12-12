@@ -1018,12 +1018,19 @@ class _TemmeAt:
         poly = torch.zeros_like(series)
         for m in range(8, -1, -1):  # lm1 - log1p(lm1) = lm1^2 sum_m (-1)^m lm1^m / (m + 2)
             poly = (-1) ** m / (m + 2) + series * poly
-        phi = torch.where(
-            lm1.abs() < 0.01,
-            series * series * poly,
-            torch.where(x < a / 2, lm1 - (torch.log(x) - torch.log(a)), lm1 - log1p(lm1)),
-        )
-        eta = torch.sqrt(2 * phi) * torch.where(lm1 < 0, -1.0, 1.0)
+        # Each branch sees only arguments where it is smooth, so that the gradient that
+        # torch.where sends through the branch it does not select stays finite (0, not
+        # 0 * inf): near x = a, eta = lm1 sqrt(2 poly) has no square root of 0.
+        close = lm1.abs() < 0.01
+        lm1_far = torch.where(close, torch.ones_like(lm1), lm1)
+        x_far = torch.where(close, 2 * a, x)
+        low = x_far < a / 2
+        log_ratio = torch.log(torch.where(low, x_far, a)) - torch.log(a)
+        log1p_far = log1p(torch.where(low, torch.zeros_like(lm1), lm1_far))
+        phi_far = torch.where(low, lm1_far - log_ratio, lm1_far - log1p_far)
+        eta_far = torch.sqrt(2 * phi_far) * torch.where(lm1_far < 0, -1.0, 1.0)
+        phi = torch.where(close, series * series * poly, phi_far)
+        eta = torch.where(close, series * torch.sqrt(2 * poly), eta_far)
         near = eta.abs() <= TEMME_ETA_SPLIT
         c_near = _powers(torch.where(near, eta, torch.zeros_like(eta)), 0, self.n_terms)
         inv_e = 1 / torch.where(near, torch.ones_like(eta), eta)
@@ -1047,8 +1054,26 @@ class _TemmeAt:
         """
         z, s, log_pref = self.parts(x)
         log_tail_q, log_tail_p = log_ndtr_safe(-z), log_ndtr_safe(z)
-        log_q = log_tail_q + log1p(s * torch.exp(log_pref - log_tail_q))
-        log_p = log_tail_p + log1p(-s * torch.exp(log_pref - log_tail_p))
+        # R / Phi(-z) = s / (sqrt(a) M(z)), M the Mills ratio Phi(-z) / pdf(z), since
+        # z^2 / 2 = a eta^2 / 2. Where Phi(-z) is the small tail (z > 1.5), log M comes from
+        # _log_mills_lower: log_pref - log_tail_q would subtract two numbers of about
+        # a eta^2 / 2, whose float32 difference has no correct digit for x >> a.
+        half_log_a = 0.5 * torch.log(self.a)
+        tail_q, tail_p = z > 1.5, z < -1.5
+        z_q = torch.where(tail_q, z, torch.full_like(z, 1.5))
+        z_p = torch.where(tail_p, z, torch.full_like(z, -1.5))
+        ratio_q = torch.where(
+            tail_q,
+            -half_log_a - _log_mills_lower(-z_q),
+            torch.where(tail_q, torch.zeros_like(z), log_pref - log_tail_q),
+        )
+        ratio_p = torch.where(
+            tail_p,
+            -half_log_a - _log_mills_lower(z_p),
+            torch.where(tail_p, torch.zeros_like(z), log_pref - log_tail_p),
+        )
+        log_q = log_tail_q + log1p(s * torch.exp(ratio_q))
+        log_p = log_tail_p + log1p(-s * torch.exp(ratio_p))
         return log_p, log_q
 
 
@@ -1122,7 +1147,8 @@ def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
         # Peak of the terms beyond the series: more than 10 standard deviations above.
         truncated = (last - log_sum) > math.log(1e-7)
         series = torch.where(truncated, torch.ones_like(series), series)
-        large = temme.lower(x)
+        # Below a = 300 the expansion runs at x = a, where it is smooth (see _TemmeAt.parts).
+        large = temme.lower(torch.where(use_series, temme.a, x))
         return torch.where(use_series, series, large)
 
     return evaluate
@@ -1190,7 +1216,9 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     log_q = torch.where(lower, log_q_lower, log_q_cf)
     big = a >= GAMMAINC_SWITCH
     # From a = 300, Temme's expansion; elsewhere it gets a = 300, so it stays finite.
-    big_log_p, big_log_q = _TemmeAt(a.clamp(min=GAMMAINC_SWITCH)).log_pair(x)
+    a_big = a.clamp(min=GAMMAINC_SWITCH)
+    # Below a = 300 the expansion runs at x = a, where it is smooth (see _TemmeAt.parts).
+    big_log_p, big_log_q = _TemmeAt(a_big).log_pair(torch.where(big, x, a_big))
     return torch.where(big, big_log_p, log_p), torch.where(big, big_log_q, log_q)
 
 

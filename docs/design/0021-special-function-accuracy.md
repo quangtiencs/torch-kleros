@@ -137,6 +137,19 @@ Poisson 7 586 → 10 108 nodes, onnxruntime 95.5 → 103.9 ms, eager 24.8 → 27
 (float64) terms, which the split needs (`_math._split_terms`); its accuracy is
 unchanged (8.4e-5 and 8.4e-13 against mpmath).
 
+Two fixes after review. First, gradients: `torch.where` sends `0 · inf = NaN` back through
+the branch it does not select, and the expansion runs on every row (with `a` clamped to
+300). It now runs at `x = a` below `a = 300`, forms `η = (λ − 1)√(2 poly)` near `λ = 1`
+(no square root of 0), and gives `log1p` and `log` only the arguments of their own branch.
+The gradients of `gammainc` and `log_gammainc_pair` are finite again on a grid of `a`
+from 0.05 to 1e6 and `x` from 1e-30 to 1e9, as they were with Wilson–Hilferty. Second,
+in float32 `log Q` was NaN for `x ≫ a`: `log_pref − log Φ(−z)` subtracted two numbers of
+about `aη²/2`. Where `Φ(−z)` is the small tail, the ratio `R/Φ(−z)` is now
+`s/(√a M(z))` with the Mills ratio `M` of `_log_mills_lower`, where the two cancel
+analytically. Against mpmath for `x` from `10⁻⁴a` to `10³a`: 6e-5 relative in float32
+and 1.5e-13 in float64. The graphs grow by about 3 % (Poisson 10 108 → 10 496 nodes,
+gamma 1 948 → 2 009), with the same latency within the noise of the measurement.
+
 ## D5. Newton after the bisection of the mixtures, in float64
 
 `0021/mixture_newton.py` (normal mixtures, `K = 3`, 4 000 rows, levels 1e-4 to
