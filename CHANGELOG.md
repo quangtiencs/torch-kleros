@@ -11,6 +11,14 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- Gallery: a variational information bottleneck (Alemi et al., 2017) built from
+  `IndependentNormal`, `IndependentCategorical` and a learned
+  `MixtureMultivariateNormalDiag` marginal, compared with the Bayesian last-layer heads on
+  calibration and on unseen inputs. The rate scores unseen inputs only against the learned
+  marginal, best through a closed-form bound that an exported graph can serve.
+
 ## [0.14.0] - 2026-12-12
 
 ### Added

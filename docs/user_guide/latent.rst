@@ -60,6 +60,35 @@ The formulas are centred: they are sums of non-negative terms, never differences
 :math:`\log\Gamma` values, so the divergence stays accurate when the posterior is close to the
 prior and at large concentrations, also in float32.
 
+Information bottleneck
+----------------------
+
+A classifier can be given a code too. The variational information bottleneck (VIB) [1]_
+puts a code :math:`z` between the network and the classifier, predicts the label from a
+sample of :math:`q(z \mid x)`, and adds :math:`\beta` times the **rate**
+:math:`\mathrm{KL}(q(z \mid x) \,\|\, m(z))`, which bounds how much of the input the code
+keeps. It needs no layer of its own: the code is an
+:class:`~kleros.layers.IndependentNormal` head, the label an
+:class:`~kleros.layers.IndependentCategorical` head, and a learned marginal :math:`m(z)`
+a :class:`~kleros.layers.MixtureMultivariateNormalDiag` whose raw vector is a parameter
+of the network.
+
+The rate is also a score of unfamiliar inputs [2]_, but only against a learned marginal:
+against :math:`N(0, I)` the codes of unfamiliar inputs fall near the origin, where the
+rate is low. Against a mixture with weights :math:`w_k` and components :math:`m_k`, the
+closed-form bound :math:`-\log \sum_k w_k e^{-\mathrm{KL}(q \,\|\, m_k)}` is a
+deterministic score that an exported graph can serve, and it separates unfamiliar inputs
+better than a sampled estimate of the rate. Predict with the mean code: averaging the
+predictions of sampled codes is worse calibrated.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_information_bottleneck_001.png
+   :target: ../auto_examples/plot_information_bottleneck.html
+   :align: center
+
+   The rate against a learned mixture separates unseen images about as well as the
+   feature density of the generative head; against :math:`N(0, I)` it points the
+   wrong way (:ref:`sphx_glr_auto_examples_plot_information_bottleneck.py`).
+
 Limits
 ------
 
@@ -78,3 +107,11 @@ Limits
    A decoder with a learned scale covers 90 % of the data where the noise is small and where
    it is large; the squared-error decoder is too wide everywhere
    (:ref:`sphx_glr_auto_examples_plot_vae.py`).
+
+References
+----------
+
+.. [1] Alemi, A. A., Fischer, I., Dillon, J. V. and Murphy, K. (2017). Deep variational
+   information bottleneck. ICLR. :arxiv:`1612.00410`
+.. [2] Alemi, A. A., Fischer, I. and Dillon, J. V. (2018). Uncertainty in the
+   variational information bottleneck. :arxiv:`1807.00906`
