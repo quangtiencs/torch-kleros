@@ -159,7 +159,7 @@ stays inside the bracket and lowers the residual. The mixtures use two steps in 
 and none in float32 (a choice on the dtype, fixed when traced), so float32 graphs do not
 change. The bisection steps stay at 30.
 
-## D6. Count heads: open
+## D6. Count heads: steps from `max_stddev`
 
 The proposal was an approximate start (Cornish–Fisher for Poisson, and for the negative
 binomial), a narrow bracket around it verified with two cdf evaluations, and the Cantelli

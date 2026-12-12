@@ -253,7 +253,10 @@ Notes that change how a head is used:
 - `bisection_steps` (default 30) sets the accuracy and the exported graph size of heads whose
   quantiles bisect (mixtures, counts, zero-inflated counts, von Mises). `IndependentBinomial`
   defaults to `None`: just enough steps for the `total_count` of its constructor (5 for 20
-  trials), or 30 without one. The gamma, hurdle
+  trials), or 30 without one. The Poisson, negative binomial and zero-inflated count heads
+  take `max_stddev=` instead: the largest standard deviation of the counts served, from
+  which every call derives just enough steps for its levels (7 instead of 30 for the levels
+  0.05 to 0.95 at `max_stddev=10`); larger counts warn. The gamma, hurdle
   gamma, beta, Dirichlet and power spherical heads take no such argument: their quantiles use
   a fixed number of Newton (gamma) or Halley (beta) steps that reaches the accuracy of the
   cdf.

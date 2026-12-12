@@ -512,6 +512,9 @@ TRIGGERS = {
     "head.estimate_target_stats_(y_train) first": lambda t: kleros.layers.IndependentHistogram(
         bounds="auto"
     )(torch.zeros(2, 64)),
+    "pass bisection_steps or max_stddev, not both; got bisection_steps=... and max_stddev=...": (
+        lambda t: kleros.layers.IndependentPoisson(bisection_steps=8, max_stddev=10.0)
+    ),
 }
 
 
@@ -565,6 +568,12 @@ def _few_inducing_export() -> None:
         kleros.serving.export_pt2(torch.nn.Sequential(head), torch.randn(4, 2), f"{tmp}/m.pt2")
 
 
+def _poisson_beyond_max_stddev() -> None:
+    head = kleros.layers.IndependentPoisson(max_stddev=2.0)
+    params = {"rate": torch.full((4,), 100.0)}
+    kleros.losses.NLLLoss(head)(params, torch.zeros(4))
+
+
 def _binomial_beyond_steps() -> None:
     head = kleros.layers.IndependentBinomial(total_count=20)
     params = head(torch.zeros(4, 1), total_count=torch.full((4,), 100.0))
@@ -572,6 +581,11 @@ def _binomial_beyond_steps() -> None:
 
 
 WARNING_TRIGGERS = {
+    (
+        "... derives its bisection steps from max_stddev=..., but params have a standard "
+        "deviation up to ...: their quantiles and samples can be wrong. Pass max_stddev=... "
+        "or larger to the constructor."
+    ): lambda: _poisson_beyond_max_stddev(),
     (
         "IndependentBinomial bisects its quantiles in ... steps, enough for the total_count "
         "of the constructor, up to ... trials; params have total_count up to ..., whose "

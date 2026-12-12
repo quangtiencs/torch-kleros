@@ -370,8 +370,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   exporters run a second eager check on the example inputs before tracing
   (`_export_warnings`; W2 and W3 of design 0002, §14). The binomial head warns on the first
   loss and at export when a per-row `total_count` exceeds what the bisection steps derived
-  from its constructor cover (design 0021). The sparse GP heads warn on the first
-  loss and at export when `init_inducing_` has not run, and at export when the lengthscale
+  from its constructor cover, and the Poisson, negative binomial and zero-inflated count
+  heads when a standard deviation exceeds their `max_stddev` (design 0021). The sparse GP
+  heads warn on the first loss and at export when `init_inducing_` has not run, and at export when the lengthscale
   exceeds the largest distance between inducing points, and the classification head at
   export when `num_inducing < 2 · num_categories` (design 0006, D9). No head method and nothing on the
   serving path takes part, so exported graphs are unaffected. Any new eager check belongs
@@ -529,6 +530,9 @@ inside compiled or exported code, call the head methods directly.
     rounds to a bound of the dtype), the result is the nearest representable value.
   - **Integer quantiles** (counts) are `min{k : F(k) ≥ q}` by integer bisection between
     Cantelli brackets; they may be off by one when `q` lies within the tier of a jump of `F`.
+    The steps are 30 by default; `IndependentBinomial` derives them from the `total_count`
+    of its constructor, and the Poisson and negative binomial heads (and their zero-inflated
+    heads) from `max_stddev` and the extreme levels of each call (design 0021, D2 and D6).
 
 **9.11 Sampling** is split into a random step and a deterministic step:
 

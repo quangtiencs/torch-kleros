@@ -19,6 +19,15 @@ affected heads.
   calibration and on unseen inputs. The rate scores unseen inputs only against the learned
   marginal, best through a closed-form bound that an exported graph can serve.
 
+- `max_stddev=` on `IndependentPoisson`, `IndependentNegativeBinomial`,
+  `IndependentZeroInflatedPoisson` and `IndependentZeroInflatedNegativeBinomial`: the
+  largest standard deviation of the counts served, from which every call derives just
+  enough bisection steps for its levels (7 instead of 30 for the levels 0.05 to 0.95 at
+  `max_stddev=10`). At `max_stddev=100` the exported graphs shrink 2.1 to 3.3 times and
+  serve 2 to 3.7 times faster in onnxruntime. Larger counts warn in the losses and on
+  export. Their `bisection_steps` default becomes `None`, which keeps 30 steps (design
+  0021).
+
 ### Changed
 
 - `IndependentBinomial(bisection_steps=None)` is the new default: the quantiles bisect

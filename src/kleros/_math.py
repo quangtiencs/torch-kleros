@@ -1807,6 +1807,20 @@ def count_bracket(mean: Tensor, std: Tensor, q: Tensor) -> tuple[Tensor, Tensor]
     return lo, hi
 
 
+def count_bisection_steps(max_stddev: float, q_low: float, q_high: float) -> int:
+    """Return the steps of :func:`integer_bisect` that cover :func:`count_bracket`.
+
+    For levels in ``[q_low, q_high]``, a standard deviation up to ``max_stddev`` and a
+    mean at most its square (Poisson and negative binomial counts): the bracket holds
+    ``hi - lo <= min(s sqrt((1 - q)/q), s^2) + s sqrt(q/(1 - q)) + 3`` integers, the lower
+    end clamped at -1 (design 0021, D6).
+    """
+    s = max_stddev
+    lower = min(s * math.sqrt((1 - q_low) / q_low), s * s)
+    upper = s * math.sqrt(q_high / (1 - q_high))
+    return max(1, math.ceil(math.log2(lower + upper + 3)))
+
+
 def levels_last(
     quantile_at: Callable[[dict[str, Tensor], Tensor], Tensor],
     p: dict[str, Tensor],

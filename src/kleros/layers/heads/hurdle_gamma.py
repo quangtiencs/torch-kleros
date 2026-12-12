@@ -103,6 +103,8 @@ class IndependentHurdleGamma(_ZeroHead):
     def _make_base(self, event_shape: int | Sequence[int], min_positive: float) -> DistributionHead:
         return IndependentGamma(event_shape=event_shape, min_positive=min_positive)
 
-    def _base_quantile_at(self, base: Params, q: Tensor, q_upper: Tensor) -> Tensor:
+    def _base_quantile_at(
+        self, base: Params, q: Tensor, q_upper: Tensor, q_high: float | None = None
+    ) -> Tensor:
         assert isinstance(self._base, IndependentGamma)
         return self._base._quantile_at(base, q)

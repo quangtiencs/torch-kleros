@@ -121,11 +121,17 @@ class _ZeroHead(DistributionHead):
 
     # ------------------------------------------------------------------ quantiles
 
-    def _base_quantile_at(self, base: Params, q: Tensor, q_upper: Tensor) -> Tensor:
-        """Quantiles of the base family at levels ``q`` (and ``1 - q``), ``[..., *q.shape]``."""
+    def _base_quantile_at(
+        self, base: Params, q: Tensor, q_upper: Tensor, q_high: float | None = None
+    ) -> Tensor:
+        """Quantiles of the base family at levels ``q`` (and ``1 - q``), ``[..., *q.shape]``.
+
+        ``q_high`` bounds the levels ``q`` when known (``None`` for noise); the count bases
+        derive their bisection steps from it.
+        """
         raise NotImplementedError
 
-    def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
+    def _quantile_at(self, p: Params, q: Tensor, q_high: float | None = None) -> Tensor:
         # The mixture cdf is pi + (1 - pi) F_c(y) for y >= 0, at least pi at 0: the quantile is
         # 0 for q <= pi, and otherwise the base quantile at (q - pi) / (1 - pi). One base
         # quantile, continuous or integer, so the graph has one root finder.
@@ -140,12 +146,14 @@ class _ZeroHead(DistributionHead):
         # quantile gradient at a level near 0 cannot reach the sum as NaN.
         half = torch.full_like(level, 0.5)
         level, upper = torch.where(above, level, half), torch.where(above, upper, half)
-        yq = self._base_quantile_at(base, level, upper)
+        # The base level (q - pi) / (1 - pi) is at most q.
+        yq = self._base_quantile_at(base, level, upper, q_high)
         return torch.where(above, yq, torch.zeros_like(yq))
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["gate_logits"]
-        return self._quantile_at(p, torch.tensor(levels, dtype=ref.dtype, device=ref.device))
+        q = torch.tensor(levels, dtype=ref.dtype, device=ref.device)
+        return self._quantile_at(p, q, max(levels))
 
     # ------------------------------------------------------------------ sampling
 

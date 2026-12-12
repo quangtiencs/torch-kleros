@@ -154,4 +154,9 @@ deviation served: 8 steps at :math:`\sigma = 5`, 15 at :math:`10^3`, 24 at
 counts of a model are known to be smaller, a lower ``bisection_steps`` shrinks the graph
 and the latency in proportion, with the same results. ``transform_noise`` reaches levels
 within ``eps`` of 1, whose bracket is about :math:`3000\sigma` wide: keep about seven
-more steps for it.
+more steps for it. The Poisson, negative binomial and zero-inflated count heads do this
+for you with ``max_stddev``: given the largest standard deviation served, each call
+bisects in just enough steps for its own levels, and ``transform_noise`` for the widest
+levels of its dtype (at ``max_stddev=10``: 7 steps for the levels 0.05 to 0.95, 16 for
+float32 noise). Params whose standard deviation exceeds it warn in the losses and on
+export (design 0021).

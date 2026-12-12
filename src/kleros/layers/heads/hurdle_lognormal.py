@@ -111,6 +111,8 @@ class IndependentHurdleLogNormal(_ZeroHead):
     def _make_base(self, event_shape: int | Sequence[int], min_positive: float) -> DistributionHead:
         return IndependentLogNormal(event_shape=event_shape, min_positive=min_positive)
 
-    def _base_quantile_at(self, base: Params, q: Tensor, q_upper: Tensor) -> Tensor:
+    def _base_quantile_at(
+        self, base: Params, q: Tensor, q_upper: Tensor, q_high: float | None = None
+    ) -> Tensor:
         z = _math.ndtri(q, q_upper)
         return torch.exp(base["loc"][..., None] + base["scale"][..., None] * z)
