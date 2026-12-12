@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-12
+
 ### Added
 
 - Gallery: a variational information bottleneck (Alemi et al., 2017) built from
