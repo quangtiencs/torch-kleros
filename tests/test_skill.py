@@ -584,6 +584,12 @@ def _poisson_beyond_max_stddev() -> None:
     kleros.losses.NLLLoss(head)(params, torch.zeros(4))
 
 
+def _beta_binomial_beyond_table() -> None:
+    head = kleros.layers.IndependentBetaBinomial(total_count=20)
+    params = head(torch.zeros(4, 2), total_count=torch.full((4,), 100.0))
+    kleros.losses.NLLLoss(head)(params, torch.zeros(4))
+
+
 def _binomial_beyond_steps() -> None:
     head = kleros.layers.IndependentBinomial(total_count=20)
     params = head(torch.zeros(4, 1), total_count=torch.full((4,), 100.0))
@@ -601,6 +607,11 @@ WARNING_TRIGGERS = {
         "of the constructor, up to ... trials; params have total_count up to ..., whose "
         "quantiles would be wrong. Pass bisection_steps=... to the constructor."
     ): lambda: _binomial_beyond_steps(),
+    (
+        "IndependentBetaBinomial sums its cdf and quantiles over a table of up to ... trials, "
+        "the total_count of the constructor; params have total_count up to ..., whose cdf and "
+        "quantiles are NaN. Pass max_total_count=... to the constructor."
+    ): lambda: _beta_binomial_beyond_table(),
     (
         "... fit_posterior_ stopped after max_iter=... steps before the bound changed by less "
         "than tol=..."

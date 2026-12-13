@@ -146,6 +146,48 @@ def test_beta_binomial_cdf_above_the_bound_is_nan() -> None:
     assert torch.all(draws[:, 1] <= 11)  # direct sampling works for any number of trials
 
 
+def test_beta_binomial_table_follows_the_constructor_total_count() -> None:
+    """The table stops at the constructor total_count, with the same values (design 0023)."""
+    assert BetaBinomial(total_count=20).max_total_count == 20
+    assert BetaBinomial(total_count=torch.tensor([3.0, 7.0]), event_shape=2).max_total_count == 7
+    assert BetaBinomial(total_count=0).max_total_count == 1
+    assert BetaBinomial().max_total_count == 1000
+    assert BetaBinomial(total_count=20, max_total_count=50).max_total_count == 50
+    small, full = BetaBinomial(total_count=20), BetaBinomial(total_count=20, max_total_count=1000)
+    raw = torch.randn(64, 2, dtype=torch.float64) * 3
+    p = small(raw)
+    y = torch.arange(-1.0, 23.0, dtype=torch.float64).repeat(3)[:64]
+    torch.testing.assert_close(small.cdf(p, y), full.cdf(p, y), rtol=0, atol=0)
+    levels = (1e-4, 0.1, 0.5, 0.9, 1 - 1e-4)
+    torch.testing.assert_close(small.quantiles(p, levels), full.quantiles(p, levels))
+    a = (p["proportion"] * p["concentration"]).numpy()
+    b = ((1 - p["proportion"]) * p["concentration"]).numpy()
+    ref = stats.betabinom.cdf(y.numpy(), 20, a, b)
+    np.testing.assert_allclose(small.cdf(p, y).numpy(), ref, rtol=1e-9, atol=1e-12)
+
+
+def test_beta_binomial_warns_when_rows_exceed_the_derived_table() -> None:
+    head = BetaBinomial(total_count=20)
+    raw = torch.zeros(4, 2)
+    ok = head(raw, total_count=torch.full((4,), 20.0))
+    assert head._export_warnings(ok, ("mean",)) == []
+    big = head(raw, total_count=torch.full((4,), 100.0))
+    (message,) = head._export_warnings(big, ("mean",))
+    assert "max_total_count=100" in message
+    assert head._loss_warnings(big, torch.zeros(4), torch.ones(4, dtype=torch.bool)) == [message]
+    assert torch.isnan(head.cdf(big, torch.zeros(4))).all()
+    assert BetaBinomial(total_count=20, max_total_count=20)._export_warnings(big, ()) == []
+    assert BetaBinomial()._export_warnings(big, ()) == []
+
+
+def test_beta_binomial_load_state_dict_derives_the_table_again() -> None:
+    head = BetaBinomial(total_count=10)
+    head.load_state_dict(BetaBinomial(total_count=500).state_dict())
+    assert head.max_total_count == 500
+    p = head(torch.zeros(1, 2))
+    assert head.quantile(p, 0.5).item() == 250.0  # symmetric about n / 2
+
+
 @pytest.mark.parametrize(("n", "steps"), [(1, 1), (20, 5), (31, 5), (32, 6), (1000, 10)])
 def test_binomial_steps_follow_the_constructor_total_count(n: int, steps: int) -> None:
     head = Binomial(total_count=n)

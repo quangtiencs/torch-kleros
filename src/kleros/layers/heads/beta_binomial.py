@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Sequence
+from typing import Any
 
 import torch
 from torch import Tensor
@@ -15,6 +16,7 @@ from kleros.layers.heads.binomial import check_total_count, in_counts
 __all__ = ["IndependentBetaBinomial"]
 
 LOG_SQRT_2PI = 0.5 * math.log(2 * math.pi)
+DEFAULT_MAX_TOTAL_COUNT = 1000  # without a constructor total_count
 
 
 def log_pmf(k: Tensor, n: Tensor, a: Tensor, b: Tensor, p0: Tensor, q0: Tensor) -> Tensor:
@@ -76,9 +78,13 @@ class IndependentBetaBinomial(DistributionHead):
     total_count : float or Tensor of shape event_shape, default=None
         Number of trials of every row. ``None`` means that every call passes it per row,
         ``head(raw, total_count=...)``.
-    max_total_count : int, default=1000
+    max_total_count : int, default=None
         Largest number of trials for which the cdf, quantiles and served samples are
-        computed; they are NaN above it. The exported graph grows with it.
+        computed; they are NaN above it. ``None`` means the largest ``total_count`` of
+        the constructor, or 1000 without one; ``load_state_dict`` derives it again from
+        the loaded ``total_count``. A per-row ``total_count`` above a derived bound warns
+        in the losses and on export. The cdf and quantiles sum a table of
+        ``max_total_count + 1`` masses for every row, so their cost grows with it.
     min_positive : float, default=1e-6
         Floor of ``concentration`` and margin of ``proportion`` from 0 and 1.
 
@@ -89,13 +95,21 @@ class IndependentBetaBinomial(DistributionHead):
     total_count : Tensor of shape event_shape or None
         The constructor value of the number of trials.
     max_total_count : int
-        The bound of the cdf, quantiles and served samples.
+        The bound of the cdf, quantiles and served samples: the constructor value, or
+        the one derived from ``total_count``.
 
     Raises
     ------
     ValueError
-        If ``total_count`` is not whole numbers >= 0, or ``max_total_count`` is not an
-        int >= 1.
+        If ``total_count`` is not whole numbers >= 0, or ``max_total_count`` is neither
+        ``None`` nor an int >= 1.
+
+    Warns
+    -----
+    UserWarning
+        In the losses and on export, when ``max_total_count`` is derived from the
+        constructor ``total_count`` and params have a larger ``total_count``: their cdf
+        and quantiles are NaN.
 
     See Also
     --------
@@ -147,22 +161,38 @@ class IndependentBetaBinomial(DistributionHead):
         *,
         event_shape: int | Sequence[int] = (),
         total_count: float | Tensor | None = None,
-        max_total_count: int = 1000,
+        max_total_count: int | None = None,
         min_positive: float = 1e-6,
     ) -> None:
         check_total_count(type(self).__name__, total_count)
-        if (
+        if max_total_count is not None and (
             isinstance(max_total_count, bool)
             or not isinstance(max_total_count, int)
             or max_total_count < 1
         ):
             raise ValueError(
-                f"IndependentBetaBinomial needs an int max_total_count >= 1, got "
+                f"IndependentBetaBinomial needs max_total_count=None or an int >= 1, got "
                 f"{max_total_count!r}"
             )
-        self.max_total_count = max_total_count
+        self._given_max_total_count = max_total_count
         super().__init__(event_shape=event_shape, min_positive=min_positive)
         self._register_known_default("total_count", total_count)
+        self._derive_max_total_count()
+
+    def _derive_max_total_count(self) -> None:
+        # A Python int, fixed outside forward: tracing cannot read the buffer's values.
+        if self._given_max_total_count is not None:
+            self.max_total_count = self._given_max_total_count
+            return
+        default = getattr(self, "total_count", None)
+        largest = None if default is None else float(default.max())
+        self.max_total_count = DEFAULT_MAX_TOTAL_COUNT if largest is None else max(1, int(largest))
+
+    def _load_from_state_dict(
+        self, state_dict: dict[str, Any], prefix: str, *args: Any, **kwargs: Any
+    ) -> None:
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
+        self._derive_max_total_count()  # the loaded total_count may need a larger table
 
     def _signature_kwargs(self) -> dict[str, object]:
         kwargs = super()._signature_kwargs()
@@ -173,7 +203,7 @@ class IndependentBetaBinomial(DistributionHead):
         return kwargs
 
     def _constructor_kwargs(self) -> dict[str, object]:
-        return {**super()._constructor_kwargs(), "max_total_count": self.max_total_count}
+        return {**super()._constructor_kwargs(), "max_total_count": self._given_max_total_count}
 
     def param_specs(self) -> dict[str, ParamSpec]:
         """Declare ``proportion``, ``concentration`` (from raw) and ``total_count`` (known).
@@ -260,6 +290,26 @@ class IndependentBetaBinomial(DistributionHead):
         return torch.where(
             n[..., None] > self.max_total_count, torch.full_like(value, math.nan), value
         )
+
+    def _table_warning(self, p: Params) -> list[str]:
+        """Warn when a per-row ``total_count`` exceeds the table derived from the default."""
+        if self._given_max_total_count is not None or getattr(self, "total_count", None) is None:
+            return []
+        largest = float(p["total_count"].max())
+        if largest <= self.max_total_count:
+            return []
+        return [
+            f"{type(self).__name__} sums its cdf and quantiles over a table of up to "
+            f"{self.max_total_count} trials, the total_count of the constructor; params have "
+            f"total_count up to {largest:g}, whose cdf and quantiles are NaN. Pass "
+            f"max_total_count={math.ceil(largest)} to the constructor."
+        ]
+
+    def _loss_warnings(self, p: Params, y: Tensor, observed: Tensor) -> list[str]:
+        return self._table_warning(p)
+
+    def _export_warnings(self, p: Params, summaries: Sequence[str]) -> list[str]:
+        return self._table_warning(p)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["proportion"]

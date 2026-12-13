@@ -414,7 +414,8 @@ or to the constructor for every row, and the head checks that ``y <= total_count
 :class:`~kleros.layers.IndependentBetaBinomial` adds overdispersion: the success
 probability varies between rows of the same input, with mean ``proportion`` and precision
 ``concentration``, as :class:`~kleros.layers.IndependentBeta`. Its cdf and quantiles sum the
-mass up to ``max_total_count`` (1000 by default), and are NaN above it.
+mass up to ``max_total_count`` (by default the ``total_count`` of the constructor, or 1000
+without one), and are NaN above it; a larger per-row ``total_count`` warns.
 
 Both log masses are written without large cancelling terms: the binomial as a centred
 beta prefactor, the beta-binomial as two Bernoulli divergences. In float32 they stay within

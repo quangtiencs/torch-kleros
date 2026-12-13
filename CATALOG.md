@@ -333,7 +333,7 @@ quantiles), and `InverseWishart`, which serves `mean` only, and nothing when `df
 |---|---|---|---|---|
 | `IndependentOrdinalLogistic(num_categories=K)` | `loc` (E, real, no role), `cutpoints` (E, K − 1, `source="head"`: `c_0 = θ_0`, `c_k = c_{k−1} + softplus(θ_k) + 1e-6`) | closed form: count of `c_k − loc < logit(q)` | `u ~ U(0,1)`; quantile | no |
 | `IndependentBinomial(total_count=None, bisection_steps=None)` | `logits` (E, `logits_sigmoid`), `total_count` (E, `source="known"`) | integer bisection between Cantelli brackets, capped at `n`; `None` steps: `⌈log₂(n + 1)⌉` for the constructor's `n`, else 30 | `u`; quantile. `sample` uses `torch.binomial` | no |
-| `IndependentBetaBinomial(total_count=None, max_total_count=1000)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`), `total_count` (E, known); no roles | exact: count of the cumulative mass over `0, …, max_total_count`; NaN above | `u`; quantile. `sample` draws `p` from the beta (log-space gammas), then `torch.binomial` | no |
+| `IndependentBetaBinomial(total_count=None, max_total_count=None)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`), `total_count` (E, known); no roles | exact: count of the cumulative mass over `0, …, max_total_count`; NaN above | `u`; quantile. `sample` draws `p` from the beta (log-space gammas), then `torch.binomial` | no |
 
 Notes:
 
@@ -352,7 +352,10 @@ Notes:
   `−c KL(π ‖ p̃) − (n + 2) KL(p₁ ‖ p̃) − log p̃ − log(1 − p̃) − log(n + 1)` plus moderate
   logarithms and Stirling remainders, `p̃ = (k + α)/(n + c)`, `p₁ = (k + 1)/(n + 2)`. `mean`
   `nπ`, `stddev` `√(nπ(1 − π)(c + n)/(c + 1))`; default `mean`. `to_torch` raises
-  `NotImplementedError`. `safe_value` is 0.
+  `NotImplementedError`. `safe_value` is 0. `max_total_count=None` is the largest constructor
+  `total_count` (1000 without one), derived again by `load_state_dict`; a per-row
+  `total_count` above a derived bound warns in the losses and on export, as the binomial's
+  steps (design 0023).
 
 **Directional heads** (design 0005): joint (`joint_ndims = 1`) over the last dim of
 `event_shape = (..., E)`, `E ≥ 2`, for unit vectors; leading dims index independent
