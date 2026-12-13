@@ -21,9 +21,9 @@ Safeguarded Newton and Halley
    (Newton) or cubically (Halley) near the root. Halley's step also needs the second
    derivative of the cdf, which for the beta distribution follows from its density in
    closed form, so a step costs one cdf evaluation either way. The steps start from
-   Wilson-Hilferty (gamma; above the median of a shape below 1, from the root of the
-   right-tail asymptote :math:`Q(k, x) \approx x^{k-1} e^{-x} / \Gamma(k)`, which
-   Wilson-Hilferty falls short of) or the start of Numerical Recipes' ``invbetai``
+   Wilson-Hilferty (gamma; far in the right tail, from the root of the asymptote
+   :math:`Q(k, x) \approx x^{k-1} e^{-x} (1 + (k - 1)/x) / \Gamma(k)`, which
+   Wilson-Hilferty misses by units of :math:`x`) or the start of Numerical Recipes' ``invbetai``
    (beta), and their number is fixed, 6 and 7, enough to reach the accuracy of the cdf.
    Each step adds one cdf evaluation to an exported graph.
 

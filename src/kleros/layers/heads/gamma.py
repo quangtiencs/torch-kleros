@@ -18,7 +18,7 @@ SCORE_STEPS = 8
 # start, in float64 too, plus one (design 0009, D3; design 0024, Q3).
 QUANTILE_STEPS = 6
 # Fixed-point steps of the right-tail start: from L, each gains about log(L) / L.
-_TAIL_START_STEPS = 3
+_TAIL_START_STEPS = 4
 
 
 def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tensor:
@@ -28,11 +28,13 @@ def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tenso
     of ``q``, and the left-tail asymptote ``(q Gamma(k + 1))^(1/k)`` where the cube is not
     positive (design 0009, D2). ``z`` is computed from ``q`` unless given.
 
-    Above the median of a shape below 1, Wilson-Hilferty falls short of the root, and
-    Newton on the cdf then climbs about one unit of ``x`` per step. There the start is
-    the root of the right-tail asymptote ``Q(k, x) ~ x^(k - 1) e^(-x) / Gamma(k)``, which
-    bounds ``Q`` from above for ``k < 1`` and so lies beyond the root, where it lies
-    beyond Wilson-Hilferty (design 0024, Q3).
+    Above the median, far in the right tail, Wilson-Hilferty misses the root by units of
+    ``x``: below it for a shape under 1, above it beyond about ``1 - 1e-6`` for any shape,
+    and Newton on the cdf then crawls about one unit of ``x`` per step or overshoots.
+    There the start is the root of the asymptotic series
+    ``Q(k, x) ~ x^(k - 1) e^(-x) (1 + (k - 1)/x + (k - 1)(k - 2)/x^2) / Gamma(k)``, by
+    fixed-point steps, where it lies beyond ``2 (k + 1)``; below a shape of 1, also where
+    it lies beyond Wilson-Hilferty (design 0024, Q3).
     """
     if z is None:
         z = _math.ndtri(q, 1 - q)
@@ -40,13 +42,16 @@ def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tenso
     positive = cube > 0
     wh = torch.log(k) + 3 * torch.log(torch.where(positive, cube, torch.ones_like(cube)))
     wh = torch.where(positive, wh, (torch.log(q) + _math.lgamma(k + 1)) / k)
-    # x = L + (k - 1) log x with L = -log((1 - q) Gamma(k)), by fixed-point steps from L.
+    # x = L + (k - 1) log x + log(1 + (k - 1)/x + (k - 1)(k - 2)/x^2),
+    # L = -log((1 - q) Gamma(k)), by fixed-point steps from L.
     big_l = -(torch.log1p(-q) + _math.lgamma(k))
     x = big_l.clamp(min=1.0)
     for _ in range(_TAIL_START_STEPS):
-        x = (big_l + (k - 1) * torch.log(x)).clamp(min=1.0)
+        series = 1 + (k - 1) / x * (1 + (k - 2) / x)
+        x = (big_l + (k - 1) * torch.log(x) + torch.log(series.clamp(min=0.1))).clamp(min=1.0)
     log_tail = torch.log(x)
-    tail = (q > 0.5) & (k < 1) & (big_l > 1) & (log_tail > wh)
+    upper = (q > 0.5) & (big_l > 1)
+    tail = upper & ((x > 2 * (k + 1)) | ((k < 1) & (log_tail > wh)))
     return torch.where(tail, log_tail, wh)
 
 

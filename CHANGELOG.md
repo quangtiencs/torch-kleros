@@ -41,6 +41,13 @@ affected heads.
   not converge there (design 0024). At `concentration = 0.0126` and `q = 0.9999` the
   float64 quantile was 2e-5 off in relative terms (1e-4 in its tail); it is now within
   5e-10. The exported graph grows from 2 006 to 2 120 nodes.
+- `IndependentGamma` and `IndependentHurdleGamma` quantiles far in the right tail, beyond
+  about `1 - 1e-6` for any `concentration`, start from three terms of the same expansion,
+  where Wilson-Hilferty missed the root by units of `y` and six Newton steps overshot or
+  crawled (design 0024). At `concentration = 1` and `q = 1 - 3e-10` the quantile was 9.9
+  instead of 22; over concentrations 1e-3 to 100 and levels up to `1 - 1e-10` the
+  relative error of the tail falls from 6e6 to 5e-3. These levels come from
+  `transform_noise`; the served levels are unchanged, and the graph grows by 40 nodes.
 - The float32 Stirling remainder below 10, behind the centred `log_prob` of the gamma,
   beta, Dirichlet, power spherical and count heads, comes from five upward shifts of a
   series of positive terms instead of the Lanczos sum, whose terms cancel (design 0024):

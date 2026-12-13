@@ -221,6 +221,28 @@ quadruples the graph; those levels come only from noise, so it is not adopted. I
 `benchmarks/evaluate_heads.py`, `IndependentGamma` grows from 2 009 to 2 123 nodes and
 `IndependentHurdleGamma` from 2 211 to 2 329; their verdicts are unchanged.
 
+### The far right tail
+
+Measuring D3 on the library, `counts.py` found the extreme noise levels of the
+negative binomial still far off in float64: beyond about 1 − 1e-6 Wilson–Hilferty lies
+units of `x` from the gamma quantile for any shape, and six Newton steps on the cdf
+overshoot or crawl (shape 1, q = 1 − 3e-10: 9.9 instead of 22). The tail start therefore
+uses three terms of the expansion,
+`x^{k−1}e^{−x}(1 + (k − 1)/x + (k − 1)(k − 2)/x²)/Γ(k)`, by four fixed-point steps, and
+applies for any shape where its root lies beyond `2(k + 1)`, as well as where it did
+before. Over shapes 1e-3 to 100 and levels 1 − 1e-4 to 1 − 1e-10 the largest relative
+error of the tail falls from 6e6 to 5e-3:
+
+| Variant | ONNX nodes | float64 served | float64 far | float32 served | float32 far |
+|---|---|---|---|---|---|
+| right-tail start (above) | 2 120 | x 5e-10, tail 8e-9 | x 0.7, tail 8e8 | x 3e-3, tail 3e-2 | x 7, tail 2e3 |
+| three terms, any shape beyond `2(k + 1)` (adopted) | 2 160 | x 5e-10, tail 8e-9 | x 7e-2, tail 1 | x 3e-3, tail 3e-2 | x 5, tail 9 |
+
+What remains of "far" is the level 1 − 1e-12 in float64 (1 − 1e-7 in float32), where the
+residual of the cdf is below its rounding; only the log residual above settles it. In
+`benchmarks/evaluate_heads.py`, `IndependentGamma` grows from 2 123 to 2 163 nodes and
+`IndependentHurdleGamma` from 2 329 to 2 369; their verdicts are unchanged.
+
 ## Found on the way
 
 - Extreme-level `transform_noise` of the count heads is off by up to about 1e5 counts now

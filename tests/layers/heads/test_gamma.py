@@ -52,3 +52,22 @@ def test_upper_quantiles_of_small_shapes_converge() -> None:
     y = head._quantile_at(p, torch.tensor(q)[:, None])[:, 0].numpy()
     tail = 1 - q
     assert np.max(np.abs(special.gammaincc(k, y) - tail) / tail) <= 1e-7
+
+
+def test_far_upper_quantiles_converge() -> None:
+    """Levels 1 - 1e-6 to 1 - 1e-10, any shape: the asymptotic tail start (design 0024, D3).
+
+    From Wilson-Hilferty, six steps left the tail more than 1e6 times off at ``k = 1``,
+    ``q = 1 - 3e-10``; the negative binomial noise starts from these quantiles.
+    """
+    import numpy as np
+    from scipy import special
+
+    rng = np.random.default_rng(2)
+    k = np.exp(rng.uniform(np.log(1e-3), np.log(100.0), 20_000))
+    q = 1 - 10 ** -rng.uniform(6, 10, k.size)
+    head = kleros.layers.IndependentGamma()
+    p = {"concentration": torch.tensor(k), "scale": torch.ones(k.size, dtype=torch.float64)}
+    y = head._quantile_at(p, torch.tensor(q)[:, None])[:, 0].numpy()
+    tail = 1 - q
+    assert np.max(np.abs(special.gammaincc(k, y) - tail) / tail) <= 1e-2
