@@ -799,3 +799,18 @@ def test_gammainc_gradients_are_finite(fn, dtype) -> None:
     assert all(bool(o.isfinite().all()) for o in outs)
     sum(o.sum() for o in outs).backward()
     assert bool(a.grad.isfinite().all()) and bool(x.grad.isfinite().all())
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-13), (F32, 2e-6)])
+def test_log1p_bregman(dtype, rtol) -> None:
+    """(1 + t) log1p(t) - t, the Poisson divergence per unit mean (design 0024)."""
+    mpmath.mp.dps = 40
+    t = np.concatenate([-np.logspace(-12, -1e-9, 200), [0.0], np.logspace(-12, 8, 300)])
+    tt = _t(t, dtype).double().numpy()
+    tt = tt[tt > -1]  # some round to -1 in float32
+    got = _math.log1p_bregman(_t(tt, dtype)).double().numpy()
+    ref = np.array(
+        [float((1 + mpmath.mpf(v)) * mpmath.log1p(mpmath.mpf(v)) - mpmath.mpf(v)) for v in tt]
+    )
+    np.testing.assert_allclose(got, ref, rtol=rtol, atol=1e-300)
+    assert float(_math.log1p_bregman(_t([-1.0], dtype))) == 1.0

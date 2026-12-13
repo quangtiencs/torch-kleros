@@ -40,15 +40,15 @@ is `logits_softmax` with no role.
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start; above the median for `k < 1`, the root of the right-tail asymptote `x^{k−1}e^{−x}/Γ(k)`), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 | `IndependentBeta` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | safeguarded Halley in `logit y` (7 steps, `invbetai` start), bracket from the dtype's least subnormal to its mirror, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
-| `IndependentPoisson(bisection_steps=None, max_stddev=None)` | `rate` (E, `positive_exp`, `scale`) | integer bisection between Cantelli brackets; 30 steps, or `⌈log₂(min(s·√((1−q)/q), s²) + s·√(q/(1−q)) + 3)⌉` for `s = max_stddev` and the extreme levels of the call (design 0021) | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
-| `IndependentNegativeBinomial(bisection_steps=None, max_stddev=None)` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | integer bisection between Cantelli brackets; steps as the Poisson head | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
+| `IndependentPoisson` | `rate` (E, `positive_exp`, `scale`) | the root `x` of `G(x) = Φ⁻¹(q)`, `G(x) = sgn(x − λ)√(2(x log(x/λ) − x + λ))`, by 4 safeguarded Newton steps in `√x` and one in `x − λ`, then 2 steps of integer bisection on `(⌈x − ½⌉ − 2, ⌈x + ½⌉]` (design 0024) | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
+| `IndependentNegativeBinomial(bisection_steps=None, max_stddev=None)` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | integer bisection between Cantelli brackets; 30 steps, or `⌈log₂(min(s·√((1−q)/q), s²) + s·√(q/(1−q)) + 3)⌉` for `s = max_stddev` and the extreme levels of the call (design 0021) | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
 | `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
 | `IndependentTruncatedNormal(low=, high=)` | `loc`, `scale` (E) of the parent normal | closed form, `loc + scale·ndtri_log(log(Φ(α) + qZ), log(Φ(−β) + (1 − q)Z))`, levels formed in log space; quadrature on narrow intervals | `u ~ U(0,1)`; quantile, also for `sample` and `rsample` | yes |
 | `IndependentCensoredNormal(low=, high=)` | `loc`, `scale` (E) of the latent normal | closed form, `clamp(loc + scale·z_q, low, high)` | `ε ~ N(0,1)`; `clamp(loc + scale·ε, low, high)` | yes |
 | `IndependentMixtureLaplace(num_components=K)`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
 | `IndependentHurdleLogNormal` | `gate_logits` (E, `logits_sigmoid`), `loc`, `scale` (E) of `log y` for `y > 0` | `q ≤ π`: 0, else `exp(loc + scale·ndtri((q − π)/(1 − π), (1 − q)/(1 − π)))` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
 | `IndependentHurdleGamma` | `gate_logits`, `concentration` (`positive_exp`), `scale` (E) | `q ≤ π`: 0, else the gamma quantile of `(q − π)/(1 − π)` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
-| `IndependentZeroInflatedPoisson(bisection_steps=None, max_stddev=None)` | `gate_logits`, `rate` (E, `positive_exp`, `scale`) | 0 if `q ≤ π`, else the base's integer bisection at `(q − π)/(1 − π)` | `u ~ U(0,1)`; inverse cdf. `sample` draws the gate and the base | no |
+| `IndependentZeroInflatedPoisson` | `gate_logits`, `rate` (E, `positive_exp`, `scale`) | 0 if `q ≤ π`, else the base's quantile at `(q − π)/(1 − π)`, with `Φ⁻¹` of that level from both of its tails | `u ~ U(0,1)`; inverse cdf. `sample` draws the gate and the base | no |
 | `IndependentZeroInflatedNegativeBinomial(bisection_steps=None, max_stddev=None)` | `gate_logits`, `rate` (`positive_exp`, `scale`), `concentration` (`positive_exp`) | 0 if `q ≤ π`, else the base's integer bisection at `(q − π)/(1 − π)` | as the zero-inflated Poisson head | no |
 | `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, role `scale`: row `i` times `target_scale[i]`) | marginal closed form, `σ_i = ‖L_i·‖` | `ε ~ N(0, I)`; `loc + L ε` | yes |
 | `MultivariateNormalLowRank(rank)` | `loc` (E), `cov_factor` (E, R, role `scale`), `scale_diag` (E, `positive`); `Σ = W Wᵀ + diag(d²)` | marginal closed form, `σ_i = √(‖W_i·‖² + d_i²)` | noise parts `factor` `(R,)`, `diag` `(E,)`; `loc + W ε₁ + d ⊙ ε₂` | yes |
@@ -188,8 +188,10 @@ Notes:
 - **`IndependentPoisson`**: counts in any dtype; non-integer or negative `y` has
   `log_prob = −inf`. Scale-only on `rate`: `y` is never transformed and there is no NLL offset
   (a mass has no Jacobian). `log_prob` is centred, `−k·φ(λ/k) − ½log(2πk) − r(k)` for `k ≥ 1`
-  and `−λ` for `k = 0`. The cdf is `1 − gammainc(⌊y⌋ + 1, λ)`. Quantiles may be off by one when
-  `q` lies within 1e-4 of a jump of `F`; float32 represents counts exactly up to `2^24`.
+  and `−λ` for `k = 0`. The cdf is `1 − gammainc(⌊y⌋ + 1, λ)`. Quantiles rest on the bound
+  `F(k − 1) ≤ Φ(G(k)) ≤ F(k)` (Harremoës, 2016, Corollary 3), at any `λ` and level; where `q`
+  lies within the accuracy of the cdf of a jump of `F`, the neighbouring count can come out.
+  Float32 represents counts exactly up to `2^24`.
   `safe_value` is 0.
 - **`IndependentNegativeBinomial`**: NB2, `rate` = mean `μ`, `concentration` = `r`,
   `var = μ + μ²/r`; `rate` differs from NumPyro's `GammaPoisson` rate. Scale-only on `rate`, as

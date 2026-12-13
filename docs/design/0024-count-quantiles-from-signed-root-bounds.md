@@ -87,6 +87,15 @@ digits in float32 (the square root alone loses about `2x·eps`). When `z ≤ −
 root is below 0 and `k* = 0`. The integer bisection then runs 2 steps on
 `(⌈x − ½⌉ − 2, ⌈x + ½⌉]`. `max_stddev` and `bisection_steps` lose their purpose.
 
+Implemented as `_math.poisson_signed_root` and `_math.count_quantile_pick`. `counts.py`
+(`results/counts_baseline.json` for 0.16.0, `results/counts_d1.json`): the served levels
+are exact in float64 and wrong at the same three float32 cases as before (q = 1e-4, level
+error 4e-8); at the noise levels the largest distance falls from 29 051 counts (float64;
+7 579 in float32) to 2, for the zero-inflated head from 128 to 2. In
+`benchmarks/evaluate_heads.py` the Poisson head shrinks from 10 496 to 1 121 nodes, eager
+from 26.8 to 2.7 ms, onnxruntime from 71.4 to 5.2 ms and AOTInductor from 19.6 to 2.1 ms;
+the zero-inflated head likewise (10 529 to 1 322 nodes, 67.3 to 5.7 ms in onnxruntime).
+
 Root accuracy of the prototype (`λ` 1e-4 to `2^24`, `q` 1e-37 to 1 − 6e-8): float64
 3.7e-9 for `x ≥ 4`, 1e-2 below (where only `⌈x⌉` matters); float32 within the margin.
 

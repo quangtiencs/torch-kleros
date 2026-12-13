@@ -2024,6 +2024,94 @@ def integer_bisect(
     return hi
 
 
+# Terms of the series of (1 + t) log1p(t) - t below |t| = 0.1; the next is below 1e-14 of
+# the sum.
+_LOG1P_BREGMAN_TERMS = 12
+# Safeguarded Newton steps in sqrt(x) of the Poisson signed root (design 0024, D1).
+POISSON_ROOT_STEPS = 4
+# Integer bisection steps of count_quantile_pick: its bracket holds three integers.
+PICK_STEPS = 2
+
+
+def log1p_bregman(t: Tensor) -> Tensor:
+    """Return ``(1 + t) log1p(t) - t >= 0`` for ``t >= -1``, without cancellation near 0.
+
+    The divergence of a Poisson distribution with mean ``rate * (1 + t)`` from one with
+    mean ``rate`` is ``rate * log1p_bregman(t)``. Below ``|t| = 0.1``, the series
+    ``sum_k (-1)^k t^k / (k (k - 1))`` from ``k = 2``; at ``t = -1``, 1.
+    """
+    ts = t.clamp(-0.1, 0.1)
+    poly = torch.zeros_like(ts)
+    for k in range(_LOG1P_BREGMAN_TERMS + 1, 1, -1):
+        poly = (-1) ** k / (k * (k - 1)) + ts * poly
+    series = ts * ts * poly
+    one = 1 + t.clamp(min=-1.0)
+    positive = one > 0
+    log_one = torch.log(torch.where(positive, one, torch.ones_like(one)))
+    direct = torch.where(positive, one * log_one, torch.zeros_like(one)) - (one - 1)
+    return torch.where(t.abs() < 0.1, series, direct)
+
+
+def _poisson_signed_root_at(rate: Tensor, w: Tensor) -> tuple[Tensor, Tensor]:
+    """Return ``G`` at ``x = rate + w`` and its slope in ``w``, ``log1p(t) / G``."""
+    t = w / rate
+    g = torch.sign(t) * torch.sqrt(2 * rate * log1p_bregman(t))
+    log_ratio = torch.log1p(t.clamp(min=-1.0))
+    slope = log_ratio / torch.where(g == 0, torch.ones_like(g), g)
+    return g, torch.where(t.abs() < 1e-4, torch.rsqrt(rate), slope)
+
+
+def poisson_signed_root(rate: Tensor, z: Tensor) -> Tensor:
+    """Return ``x >= 0`` with ``G(x) = z``, or 0 where ``G(0) >= z``.
+
+    ``G(x) = sgn(x - rate) sqrt(2 D(x))`` is the signed root of twice the divergence
+    ``D(x) = x log(x / rate) - x + rate``. With ``z = Phi^-1(q)``, the quantile
+    ``min{k : F(k) >= q}`` of the Poisson distribution is ``ceil(x) - 1`` or ``ceil(x)``,
+    since ``F(k - 1) <= Phi(G(k)) <= F(k)`` for every integer ``k`` (Harremoës, 2016,
+    Corollary 3; design 0024, D1).
+
+    Safeguarded Newton in ``v = sqrt(x)``, where ``G`` is nearly linear, from ``sqrt(rate)``
+    inside ``[sqrt(max(rate + z sqrt(rate), 0)), (z + sqrt(z^2 + 4 rate)) / 2]``, with
+    the divergence in the offset ``t = x / rate - 1`` so that nothing cancels; then one
+    Newton step in ``w = x - rate``, which restores the digits that the square loses in
+    float32 at large counts. ``rate`` and ``z`` broadcast. No gradient.
+    """
+    rate, z = torch.broadcast_tensors(rate, z)  # type: ignore[no-untyped-call]
+    s = torch.sqrt(rate)
+
+    def fn(v: Tensor) -> tuple[Tensor, Tensor]:
+        g, slope = _poisson_signed_root_at(rate, (v - s) * (v + s))
+        return g - z, 2 * v * slope
+
+    lo = torch.sqrt((rate + z * s).clamp(min=0.0))
+    hi = (z + torch.sqrt(z * z + 4 * rate)) / 2
+    v = newton_bisect(fn, torch.minimum(lo, hi), hi, s, POISSON_ROOT_STEPS)
+    none = (z < 0) & (z * z >= 2 * rate)
+    x = torch.where(none, torch.zeros_like(v), v * v)
+    w = x - rate
+    g, slope = _poisson_signed_root_at(rate, w)
+    polished = w - (g - z) / slope
+    ok = (x > 0) & torch.isfinite(polished) & ((polished - w).abs() <= 1 + 1e-3 * w.abs())
+    return torch.where(ok, rate + polished, x)
+
+
+def count_quantile_pick(
+    cdf: Callable[[Tensor], Tensor], x: Tensor, levels: Tensor, upper: Tensor | None = None
+) -> Tensor:
+    """Return ``min{k : cdf(k) >= levels}`` when it is ``ceil(x) - 1`` or ``ceil(x)``.
+
+    :func:`integer_bisect` in :data:`PICK_STEPS` steps on
+    ``(ceil(x - 1/2) - 2, ceil(x + 1/2)]``: the margin of 1/2 covers the rounding of a
+    signed root ``x`` (design 0024). ``upper`` caps the bracket at the largest count.
+    """
+    lo = (torch.ceil(x - 0.5) - 2).clamp(min=-1.0)
+    hi = torch.ceil(x + 0.5).clamp(min=0.0)
+    if upper is not None:
+        hi = torch.minimum(hi, upper)
+        lo = torch.minimum(lo, hi - 1)
+    return integer_bisect(cdf, lo, hi, levels, PICK_STEPS)
+
+
 def count_bracket(mean: Tensor, std: Tensor, q: Tensor) -> tuple[Tensor, Tensor]:
     """Return integer brackets with ``cdf(lo) < q <= cdf(hi)``, from Cantelli's inequality."""
     lo = torch.floor((mean - std * torch.sqrt((1 - q) / q)).clamp(min=0.0)) - 1

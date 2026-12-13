@@ -288,8 +288,9 @@ Poisson
 other values have ``log_prob = -inf``. Standardisation is scale-only on ``rate``:
 ``estimate_target_stats_`` sets ``target_scale`` to the mean count and ``y`` is never transformed,
 as in DeepAR's mean scaling. ``log_prob`` uses a centred form that stays accurate in float32
-for counts in the millions. Quantiles are integers, found by integer bisection on the
-ONNX-safe cdf.
+for counts in the millions. Quantiles are integers: a signed root of the divergence, which
+proven bounds put within one count of the quantile, then two steps of integer bisection on
+the ONNX-safe cdf pick it, at any rate (:ref:`quantiles`).
 
 
 .. _heads-negative-binomial:

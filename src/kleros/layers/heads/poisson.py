@@ -8,7 +8,6 @@ from torch import Tensor
 
 from kleros import _math
 from kleros._typing import Noise, Params
-from kleros.layers.heads import _count
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 
 __all__ = ["IndependentPoisson"]
@@ -37,25 +36,9 @@ class IndependentPoisson(DistributionHead):
         count.
     min_positive : float, default=1e-6
         Floor of ``rate``, relative to ``target_scale``.
-    bisection_steps : int, default=None
-        Integer bisection iterations of the quantiles and of ``transform_noise``. The
-        quantiles at levels in ``[1e-3, 1 - 1e-3]`` are exact with
-        ``ceil(log2(32 * stddev + 2))`` steps. ``None`` means 30, which covers a standard
-        deviation up to about 3e7, or the steps derived from ``max_stddev``.
-    max_stddev : float, default=None
-        Largest standard deviation of the counts the head will serve. When given, every
-        call bisects in just enough steps for its levels at that standard deviation, for
-        example 7 instead of 30 for the levels 0.05 to 0.95 at ``max_stddev=10``;
-        samples use the widest levels of the noise's dtype (16 steps in float32). Params
-        with a larger standard deviation warn in losses and on export. Pass it or
-        ``bisection_steps``, not both.
 
     Attributes
     ----------
-    bisection_steps : int or None
-        Integer bisection iterations of the quantiles, as given.
-    max_stddev : float or None
-        Largest standard deviation the derived steps cover, as given.
     input_size : int
         Number of raw features the head expects, ``prod(event_shape)``.
 
@@ -64,8 +47,7 @@ class IndependentPoisson(DistributionHead):
     TypeError
         If ``target_loc`` is passed: the head is scale-only.
     ValueError
-        If ``bisection_steps < 1``, ``max_stddev <= 0``, both are given, or another
-        argument is invalid.
+        If an argument is invalid.
 
     See Also
     --------
@@ -90,14 +72,25 @@ class IndependentPoisson(DistributionHead):
     1e6. The mean is :math:`\lambda` and the standard deviation :math:`\sqrt{\lambda}`.
 
     The cdf is :math:`1 - P(\lfloor y \rfloor + 1, \lambda)` with the ONNX-safe incomplete
-    gamma function. Quantiles are integers, :math:`\min\{k : F(k) \ge q\}`, found by
-    integer bisection between Cantelli brackets; when ``q`` lies within 1e-4 of a jump of
-    ``F`` they may be off by one. Float32 represents counts exactly only up to
+    gamma function. Quantiles are integers, :math:`\min\{k : F(k) \ge q\}`. With
+    :math:`x` the root of :math:`G(x) = \Phi^{-1}(q)`, where
+    :math:`G(x) = \operatorname{sgn}(x - \lambda) \sqrt{2 (x \log(x / \lambda) - x +
+    \lambda)}`, the quantile is :math:`\lceil x \rceil - 1` or :math:`\lceil x \rceil`,
+    since :math:`F(k - 1) \le \Phi(G(k)) \le F(k)` for every integer :math:`k` [1]_:
+    four safeguarded Newton steps find :math:`x`, and two steps of integer bisection
+    with the cdf pick the quantile, at any ``rate`` (design 0024). They are exact up to
+    the accuracy of the cdf: when ``q`` lies within it of a jump of :math:`F`, the
+    neighbouring count can come out. Float32 represents counts exactly only up to
     :math:`2^{24}`. ``sample`` draws with ``torch.poisson``; ``transform_noise`` is the
     ONNX-safe inverse cdf of ``U(0, 1)`` noise. ``rsample`` does not exist.
 
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
+
+    References
+    ----------
+    .. [1] Harremoës, P. (2016). Bounds on tail probabilities for negative binomial
+       distributions. *Kybernetika* 52(6), 943–966. :arxiv:`1601.05179`
 
     Examples
     --------
@@ -122,12 +115,7 @@ class IndependentPoisson(DistributionHead):
         event_shape: int | Sequence[int] = (),
         target_scale: float | Tensor | None = None,
         min_positive: float = 1e-6,
-        bisection_steps: int | None = None,
-        max_stddev: float | None = None,
     ) -> None:
-        _count.check_count_steps(bisection_steps, max_stddev)
-        self.bisection_steps = bisection_steps
-        self.max_stddev = max_stddev
         super().__init__(
             event_shape=event_shape, target_scale=target_scale, min_positive=min_positive
         )
@@ -155,13 +143,6 @@ class IndependentPoisson(DistributionHead):
         {'rate': ParamSpec(shape=(), constraint='positive_exp', role='scale')}
         """
         return {"rate": ParamSpec(self.event_shape, "positive_exp", role="scale")}
-
-    def _constructor_kwargs(self) -> dict[str, object]:
-        return {
-            **super()._constructor_kwargs(),
-            "bisection_steps": self.bisection_steps,
-            "max_stddev": self.max_stddev,
-        }
 
     def _in_support(self, y: Tensor) -> Tensor:
         return _is_count(y)
@@ -191,33 +172,21 @@ class IndependentPoisson(DistributionHead):
     def _stddev(self, p: Params) -> Tensor:
         return torch.sqrt(p["rate"])
 
-    def _steps(self, q_low: float, q_high: float) -> int:
-        return _count.count_steps(self.bisection_steps, self.max_stddev, q_low, q_high)
+    def _quantile_at(self, p: Params, q: Tensor, z: Tensor | None = None) -> Tensor:
+        """Quantiles at levels ``q`` that broadcast against ``p[..., None]`` (design 0024).
 
-    def _steps_warning(self, p: Params) -> list[str]:
-        if self.bisection_steps is not None:
-            return []
-        stddev = torch.sqrt(p["rate"])
-        return _count.count_steps_warning(type(self).__name__, self.max_stddev, stddev)
-
-    def _loss_warnings(self, p: Params, y: Tensor, observed: Tensor) -> list[str]:
-        return self._steps_warning(p)
-
-    def _export_warnings(self, p: Params, summaries: Sequence[str]) -> list[str]:
-        return self._steps_warning(p)
-
-    def _quantile_at(self, p: Params, q: Tensor, steps: int | None = None) -> Tensor:
-        """Quantiles at levels ``q``; ``steps=None`` covers every level of the dtype."""
-        if steps is None:
-            steps = self._steps(*_count.noise_levels(q.dtype))
+        ``z``, the normal quantiles of ``q``, is computed in the graph unless given.
+        """
         rate = p["rate"][..., None] + torch.zeros_like(q)
-        lo, hi = _math.count_bracket(rate, torch.sqrt(rate), q)
-        return _math.integer_bisect(lambda k: self._cdf_at(rate, k), lo, hi, q, steps)
+        if z is None:
+            z = _math.ndtri(q, 1 - q)
+        x = _math.poisson_signed_root(rate, z)
+        return _math.count_quantile_pick(lambda k: self._cdf_at(rate, k), x, q)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["rate"]
         q = torch.tensor(levels, dtype=ref.dtype, device=ref.device)
-        return self._quantile_at(p, q, self._steps(min(levels), max(levels)))
+        return self._quantile_at(p, q, _math.normal_quantiles(levels, ref))
 
     def _safe_value(self, p: Params) -> Tensor:
         return torch.zeros_like(p["rate"])

@@ -33,9 +33,10 @@ Bisection
    (default 30). Each step halves the bracket and adds one cdf evaluation to an exported
    graph, so the graph grows linearly with ``bisection_steps``.
 
-Count heads bisect on the integers for :math:`\min\{k : F(k) \ge q\}`, except
-the discrete Laplace head, whose quantile is closed form, and the beta-binomial head,
-which counts a table of its cdf. The copulas return the quantiles of their marginal
+Count heads return :math:`\min\{k : F(k) \ge q\}`. The Poisson heads find it from a
+signed root (below); the other count heads bisect on the integers, except the discrete
+Laplace head, whose quantile is closed form, and the beta-binomial head, which counts a
+table of its cdf. The copulas return the quantiles of their marginal
 head. Labels, directions and SPD matrices have no order, so their ``quantiles`` raises
 ``NotImplementedError``. The table lists the strategy of every head.
 
@@ -72,7 +73,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.IndependentWeibull`                                  closed form        ``scale * (-log(1 - q))**(1 / concentration)``
 :class:`~kleros.layers.IndependentGamma`                                    Newton             in ``log y``; bracket from ``P(k, x) <= x**k / Gamma(k + 1)`` and Cantelli; special tier
 :class:`~kleros.layers.IndependentBeta`                                     Halley             in ``logit y`` down to the smallest subnormal; special tier
-:class:`~kleros.layers.IndependentPoisson`                                  integer bisection  ``min{k : F(k) >= q}`` between Cantelli brackets
+:class:`~kleros.layers.IndependentPoisson`                                  signed root        Newton on ``G(x) = ndtri(q)``, then two integer bisection steps
 :class:`~kleros.layers.IndependentNegativeBinomial`                         integer bisection  on ``betainc(r, k + 1, p, 1 - p)``, Cantelli brackets
 :class:`~kleros.layers.IndependentCategorical`                              none               labels have no order: ``NotImplementedError``
 :class:`~kleros.layers.IndependentTruncatedNormal`                          closed form        ``loc + scale * ndtri(Phi(alpha) + q Z)``, ONNX-safe ``ndtri``; four Newton steps on a quadrature cdf for narrow intervals
@@ -83,7 +84,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.IndependentMixtureStudentT`                          bisection          on ``betainc``; special tier
 :class:`~kleros.layers.IndependentHurdleLogNormal`                          closed form        0 below ``P(y = 0)``, else the log-normal ``ndtri`` form
 :class:`~kleros.layers.IndependentHurdleGamma`                              Newton             0 below ``P(y = 0)``, else the gamma quantile; special tier
-:class:`~kleros.layers.IndependentZeroInflatedPoisson`                      integer bisection  on ``pi + (1 - pi) F_c(k)``
+:class:`~kleros.layers.IndependentZeroInflatedPoisson`                      signed root        0 below ``pi``, else the Poisson quantile at ``(q - pi) / (1 - pi)``
 :class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`             integer bisection  on ``pi + (1 - pi) F_c(k)``
 :class:`~kleros.layers.MultivariateNormalTriL`                              closed form        marginal, ``loc + norm(L_i) * ndtri(q)``
 :class:`~kleros.layers.MultivariateNormalLowRank`                           closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * ndtri(q)``
@@ -131,8 +132,8 @@ special    ``<= 1e-4``                  gamma and beta (root finding on ``gammai
                                         ``betainc``)
 =========  ===========================  ================================================
 
-Count heads return integers, ``min{k : F(k) >= q}``; they may be off by one when ``q``
-sits on a jump of the cdf. When a scale is near ``min_positive``, only the error in
+Count heads return integers, ``min{k : F(k) >= q}``; where ``q`` lies within the accuracy
+of the cdf of a jump, the neighbouring count can come out. When a scale is near ``min_positive``, only the error in
 ``y`` of a bisection is bounded, by the bracket width times ``2**-bisection_steps``.
 Where the exact quantile is not representable in the dtype (a beta quantile within
 ``6e-8`` of 1 in float32, say), the result is the nearest representable value. Levels
@@ -147,7 +148,18 @@ terms per element exist at a time: the graphs of the gamma, beta and count heads
 large, but their memory stays moderate. Their ``sample`` draws directly and is faster than
 ``transform_noise``.
 
-The count heads bisect between Cantelli brackets about :math:`32\sigma` apart for levels in
+The Poisson and zero-inflated Poisson heads need no steps argument. Their quantile is
+:math:`\lceil x \rceil - 1` or :math:`\lceil x \rceil`, where :math:`x` solves
+:math:`G(x) = \Phi^{-1}(q)` for the signed root
+:math:`G(x) = \operatorname{sgn}(x - \lambda) \sqrt{2 (x \log(x / \lambda) - x + \lambda)}`
+of twice the divergence: :math:`F(k - 1) \le \Phi(G(k)) \le F(k)` for every integer
+:math:`k` (Harremoës, 2016). Four safeguarded Newton steps in :math:`\sqrt{x}`, where
+:math:`G` is nearly linear, and one in :math:`x - \lambda` find :math:`x`; two steps of
+integer bisection with the cdf then pick the quantile among three integers, so the graph
+holds two cdf evaluations per level at any rate, and ``transform_noise`` stays within two
+counts of the quantile even at levels the cdf cannot resolve (design 0024).
+
+The other count heads bisect between Cantelli brackets about :math:`32\sigma` apart for levels in
 :math:`[10^{-3}, 1 - 10^{-3}]`, so their quantiles are exact with
 :math:`\lceil \log_2(32\sigma + 2) \rceil` steps, :math:`\sigma` the largest standard
 deviation served: 8 steps at :math:`\sigma = 5`, 15 at :math:`10^3`, 24 at
@@ -156,7 +168,7 @@ deviation served: 8 steps at :math:`\sigma = 5`, 15 at :math:`10^3`, 24 at
 counts of a model are known to be smaller, a lower ``bisection_steps`` shrinks the graph
 and the latency in proportion, with the same results. ``transform_noise`` reaches levels
 within ``eps`` of 1, whose bracket is about :math:`3000\sigma` wide: keep about seven
-more steps for it. The Poisson, negative binomial and zero-inflated count heads do this
+more steps for it. The negative binomial and zero-inflated negative binomial heads do this
 for you with ``max_stddev``: given the largest standard deviation served, each call
 bisects in just enough steps for its own levels, and ``transform_noise`` for the widest
 levels of its dtype (at ``max_stddev=10``: 7 steps for the levels 0.05 to 0.95, 16 for

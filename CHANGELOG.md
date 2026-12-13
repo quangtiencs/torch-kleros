@@ -11,6 +11,19 @@ affected heads.
 
 ## [Unreleased]
 
+### Changed
+
+- `IndependentPoisson` and `IndependentZeroInflatedPoisson` quantiles and
+  `transform_noise` no longer bisect between Cantelli brackets (design 0024). Newton finds
+  the root `x` of `G(x) = Φ⁻¹(q)` for the signed root `G` of twice the divergence; a proven
+  bound (Harremoës, 2016) puts the quantile at `⌈x⌉ − 1` or `⌈x⌉`, and two steps of
+  integer bisection pick it. Exported graphs shrink from 10 496 to 1 121 nodes, onnxruntime
+  serves 1024 rows in 5.2 ms instead of 71 ms, eager in 2.7 ms instead of 27 ms. The
+  served quantiles are unchanged; at the extreme levels of `transform_noise`, which the
+  cdf cannot resolve, the result stays within two counts of the quantile, where the
+  bisection drifted up to 29 000 counts. **Breaking**: the `bisection_steps` and
+  `max_stddev` arguments of both heads are removed; drop them from the constructor call.
+
 ### Fixed
 
 - `IndependentGamma` and `IndependentHurdleGamma` quantiles above the median of a

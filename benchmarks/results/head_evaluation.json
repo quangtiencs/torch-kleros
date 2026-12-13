@@ -9078,7 +9078,7 @@
   },
   "inference": {
    "cdf": true,
-   "quantiles": "integer bisection",
+   "quantiles": "signed root",
    "rsample": false,
    "summaries": [
     "mean",
@@ -9089,14 +9089,14 @@
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 26.789771000039764,
-   "onnx_export_s": 44.611317250000866,
-   "onnx_nodes": 10496,
-   "onnx_kb": 6435.105,
-   "onnx_ms": 71.42252099947655,
-   "pt2_ms": 29.054312501102686,
-   "aoti_compile_s": 158.28455954200035,
-   "aoti_ms": 19.565978998798528
+   "eager_ms": 2.6639794959919527,
+   "onnx_export_s": 2.5365615420014365,
+   "onnx_nodes": 1121,
+   "onnx_kb": 685.866,
+   "onnx_ms": 5.19254150276538,
+   "pt2_ms": 3.0396454967558384,
+   "aoti_compile_s": 23.51843725000799,
+   "aoti_ms": 2.080687503621448
   }
  },
  "IndependentRightCensoredLogNormal": {
@@ -12410,7 +12410,7 @@
   },
   "inference": {
    "cdf": true,
-   "quantiles": "integer bisection",
+   "quantiles": "signed root",
    "rsample": false,
    "summaries": [
     "mean",
@@ -12421,14 +12421,14 @@
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 25.488625000434695,
-   "onnx_export_s": 46.15012266700069,
-   "onnx_nodes": 10529,
-   "onnx_kb": 6456.447,
-   "onnx_ms": 67.24839650087233,
-   "pt2_ms": 29.18727050018788,
-   "aoti_compile_s": 108.5022122909977,
-   "aoti_ms": 18.908062498667277
+   "eager_ms": 2.811895996273961,
+   "onnx_export_s": 3.019519625013345,
+   "onnx_nodes": 1322,
+   "onnx_kb": 809.2,
+   "onnx_ms": 5.721541499951854,
+   "pt2_ms": 3.2642915030010045,
+   "aoti_compile_s": 13.063091999996686,
+   "aoti_ms": 2.1706875049858354
   }
  },
  "IndependentZeroOneInflatedBeta": {

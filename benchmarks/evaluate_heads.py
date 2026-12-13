@@ -120,6 +120,8 @@ NEWTON = {
 HALLEY = {"IndependentBeta", "Dirichlet", "IndependentZeroOneInflatedBeta"}
 # Bisection without a bisection_steps argument: the mixture view of the normal members.
 BISECTION = {"EnsembleAverageDistribution"}
+# Newton on the signed root of the divergence, then two integer bisection steps (design 0024).
+SIGNED_ROOT = {"IndependentPoisson", "IndependentZeroInflatedPoisson"}
 
 # Verdict thresholds (documented in docs/user_guide/evaluation.rst).
 STABLE_LOGPROB = 1e-4  # float32 log_prob error, relative to 1 + |log_prob|
@@ -459,6 +461,8 @@ def inference(name: str, aoti: bool) -> dict[str, object]:
         method = "Halley"
     elif name in BISECTION:
         method = "bisection"
+    elif name in SIGNED_ROOT:
+        method = "signed root"
     elif bisects:
         method = "integer bisection" if name in DISCRETE else "bisection"
     else:
