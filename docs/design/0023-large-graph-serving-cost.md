@@ -1,8 +1,8 @@
 # 0023 — Smaller graphs for the heads that serve slowly
 
-- **Status**: accepted
+- **Status**: implemented
 - **Prototypes**: measured (code and results in `0023/`)
-- **Date**: proposed and accepted 2026-12-13
+- **Date**: proposed, accepted and implemented 2026-12-13
 - **Source**: Hill's algorithm for the von Mises cdf (Hill [1]); the Chebyshev form of
   the Student's t cdf of design 0021 (D3). No code is taken from another library
 - **Follows**: designs 0009 (root finders) and 0021 (special functions), with the same
@@ -77,17 +77,22 @@ to 1e7, 310 levels including `tiny`, 1e-30, 1e-12 and `1 - eps/2` (`vonmises.py`
 | | k < 50 | k >= 50 |
 |---|---|---|
 | float64, bisection 30 (today) | 8.1e-9 | 3.6e-6 |
-| float64, proposed | **5.3e-16** | **1.7e-16** |
-| float32, bisection 30 (today) | 1.42e-7 | 3.6e-6 |
-| float32, proposed | 1.67e-7 | **2.1e-7** |
+| float64, proposed | **5.0e-16** | **1.1e-16** |
+| float32, bisection 30 (today) | 1.49e-7 | 3.7e-6 |
+| float32, proposed | 1.94e-7 | **1.9e-7** |
 
 float32 below the switch, by percentile (the float64 root rounded to float32 gives
-3.4e-9 / 1.8e-8 / 1.9e-8 / 1.9e-8: both methods sit on the float32 cdf's own rounding):
+3.2e-9 / 1.8e-8 / 1.9e-8 / 1.9e-8: both methods sit on the float32 cdf's own rounding,
+and the float32 series differs from the float64 one by up to 1.15e-7 at the same angle):
 
 | | median | p99 | p99.9 | max |
 |---|---|---|---|---|
-| bisection 30 | 2.1e-8 | 7.2e-8 | 9.3e-8 | 1.42e-7 |
-| proposed | **1.3e-8** | **6.3e-8** | 9.3e-8 | 1.67e-7 |
+| bisection 30 | 2.1e-8 | 7.1e-8 | 9.2e-8 | 1.49e-7 |
+| proposed | **5.8e-9** | **4.5e-8** | **7.4e-8** | 1.94e-7 |
+
+These are the library's numbers (`results/vonmises.json`). Mirroring the levels above
+1/2 and folding `1/2 - q` into the sum of the series moved the percentiles below those of
+the prototype; the largest error stays the float32 series' own (Q3).
 
 Cost (`cost.py`, back to back, 4 threads):
 
@@ -108,7 +113,7 @@ interval, so its absolute Chebyshev tolerance is a relative one for the tail. Tw
 details the prototype needed: `log w` and `t / sqrt(df + t^2)` are formed from
 `r = sqrt(df)/t` beyond `t = sqrt(df)` (`t^2` overflows float32 at 1.8e19), and so is the
 density in the Newton slope. Where `student_t_cdf_chebyshev` returns `None` (float64
-above about `df = 100`), today's code stays.
+above about `df = 200`), today's code stays.
 
 Callers: `IndependentSkewStudentT` (quantiles, `transform_noise`, cdf),
 `StudentTCopulaLowRank` (`log_prob` in training, scores), `IndependentStudentT`
@@ -168,6 +173,24 @@ masses beyond `n` are already zero); per-row `total_count` above it already retu
 | table of 1001 (today) | 1 257 | 59 ms | 52 ms |
 | table of 21 | 1 257 | **4.8 ms** | **3.6 ms** |
 
+## Implementation
+
+Commits 39d518a (D1), f62d3a2 (D2) and 3b9b500 (D3). `cost.py`, on the commit before D1
+(`baseline`) and after D3 (`after`), back to back, 4 threads (`results/cost_*.json`):
+
+| Head | ONNX nodes | onnxruntime 1024 | B=1 | eager | AOTI compile | AOTI | export |
+|---|---|---|---|---|---|---|---|
+| IndependentVonMises | 9 868 → **737** | 28.6 → **2.4 ms** | 1.41 → **0.12 ms** | 7.9 → **1.5 ms** | 67 → **12 s** | 5.7 → **2.0 ms** | 37 → **2.8 s** |
+| IndependentSkewStudentT | 5 594 → **1 042** | 37.4 → **2.6 ms** | 1.05 → **0.19 ms** | 16.1 → **1.5 ms** | 32 → **8.5 s** | 12.6 → **1.5 ms** | 17 → **2.7 s** |
+| IndependentBetaBinomial (`total_count=20`) | 1 257 | 47.2 → **5.4 ms** | 0.29 → 0.20 ms | 50.9 → **3.1 ms** | 6.7 → 6.6 s | 13.7 → **1.6 ms** | 2.7 → 2.6 s |
+| StudentTCopulaLowRank | 2 009 | 27.4 → 28.3 ms | 0.43 → 0.49 ms | 15.5 → 13.4 ms | 13 s | 8.8 ms | 5.5 → 4.8 s |
+
+A training step (`log_prob` and its gradient, 256 rows) of `StudentTCopulaLowRank` falls
+from 16.1 to **6.5 ms**; those of the other three heads do not use the changed code and
+stay equal (0.06 to 0.1 ms, measured again over 7 x 200 steps, since one step is within
+the noise of `cost.py`). The copula's served graph does not use the tail, so its served
+costs are unchanged within the factor of 1.5 between runs.
+
 ## Not in this round
 
 - **Count heads** (the largest graphs): one `betainc` is 566 nodes and 2.4 ms per 2048
@@ -180,13 +203,23 @@ masses beyond `n` are already zero); per-row `total_count` above it already retu
 - **`IndependentTruncatedNormal`** (3 364 nodes, 9 ms): three quantile paths, each needed
   in its own region; not studied.
 
-## To check during implementation
+## Checked during implementation
 
-- AOTInductor compile time and memory of the changed heads (0009's lesson).
-- `tests/layers/heads/test_crps.py`, `tests/test_losses.py` filtered to the changed heads
-  (the CRPS of Student-t uses `standard_tail`).
-- Gradients of `standard_log_tail` on a grid of `t` from 0 to 1e300, both dtypes.
-- `benchmarks/evaluate_heads.py --only` for the changed heads, and the evaluation table.
+- AOTInductor compile time of the changed heads (0009's lesson): 5.6 times shorter for
+  the von Mises head, 3.8 times for the skew Student's t, unchanged for the others.
+- `tests/layers/heads/test_crps.py`, `tests/test_losses.py` and the contract tests,
+  filtered to the changed heads, with their export round-trips.
+- Gradients of `standard_log_tail` on a grid of `t` from 0 to the largest float, both
+  dtypes, wherever the Chebyshev form exists (`test_log_tail_gradient_is_finite`). The
+  first version took `sqrt(df) / t`, whose gradient is `0 * inf` in float32 beyond
+  `t = 1e37`; `log r = log sqrt(df) - log t` fixed it.
+- `benchmarks/evaluate_heads.py --only` for the changed heads and for
+  `IndependentStudentT` and `IndependentMixtureStudentT`, which share the Chebyshev helper:
+  every verdict is unchanged (stable, or stable to raw x10 for the skew Student's t and the
+  copula; convergence fast, moderate for the mixture). The convergence steps in the table
+  moved for some heads (von Mises 75 to 125, skew Student's t 250 to 350, Student's t 425
+  to 475), but the commit before D1 gives the same numbers as after D3: the previous
+  entries were stale, not changed by this design.
 
 ## References
 

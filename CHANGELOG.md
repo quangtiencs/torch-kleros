@@ -30,7 +30,7 @@ affected heads.
 - `IndependentBetaBinomial(max_total_count=None)` is the new default: the table behind the
   cdf and quantiles stops at the largest `total_count` of the constructor (1000 without
   one) instead of 1000, with the same values (design 0023). For `total_count=20` the
-  served quantiles are about 12 times faster in onnxruntime and 14 times faster eager. A
+  served quantiles are about 9 times faster in onnxruntime and 16 times faster eager. A
   per-row `total_count` above the derived bound, whose cdf and quantiles are NaN, warns in
   the losses and on export, naming the `max_total_count` to pass.
 

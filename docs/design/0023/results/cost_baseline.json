@@ -1,0 +1,42 @@
+{
+ "IndependentVonMises": {
+  "eager_ms": 7.854770497942809,
+  "onnx_export_s": 37.43888324999716,
+  "onnx_nodes": 9868,
+  "onnx_ms": 28.588978995685466,
+  "onnx_b1_ms": 1.4141255014692433,
+  "aoti_compile_s": 67.43561604199931,
+  "aoti_ms": 5.6881460041040555,
+  "train_step_ms": 0.13572900934377685
+ },
+ "IndependentSkewStudentT": {
+  "eager_ms": 16.096020495751873,
+  "onnx_export_s": 17.325053416992887,
+  "onnx_nodes": 5594,
+  "onnx_ms": 37.367229007941205,
+  "onnx_b1_ms": 1.0523125019972213,
+  "aoti_compile_s": 32.030840499995975,
+  "aoti_ms": 12.617020998732187,
+  "train_step_ms": 0.185875003808178
+ },
+ "StudentTCopulaLowRank": {
+  "eager_ms": 15.528374999121297,
+  "onnx_export_s": 5.492830791990855,
+  "onnx_nodes": 2009,
+  "onnx_ms": 27.418374993430916,
+  "onnx_b1_ms": 0.42814550397451967,
+  "aoti_compile_s": 12.93933208299859,
+  "aoti_ms": 8.801249998214189,
+  "train_step_ms": 16.135312500409782
+ },
+ "IndependentBetaBinomial": {
+  "eager_ms": 50.9293750001234,
+  "onnx_export_s": 2.7206256670033326,
+  "onnx_nodes": 1257,
+  "onnx_ms": 47.218125000654254,
+  "onnx_b1_ms": 0.2915834993473254,
+  "aoti_compile_s": 6.699796625005547,
+  "aoti_ms": 13.726229000894818,
+  "train_step_ms": 2.137187504558824
+ }
+}
