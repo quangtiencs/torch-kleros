@@ -203,6 +203,25 @@ def test_halley_goes_to_an_unevaluated_end_of_the_bracket() -> None:
     assert _math.halley_bisect(fn, lo, hi, x0, 4).item() == -50.0
 
 
+def test_newton_bisect_best_keeps_the_smallest_evaluated_residual() -> None:
+    """With ``best``, a step into noise does not replace a point that was closer."""
+    seen: list[torch.Tensor] = []
+
+    def fn(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        seen.append(x.clone())
+        # g is right at 1e-3 from the root; beyond it, a slope of 1e-12 throws the
+        # step far away, as a rounding-noise tail does.
+        g = torch.where(x.abs() < 1e-3, x * 1e-9, x - 0.5)
+        return g, torch.full_like(x, 1e-12)
+
+    lo, hi, x0 = (torch.tensor([v], dtype=F64) for v in (-1.0, 1.0, 1e-4))
+    got = _math.newton_bisect(fn, lo, hi, x0, 4, best=True)
+    assert len(seen) == 4  # steps count evaluations; the last step is not taken
+    points = list(seen)
+    residuals = torch.stack([fn(x)[0].abs() for x in points])
+    assert got.item() == points[int(residuals.argmin())].item() == 1e-4
+
+
 def test_newton_root_adds_nothing_without_gradients() -> None:
     """Serving and export: the root alone, no implicit-gradient term in the graph."""
     k = torch.tensor([2.0], requires_grad=True)

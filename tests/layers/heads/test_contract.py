@@ -368,7 +368,7 @@ def test_quantile_gradients_match_finite_differences(case: Case) -> None:
     raw = raw0.clone().requires_grad_(True)
     q = head.quantiles(head(raw), levels)
     (grad,) = torch.autograd.grad(q.sum(), raw)
-    # eps = 1e-2: bisections (mixtures, von Mises) resolve their variable to about 2e-7, so
+    # eps = 1e-2: bisections (mixtures) resolve their variable to about 2e-7, so
     # smaller steps measure their rounding rather than the derivative.
     eps, fd = 1e-2, torch.zeros_like(raw0)
     with torch.no_grad():

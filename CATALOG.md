@@ -58,7 +58,7 @@ is `logits_softmax` with no role.
 | `StudentTCopulaLowRank(marginal=, df=, rank=)` | as `GaussianCopulaLowRank` | the marginal's | noise parts `factor` `(R,)`, `diag` `(E,)`, `w` `()` (`Gamma(ν/2, ν/2)`); `t = (W̃ε₁ + d̃ ⊙ ε₂)/√w`, `z_i = Φ⁻¹(T_ν(t_i))`, `y_i = F_i⁻¹(Φ(z_i))` | no |
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
 | `Dirichlet` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` quantile, as `IndependentBeta` | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
-| `IndependentVonMises(bisection_steps=30)` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | bisection of the centred cdf on `(m − π, m + π]`, `m = wrap(loc)` | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
+| `IndependentVonMises` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | on `(m − π, m + π]`, `m = wrap(loc)`: closed form `2 asin(z_q/b)` for `κ ≥ 50`; below, safeguarded Newton on the series (6 evaluations, the best one kept), levels above ½ mirrored (design 0023) | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
 | `IndependentSkewStudentT(df=)` | `loc`, `scale`, `asymmetry` (E; `asymmetry` `positive_exp`, no role) | safeguarded Newton on the active half-t tail (`standard_from_log_tail`), implicit gradient | `{"u": U(0,1), "t": StudentT(df)}`; `loc + scale·where(u < p₀, −|t|/γ, γ|t|)` | no |
 | `Wishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | Bartlett factor `A`; `(L A)(L A)ᵀ` | yes |
 | `InverseWishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | `B = A⁻ᵀ` from Bartlett factor `A`; `(L B)(L B)ᵀ` | yes |
@@ -281,8 +281,10 @@ Notes:
   `floor`) and `circular_stddev` (`√(−2 log(I₁/I₀))`); `stddev` does not exist. cdf, quantiles
   and samples cut the circle opposite `m = wrap(loc)` (as scipy): `cdf(y) = ½ + G(wrap(y − m))`.
   The cdf is Hill's algorithm (ACM 518): 52-term series with backward Bessel ratios below
-  `κ = 50`, `ndtr(2√κ sin(d/2)/i0e·√(2πκ))` above; error ≤ 3e-6 ("erf" tier). `safe_value`
-  is `m`. `_math.log1p` replaces `log1p`, which ONNX lacks.
+  `κ = 50`, `ndtr(2√κ sin(d/2)/i0e·√(2πκ))` above; error ≤ 3e-6 ("erf" tier). The series'
+  coefficients `r₁⋯rₙ/n` are formed once per `κ`, so one evaluation is a product with
+  `sin(n d)` and a sum. Quantiles reach the cdf's rounding: 1e-15 (float64), 2e-7 (float32).
+  `safe_value` is `m`. `_math.log1p` replaces `log1p`, which ONNX lacks.
 - **`IndependentSkewStudentT`**: two-piece Student's t (Fernández & Steel, 1998) with fixed
   `df > 0` and learned `asymmetry` `γ > 0`; `γ = 1` recovers `IndependentStudentT`. `mean`
   exists for `df > 1` and `stddev` (centred, `(M₂ − M₁²)(γ − γ⁻¹)² + M₂`) for `df > 2`.

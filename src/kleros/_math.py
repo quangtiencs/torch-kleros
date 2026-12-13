@@ -204,7 +204,13 @@ def implicit_gradient(x: Tensor, cdf: Callable[[Tensor], Tensor], levels: Tensor
 
 
 def newton_bisect(
-    fn: Callable[[Tensor], tuple[Tensor, Tensor]], lo: Tensor, hi: Tensor, x0: Tensor, steps: int
+    fn: Callable[[Tensor], tuple[Tensor, Tensor]],
+    lo: Tensor,
+    hi: Tensor,
+    x0: Tensor,
+    steps: int,
+    *,
+    best: bool = False,
 ) -> Tensor:
     """Solve ``g(x) = 0`` for an increasing ``g`` with a root in ``[lo, hi]``.
 
@@ -213,10 +219,25 @@ def newton_bisect(
     Newton), so it converges quadratically near the root and never leaves the bracket. For
     the inverses of the normal scores (design 0004, C1), whose ``g`` compares log tail
     probabilities. No gradient. Unrolled into ONNX-safe operations.
+
+    With ``best``, the result is the evaluated point with the smallest ``|g|``, and the last
+    step is not taken: ``steps`` counts evaluations. For a ``g`` that is rounding noise in
+    part of the bracket, where a step can land anywhere inside it (design 0023, D1).
     """
     x = torch.minimum(torch.maximum(x0, lo), hi)
-    for _ in range(steps):
+    best_x, best_g = x, None
+    for i in range(steps):
         g, slope = fn(x)
+        if best:
+            size = g.abs()
+            if best_g is None:
+                best_x, best_g = x, size
+            else:
+                better = size < best_g
+                best_x = torch.where(better, x, best_x)
+                best_g = torch.where(better, size, best_g)
+            if i == steps - 1:
+                break
         up = g < 0
         lo = torch.where(up, x, lo)
         hi = torch.where(up, hi, x)
@@ -224,7 +245,7 @@ def newton_bisect(
         # Closed bounds: at the root the step lands on the bound it just set.
         inside = (newton >= lo) & (newton <= hi)
         x = torch.where(inside, newton, (lo + hi) / 2)
-    return x.detach()
+    return (best_x if best else x).detach()
 
 
 def newton_root(
@@ -1430,30 +1451,109 @@ def _bessel_ratios(k: Tensor) -> list[Tensor]:
     return out
 
 
-def vonmises_cdf_at(k: Tensor) -> Callable[[Tensor], Tensor]:
-    """Return ``d -> P(-pi < D <= d)`` for ``D ~ VonMises(0, k)`` and ``d`` in ``[-pi, pi]``.
+def _vonmises_series_at(ks: Tensor) -> Callable[..., Tensor]:
+    """Return ``d -> 1/2 + d/(2 pi) + sum_n c_n sin(n d) / pi``, Hill's series for ``ks``.
 
-    The Bessel ratios depend only on ``k``, so they are computed once: bisection calls
-    the result once per step.
+    ``c_n = r_1 ... r_n / n`` with the Bessel ratios ``r_n = I_n / I_(n-1)`` depend only on
+    ``ks``, so they are formed once into a trailing dim of ``VONMISES_TERMS``; one
+    evaluation is then a product with ``sin(n d)`` and a sum, a few nodes of an exported
+    graph rather than 52 unrolled terms (design 0023, D1).
     """
-    small, ks, kb = _vonmises_split(k)
-    ratios = _bessel_ratios(ks)
+    ratios = _bessel_ratios(ks)[::-1]  # r_1, ..., r_TERMS
+    coeffs, prod = [], torch.ones_like(ks)
+    for order, r in enumerate(ratios, start=1):
+        prod = prod * r
+        coeffs.append(prod / order)
+    c = torch.stack(coeffs, -1)
+    n = torch.arange(1, VONMISES_TERMS + 1, dtype=ks.dtype, device=ks.device)
+
+    def evaluate(d: Tensor, half: Tensor | float = 0.5) -> Tensor:
+        """Return the series at ``d``; ``half - q`` in place of ``1/2`` gives ``F(d) - q``."""
+        v = (c * torch.sin(d[..., None] * n)).sum(-1)
+        return (half + d / (2 * math.pi)) + v / math.pi
+
+    return evaluate
+
+
+def _vonmises_normal_b(kb: Tensor) -> Tensor:
+    """Return ``b = sqrt(2 / pi) / i0e(k)`` of the normal branch, ``F(d) = Phi(b sin(d/2))``."""
     t = 1 / (8 * kb)
     i0e_scaled = torch.zeros_like(kb)
     for c in reversed(_I0E_ASYMPTOTIC):
         i0e_scaled = c + t * i0e_scaled
-    # b = sqrt(2 / pi) / i0e(k), with i0e(k) = i0e_scaled / sqrt(2 pi k).
-    b = 2 * torch.sqrt(kb) / i0e_scaled
+    # i0e(k) = i0e_scaled / sqrt(2 pi k).
+    return 2 * torch.sqrt(kb) / i0e_scaled
+
+
+def vonmises_cdf_at(k: Tensor) -> Callable[[Tensor], Tensor]:
+    """Return ``d -> P(-pi < D <= d)`` for ``D ~ VonMises(0, k)`` and ``d`` in ``[-pi, pi]``.
+
+    Hill's algorithm: the series of :func:`_vonmises_series_at` below ``VONMISES_SWITCH``,
+    ``Phi(b sin(d / 2))`` above. The terms that depend only on ``k`` are computed once, so
+    a root finder evaluates only those of ``d``.
+    """
+    small, ks, kb = _vonmises_split(k)
+    series_at = _vonmises_series_at(ks)
+    b = _vonmises_normal_b(kb)
 
     def evaluate(d: Tensor) -> Tensor:
-        v = torch.zeros_like(d)
-        for n, r in zip(range(VONMISES_TERMS, 0, -1), ratios, strict=True):
-            v = r * (torch.sin(n * d) / n + v)
-        series = 0.5 + d / (2 * math.pi) + v / math.pi
         normal = ndtr(b * torch.sin(d / 2))
-        return torch.where(small, series, normal).clamp(0.0, 1.0)
+        return torch.where(small, series_at(d), normal).clamp(0.0, 1.0)
 
     return evaluate
+
+
+VONMISES_NEWTON_STEPS = 6
+
+
+def vonmises_quantile(k: Tensor, q: Tensor, z: Tensor) -> Tensor:
+    """Return ``d`` in ``[-pi, pi]`` with ``P(-pi < D <= d) = q``, ``D ~ VonMises(0, k)``.
+
+    ``z`` is the standard normal quantile of ``q``: from Python for served levels, from
+    :func:`ndtri` for noise. Above ``VONMISES_SWITCH`` the cdf is ``Phi(b sin(d / 2))``, so
+    the quantile is closed form, ``2 asin(z / b)``. Below, safeguarded Newton on the series
+    (design 0023, D1): ``VONMISES_NEWTON_STEPS`` evaluations, the slope from the density
+    ``exp(-2k sin^2(d/2)) / (2 pi i0e(k))`` (always positive, unlike the derivative of the
+    series in its rounding noise), and the evaluated point with the smallest residual as
+    the result (:func:`newton_bisect` with ``best``). The start is the normal approximation
+    with the exact ``i0e(k)``, or the bound ``-pi + q / f(-pi)`` where it is smaller, at
+    or beyond the root because the cdf is convex on ``[-pi, 0]``. Levels above 1/2 are
+    solved at ``1 - q`` and mirrored, ``F(-d) = 1 - F(d)``: in float32 the series rounds
+    at the ulp of 1 near ``F = 1``. Gradients follow the implicit function theorem
+    (:func:`implicit_gradient`).
+    """
+    small, ks, kb = _vonmises_split(k)
+    # Above the switch: invert Phi(b sin(d / 2)) = q, and the bound where it is out of range.
+    arg = z / _vonmises_normal_b(kb)
+    inside = arg.abs() < 1
+    safe = torch.where(inside, arg, torch.zeros_like(arg))
+    edge = torch.where(arg < 0, torch.full_like(arg, -math.pi), torch.full_like(arg, math.pi))
+    closed = torch.where(inside, 2 * torch.asin(safe), edge)
+
+    # Below: the lower half by symmetry, F(-d) = 1 - F(d). In float32 the series near
+    # F = 1 rounds at the ulp of 1, near F = 0 its sum loses less (design 0023, D1).
+    upper = q > 0.5
+    qm = torch.where(upper, 1 - q, q)
+    zm = -z.abs()
+    series_at = _vonmises_series_at(ks)
+    with torch.no_grad():
+        log_i0e = log_bessel_iv_scaled(0.0, ks)
+        log_norm = math.log(2 * math.pi) + log_i0e
+        start_arg = zm * math.sqrt(math.pi / 2) * torch.exp(log_i0e)
+        start = 2 * torch.asin(start_arg.clamp(-1.0, 1.0))
+        # F >= f(-pi) (d + pi) on [-pi, 0], where F is convex: a bound beyond the root.
+        linear = -math.pi + torch.exp(torch.log(qm) + 2 * ks + log_norm).clamp(max=math.pi)
+        start = torch.minimum(start, linear)
+
+        def fn(d: Tensor) -> tuple[Tensor, Tensor]:
+            half = torch.sin(d / 2)
+            return series_at(d, 0.5 - qm), torch.exp(-2 * ks * half * half - log_norm)
+
+        lo = torch.full_like(ks, -math.pi)
+        d = newton_bisect(fn, lo, torch.zeros_like(ks), start, VONMISES_NEWTON_STEPS, best=True)
+    d = implicit_gradient(d, series_at, qm)
+    d = torch.where(upper, -d, d)
+    return torch.where(small, d, closed)
 
 
 def log_bessel_ratio(k: Tensor) -> Tensor:

@@ -519,8 +519,13 @@ inside compiled or exported code, call the head methods directly.
     midpoint otherwise, and costs one cdf evaluation; the slope is the centred prefactor of
     the series, and Halley's second derivative follows from it in closed form. The step
     counts are fixed: they reach the accuracy of the cdf.
-  - **Bisection** (`_math.bisect`) for mixtures and `IndependentVonMises` (multimodal or
-    piecewise targets): `bisection_steps` iterations (default 30).
+  - **Bisection** (`_math.bisect`) for mixtures (multimodal or piecewise targets):
+    `bisection_steps` iterations (default 30).
+  - **`IndependentVonMises`** (design 0023): closed form above `κ = 50`, where its cdf is a
+    normal cdf of `sin(d/2)`; below, safeguarded Newton on the series with the density as
+    slope, 6 evaluations, keeping the evaluated point with the smallest residual
+    (`_math.newton_bisect(best=True)`): in the far tails the series is rounding noise,
+    and a step there can land anywhere in the bracket.
   - Accuracy tiers, for `q ∈ [1e-4, 1 − 1e-4]` in float32 and float64 (design 0001, D8 and
     Q3): **exact** (closed forms: rounding only), **erf** (`|cdf(Q(q)) − q| ≤ 1e-5`: the
     `ndtri` form and bisection on `erf`-based cdfs) and **special** (`≤ 1e-4`: root finding

@@ -26,7 +26,7 @@ Safeguarded Newton and Halley
    adds one cdf evaluation to an exported graph.
 
 Bisection
-   For mixtures and the von Mises head, whose cdf may be multimodal in density: bisect
+   For mixtures, whose cdf may be multimodal in density: bisect
    the ONNX-safe cdf between an exact bracket for ``bisection_steps`` iterations
    (default 30). Each step halves the bracket and adds one cdf evaluation to an exported
    graph, so the graph grows linearly with ``bisection_steps``.
@@ -88,7 +88,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.MixtureMultivariateNormalDiag`                       bisection          marginal, as :class:`~kleros.layers.IndependentMixtureNormal`
 :class:`~kleros.layers.EnsembleAverageDistribution`                         bisection          of the members' average; the view's tier (:ref:`ensemble-average`)
 :class:`~kleros.layers.Dirichlet`                                           Halley             marginal ``Beta(a_i, a_0 - a_i)``; special tier
-:class:`~kleros.layers.IndependentVonMises`                                 bisection          centred on the mean direction, in ``(m - pi, m + pi]``; erf tier
+:class:`~kleros.layers.IndependentVonMises`                                 Newton             centred on the mean direction, in ``(m - pi, m + pi]``; closed form above a concentration of 50; erf tier
 :class:`~kleros.layers.VariationalRegressionNormal`                         closed form        ``loc + sqrt(noise_scale**2 + epistemic_scale**2) * z``
 :class:`~kleros.layers.VariationalRegressionStudentT`                       closed form        ``loc + sqrt(noise_scale**2 + epistemic_scale**2) * t_q``, ``t_q`` for the fixed ``df``
 :class:`~kleros.layers.VariationalDiscriminativeClassificationCategorical`  none               labels have no order: ``NotImplementedError``

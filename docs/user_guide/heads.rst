@@ -897,9 +897,10 @@ direction, as ``scipy.stats.vonmises`` does, so a central interval never wraps; 
 can lie beyond ``pi`` or below ``-pi``.
 
 The cdf follows Hill's algorithm, ONNX-safe and accurate to ``3e-6``: a 52-term series for
-concentrations below 50 and a normal approximation above. Each quantile bisection step
-evaluates the series once, so an exported graph holds ``52 * bisection_steps`` sines per
-quantile level; serve ``mean`` and ``circular_stddev`` when that is too large.
+concentrations below 50 and a normal approximation above. Above 50 the quantile inverts
+that approximation in closed form; below, six Newton steps on the series reach its
+rounding, about ``1e-15`` in float64 and ``2e-7`` in float32. An exported graph serving
+the mean and two quantiles has about 750 nodes.
 
 .. code-block:: python
 

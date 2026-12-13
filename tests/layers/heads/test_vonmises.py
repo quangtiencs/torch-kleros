@@ -90,3 +90,51 @@ def test_export_serves_circular_summaries(tmp_path) -> None:
         want = (head.mean(p), head.circular_stddev(p), head.quantile(p, 0.5))
     for got, ref in zip(out, want, strict=True):
         np.testing.assert_allclose(got, ref.numpy(), rtol=1e-4, atol=1e-5)
+
+
+# ---------------------------------------------------------------- quantiles (design 0023, D1)
+
+_KAPPAS = [1e-6, 1e-3, 0.1, 1.0, 5.0, 19.0, 37.0, 49.99, 50.0, 60.0, 1e3, 1e5]
+
+
+def _levels(dtype: torch.dtype) -> torch.Tensor:
+    info = torch.finfo(dtype)
+    tails = [info.tiny, 1e-30, 1e-12, 1e-6, 1 - 1e-6, 1 - info.eps / 2]
+    body = torch.linspace(0.001, 0.999, 37, dtype=torch.float64).tolist()
+    return torch.tensor(tails + body, dtype=dtype)
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(torch.float64, 2e-15), (torch.float32, 3e-7)])
+def test_quantiles_reach_the_rounding_of_the_cdf(dtype, tol) -> None:
+    # Levels down to the least normal float, where the series is rounding noise: Newton
+    # keeps its best evaluated point there instead of leaving for the bracket's middle.
+    q = _levels(dtype)
+    k = torch.tensor(_KAPPAS, dtype=dtype)[:, None].expand(-1, q.numel())
+    head = kleros.layers.IndependentVonMises(event_shape=len(_KAPPAS))
+    p = {"loc": torch.zeros(1, len(_KAPPAS), dtype=dtype), "concentration": k[None, :, 0]}
+    noise = q[:, None, None].expand(-1, 1, len(_KAPPAS))
+    d = head.transform_noise(p, noise)[:, 0, :].T  # [kappa, level]
+    assert torch.isfinite(d).all() and (d.abs() <= math.pi).all()
+    cdf = kleros._math.vonmises_cdf_at(k.double())
+    err = (cdf(d.double()) - q.double()).abs()
+    assert err.max() <= tol
+
+
+def test_quantiles_above_the_switch_are_closed_form() -> None:
+    head = _head()
+    k = torch.tensor([[50.0], [1e3], [1e7]], dtype=torch.float64)
+    p = {"loc": torch.zeros_like(k), "concentration": k}
+    levels = (1e-9, 0.05, 0.5, 0.95, 1 - 1e-9)
+    q = head.quantiles(p, levels)  # [3, 1, levels]
+    for i, level in enumerate(levels):
+        np.testing.assert_allclose(head.cdf(p, q[:, :, i]).numpy(), level, rtol=1e-13, atol=2e-16)
+
+
+def test_quantiles_match_scipy() -> None:
+    head = kleros.layers.IndependentVonMises(event_shape=4)
+    k = torch.tensor([[0.05, 2.0, 20.0, 45.0]], dtype=torch.float64)
+    p = {"loc": torch.zeros_like(k), "concentration": k}
+    levels = (0.01, 0.3, 0.5, 0.8, 0.999)
+    got = head.quantiles(p, levels)[0].numpy()
+    want = np.array([[stats.vonmises.ppf(q, kk) for q in levels] for kk in k[0].tolist()])
+    np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-12)

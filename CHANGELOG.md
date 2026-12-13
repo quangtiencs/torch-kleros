@@ -11,6 +11,15 @@ affected heads.
 
 ## [Unreleased]
 
+### Changed
+
+- `IndependentVonMises` quantiles and `transform_noise` no longer bisect (design 0023):
+  closed form above a concentration of 50, six safeguarded Newton steps on Hill's series
+  below. Exported graphs shrink from 9 868 to about 750 nodes and serve about 12 times
+  faster in onnxruntime; the float64 level error falls from 8e-9 (3.6e-6 above 50) to
+  5e-16. **Breaking**: the `bisection_steps` argument is removed; drop it from the
+  constructor call.
+
 ## [0.15.0] - 2026-12-12
 
 ### Added

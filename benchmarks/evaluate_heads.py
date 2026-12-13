@@ -109,9 +109,14 @@ NOMINAL = {
 }
 # Unit vectors (design 0005) and SPD matrices: no order, so no cdf and no quantiles either.
 NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher", "Wishart", "InverseWishart"}
-# Quantiles by safeguarded Newton (incomplete gamma function, or the Student's t tail of
-# the skew-t) or Halley (incomplete beta function), design 0009.
-NEWTON = {"IndependentGamma", "IndependentHurdleGamma", "IndependentSkewStudentT"}
+# Quantiles by safeguarded Newton (incomplete gamma function, the Student's t tail of the
+# skew-t, Hill's von Mises series) or Halley (incomplete beta function), designs 0009, 0023.
+NEWTON = {
+    "IndependentGamma",
+    "IndependentHurdleGamma",
+    "IndependentSkewStudentT",
+    "IndependentVonMises",
+}
 HALLEY = {"IndependentBeta", "Dirichlet", "IndependentZeroOneInflatedBeta"}
 # Bisection without a bisection_steps argument: the mixture view of the normal members.
 BISECTION = {"EnsembleAverageDistribution"}

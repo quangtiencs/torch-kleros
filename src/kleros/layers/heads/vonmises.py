@@ -29,21 +29,16 @@ class IndependentVonMises(DistributionHead):
         Shape of one target. ``()`` means one scalar target per sample.
     min_positive : float, default=1e-6
         Floor of ``concentration``.
-    bisection_steps : int, default=30
-        Bisection iterations of the quantiles and of ``transform_noise``, unrolled in
-        exported graphs.
 
     Attributes
     ----------
-    bisection_steps : int
-        Bisection iterations of the quantiles.
     input_size : int
         Number of raw features the head expects, ``2 * prod(event_shape)``.
 
     Raises
     ------
     ValueError
-        If ``bisection_steps < 1``, or another argument is invalid.
+        If an argument is invalid.
 
     See Also
     --------
@@ -76,8 +71,10 @@ class IndependentVonMises(DistributionHead):
     The cdf uses the algorithm of Hill [1]_, ONNX-safe: for :math:`\kappa < 50` a series
     of 52 terms in :math:`\sin(n x)` with Bessel ratios from a backward recurrence, and
     above a normal approximation in :math:`\sin(x / 2)`. Its error is at most
-    :math:`3 \cdot 10^{-6}` ("erf" tier); every quantile bisection step evaluates the
-    series once, so an exported graph holds ``52 * bisection_steps`` sines per level.
+    :math:`3 \cdot 10^{-6}` ("erf" tier). Above the switch the quantile inverts the
+    normal approximation in closed form; below, six evaluations of safeguarded Newton
+    on the series reach its rounding, about :math:`10^{-15}` in float64 and
+    :math:`2 \cdot 10^{-7}` in float32.
     ``sample`` uses the rejection sampler of ``torch.distributions.VonMises``.
     ``transform_noise`` inverts the cdf on ``U(0, 1)`` noise, and so does ``sample``
     when it is given a ``generator``, which that sampler does not take. ``rsample``
@@ -121,19 +118,8 @@ class IndependentVonMises(DistributionHead):
         *,
         event_shape: int | Sequence[int] = (),
         min_positive: float = 1e-6,
-        bisection_steps: int = 30,
     ) -> None:
-        if (
-            isinstance(bisection_steps, bool)
-            or not isinstance(bisection_steps, int)
-            or bisection_steps < 1
-        ):
-            raise ValueError(f"bisection_steps must be an int >= 1, got {bisection_steps!r}")
-        self.bisection_steps = bisection_steps
         super().__init__(event_shape=event_shape, min_positive=min_positive)
-
-    def _constructor_kwargs(self) -> dict[str, object]:
-        return {**super()._constructor_kwargs(), "bisection_steps": self.bisection_steps}
 
     def param_specs(self) -> dict[str, ParamSpec]:
         """Declare ``loc`` (``"real"``) and ``concentration`` (``"positive_exp"``).
@@ -238,17 +224,19 @@ class IndependentVonMises(DistributionHead):
     def _mean(self, p: Params) -> Tensor:
         return self._centre(p)
 
-    def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
+    def _quantile_at(self, p: Params, q: Tensor, z: Tensor | None = None) -> Tensor:
+        # z: the normal quantile of q, from Python for served levels (design 0009, D2).
+        if z is None:
+            z = _math.ndtri(q, 1 - q)
         zero = torch.zeros_like(q)
         k = p["concentration"][..., None] + zero
-        cdf = _math.vonmises_cdf_at(k)
-        lo = torch.full_like(k, -math.pi)
-        d = _math.bisect(cdf, lo, -lo, q, self.bisection_steps)
+        d = _math.vonmises_quantile(k, q + zero, z + zero)
         return self._centre(p)[..., None] + d
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["loc"]
-        return self._quantile_at(p, torch.tensor(levels, dtype=ref.dtype, device=ref.device))
+        q = torch.tensor(levels, dtype=ref.dtype, device=ref.device)
+        return self._quantile_at(p, q, _math.normal_quantiles(levels, ref))
 
     def _safe_value(self, p: Params) -> Tensor:
         return self._centre(p)
