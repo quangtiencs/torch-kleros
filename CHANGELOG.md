@@ -11,6 +11,12 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- The README opens with the logo, badges and links to its sections, and shows ten figures
+  of the gallery, each linking to its script; the documentation shows the logo in its
+  navigation bar, as its favicon and on its home page.
+
 ### Changed
 
 - `IndependentVonMises` quantiles and `transform_noise` no longer bisect (design 0023):
