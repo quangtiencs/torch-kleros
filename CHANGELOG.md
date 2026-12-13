@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-13
+
 ### Changed
 
 - `IndependentPoisson` and `IndependentZeroInflatedPoisson` quantiles and
