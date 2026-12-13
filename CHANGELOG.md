@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-13
+
 ### Added
 
 - The README opens with the logo, badges and links to its sections, and shows ten figures
