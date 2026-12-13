@@ -15,8 +15,10 @@ __all__ = ["IndependentGamma"]
 
 SCORE_STEPS = 8
 # Safeguarded Newton steps of the quantiles: five reach the accuracy of the cdf from the
-# Wilson-Hilferty start, in float64 too, plus one (design 0009, D3).
+# start, in float64 too, plus one (design 0009, D3; design 0024, Q3).
 QUANTILE_STEPS = 6
+# Fixed-point steps of the right-tail start: from L, each gains about log(L) / L.
+_TAIL_START_STEPS = 3
 
 
 def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tensor:
@@ -25,13 +27,27 @@ def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tenso
     Wilson-Hilferty, ``k (1 - 1/(9k) + z / (3 sqrt k))^3`` with the normal quantile ``z``
     of ``q``, and the left-tail asymptote ``(q Gamma(k + 1))^(1/k)`` where the cube is not
     positive (design 0009, D2). ``z`` is computed from ``q`` unless given.
+
+    Above the median of a shape below 1, Wilson-Hilferty falls short of the root, and
+    Newton on the cdf then climbs about one unit of ``x`` per step. There the start is
+    the root of the right-tail asymptote ``Q(k, x) ~ x^(k - 1) e^(-x) / Gamma(k)``, which
+    bounds ``Q`` from above for ``k < 1`` and so lies beyond the root, where it lies
+    beyond Wilson-Hilferty (design 0024, Q3).
     """
     if z is None:
         z = _math.ndtri(q, 1 - q)
     cube = 1 - 1 / (9 * k) + z / (3 * torch.sqrt(k))
     positive = cube > 0
     wh = torch.log(k) + 3 * torch.log(torch.where(positive, cube, torch.ones_like(cube)))
-    return torch.where(positive, wh, (torch.log(q) + _math.lgamma(k + 1)) / k)
+    wh = torch.where(positive, wh, (torch.log(q) + _math.lgamma(k + 1)) / k)
+    # x = L + (k - 1) log x with L = -log((1 - q) Gamma(k)), by fixed-point steps from L.
+    big_l = -(torch.log1p(-q) + _math.lgamma(k))
+    x = big_l.clamp(min=1.0)
+    for _ in range(_TAIL_START_STEPS):
+        x = (big_l + (k - 1) * torch.log(x)).clamp(min=1.0)
+    log_tail = torch.log(x)
+    tail = (q > 0.5) & (k < 1) & (big_l > 1) & (log_tail > wh)
+    return torch.where(tail, log_tail, wh)
 
 
 # k log1p(1 / (2 k)) - 1/2 = (-v / 2 + v^2 / 3 - ...) / 2 with v = 1 / (2 k) <= 0.05.
@@ -154,7 +170,8 @@ class IndependentGamma(DistributionHead):
 
     The cdf is the ONNX-safe regularised incomplete gamma function. Quantiles solve
     :math:`F(y) = q` in ``log y`` by six steps of safeguarded Newton from the
-    Wilson-Hilferty approximation, inside the bracket from
+    Wilson-Hilferty approximation (from the right-tail asymptote above the median when
+    ``concentration < 1``), inside the bracket from
     :math:`\theta (q\,\Gamma(k + 1))^{1/k}` (from :math:`P(k, x) \le x^k / \Gamma(k + 1)`)
     to the Cantelli bound :math:`\theta (k + \sqrt{k}\sqrt{q / (1 - q)})`; each step costs
     one evaluation of the cdf. They reach the accuracy of the cdf, so they meet

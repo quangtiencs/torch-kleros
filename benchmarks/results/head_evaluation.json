@@ -1,6 +1,6 @@
 {
  "_meta": {
-  "kleros_version": "0.15.0",
+  "kleros_version": "0.16.0",
   "torch_version": "2.15.0",
   "machine": "Darwin arm64",
   "threads": 4
@@ -3932,14 +3932,14 @@
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 5.184041499887826,
-   "onnx_export_s": 4.593007499999658,
-   "onnx_nodes": 2009,
-   "onnx_kb": 1229.268,
-   "onnx_ms": 11.744707999241655,
-   "pt2_ms": 5.950334001681767,
-   "aoti_compile_s": 13.14334008300284,
-   "aoti_ms": 3.9190000024973415
+   "eager_ms": 5.327895996742882,
+   "onnx_export_s": 5.024437208005111,
+   "onnx_nodes": 2123,
+   "onnx_kb": 1298.577,
+   "onnx_ms": 14.065000003029127,
+   "pt2_ms": 6.018541498633567,
+   "aoti_compile_s": 13.500408000007155,
+   "aoti_ms": 3.6169585000607185
   }
  },
  "IndependentGumbel": {
@@ -4847,14 +4847,14 @@
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 5.33133350108983,
-   "onnx_export_s": 5.002283874997374,
-   "onnx_nodes": 2211,
-   "onnx_kb": 1352.175,
-   "onnx_ms": 12.005145499642822,
-   "pt2_ms": 6.10689600216574,
-   "aoti_compile_s": 13.052652917001978,
-   "aoti_ms": 3.8942499995755497
+   "eager_ms": 5.485541492816992,
+   "onnx_export_s": 5.316894875009893,
+   "onnx_nodes": 2329,
+   "onnx_kb": 1423.431,
+   "onnx_ms": 12.726354500046,
+   "pt2_ms": 7.678333997318987,
+   "aoti_compile_s": 13.540321916996618,
+   "aoti_ms": 3.701207991980482
   }
  },
  "IndependentHurdleLogNormal": {

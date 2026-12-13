@@ -11,6 +11,15 @@ affected heads.
 
 ## [Unreleased]
 
+### Fixed
+
+- `IndependentGamma` and `IndependentHurdleGamma` quantiles above the median of a
+  `concentration` below 1 start from the root of the right-tail asymptote of the
+  incomplete gamma function, which Wilson-Hilferty falls short of: six Newton steps did
+  not converge there (design 0024). At `concentration = 0.0126` and `q = 0.9999` the
+  float64 quantile was 2e-5 off in relative terms (1e-4 in its tail); it is now within
+  5e-10. The exported graph grows from 2 006 to 2 120 nodes.
+
 ## [0.16.0] - 2026-12-13
 
 ### Added

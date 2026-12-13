@@ -33,3 +33,22 @@ def test_quantiles_reach_the_accuracy_of_the_cdf() -> None:
     p = {"concentration": torch.tensor(k), "scale": torch.ones(k.size, dtype=torch.float64)}
     y = head._quantile_at(p, torch.tensor(q)[:, None])[:, 0].numpy()
     assert np.max(np.abs(special.gammainc(k, y) - q)) <= 1e-11
+
+
+def test_upper_quantiles_of_small_shapes_converge() -> None:
+    """Shapes 1e-3 to 1 above the median: the right-tail start (design 0024, Q3).
+
+    From Wilson-Hilferty alone, six steps left the tail 1e-4 off in relative terms at
+    ``k = 0.0126``, ``q = 0.9999``.
+    """
+    import numpy as np
+    from scipy import special
+
+    rng = np.random.default_rng(1)
+    k = np.exp(rng.uniform(np.log(1e-3), 0.0, 20_000))
+    q = rng.uniform(0.5, 1 - 1e-4, k.size)
+    head = kleros.layers.IndependentGamma()
+    p = {"concentration": torch.tensor(k), "scale": torch.ones(k.size, dtype=torch.float64)}
+    y = head._quantile_at(p, torch.tensor(q)[:, None])[:, 0].numpy()
+    tail = 1 - q
+    assert np.max(np.abs(special.gammaincc(k, y) - tail) / tail) <= 1e-7
