@@ -12,3 +12,4 @@ docs/api/generated/
 docs/sg_execution_times.rst
 *.onnx
 uv.lock
+.DS_Store
