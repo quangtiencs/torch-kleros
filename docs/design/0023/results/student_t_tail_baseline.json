@@ -1,0 +1,76 @@
+{
+ "df=0.3 torch.float64": {
+  "inverse_vs_scipy": 3.1688650539407944e-09
+ },
+ "df=0.3 torch.float32": {
+  "inverse_vs_scipy": 1.0
+ },
+ "df=1.0 torch.float64": {
+  "inverse_vs_scipy": 5.761114748079423e-08
+ },
+ "df=1.0 torch.float32": {
+  "inverse_vs_scipy": 1.0
+ },
+ "df=2.0 torch.float64": {
+  "inverse_vs_scipy": 2.4983736298560233e-08
+ },
+ "df=2.0 torch.float32": {
+  "inverse_vs_scipy": 1.0
+ },
+ "df=4.0 torch.float64": {
+  "inverse_vs_scipy": 0.9147872085028872
+ },
+ "df=4.0 torch.float32": {
+  "inverse_vs_scipy": 1.0
+ },
+ "df=10.0 torch.float64": {
+  "inverse_vs_scipy": 4.373172823103259e-08
+ },
+ "df=10.0 torch.float32": {
+  "inverse_vs_scipy": 1.0
+ },
+ "df=30.0 torch.float64": {
+  "inverse_vs_scipy": 4.753730451572489e-09
+ },
+ "df=30.0 torch.float32": {
+  "inverse_vs_scipy": 1.0
+ },
+ "df=100.0 torch.float64": {
+  "inverse_vs_scipy": 1.7124527008647982e-08
+ },
+ "df=100.0 torch.float32": {
+  "inverse_vs_scipy": 1.0
+ },
+ "df=300.0 torch.float64": {
+  "inverse_vs_scipy": 3.8816339139665874e-08
+ },
+ "df=300.0 torch.float32": {
+  "inverse_vs_scipy": 1.0
+ },
+ "df=1000.0 torch.float64": {
+  "inverse_vs_scipy": 3.821645497740032e-08
+ },
+ "df=1000.0 torch.float32": {
+  "inverse_vs_scipy": 1.0
+ },
+ "df=5 torch.float64 log_tail=-800.0": {
+  "exact_t": 4.814729333940206e+69,
+  "t": 2.102776542751722e+307,
+  "log_tail_at_exact_t": -708.3964185322641
+ },
+ "df=5 torch.float64 log_tail=-2000.0": {
+  "exact_t": 8.189314208988811e+173,
+  "t": 2.2541911931482177e+307,
+  "log_tail_at_exact_t": -708.3964185322641
+ },
+ "df=5 torch.float32 log_tail=-120.0": {
+  "exact_t": 41545342045.5201,
+  "t": 2.63218479488251e+38,
+  "log_tail_at_exact_t": -87.3365478515625
+ },
+ "df=5 torch.float32 log_tail=-300.0": {
+  "exact_t": 1.7911158926233762e+26,
+  "t": 2.63218479488251e+38,
+  "log_tail_at_exact_t": -87.3365478515625
+ }
+}

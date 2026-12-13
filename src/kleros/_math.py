@@ -1882,14 +1882,49 @@ def student_t_cdf_cheb(z: Tensor, df: float, coeffs: Sequence[float]) -> Tensor:
     zz = a * a
     log_w = -log1p(zz / df)
     s = 1 - 2 * a / torch.sqrt(df + zz)  # 2u + 1; at z^2 = inf it is 1, where w^(df/2) = 0
-    two_s = 2 * s
-    b1 = torch.zeros_like(z)
-    b2 = torch.zeros_like(z)
-    for c in reversed(coeffs[1:]):  # Clenshaw's recurrence
-        b1, b2 = c + two_s * b1 - b2, b1
-    h = coeffs[0] + s * b1 - b2
-    lower = torch.exp(df / 2 * log_w) * h
+    lower = torch.exp(df / 2 * log_w) * _student_t_h(s, coeffs)
     return torch.where(z <= 0, lower, 1 - lower)
+
+
+def _student_t_h(s: Tensor, coeffs: Sequence[float]) -> Tensor:
+    """Return the Chebyshev series of ``h`` at ``s = 2u + 1`` (Clenshaw's recurrence)."""
+    two_s = 2 * s
+    b1 = torch.zeros_like(s)
+    b2 = torch.zeros_like(s)
+    for c in reversed(coeffs[1:]):
+        b1, b2 = c + two_s * b1 - b2, b1
+    return coeffs[0] + s * b1 - b2
+
+
+def student_t_log_w(t: Tensor, df: float) -> tuple[Tensor, Tensor]:
+    """Return ``log(df / (df + t^2))`` and ``t / sqrt(df + t^2)`` for ``t >= 0``.
+
+    Beyond ``t = sqrt(df)`` both come from ``r = sqrt(df) / t``, so ``t^2``, which
+    overflows float32 from 1.8e19, is never formed (design 0023, D2). Each branch gets a
+    harmless input elsewhere, so its gradient never enters the other.
+    """
+    root = math.sqrt(df)
+    big = t > root
+    ts = torch.where(big, torch.full_like(t, root), t)
+    # log r, not log(root / t): the reciprocal's gradient is 0 * inf in float32 at 1e37.
+    log_r = math.log(root) - torch.log(torch.where(big, t, torch.full_like(t, root)))
+    r = torch.exp(log_r)  # <= 1
+    log_w = torch.where(big, 2 * log_r - log1p(r * r), -log1p(ts * ts / df))
+    ratio = torch.where(big, 1 / torch.sqrt(1 + r * r), ts / torch.sqrt(df + ts * ts))
+    return log_w, ratio
+
+
+def student_t_log_tail_cheb(t: Tensor, df: float, coeffs: Sequence[float]) -> Tensor:
+    """Return ``log P(T > t)`` for ``t >= 0`` from the Chebyshev form, ONNX-safe.
+
+    ``(df/2) log w + log h(s)`` with the ``h`` of :func:`student_t_cdf_cheb`. ``h`` stays
+    above 0.0126 on ``[-1, 0]`` for ``df <= 1000``, so the absolute tolerance of its
+    series is a relative one of the tail, below 8e-7 (float32) and 8e-13 (float64): the
+    tail keeps its relative accuracy far below the smallest float, where the series of
+    :func:`betainc` underflows (design 0023, D2).
+    """
+    log_w, ratio = student_t_log_w(t, df)
+    return df / 2 * log_w + torch.log(_student_t_h(1 - 2 * ratio, coeffs))
 
 
 @functools.lru_cache(maxsize=4096)

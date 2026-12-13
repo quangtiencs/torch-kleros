@@ -1,5 +1,6 @@
 import math
 
+import mpmath
 import pytest
 import torch
 from scipy import stats
@@ -85,3 +86,44 @@ def test_log_tail_and_its_inverse_keep_relative_accuracy(df, dtype, tol) -> None
     assert torch.all((got - ref).abs() <= tol * ref.abs().clamp(min=1.0))
     back = standard_from_log_tail(ref.to(dtype), df).double()
     assert torch.all((back - t).abs() <= 50 * tol * t)
+
+
+def _exact_t(log_tail: float, df: float) -> float:
+    mpmath.mp.dps = 40
+
+    def f(u):
+        x = df / (df + mpmath.e ** (2 * u))
+        return mpmath.log(0.5 * mpmath.betainc(df / 2, 0.5, 0, x, regularized=True)) - log_tail
+
+    return float(mpmath.e ** mpmath.findroot(f, -log_tail / df))
+
+
+@pytest.mark.parametrize(
+    ("dtype", "tails", "rtol"),
+    [(torch.float64, (-800.0, -2000.0), 1e-12), (torch.float32, (-120.0, -300.0), 2e-5)],
+    ids=["f64", "f32"],
+)
+def test_log_tail_beyond_the_smallest_float(dtype, tails, rtol) -> None:
+    """Below log(tiny) the betainc series stopped; the Chebyshev tail does not (design 0023).
+
+    A log tail of float32 is exact to ``eps |log tail|``, so ``t`` to ``eps |log tail| / df``.
+    """
+    for lt in tails:
+        exact = _exact_t(lt, 5.0)
+        got = standard_from_log_tail(torch.tensor([lt], dtype=dtype), 5.0).item()
+        assert abs(got - exact) <= rtol * exact
+        back = standard_log_tail(torch.tensor([exact], dtype=dtype), 5.0).item()
+        assert abs(back - lt) <= rtol * abs(lt)
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float32], ids=["f64", "f32"])
+@pytest.mark.parametrize("df", [0.5, 4.0, 30.0, 300.0])
+def test_log_tail_gradient_is_finite(df, dtype) -> None:
+    if kleros._math.student_t_cdf_chebyshev(df, dtype) is None:
+        pytest.skip("the betainc fallback, whose gradient overflows far out, is not covered")
+    top = math.log10(torch.finfo(dtype).max) - 1
+    t = torch.cat([torch.zeros(1), torch.logspace(-30, top, 200, dtype=torch.float64)])
+    t = t.to(dtype).requires_grad_(True)
+    (grad,) = torch.autograd.grad(standard_log_tail(t, df).sum(), t)
+    assert torch.isfinite(grad).all()
+    assert (grad[1:] <= 0).all()  # the tail falls

@@ -105,7 +105,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.SparseGPClassificationCategorical`                   none               labels have no order: ``NotImplementedError``
 :class:`~kleros.layers.Wishart`                                             none               SPD matrices have no total order: ``NotImplementedError``
 :class:`~kleros.layers.InverseWishart`                                      none               SPD matrices have no total order: ``NotImplementedError``
-:class:`~kleros.layers.IndependentSkewStudentT`                             Newton             eight steps in ``asinh(t)`` on the active half-t tail; special tier
+:class:`~kleros.layers.IndependentSkewStudentT`                             Newton             four steps in ``asinh(t)`` on the active half-t tail (eight without its Chebyshev form); special tier
 :class:`~kleros.layers.IndependentRightCensoredWeibull`                     closed form        of the uncensored time, ``scale * (-log(1 - q))**(1 / concentration)``
 :class:`~kleros.layers.IndependentRightCensoredLogNormal`                   closed form        of the uncensored time, ``exp(loc + scale * z)``
 :class:`~kleros.layers.IndependentDiscreteLaplace`                          closed form        integer ``min{k : F(k) >= q}`` from the two geometric tails

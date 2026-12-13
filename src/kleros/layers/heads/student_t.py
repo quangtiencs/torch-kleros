@@ -45,11 +45,17 @@ def _hill_log_tail(t: Tensor, df: float) -> Tensor:
 def standard_log_tail(t: Tensor, df: float) -> Tensor:
     """Return ``log P(T > t)`` for ``t >= 0``, with relative accuracy far in the tail.
 
-    Below ``HILL_DF``: the series of betainc, floored at the smallest normal float. From
-    ``HILL_DF`` on: Hill's transform at ``t^2 < df`` and the series without its symmetry,
-    in log space, beyond; neither underflows. Each branch gets a harmless input elsewhere,
-    so that its gradient never enters the sum. ONNX-safe.
+    Where :func:`_math.student_t_cdf_chebyshev` has coefficients for ``df`` and the dtype
+    (float32 up to ``df = 1000``, float64 up to about 200): the Chebyshev form
+    (:func:`_math.student_t_log_tail_cheb`), which never underflows (design 0023, D2).
+    Otherwise, below ``HILL_DF``: the series of betainc, floored at the smallest normal
+    float. From ``HILL_DF`` on: Hill's transform at ``t^2 < df`` and the series without its
+    symmetry, in log space, beyond; neither underflows. Each branch gets a harmless input
+    elsewhere, so that its gradient never enters the sum. ONNX-safe.
     """
+    coeffs = _math.student_t_cdf_chebyshev(df, t.dtype)
+    if coeffs is not None:
+        return _math.student_t_log_tail_cheb(t, df, coeffs)
     if df < HILL_DF:
         return torch.log(_series_tail(t, df).clamp(min=torch.finfo(t.dtype).tiny))
     half = torch.full_like(t, 0.5)
@@ -74,7 +80,7 @@ def _series_tail(t: Tensor, df: float) -> Tensor:
 def standard_tail(t: Tensor, df: float) -> Tensor:
     """Return ``P(T > t)`` for ``t >= 0``, with relative accuracy far in the tail.
 
-    See :func:`standard_log_tail`; below ``HILL_DF`` the series alone, as before.
+    See :func:`standard_log_tail`; below ``HILL_DF`` the series of betainc alone.
     """
     if df < HILL_DF:
         return _series_tail(t, df)
@@ -82,6 +88,9 @@ def standard_tail(t: Tensor, df: float) -> Tensor:
 
 
 STUDENT_T_SCORE_STEPS = 8
+# Newton steps on the Chebyshev tail: 4 reach its accuracy from the start below; 6 and 8
+# change nothing (design 0023, D2).
+STUDENT_T_CHEB_SCORE_STEPS = 4
 # Below this |z| the CRPS takes 2 F(z) - 1 from its series: the incomplete beta function
 # has no finite gradient at z = 0, where a masked target sits.
 _CRPS_SERIES = 1e-3
@@ -112,9 +121,10 @@ def standard_from_log_tail(log_tail: Tensor, df: float) -> Tensor:
     ``P(T > t) <= c t^-df`` overshoots when ``df`` is large, so for ``df > 1/2`` the start
     also tries the inverse of the leading term of Hill's transform,
     ``sqrt(df expm1(z^2 / (df - 1/2)))`` with ``z`` the normal quantile: it takes the
-    smaller of the two, and at least ``z``. The tail comes from :func:`standard_log_tail`,
-    which does not underflow from ``HILL_DF`` on; the slope is ``cosh(u) f(t) / P(T > t)``.
-    Eight steps reach the accuracy of the tail.
+    smaller of the two, and at least ``z``. The tail comes from :func:`standard_log_tail`;
+    the slope is ``cosh(u) f(t) / P(T > t)``, formed without ``t^2``. With the Chebyshev
+    tail, which is cheap and never underflows, four steps reach its accuracy (design 0023,
+    D2); with the series of betainc, eight.
     """
     info = torch.finfo(log_tail.dtype)
     log_norm = math.lgamma((df + 1) / 2) - math.lgamma(df / 2) - 0.5 * math.log(df * math.pi)
@@ -128,14 +138,19 @@ def standard_from_log_tail(log_tail: Tensor, df: float) -> Tensor:
         arg = (z * z / (df - 0.5)).clamp(max=math.log(info.max) / 2)
         guess = torch.minimum(guess, math.sqrt(df) * torch.sqrt(_math.expm1(arg)))
     start = torch.asinh(torch.maximum(z, guess * (lt < math.log(0.05))))
+    cheb = _math.student_t_cdf_chebyshev(df, log_tail.dtype) is not None
+    steps = STUDENT_T_CHEB_SCORE_STEPS if cheb else STUDENT_T_SCORE_STEPS
 
     def fn(u: Tensor) -> tuple[Tensor, Tensor]:
         t = torch.sinh(u)
         log_tail_u = standard_log_tail(t, df)
-        log_df = torch.log(torch.cosh(u)) + log_norm - (df + 1) / 2 * torch.log1p(t * t / df)
+        log_w, _ = _math.student_t_log_w(t, df)
+        # log cosh(u), without the overflow of cosh
+        log_cosh = u.abs() + _math.log1p(torch.exp(-2 * u.abs())) - math.log(2.0)
+        log_df = log_cosh + log_norm + (df + 1) / 2 * log_w
         return log_tail - log_tail_u, torch.exp(log_df - log_tail_u)
 
-    return torch.sinh(_math.newton_bisect(fn, lo, hi, start, STUDENT_T_SCORE_STEPS))
+    return torch.sinh(_math.newton_bisect(fn, lo, hi, start, steps))
 
 
 class IndependentStudentT(_LocationScaleHead):
@@ -322,8 +337,9 @@ class IndependentStudentT(_LocationScaleHead):
         return [_math.student_t_ppf(q, self.df) for q in levels]
 
     def _standard_log_cdf_pair(self, z: Tensor) -> tuple[Tensor, Tensor]:
-        # The tail beyond |z| keeps its relative accuracy (standard_log_tail); below
-        # HILL_DF it underflows at the smallest normal float, which caps the score.
+        # The tail beyond |z| keeps its relative accuracy (standard_log_tail); only where
+        # it falls back to the series of betainc below HILL_DF (float64 beyond df = 200)
+        # does it underflow at the smallest normal float, which caps the score.
         log_tail = standard_log_tail(z.abs(), self.df)
         body = _math.log1mexp(log_tail)
         negative = z < 0

@@ -59,7 +59,7 @@ is `logits_softmax` with no role.
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
 | `Dirichlet` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` quantile, as `IndependentBeta` | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
 | `IndependentVonMises` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | on `(m − π, m + π]`, `m = wrap(loc)`: closed form `2 asin(z_q/b)` for `κ ≥ 50`; below, safeguarded Newton on the series (6 evaluations, the best one kept), levels above ½ mirrored (design 0023) | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
-| `IndependentSkewStudentT(df=)` | `loc`, `scale`, `asymmetry` (E; `asymmetry` `positive_exp`, no role) | safeguarded Newton on the active half-t tail (`standard_from_log_tail`), implicit gradient | `{"u": U(0,1), "t": StudentT(df)}`; `loc + scale·where(u < p₀, −|t|/γ, γ|t|)` | no |
+| `IndependentSkewStudentT(df=)` | `loc`, `scale`, `asymmetry` (E; `asymmetry` `positive_exp`, no role) | safeguarded Newton on the active half-t tail (`standard_from_log_tail`: 4 steps on the Chebyshev tail, 8 on `betainc` where it has no coefficients), implicit gradient | `{"u": U(0,1), "t": StudentT(df)}`; `loc + scale·where(u < p₀, −|t|/γ, γ|t|)` | no |
 | `Wishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | Bartlett factor `A`; `(L A)(L A)ᵀ` | yes |
 | `InverseWishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | `B = A⁻ᵀ` from Bartlett factor `A`; `(L B)(L B)ᵀ` | yes |
 | `IndependentRightCensoredWeibull(uncensored=1.0)` | `scale`, `concentration` (`positive_exp`), `uncensored` (`source="known"`) (E) | closed form of the latent Weibull, `scale·exp(log(c_q)/k)` | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
@@ -288,7 +288,11 @@ Notes:
 - **`IndependentSkewStudentT`**: two-piece Student's t (Fernández & Steel, 1998) with fixed
   `df > 0` and learned `asymmetry` `γ > 0`; `γ = 1` recovers `IndependentStudentT`. `mean`
   exists for `df > 1` and `stddev` (centred, `(M₂ − M₁²)(γ − γ⁻¹)² + M₂`) for `df > 2`.
-  Quantiles meet the special tier. `to_torch` raises `NotImplementedError`.
+  Quantiles meet the special tier. The Student's t tail (`standard_log_tail`, shared with
+  `IndependentStudentT` scores and `StudentTCopulaLowRank`) is `student_t_log_tail_cheb`
+  where `student_t_cdf_chebyshev` has coefficients for `df` and the dtype, so it keeps its
+  relative accuracy below the smallest float (design 0023). `to_torch` raises
+  `NotImplementedError`.
 - **`Wishart` and `InverseWishart`**: joint (`joint_ndims = 2`) over `(..., p, p)` SPD
   matrices (`p ≥ 2`) with fixed `df > p − 1`. `log_prob` uses `cholesky_ex` and triangular
   solves (`‖L⁻¹ L_Y‖_F²` for Wishart, `‖L_Y⁻¹ L‖_F²` for InverseWishart); non-SPD or
@@ -670,6 +674,7 @@ The torch ops that `SPEC.md` §8 forbids on the serving path have ONNX-safe repl
 | `weibull_moments(k)` | `lgamma`, and a zeta series for `k ≥ 4` | relative 3e-6 (float32) |
 | `student_t_ppf(q, df)` | pure Python, bisection on the float64 cdf | relative 1e-10 |
 | `student_t_cdf_cheb(z, df, coeffs)` (design 0021) | `F(z) = w^{ν/2} h(u)` for `z ≤ 0`, `w = ν/(ν + z²)`, `u = −|z|/√(ν + z²)`, with `h` a Chebyshev series in `u` (Clenshaw); `student_t_cdf_chebyshev(df, dtype)` fits it once in Python (Lentz continued fraction at 96 nodes) with the fewest terms that meet the dtype, or returns `None` beyond 41 terms | absolute 1e-14 (float64, `ν ≤ 100`), 1e-8 (float32, `ν ≤ 1000`) |
+| `student_t_log_tail_cheb(t, df, coeffs)` (design 0023) | `log P(T > t) = (ν/2) log w + log h(s)` with the series of `student_t_cdf_cheb`; `log w` and `s` from `r = √ν/t` beyond `t = √ν`, never forming `t²`; `h ≥ 0.0126` on `[−1, 0]` for `ν ≤ 1000`, so the absolute tolerance of `h` is a relative one of the tail | relative 8e-13 (float64, `ν` up to about 200), 8e-7 (float32, `ν ≤ 1000`), at any `t` |
 | `log_ndtr_safe(x)` (serving path) | the log of `ndtr`'s `erfc` factors below `x = -1.5`, so it never underflows; `log1p(-ndtr(-x))` above | relative 2e-12 (float64), 2e-7 (float32) |
 | `ndtri_log(log p, log(1 − p))` | Acklam's tail formula from `log t` of the smaller tail and three Newton steps on `log_ndtr_safe`, with the Mills ratio taken directly | relative 1e-15 (float64), 2e-6 (float32), for `log p` down to `-6e8` |
 | `log_bessel_iv_scaled(ν, κ)` (design 0005) | `log I_ν(κ) − ν log κ − κ`: power series (40 terms) for `√(ν² + κ²) < 15`, Debye's uniform expansion (8 terms, in `s = √(ν² + κ²)` and `ν/s`, regular at `ν = 0`) above | relative 1e-9 (float64), 3e-7 (float32), `ν <= 511.5`, `κ <= 1e6` |

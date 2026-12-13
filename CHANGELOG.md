@@ -19,6 +19,21 @@ affected heads.
   faster in onnxruntime; the float64 level error falls from 8e-9 (3.6e-6 above 50) to
   5e-16. **Breaking**: the `bisection_steps` argument is removed; drop it from the
   constructor call.
+- The Student's t tail behind `IndependentSkewStudentT`, `StudentTCopulaLowRank` and the
+  scores of `IndependentStudentT` comes from the Chebyshev series of design 0021 where it
+  is fitted for `df` and the dtype (float32 up to `df = 1000`, float64 up to about 200),
+  and its inverse takes four Newton steps instead of eight (design 0023). The skew
+  Student's t graph shrinks from 5 594 to about 1 040 nodes and serves about 13 times
+  faster in onnxruntime; a training step of the Student's t copula is about 3 times
+  faster. The float64 quantile error falls up to a thousandfold (1.1e-8 to 6e-12 at
+  `df = 10`), and float32 up to tenfold.
+
+### Fixed
+
+- For `df < 10`, the inverse of the Student's t tail returned about the largest float for
+  every log tail below that of the smallest float (`-708` in float64, `-87` in float32):
+  for `df = 5` and a log tail of `-800`, 2e307 instead of 4.8e69. The Student's t copula
+  reaches such tails with outlying targets, whose `log_prob` was wrong (design 0023).
 
 ## [0.15.0] - 2026-12-12
 
