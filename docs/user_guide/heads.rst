@@ -797,9 +797,9 @@ compute them, every observation beyond about 5 standard deviations gets the scor
 ordinary large value of its neighbours. Each marginal family computes ``log F`` and
 ``log(1 - F)`` with relative accuracy in its own tail, so the scores stay within 1e-4
 out to 30 standard deviations. Samples invert the scores with closed forms, and by
-eight Newton steps on the log tail for the Student's t and gamma marginals, whose
-exported sampling graphs are therefore larger (about 5000 to 7000 ONNX nodes);
-``rsample`` is not available.
+Newton steps on the log tail for the gamma marginal (eight) and the Student's t marginal
+(four on its Chebyshev form, eight without it), whose exported sampling graphs are
+therefore larger; ``rsample`` is not available.
 
 A Gaussian copula makes joint extremes rare: however strong the correlation, the chance
 that two elements are both beyond their 0.999 quantile vanishes relative to the chance
@@ -816,11 +816,13 @@ Gaussian copula, their log densities differing by about ``1 / df``.
     head = kleros.layers.StudentTCopulaLowRank(marginal=marginal, df=5.0, rank=3)
 
 It takes the same nine marginals. Its scores need the log tail of the Student's t with
-relative accuracy for every ``df``: the incomplete beta series cancels there once ``df``
-is large, so from ``df = 10`` on the tail inside ``|t| < sqrt(df)`` comes from Hill's
-transform to a normal score (Hill, 1970), accurate to about ``1e-8`` in float64. Each
-score costs eight Newton steps in training, and each sample eight more per element, so
-its graphs are about as large as those of the Gaussian copula with a gamma marginal.
+relative accuracy for every ``df``. It comes from the Chebyshev form of the Student's t
+cdf fitted once for ``df`` (float32 up to ``df = 1000``, float64 up to about 200), which
+keeps that accuracy below the smallest float. Beyond, the incomplete beta series cancels
+once ``df`` is large, so from ``df = 10`` on the tail inside ``|t| < sqrt(df)`` comes
+from Hill's transform to a normal score (Hill, 1970), accurate to about ``1e-8`` in
+float64. Each score costs four Newton steps in training on the Chebyshev form (eight
+without it), and each sample as many again per element.
 
 When the target vector has several distinct solutions for the same input,
 :class:`~kleros.layers.MixtureMultivariateNormalDiag` is a mixture density network over the
@@ -1013,10 +1015,11 @@ closed-form quantiles.
 
 ``df`` is fixed: ``mean`` exists for ``df > 1`` and ``stddev`` for ``df > 2``. The
 quantiles cost more than those of the Student's t: the level of the active half
-depends on :math:`\gamma`, so it cannot be computed once at export. Eight safeguarded
-Newton steps invert the tail of the half-t, about 5600 ONNX nodes and 35 ms for three
-levels on a CPU, against 19 nodes for the Student's t. The tail keeps its relative
-accuracy for every ``df``, so the quantiles do too.
+depends on :math:`\gamma`, so it cannot be computed once at export. Four safeguarded
+Newton steps invert the tail of the half-t on its Chebyshev form (eight where ``df`` has
+none: float64 above about 200), about 1000 ONNX nodes and 3 ms for three levels on a
+CPU, against 19 nodes for the Student's t. The tail keeps its relative accuracy for
+every ``df``, so the quantiles do too.
 
 .. _heads-wishart:
 

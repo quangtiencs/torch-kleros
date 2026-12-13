@@ -252,21 +252,25 @@ Notes:
   scores `z`; a mask uses the observed sub-copula (exact). The scores come from two
   private hooks of the marginal families: `_normal_score(p, y) = Φ⁻¹(F(y))` from
   `ndtri_log(log F, log(1 − F))`, each log accurate in its own tail (closed forms;
-  `betainc` at small `x` for Student-t; `log_gammainc_pair` for Gamma: series, a small-`a`
-  form of `Q`, and Legendre's continued fraction above `a + √a + 1`), and
-  `_from_normal_score(p, w) = F⁻¹(Φ(w))` (closed forms; for Student-t and Gamma, eight steps
-  of safeguarded Newton, `newton_bisect`, on the log of the smaller tail, in `asinh t` and
-  `log x`). Never `ndtri(F)`: from `F` alone every score beyond about 5 is
-  wrong in float32. `cdf`, quantiles and summaries are the marginal's.
+  `standard_log_tail` for Student-t: its Chebyshev form where fitted, `betainc` at small
+  `x` otherwise; `log_gammainc_pair` for Gamma: series, a small-`a` form of `Q`, and
+  Legendre's continued fraction above `a + √a + 1`), and `_from_normal_score(p, w) =
+  F⁻¹(Φ(w))` (closed forms; safeguarded Newton, `newton_bisect`, on the log of the smaller
+  tail: Student-t in `asinh t`, four steps on its Chebyshev form and eight without it
+  (design 0023); Gamma in `log x`, eight steps). Never `ndtri(F)`: from `F` alone every
+  score beyond about 5 is wrong in float32. `cdf`, quantiles and summaries are the marginal's.
 - `StudentTCopulaLowRank` couples the same continuous marginals through a Student's t copula
   with fixed `df > 0` and unit-row correlation `C`, giving symmetric tail dependence. Scores
   `t_i = T_ν⁻¹(Φ(z_i))` come from the marginal's tail-accurate normal scores by safeguarded
   Newton on the log tail with exact chain-rule gradients `φ(z_i)/t_ν(t_i)`. `log_prob` uses
   Woodbury whitening and `_log1p_maha`; a mask gives the exact observed sub-copula. `cdf`,
   quantiles and summaries are the marginal's. The Student's t log tail (`standard_log_tail`)
-  keeps its relative accuracy for every `df`: below `df = 10` the incomplete beta series;
-  from `df = 10` on, Hill's transform (ACM 395) at `t² < df`, where the series would cancel,
-  and the series without its symmetry, in log space, beyond.
+  keeps its relative accuracy for every `df`: the Chebyshev form (`student_t_log_tail_cheb`,
+  design 0023) where `student_t_cdf_chebyshev` has coefficients (float32 up to `df = 1000`,
+  float64 up to about 200), four Newton steps for its inverse. Otherwise, below `df = 10`,
+  the incomplete beta series; from `df = 10` on, Hill's transform (ACM 395) at `t² < df`,
+  where the series would cancel, and the series without its symmetry, in log space,
+  beyond; eight Newton steps.
 - `MixtureMultivariateNormalDiag` shares the weights across the vector: `log_prob` is
   `logsumexp_k(log π_k + Σ_i log N(y_i | μ_ik, σ_ik))`; a mask drops unobserved elements from the
   sum (exact marginal). Marginal methods use the per-element mixture with the same weights.

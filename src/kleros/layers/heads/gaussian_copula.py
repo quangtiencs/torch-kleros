@@ -97,10 +97,10 @@ class GaussianCopulaLowRank(DistributionHead):
     quantiles and the summaries are those of the marginal, unchanged. A ``mask`` gives
     the exact density of the observed elements. Samples draw :math:`z \sim N(0, C)` from
     the noise parts ``"factor"`` (shape ``(R,)``) and ``"diag"`` (shape ``(E,)``), then
-    :math:`y_i = F_i^{-1}(\Phi(z_i))`, in closed form or, for the Student's t and gamma
-    marginals, by eight steps of safeguarded Newton on the log tail, so ``rsample`` is not
-    available. ``torch.distributions`` has no
-    equivalent, so ``to_torch`` raises.
+    :math:`y_i = F_i^{-1}(\Phi(z_i))`, in closed form or by safeguarded Newton on the
+    log tail: eight steps for the gamma marginal, four for the Student's t where its
+    Chebyshev form exists (eight otherwise). ``rsample`` is not available.
+    ``torch.distributions`` has no equivalent, so ``to_torch`` raises.
 
     In the evaluation of the heads, a gamma marginal makes the head stable to raw
     outputs ten times their typical size; at thirty times, normal scores of order 1e13
