@@ -55,6 +55,36 @@ def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tenso
     return torch.where(tail, log_tail, wh)
 
 
+def gamma_quantile_at(k: Tensor, scale: Tensor, q: Tensor, z: Tensor | None = None) -> Tensor:
+    """Return the quantiles at levels ``q`` of ``Gamma(k, scale)``; all three broadcast.
+
+    Six safeguarded Newton steps on the cdf in ``log y`` (design 0009, D3), with the
+    gradient of the implicit function theorem. ``z``, the normal quantiles of ``q`` for
+    the start, is computed in the graph unless given. The negative binomial quantiles
+    start from it (design 0024, D3).
+    """
+    log_scale = torch.log(scale)
+    log_lo = log_scale + (torch.log(q) + _math.lgamma(k + 1)) / k + math.log1p(-1e-6)
+    spread = torch.sqrt(k) * torch.sqrt(q / (1 - q))
+    log_hi = log_scale + torch.log(k + spread)
+    log_lo = torch.minimum(log_lo, log_hi)  # both have the shape of the levels
+    k = k.expand_as(log_hi)
+    gammainc = _math.gammainc_at(k)  # hoisted out of the loop
+    # d F / d log y = x f(x) with x = y / scale, centred as the prefactor of the series.
+    log_norm = 0.5 * torch.log(k) - _math.LOG_SQRT_2PI - _math._stirling_rem_lanczos(k)
+
+    def cdf(t: Tensor) -> Tensor:
+        return gammainc(torch.exp(t - log_scale))
+
+    def fn(t: Tensor) -> tuple[Tensor, Tensor]:
+        x = torch.exp(t - log_scale)
+        return gammainc(x) - q, torch.exp(log_norm - k * _math.phi_ratio(x, k))
+
+    start = log_scale + gamma_quantile_start(k, q, z)
+    log_y = _math.newton_root(fn, cdf, log_lo, log_hi, q, start, QUANTILE_STEPS)
+    return torch.exp(log_y)
+
+
 # k log1p(1 / (2 k)) - 1/2 = (-v / 2 + v^2 / 3 - ...) / 2 with v = 1 / (2 k) <= 0.05.
 _HALF_STEP_TERMS = 10
 _STIRLING_FROM = 10.0
@@ -361,27 +391,7 @@ class IndependentGamma(DistributionHead):
         ``z``, the normal quantiles of ``q`` for the start, is computed in the graph unless
         given.
         """
-        k, scale = p["concentration"][..., None], p["scale"][..., None]
-        log_scale = torch.log(scale)
-        log_lo = log_scale + (torch.log(q) + _math.lgamma(k + 1)) / k + math.log1p(-1e-6)
-        spread = torch.sqrt(k) * torch.sqrt(q / (1 - q))
-        log_hi = log_scale + torch.log(k + spread)
-        log_lo = torch.minimum(log_lo, log_hi)  # both have the shape of the levels
-        k = k.expand_as(log_hi)
-        gammainc = _math.gammainc_at(k)  # hoisted out of the loop
-        # d F / d log y = x f(x) with x = y / scale, centred as the prefactor of the series.
-        log_norm = 0.5 * torch.log(k) - _math.LOG_SQRT_2PI - _math._stirling_rem_lanczos(k)
-
-        def cdf(t: Tensor) -> Tensor:
-            return gammainc(torch.exp(t - log_scale))
-
-        def fn(t: Tensor) -> tuple[Tensor, Tensor]:
-            x = torch.exp(t - log_scale)
-            return gammainc(x) - q, torch.exp(log_norm - k * _math.phi_ratio(x, k))
-
-        start = log_scale + gamma_quantile_start(k, q, z)
-        log_y = _math.newton_root(fn, cdf, log_lo, log_hi, q, start, QUANTILE_STEPS)
-        return torch.exp(log_y)
+        return gamma_quantile_at(p["concentration"][..., None], p["scale"][..., None], q, z)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["scale"]

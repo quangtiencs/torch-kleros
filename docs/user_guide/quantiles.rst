@@ -33,11 +33,11 @@ Bisection
    (default 30). Each step halves the bracket and adds one cdf evaluation to an exported
    graph, so the graph grows linearly with ``bisection_steps``.
 
-Count heads return :math:`\min\{k : F(k) \ge q\}`. The Poisson and binomial heads find it
-from a signed root (below); the other count heads bisect on the integers, except the discrete
-Laplace head, whose quantile is closed form, and the beta-binomial head, which counts a
-table of its cdf. The copulas return the quantiles of their marginal
-head. Labels, directions and SPD matrices have no order, so their ``quantiles`` raises
+Count heads return :math:`\min\{k : F(k) \ge q\}`. The Poisson, binomial and negative
+binomial heads find it from a signed root (below), the discrete Laplace head in closed
+form, and the beta-binomial head by counting a table of its cdf. The copulas return the
+quantiles of their marginal head. Labels, directions and SPD matrices have no order, so
+their ``quantiles`` raises
 ``NotImplementedError``. The table lists the strategy of every head.
 
 Both root finders unroll their steps, so exported graphs have a fixed size. Gradients
@@ -74,7 +74,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.IndependentGamma`                                    Newton             in ``log y``; bracket from ``P(k, x) <= x**k / Gamma(k + 1)`` and Cantelli; special tier
 :class:`~kleros.layers.IndependentBeta`                                     Halley             in ``logit y`` down to the smallest subnormal; special tier
 :class:`~kleros.layers.IndependentPoisson`                                  signed root        Newton on ``G(x) = ndtri(q)``, then two integer bisection steps
-:class:`~kleros.layers.IndependentNegativeBinomial`                         integer bisection  on ``betainc(r, k + 1, p, 1 - p)``, Cantelli brackets
+:class:`~kleros.layers.IndependentNegativeBinomial`                         signed root        from the gamma quantile, Newton on ``G(m) = G_gamma(x_q)``, then two integer bisection steps
 :class:`~kleros.layers.IndependentCategorical`                              none               labels have no order: ``NotImplementedError``
 :class:`~kleros.layers.IndependentTruncatedNormal`                          closed form        ``loc + scale * ndtri(Phi(alpha) + q Z)``, ONNX-safe ``ndtri``; four Newton steps on a quadrature cdf for narrow intervals
 :class:`~kleros.layers.IndependentCensoredNormal`                           closed form        ``clip(loc + scale * z, low, high)``
@@ -85,7 +85,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.IndependentHurdleLogNormal`                          closed form        0 below ``P(y = 0)``, else the log-normal ``ndtri`` form
 :class:`~kleros.layers.IndependentHurdleGamma`                              Newton             0 below ``P(y = 0)``, else the gamma quantile; special tier
 :class:`~kleros.layers.IndependentZeroInflatedPoisson`                      signed root        0 below ``pi``, else the Poisson quantile at ``(q - pi) / (1 - pi)``
-:class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`             integer bisection  on ``pi + (1 - pi) F_c(k)``
+:class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`             signed root        0 below ``pi``, else the negative binomial quantile at ``(q - pi) / (1 - pi)``
 :class:`~kleros.layers.MultivariateNormalTriL`                              closed form        marginal, ``loc + norm(L_i) * ndtri(q)``
 :class:`~kleros.layers.MultivariateNormalLowRank`                           closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * ndtri(q)``
 :class:`~kleros.layers.MixtureMultivariateNormalDiag`                       bisection          marginal, as :class:`~kleros.layers.IndependentMixtureNormal`
@@ -163,18 +163,12 @@ head does the same with :math:`G(x) = \operatorname{sgn}(x - np) \sqrt{2 n
 bound: six Newton steps, solved below the mean and mirrored above it, and two bisection
 steps capped at ``total_count``, for any number of trials.
 
-The other count heads bisect between Cantelli brackets about :math:`32\sigma` apart for levels in
-:math:`[10^{-3}, 1 - 10^{-3}]`, so their quantiles are exact with
-:math:`\lceil \log_2(32\sigma + 2) \rceil` steps, :math:`\sigma` the largest standard
-deviation served: 8 steps at :math:`\sigma = 5`, 15 at :math:`10^3`, 24 at
-:math:`3 \cdot 10^5` (a negative binomial with mean :math:`10^5` and ``concentration``
-0.1). The default of 30 covers :math:`\sigma` up to about :math:`3 \cdot 10^7`. When the
-counts of a model are known to be smaller, a lower ``bisection_steps`` shrinks the graph
-and the latency in proportion, with the same results. ``transform_noise`` reaches levels
-within ``eps`` of 1, whose bracket is about :math:`3000\sigma` wide: keep about seven
-more steps for it. The negative binomial and zero-inflated negative binomial heads do this
-for you with ``max_stddev``: given the largest standard deviation served, each call
-bisects in just enough steps for its own levels, and ``transform_noise`` for the widest
-levels of its dtype (at ``max_stddev=10``: 7 steps for the levels 0.05 to 0.95, 16 for
-float32 noise). Params whose standard deviation exceeds it warn in the losses and on
-export (design 0021).
+The negative binomial and zero-inflated negative binomial heads start from the quantile
+:math:`x_q` of the gamma distribution with shape :math:`r` and mean :math:`\mu`, the
+mixing distribution of the counts, and carry it over with the signed roots of both
+families: the root :math:`m` of :math:`G(m) = G_\Gamma(x_q)` satisfies
+:math:`P(Y < m) \le q \le P(Y \le m)` (Harremoës, 2016, Theorem 7.1). Six Newton steps
+give :math:`x_q`, four give :math:`m`, and two bisection steps pick the quantile, at any
+mean and concentration. The bound fails by less than ``1e-7`` in level for concentrations
+below 0.02 with means above :math:`10^6`, within the accuracy of the cdf. No count head
+takes a number of steps.

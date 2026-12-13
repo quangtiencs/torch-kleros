@@ -129,9 +129,46 @@ cancels in two regimes, so it takes one of two forms:
 `r/μ` cancellation). Its slope is `log1p(r (m − μ)/(μ (m + r)))`; the difference of two
 logs it replaces lost every digit in float32 when `r ≪ μ`.
 
+Implemented as `_math.negative_binomial_signed_root`, from `gamma_quantile_at`, the gamma
+head's solver moved to a function of `layers/heads/gamma.py` so that the negative binomial
+head need not hold a gamma head (its `state_dict` is unchanged); the gamma quantile takes
+no gradient. `_math.count_bracket`, `_math.count_bisection_steps` and
+`layers/heads/_count.py` (the `max_stddev` checks and warning) go, and so does the
+`q_high` argument of the zero-inflated heads' `_base_quantile_at`.
+
+The divergence and its slope first used `torch.log1p`. ONNX has no `Log1p`, and the
+exporter writes `log(1 + x)` (`SPEC.md` §8.8), so in onnxruntime the divergence lost its
+digits wherever `μ/r` or `r/μ` is extreme: the round trip of the contract tests gave the
+median 1 instead of 258 at `μ = 258.6`, `r = 3e10`. `_math.log1p` fixes it, and also
+replaces `torch.log1p` in the slopes of D1 and D2, where it only slowed Newton in
+onnxruntime; their graphs grow from 1 121 to 1 156 nodes (Poisson) and from 2 217 to
+2 315 (binomial).
+
+In `benchmarks/evaluate_heads.py` the negative binomial graph shrinks from 17 751 to
+4 008 nodes, eager from 53.5 to 9.5 ms, onnxruntime from 168 to 21.5 ms, AOTInductor from
+114 to 7.1 ms and its compilation from 327 to 43 s; the zero-inflated head from 17 783 to
+4 219 nodes, 65.5 to 9.7 ms eager, 148 to 22.5 ms in onnxruntime and 50 to 6.7 ms in
+AOTInductor. Verdicts are unchanged (stable to raw ×10, fast).
+
+With the far-tail start of Q3 (below), against 0.16.0 (`counts_baseline.json`), wrong
+cases and largest level error:
+
+| Head | float64 served | float64 noise | float32 served | float32 noise |
+|---|---|---|---|---|
+| Negative binomial | 24 → 24, 3.3e-7 → 3.3e-7 | 710 → 718, 1.1e-6 → 1.1e-6 | 330 → 322, 1.1e-5 → 1.1e-5 | 1 340 → 1 450, 2.8e-5 → 2.2e-5 |
+| Zero-inflated negative binomial | 7 → 7, 2.2e-7 → 2.2e-7 | 520 → 492, 1.2e-6 → 1.2e-6 | 250 → 246, 1.2e-5 → 1.2e-5 | 918 → 914, 1.2e-5 → 1.2e-5 |
+
+Both versions stop at the accuracy of `betainc`: the largest level errors come from
+concentrations near 2 000 with means near 1e6, where `ab/(a + b)` of the incomplete beta
+function exceeds 1 000 and Paulson's approximation, 1.1e-6 absolute, replaces the series
+(design 0023). The counts of the wrong cases are those of the
+heavy tails, where a level error of one ulp is millions of counts: at
+`q = 1 − 1.1e-16` and `r = 0.01`, 2.4e10 against 2.9e9, with a level error of 1.1e-16.
+
 ## Results
 
-Measured on the prototypes; `counts.py` remeasures them on the library. Exactness of the
+Measured on the prototypes, before the decisions; D1 to D3 above give the numbers of the library,
+from `counts.py` and `benchmarks/evaluate_heads.py`. Exactness of the
 integer quantiles against a search with SciPy (mpmath sums where SciPy fails). Served
 levels 1e-4 to 1 − 1e-4; noise from `tiny` to `1 − eps/2`.
 

@@ -60,9 +60,9 @@ low, high = torch.quantile(total, torch.tensor([0.05, 0.95]), dim=0)
 
 Quantiles are closed form where the family allows it, otherwise a root of an ONNX-safe cdf:
 a fixed number of safeguarded Newton (gamma) or Halley (beta) steps, Newton on a signed root
-and two integer bisection steps (Poisson, binomial), a bisection with `bisection_steps` steps for the
-others. The head's docstring (Notes) states the method and its
-accuracy.
+and two integer bisection steps (Poisson, binomial, negative binomial; the negative binomial
+from the gamma quantile), a bisection with `bisection_steps` steps for the mixtures. The
+head's docstring (Notes) states the method and its accuracy.
 Levels must be distinct and strictly inside (0, 1). For counts, quantiles are whole numbers.
 
 ## Noise and the serving path

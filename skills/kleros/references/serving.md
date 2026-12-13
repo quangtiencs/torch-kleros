@@ -71,12 +71,11 @@ assert outputs["p50"].shape == (3, 1)
 - Heads whose quantiles need a root finder unroll its steps per level into the graph, one cdf
   evaluation each: 6 Newton steps for the gamma and hurdle gamma heads, 7 Halley steps for
   the beta, Dirichlet and power spherical heads, 6 Newton steps for von Mises below a
-  concentration of 50 (closed form above), 2 for the Poisson and binomial heads (after Newton on a
-  signed root, without a cdf), `bisection_steps` for mixtures and the other counts. When the graph is too large or slow, serve fewer levels, serve
-  `mean`/`stddev` only, or build a bisecting head with a smaller `bisection_steps` (fewer
-  steps mean less accurate quantiles). Count heads stay exact
-  with `ceil(log2(32 * stddev + 2))` steps for levels in `[1e-3, 1 - 1e-3]`, where `stddev` is
-  the largest one served: 15 steps for a standard deviation of 1000.
+  concentration of 50 (closed form above), 2 for the Poisson, binomial and negative binomial
+  heads (after Newton on a signed root, without a cdf; the negative binomial heads first take
+  the 6 Newton steps of a gamma quantile), `bisection_steps` for mixtures. When the graph is
+  too large or slow, serve fewer levels, serve `mean`/`stddev` only, or build a mixture with
+  a smaller `bisection_steps` (fewer steps mean less accurate quantiles).
 - Validate a new export once: run the session on held-out inputs and compare with the eager
   `head.mean(model(x))` and `head.quantiles(...)` (tolerances about `rtol=1e-4`).
 

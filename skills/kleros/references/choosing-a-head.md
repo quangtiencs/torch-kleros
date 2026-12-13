@@ -251,12 +251,9 @@ Notes that change how a head is used:
 - `IndependentVonMises` works in radians; quantiles and samples lie in `(m - pi, m + pi]` around
   the mean direction `m`, so wrap them if you need `[-pi, pi)`.
 - `bisection_steps` (default 30) sets the accuracy and the exported graph size of heads whose
-  quantiles bisect (mixtures, the negative binomial heads). The negative binomial and
-  zero-inflated negative binomial heads also take `max_stddev=`: the largest standard
-  deviation of the counts served, from which every call derives just enough steps for its
-  levels (7 instead of 30 for the levels 0.05 to 0.95 at `max_stddev=10`); larger counts
-  warn. `IndependentPoisson`, `IndependentZeroInflatedPoisson` and `IndependentBinomial`
-  take neither: a signed root and two bisection steps give their quantiles at any rate or
+  quantiles bisect (the mixtures). The count heads take no such argument: a signed root and
+  two bisection steps give the quantiles of `IndependentPoisson`, `IndependentBinomial`,
+  `IndependentNegativeBinomial` and their zero-inflated heads at any mean, concentration or
   number of trials. The gamma, hurdle
   gamma, beta, Dirichlet and power spherical heads take no such argument: their quantiles use
   a fixed number of Newton (gamma) or Halley (beta) steps that reaches the accuracy of the

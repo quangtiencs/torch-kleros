@@ -117,7 +117,15 @@ def test_zero_inflated_quantiles_follow_the_base() -> None:
 
 
 @pytest.mark.onnx
-@pytest.mark.parametrize("name", ["IndependentPoisson", "IndependentZeroInflatedPoisson"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "IndependentPoisson",
+        "IndependentZeroInflatedPoisson",
+        "IndependentNegativeBinomial",
+        "IndependentZeroInflatedNegativeBinomial",
+    ],
+)
 def test_signed_root_quantiles_export(tmp_path, name) -> None:
     import onnxruntime as ort
 
@@ -134,87 +142,131 @@ def test_signed_root_quantiles_export(tmp_path, name) -> None:
     with torch.no_grad():
         expected = head.quantiles(model(x), levels)
     got = np.stack([out["p0_1"], out["p50"], out["p99_9"]], -1)
-    np.testing.assert_array_equal(got, expected.numpy())
+    # The float32 incomplete beta function of onnxruntime can differ by an ulp from
+    # PyTorch's, which moves a quantile by one where q sits on a jump of the cdf.
+    atol = 1.0 if "NegativeBinomial" in name else 0.0
+    np.testing.assert_allclose(got, expected.numpy(), rtol=0, atol=atol)
 
 
-# ---------------------------------------------------------------- max_stddev (design 0021)
-
-COUNT_HEADS = {
-    "IndependentNegativeBinomial": lambda g: {
-        "rate": 100 * torch.rand(64, generator=g),
-        "concentration": 25 + 100 * torch.rand(64, generator=g),
-    },
-    "IndependentZeroInflatedNegativeBinomial": lambda g: {
-        "gate_logits": torch.randn(64, generator=g),
-        "rate": 100 * torch.rand(64, generator=g),
-        "concentration": 25 + 100 * torch.rand(64, generator=g),
-    },
-}
+# ------------------------------------------------- negative binomial (design 0024, D3)
 
 
-def _count_params(name: str, dtype: torch.dtype) -> dict[str, torch.Tensor]:
-    # Standard deviations of the count component up to 20.
-    p = COUNT_HEADS[name](torch.Generator().manual_seed(0))
-    return {k: v.to(dtype) for k, v in p.items()}
+def _nb_cdf(k: np.ndarray, mu: np.ndarray, r: np.ndarray) -> np.ndarray:
+    from scipy import special
+
+    kk = np.floor(k)
+    c = special.betainc(r, np.maximum(kk, 0) + 1, r / (r + mu))
+    return np.where(kk < 0, 0.0, c)
 
 
-@pytest.mark.parametrize("name", list(COUNT_HEADS))
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-def test_max_stddev_keeps_the_quantiles_and_samples(name, dtype) -> None:
-    cls = getattr(kleros.layers, name)
-    head, exact = cls(max_stddev=20.0), cls(bisection_steps=60)
-    p = _count_params(name, dtype)
-    with torch.no_grad():
-        levels = [1e-4, 0.05, 0.5, 0.95, 1 - 1e-4]
-        assert torch.equal(head.quantiles(p, levels), exact.quantiles(p, levels))
-        info = torch.finfo(dtype)
-        u = torch.tensor([info.tiny, 1e-6, 0.3, 1 - 1e-6, 1 - info.eps / 2], dtype=dtype)
-        noise = u[:, None].expand(5, 64).contiguous()
-        assert torch.equal(head.transform_noise(p, noise), exact.transform_noise(p, noise))
+def _nb_sf(k: np.ndarray, mu: np.ndarray, r: np.ndarray) -> np.ndarray:
+    from scipy import special
+
+    kk = np.floor(k)
+    s = special.betainc(np.maximum(kk, 0) + 1, r, mu / (r + mu))
+    return np.where(kk < 0, 1.0, s)
 
 
-def test_max_stddev_derives_the_steps() -> None:
-    nb = kleros.layers.IndependentNegativeBinomial
-    head = nb(max_stddev=10.0)
-    assert head._steps(0.05, 0.95) == 7
-    info = torch.finfo(torch.float32)
-    assert head._steps(info.tiny, 1 - info.eps / 2) == 16  # float32 noise
-    assert nb()._steps(0.05, 0.95) == 30
-    assert nb(bisection_steps=9)._steps(0.05, 0.95) == 9
+def _negative_binomial_quantile(mu: np.ndarray, r: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """min{k : F(k) >= q} in float64 by integer bisection, the survival function above 1/2."""
+    up = q > 0.5
+
+    def ok(k):
+        return np.where(up, _nb_sf(k, mu, r) <= 1 - q, _nb_cdf(k, mu, r) >= q)
+
+    lo, hi = np.full(q.shape, -1.0), np.maximum(np.ceil(mu), 1.0)
+    while not ok(hi).all():
+        hi = np.where(ok(hi), hi, 2 * hi)
+    while (hi - lo > 1).any():
+        mid = np.floor((lo + hi) / 2)
+        good = ok(mid)
+        lo, hi = np.where(good, lo, mid), np.where(good, mid, hi)
+    return hi
+
+
+def _nb_level_error(k, mu, r, q) -> np.ndarray:
+    """Distance of q to [F(k - 1), F(k)]: 0 for the exact quantile."""
+    below, at = _nb_cdf(k - 1, mu, r), _nb_cdf(k, mu, r)
+    return np.maximum(np.maximum(below - q, q - at), 0.0)
+
+
+def test_negative_binomial_signed_root_brackets_the_quantile() -> None:
+    # P(Y < m) <= q <= P(Y <= m) for the root m of G(m) = G_gamma(x_q) (Harremoes 2016,
+    # Theorem 7.1): the quantile is ceil(m) - 1 or ceil(m).
+    from scipy import special
+
+    from kleros import _math
+
+    rng = np.random.default_rng(0)
+    mu = np.exp(rng.uniform(np.log(1e-3), np.log(1e6), 20_000))
+    r = np.exp(rng.uniform(np.log(0.05), np.log(1e4), mu.size))
+    q = rng.uniform(1e-4, 1 - 1e-4, mu.size)
+    x_gamma = np.where(q <= 0.5, special.gammaincinv(r, q), special.gammainccinv(r, 1 - q)) * (
+        mu / r
+    )
+    m = _math.negative_binomial_signed_root(
+        torch.tensor(mu), torch.tensor(r), torch.tensor(x_gamma)
+    ).numpy()
+    k = _negative_binomial_quantile(mu, r, q)
+    assert np.all((k == np.ceil(m)) | (k == np.ceil(m) - 1))
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float32])
+def test_negative_binomial_quantiles_are_exact(dtype) -> None:
+    """Means 1e-3 to 1e6 and concentrations 0.1 to 1e4, at any standard deviation."""
+    head = kleros.layers.IndependentNegativeBinomial()
+    grid = torch.cartesian_prod(torch.logspace(-3, 6, 40), torch.logspace(-1, 4, 12))
+    p = {"rate": grid[:, 0].to(dtype), "concentration": grid[:, 1].to(dtype)}
+    levels = [1e-4, 1e-3, 0.05, 0.5, 0.95, 0.999, 1 - 1e-4]
+    got = head.quantiles(p, levels).double().numpy()
+    mu, r = (np.broadcast_to(v.double().numpy()[:, None], got.shape) for v in p.values())
+    q = np.broadcast_to(np.array(levels), got.shape)
+    want = _negative_binomial_quantile(mu, r, q)
+    # Off only where the cdf cannot tell q from a jump of F, as in 0.16.0 (36 of 3 360 in
+    # float64, at most 2 counts off): within the accuracy of the incomplete beta function,
+    # 1e-6 in float64, the special tier in float32.
+    tol = 1e-6 if dtype == torch.float64 else 3e-5
+    assert np.isfinite(got).all() and _nb_level_error(got, mu, r, q).max() <= tol
+    if dtype == torch.float64:
+        assert (got != want).sum() <= 40 and np.abs(got - want).max() <= 2
 
 
 @pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"bisection_steps": 8, "max_stddev": 10.0},
-        {"max_stddev": 0.0},
-        {"max_stddev": -1.0},
-        {"max_stddev": float("nan")},
-        {"max_stddev": True},
-        {"bisection_steps": 0},
-    ],
+    "name", ["IndependentNegativeBinomial", "IndependentZeroInflatedNegativeBinomial"]
 )
-@pytest.mark.parametrize("name", list(COUNT_HEADS))
-def test_max_stddev_rejects_invalid_arguments(name, kwargs) -> None:
-    with pytest.raises(ValueError, match="bisection_steps|max_stddev"):
-        getattr(kleros.layers, name)(**kwargs)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_negative_binomial_noise_at_the_extreme_levels(name, dtype) -> None:
+    # The 30-step bisection between Cantelli brackets ended up to 4e10 counts off; the
+    # gamma quantile and the signed root stay within the accuracy of the cdf.
+    head = getattr(kleros.layers, name)()
+    grid = torch.cartesian_prod(torch.logspace(-3, 6, 16), torch.logspace(-1, 4, 6))
+    p = {"rate": grid[:, 0].to(dtype), "concentration": grid[:, 1].to(dtype)}
+    if name == "IndependentZeroInflatedNegativeBinomial":
+        p["gate_logits"] = torch.full_like(p["rate"], -30.0)  # no structural zeros
+    info = torch.finfo(dtype)
+    u = torch.tensor([info.tiny, 1e-30, 1e-7, 1 - 1e-6, 1 - info.eps / 2], dtype=dtype)
+    rows = grid.shape[0]
+    got = head.transform_noise(p, u[:, None].expand(5, rows).contiguous()).double().numpy()
+    mu, r = (np.broadcast_to(p[k].double().numpy(), got.shape) for k in ("rate", "concentration"))
+    q = np.broadcast_to(u.double().numpy()[:, None], got.shape)
+    tol = 1e-6 if dtype == torch.float64 else 3e-5
+    assert np.isfinite(got).all() and _nb_level_error(got, mu, r, q).max() <= tol
 
 
-@pytest.mark.parametrize("name", list(COUNT_HEADS))
-def test_max_stddev_warns_beyond_it(name) -> None:
-    cls = getattr(kleros.layers, name)
-    p = _count_params(name, torch.float64)  # standard deviations up to 20
-    y, observed = torch.zeros(64), torch.ones(64, dtype=torch.bool)
-    assert cls(max_stddev=25.0)._loss_warnings(p, y, observed) == []
-    (message,) = cls(max_stddev=5.0)._export_warnings(p, ("mean",))
-    assert "max_stddev=5," in message and "Pass max_stddev=" in message
-    assert cls()._export_warnings(p, ()) == []
-    assert cls(bisection_steps=8)._export_warnings(p, ()) == []
-
-
-def test_max_stddev_warns_for_an_infinite_stddev() -> None:
-    head = kleros.layers.IndependentNegativeBinomial(max_stddev=10.0)
-    p = head(torch.tensor([[100.0, -100.0]]))  # rate 5.5e34, concentration 1e-6
-    assert not bool(torch.isfinite(head._stddev(p)).all())
-    (message,) = head._export_warnings(p, ())
-    assert "up to inf" in message and "No max_stddev covers it" in message
+def test_zero_inflated_negative_binomial_quantiles_follow_the_base() -> None:
+    zinb = kleros.layers.IndependentZeroInflatedNegativeBinomial()
+    g = torch.Generator().manual_seed(0)
+    rate = torch.exp(10 * torch.rand(500, generator=g, dtype=torch.float64) - 3)
+    conc = torch.exp(6 * torch.rand(500, generator=g, dtype=torch.float64) - 2)
+    gate = torch.randn(500, generator=g, dtype=torch.float64)
+    levels = [1e-4, 0.05, 0.3, 0.5, 0.9, 1 - 1e-4]
+    got = zinb.quantiles({"gate_logits": gate, "rate": rate, "concentration": conc}, levels)
+    got = got.numpy()
+    pi = torch.sigmoid(gate).numpy()[:, None]
+    q = np.broadcast_to(np.array(levels), got.shape)
+    mu, r = (np.broadcast_to(v.numpy()[:, None], q.shape) for v in (rate, conc))
+    level = np.where(q > pi, (q - pi) / (1 - pi), 0.5)
+    want = np.where(q > pi, _negative_binomial_quantile(mu, r, level), 0)
+    assert np.mean(got != want) < 0.01
+    above = q > pi
+    assert _nb_level_error(got[above], mu[above], r[above], level[above]).max() <= 1e-6

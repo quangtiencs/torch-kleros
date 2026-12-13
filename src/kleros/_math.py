@@ -2032,6 +2032,8 @@ _LOG1P_BREGMAN_TERMS = 12
 POISSON_ROOT_STEPS = 4
 # The same for the binomial signed root (design 0024, D2).
 BINOMIAL_ROOT_STEPS = 6
+# The same for the negative binomial signed root, from the gamma quantile (design 0024, D3).
+NEGATIVE_BINOMIAL_ROOT_STEPS = 4
 # Integer bisection steps of count_quantile_pick: its bracket holds three integers.
 PICK_STEPS = 2
 
@@ -2059,7 +2061,7 @@ def _poisson_signed_root_at(rate: Tensor, w: Tensor) -> tuple[Tensor, Tensor]:
     """Return ``G`` at ``x = rate + w`` and its slope in ``w``, ``log1p(t) / G``."""
     t = w / rate
     g = torch.sign(t) * torch.sqrt(2 * rate * log1p_bregman(t))
-    log_ratio = torch.log1p(t.clamp(min=-1.0))
+    log_ratio = log1p(t.clamp(min=-1.0))
     slope = log_ratio / torch.where(g == 0, torch.ones_like(g), g)
     return g, torch.where(t.abs() < 1e-4, torch.rsqrt(rate), slope)
 
@@ -2109,7 +2111,7 @@ def _binomial_signed_root_at(
     t, u = w / m, -w / rest
     d = m * log1p_bregman(t) + rest * log1p_bregman(u)
     g = -torch.sqrt(2 * d.clamp(min=0.0))
-    log_ratio = torch.log1p(t.clamp(min=-1.0)) - torch.log1p(u.clamp(min=-1.0))
+    log_ratio = log1p(t.clamp(min=-1.0)) - log1p(u.clamp(min=-1.0))
     slope = log_ratio / torch.where(g == 0, -torch.ones_like(g), g)
     return g, torch.where((w / sd).abs() < 1e-4, 1 / sd, slope)
 
@@ -2156,6 +2158,55 @@ def binomial_signed_root(n: Tensor, logits: Tensor, z: Tensor) -> Tensor:
     return torch.where(some, x, torch.zeros_like(x))
 
 
+def _negative_binomial_divergence(mu: Tensor, r: Tensor, m: Tensor) -> Tensor:
+    """Return ``D(m) = m log(m / mu) - (m + r) log((m + r) / (mu + r)) >= 0``, centred.
+
+    With ``t = m / mu - 1``: ``-r log1p(t) - (m + r) log1p(beta)``,
+    ``beta = -(r / (mu + r)) t / (1 + t)``, where ``r <= mu``, and
+    ``mu psi(t) - (mu + r) psi(mu t / (mu + r))`` with ``psi`` :func:`log1p_bregman`
+    where ``r > mu``: each form avoids the cancellation of the other.
+    """
+    t = m / mu - 1
+    beta = -(r / (mu + r)) * t / (1 + t)
+    small_r = -r * log1p(t) - (m + r) * log1p(beta)
+    large_r = mu * log1p_bregman(t) - (mu + r) * log1p_bregman(mu / (mu + r) * t)
+    return torch.where(r <= mu, small_r, large_r).clamp(min=0.0)
+
+
+def negative_binomial_signed_root(mu: Tensor, r: Tensor, x_gamma: Tensor) -> Tensor:
+    """Return ``m >= 0`` with ``G(m) = G_gamma(x_gamma)``, or 0 where ``G(0)`` is above it.
+
+    ``G(m) = sgn(m - mu) sqrt(2 D(m))`` is the signed root of twice the divergence of the
+    negative binomial with mean ``m`` from the one with mean ``mu`` and shape ``r``, and
+    ``G_gamma`` that of the gamma distribution with shape ``r`` and mean ``mu``,
+    ``sgn(x - mu) sqrt(2 r phi(x / mu))``. For the gamma quantile ``x_gamma`` at level
+    ``q``, ``P(M < m) <= q <= P(M <= m)`` (Harremoës, 2016, Theorem 7.1), so the
+    quantile is ``ceil(m) - 1`` or ``ceil(m)`` (design 0024, D3).
+
+    Safeguarded Newton in ``v = sqrt(m)`` from ``sqrt(x_gamma)``, inside
+    ``[0, sqrt(max(4 x_gamma, 4 mu) + 100)]``; the slope of ``D`` is
+    ``log1p(r (m - mu) / (mu (m + r)))``. ``mu``, ``r`` and ``x_gamma`` broadcast. No
+    gradient.
+    """
+    mu, r, x_gamma = torch.broadcast_tensors(mu, r, x_gamma)  # type: ignore[no-untyped-call]
+    tiny = torch.finfo(mu.dtype).tiny
+    xg = x_gamma.clamp(min=tiny)
+    target = torch.sign(xg - mu) * torch.sqrt(2 * r * phi_ratio(xg, mu))
+    none = target <= -torch.sqrt(2 * r * log1p(mu / r))  # G(0)
+    sd = torch.sqrt(mu + mu * mu / r)
+
+    def fn(v: Tensor) -> tuple[Tensor, Tensor]:
+        m = (v * v).clamp(min=tiny)
+        g = torch.sign(m - mu) * torch.sqrt(2 * _negative_binomial_divergence(mu, r, m))
+        slope = log1p(r * (m - mu) / (mu * (m + r))) / torch.where(g == 0, torch.ones_like(g), g)
+        slope = torch.where((m - mu).abs() < 1e-4 * sd, 1 / sd, slope)
+        return g - target, 2 * v * slope
+
+    hi = torch.sqrt(torch.maximum(4 * xg, 4 * mu) + 100)
+    v = newton_bisect(fn, torch.zeros_like(hi), hi, torch.sqrt(xg), NEGATIVE_BINOMIAL_ROOT_STEPS)
+    return torch.where(none, torch.zeros_like(v), v * v)
+
+
 def count_quantile_pick(
     cdf: Callable[[Tensor], Tensor], x: Tensor, levels: Tensor, upper: Tensor | None = None
 ) -> Tensor:
@@ -2171,27 +2222,6 @@ def count_quantile_pick(
         hi = torch.minimum(hi, upper)
         lo = torch.minimum(lo, hi - 1)
     return integer_bisect(cdf, lo, hi, levels, PICK_STEPS)
-
-
-def count_bracket(mean: Tensor, std: Tensor, q: Tensor) -> tuple[Tensor, Tensor]:
-    """Return integer brackets with ``cdf(lo) < q <= cdf(hi)``, from Cantelli's inequality."""
-    lo = torch.floor((mean - std * torch.sqrt((1 - q) / q)).clamp(min=0.0)) - 1
-    hi = torch.ceil(mean + std * torch.sqrt(q / (1 - q)))
-    return lo, hi
-
-
-def count_bisection_steps(max_stddev: float, q_low: float, q_high: float) -> int:
-    """Return the steps of :func:`integer_bisect` that cover :func:`count_bracket`.
-
-    For levels in ``[q_low, q_high]``, a standard deviation up to ``max_stddev`` and a
-    mean at most its square (Poisson and negative binomial counts): the bracket holds
-    ``hi - lo <= min(s sqrt((1 - q)/q), s^2) + s sqrt(q/(1 - q)) + 3`` integers, the lower
-    end clamped at -1 (design 0021, D6).
-    """
-    s = max_stddev
-    lower = min(s * math.sqrt((1 - q_low) / q_low), s * s)
-    upper = s * math.sqrt(q_high / (1 - q_high))
-    return max(1, math.ceil(math.log2(lower + upper + 3)))
 
 
 def levels_last(

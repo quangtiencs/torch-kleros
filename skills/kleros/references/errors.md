@@ -71,13 +71,11 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `IndependentHistogram needs bounds: pass bounds=(low, high)` | `IndependentHistogram()` without `bounds`. | `bounds=(low, high)` in original units, or `bounds="auto"` and `head.estimate_target_stats_(y_train)`. |
 | `IndependentHistogram(bounds='auto') has no bounds yet: call head.estimate_target_stats_(y_train) first` | A forward pass or a method before the bounds were estimated. | `head.estimate_target_stats_(y_train)` once, before training; `load_state_dict` restores them. |
 | `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
-| `pass bisection_steps or max_stddev, not both; got bisection_steps=... and max_stddev=...` | Both given to a negative binomial or zero-inflated negative binomial head. | Keep `max_stddev=` to derive the steps from it, or `bisection_steps=` to fix them. |
 
 ## Warnings
 
 | Message starts with | Cause | Fix |
 |---|---|---|
-| `... derives its bisection steps from max_stddev=..., but params have a standard deviation up to ...: their quantiles and samples can be wrong. Pass max_stddev=... or larger to the constructor.` | Counts more spread than the `max_stddev` of a negative binomial or zero-inflated negative binomial head. Warned on the first loss and at export. | Pass the larger `max_stddev=` the message gives, or drop it for the default 30 steps. An infinite standard deviation (a huge `rate` with a tiny `concentration`) has no such value: drop `max_stddev`. |
 | `IndependentBetaBinomial sums its cdf and quantiles over a table of up to ... trials, the total_count of the constructor; params have total_count up to ..., whose cdf and quantiles are NaN. Pass max_total_count=... to the constructor.` | A per-row `total_count` larger than the constructor's, with `max_total_count=None`: the table derived from the constructor does not cover it. Warned on the first loss and at export. | Pass the `max_total_count=` the message gives to the constructor. |
 | `... fit_posterior_ stopped after max_iter=... steps before the bound changed by less than tol=...` | A classification fit whose majorize-minimize steps did not converge; the posterior is the last step, never worse than the start. | Pass a larger `max_iter=`, or a larger `tol=` if the fit is close enough. |
 | `... observed targets of this batch lie outside the bounds ... of IndependentHistogram: train_nll clamps them to the nearest bound` | Targets beyond `bounds`, on the first batch of a loss. | Wider `bounds`, or `bounds="auto"` on all the training targets; ignore it for known outliers. |

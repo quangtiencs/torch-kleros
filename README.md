@@ -374,9 +374,9 @@ the repository is in
   heads, and the two copulas take those of their marginal head. 19 heads find the root of
   their cdf, with an implicit gradient: safeguarded Newton for the gamma family and the
   skew Student's t and the von Mises head, Halley for the beta family, bisection for
-  mixtures, the average of an ensemble and the other counts; the Poisson and binomial heads solve for a
-  signed root of the divergence, which proven bounds put within one count of the quantile,
-  and pick it in two bisection steps. The beta-binomial head sums its mass function. Labels, directions and
+  mixtures and the average of an ensemble; the Poisson, binomial and negative binomial heads
+  solve for a signed root of the divergence, which proven bounds put within one count of the
+  quantile, and pick it in two bisection steps. The beta-binomial head sums its mass function. Labels, directions and
   matrices have no quantiles.
 - **Agent Skill.** `skills/kleros` documents the public API for coding agents. Its code
   blocks, catalog and error table are tested against the library.

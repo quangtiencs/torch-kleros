@@ -17,7 +17,7 @@ affected heads.
   `transform_noise` no longer bisect between Cantelli brackets (design 0024). Newton finds
   the root `x` of `G(x) = Φ⁻¹(q)` for the signed root `G` of twice the divergence; a proven
   bound (Harremoës, 2016) puts the quantile at `⌈x⌉ − 1` or `⌈x⌉`, and two steps of
-  integer bisection pick it. Exported graphs shrink from 10 496 to 1 121 nodes, onnxruntime
+  integer bisection pick it. Exported graphs shrink from 10 496 to 1 156 nodes, onnxruntime
   serves 1024 rows in 5.2 ms instead of 71 ms, eager in 2.7 ms instead of 27 ms. The
   served quantiles are unchanged; at the extreme levels of `transform_noise`, which the
   cdf cannot resolve, the result stays within two counts of the quantile, where the
@@ -26,12 +26,23 @@ affected heads.
 - `IndependentBinomial` quantiles and `transform_noise` come from the signed root of the
   binomial divergence too, with the bound of Zubkov and Serov (2013): six Newton steps,
   solved below the mean and mirrored above it, then two integer bisection steps (design
-  0024). The graph no longer depends on the number of trials: 2 217 nodes and 9.4 ms in
+  0024). The graph no longer depends on the number of trials: 2 315 nodes and 9.6 ms in
   onnxruntime for 20 trials instead of 3 092 and 22.6 ms, and a per-row `total_count`
   beyond the constructor's no longer needs more steps or warns. Served quantiles are
   unchanged; at the extreme noise levels of 1000 trials the result stays within three
   counts of the quantile instead of up to 244. **Breaking**: the `bisection_steps`
   argument is removed; drop it from the constructor call.
+- `IndependentNegativeBinomial` and `IndependentZeroInflatedNegativeBinomial` quantiles
+  and `transform_noise` start from the quantile of the gamma distribution with the same
+  shape and mean, and carry it over with the signed roots of both families, which a proven
+  bound (Harremoës, 2016, Theorem 7.1) puts within one count of the quantile; two integer
+  bisection steps pick it (design 0024). Exported graphs shrink from 17 751 to 4 008 nodes,
+  onnxruntime serves 1024 rows in 22 ms instead of 168 ms, eager in 9.5 ms instead of
+  54 ms, AOTInductor in 7 ms instead of 114 ms after 43 s of compilation instead of 327 s.
+  Quantiles stay within the accuracy of the cdf at any mean and concentration, with no
+  steps to choose. **Breaking**: the `bisection_steps` and `max_stddev` arguments of both
+  heads, and their warning when a standard deviation exceeds `max_stddev`, are removed;
+  drop the arguments from the constructor call.
 
 ### Fixed
 
