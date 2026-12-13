@@ -1,0 +1,15 @@
+{
+ "binomial": {
+  "cases": 1185030,
+  "violations": 0
+ },
+ "poisson": {
+  "cases": 269874,
+  "violations": 0
+ },
+ "negative_binomial": {
+  "cases": 425694,
+  "violations": 13,
+  "beyond_2_24": 8874
+ }
+}
