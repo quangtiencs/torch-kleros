@@ -23,6 +23,15 @@ affected heads.
   cdf cannot resolve, the result stays within two counts of the quantile, where the
   bisection drifted up to 29 000 counts. **Breaking**: the `bisection_steps` and
   `max_stddev` arguments of both heads are removed; drop them from the constructor call.
+- `IndependentBinomial` quantiles and `transform_noise` come from the signed root of the
+  binomial divergence too, with the bound of Zubkov and Serov (2013): six Newton steps,
+  solved below the mean and mirrored above it, then two integer bisection steps (design
+  0024). The graph no longer depends on the number of trials: 2 217 nodes and 9.4 ms in
+  onnxruntime for 20 trials instead of 3 092 and 22.6 ms, and a per-row `total_count`
+  beyond the constructor's no longer needs more steps or warns. Served quantiles are
+  unchanged; at the extreme noise levels of 1000 trials the result stays within three
+  counts of the quantile instead of up to 244. **Breaking**: the `bisection_steps`
+  argument is removed; drop it from the constructor call.
 
 ### Fixed
 

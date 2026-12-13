@@ -107,6 +107,13 @@ As D1, mirrored so that the root lies below the mean (`G_{n,p}(x) = −G_{n,1−
 `n`, so `bisection_steps` and the constructor `total_count` lose this use (the warning
 above the derived bound goes away).
 
+Implemented as `_math.binomial_signed_root`. `counts.py` (`results/counts_d2.json`): the
+served levels match 0.16.0 for 20 and 1000 trials in both dtypes; at the noise levels of
+1000 trials the largest distance falls from 244 counts (float64; 120 in float32) to 2 (3),
+and the largest level error from 1e-5 to 4e-6 in float32. In `benchmarks/evaluate_heads.py`
+(20 trials) the graph shrinks from 3 092 to 2 217 nodes, eager from 9.1 to 4.6 ms,
+onnxruntime from 22.6 to 9.4 ms and AOTInductor from 11.5 to 3.9 ms.
+
 ## D3. Negative binomial and the zero-inflated negative binomial
 
 The gamma quantile `x_q` (shape `r`, scale `μ/r`) comes from the gamma head's Newton

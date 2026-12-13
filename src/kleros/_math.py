@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 
 import torch
 from torch import Tensor
+from torch.nn import functional as F
 
 LOG_SQRT_2PI = 0.5 * math.log(2 * math.pi)
 SQRT_2 = math.sqrt(2.0)
@@ -2029,6 +2030,8 @@ def integer_bisect(
 _LOG1P_BREGMAN_TERMS = 12
 # Safeguarded Newton steps in sqrt(x) of the Poisson signed root (design 0024, D1).
 POISSON_ROOT_STEPS = 4
+# The same for the binomial signed root (design 0024, D2).
+BINOMIAL_ROOT_STEPS = 6
 # Integer bisection steps of count_quantile_pick: its bracket holds three integers.
 PICK_STEPS = 2
 
@@ -2093,6 +2096,64 @@ def poisson_signed_root(rate: Tensor, z: Tensor) -> Tensor:
     polished = w - (g - z) / slope
     ok = (x > 0) & torch.isfinite(polished) & ((polished - w).abs() <= 1 + 1e-3 * w.abs())
     return torch.where(ok, rate + polished, x)
+
+
+def _binomial_signed_root_at(
+    m: Tensor, rest: Tensor, sd: Tensor, w: Tensor
+) -> tuple[Tensor, Tensor]:
+    """Return ``G <= 0`` at ``x = m + w <= m`` and its slope in ``w``.
+
+    ``m`` is the mean, ``rest = n - m`` and ``sd`` the standard deviation; the divergence
+    ``m psi(w / m) + rest psi(-w / rest)`` is ``n KL(x / n || m / n)``.
+    """
+    t, u = w / m, -w / rest
+    d = m * log1p_bregman(t) + rest * log1p_bregman(u)
+    g = -torch.sqrt(2 * d.clamp(min=0.0))
+    log_ratio = torch.log1p(t.clamp(min=-1.0)) - torch.log1p(u.clamp(min=-1.0))
+    slope = log_ratio / torch.where(g == 0, -torch.ones_like(g), g)
+    return g, torch.where((w / sd).abs() < 1e-4, 1 / sd, slope)
+
+
+def binomial_signed_root(n: Tensor, logits: Tensor, z: Tensor) -> Tensor:
+    """Return ``x`` in ``[0, n]`` with ``G(x) = z`` for the binomial ``(n, sigmoid(logits))``.
+
+    ``G(x) = sgn(x - np) sqrt(2 n KL(x / n || p))``, the signed root of twice the
+    divergence; ``F(k - 1) <= Phi(G(k)) <= F(k)`` for every integer ``k`` (Zubkov and
+    Serov, 2013), so with ``z = Phi^-1(q)`` the quantile is ``ceil(x) - 1`` or ``ceil(x)``
+    (design 0024, D2). Where ``G(0) >= z`` the result is 0, and ``n`` where
+    ``G(n) <= z``.
+
+    The root is solved below the mean, mirrored through ``G_{n,p}(x) = -G_{n,1-p}(n - x)``
+    for ``z > 0``: safeguarded Newton in ``v = sqrt(x)`` from the mean inside
+    ``[sqrt(max(m + z sqrt(m), 0)), sqrt(m)]``, then one Newton step in ``w = x - m``.
+    ``n``, ``logits`` and ``z`` broadcast. No gradient.
+    """
+    n, logits, z = torch.broadcast_tensors(n, logits, z)  # type: ignore[no-untyped-call]
+    up = z > 0
+    e = torch.where(up, -logits, logits)
+    zz = -z.abs()
+    some = n > 0
+    nn = torch.where(some, n, torch.ones_like(n))
+    m = nn * torch.exp(-F.softplus(-e))  # the mean, mirrored
+    rest = nn * torch.exp(-F.softplus(e))  # nn - m, without cancellation
+    sd = torch.sqrt(m * torch.exp(-F.softplus(e)))
+    sm = torch.sqrt(m)
+
+    def fn(v: Tensor) -> tuple[Tensor, Tensor]:
+        g, slope = _binomial_signed_root_at(m, rest, sd, (v - sm) * (v + sm))
+        return g - zz, 2 * v * slope
+
+    lo = torch.sqrt((m + zz * sm).clamp(min=0.0))
+    v = newton_bisect(fn, torch.minimum(lo, sm), sm, sm, BINOMIAL_ROOT_STEPS)
+    g0 = -torch.sqrt(-2 * nn * F.logsigmoid(-e))  # G(0)
+    x = torch.where(zz <= g0, torch.zeros_like(v), v * v)
+    w = x - m
+    g, slope = _binomial_signed_root_at(m, rest, sd, w)
+    polished = w - (g - zz) / slope
+    ok = (x > 0) & torch.isfinite(polished) & ((polished - w).abs() <= 1 + 1e-3 * w.abs())
+    x = torch.where(ok, m + polished, x).clamp(min=0.0)
+    x = torch.where(up, nn - x, x)
+    return torch.where(some, x, torch.zeros_like(x))
 
 
 def count_quantile_pick(

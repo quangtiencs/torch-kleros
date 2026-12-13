@@ -590,23 +590,12 @@ def _beta_binomial_beyond_table() -> None:
     kleros.losses.NLLLoss(head)(params, torch.zeros(4))
 
 
-def _binomial_beyond_steps() -> None:
-    head = kleros.layers.IndependentBinomial(total_count=20)
-    params = head(torch.zeros(4, 1), total_count=torch.full((4,), 100.0))
-    kleros.losses.NLLLoss(head)(params, torch.zeros(4))
-
-
 WARNING_TRIGGERS = {
     (
         "... derives its bisection steps from max_stddev=..., but params have a standard "
         "deviation up to ...: their quantiles and samples can be wrong. Pass max_stddev=... "
         "or larger to the constructor."
     ): lambda: _negative_binomial_beyond_max_stddev(),
-    (
-        "IndependentBinomial bisects its quantiles in ... steps, enough for the total_count "
-        "of the constructor, up to ... trials; params have total_count up to ..., whose "
-        "quantiles would be wrong. Pass bisection_steps=... to the constructor."
-    ): lambda: _binomial_beyond_steps(),
     (
         "IndependentBetaBinomial sums its cdf and quantiles over a table of up to ... trials, "
         "the total_count of the constructor; params have total_count up to ..., whose cdf and "

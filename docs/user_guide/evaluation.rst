@@ -144,13 +144,12 @@ Reading the results
   found by root finding evaluate the cdf at every step. Newton's and Halley's methods
   need few steps: the gamma and hurdle gamma heads take about 5 ms, the beta head 12 ms
   and the Dirichlet head 32 ms. Bisection needs more: the mixtures take 3 to 6 ms (the
-  Student-t mixture bisects on a Chebyshev series of its cdf, design 0021), the von
-  Mises and binomial heads 8 to 9 ms (the binomial bisects in as many steps as the
-  ``total_count`` of its constructor needs) and the negative binomial heads 54 to 66 ms,
-  with ONNX graphs of up to 18 000 nodes. For them onnxruntime is 1.7 to 3.9 times slower
-  than eager PyTorch. The Poisson heads need no bisection beyond two steps: Newton on a
-  signed root puts their quantile within one count (design 0024), and they serve in about
-  3 ms eager and 5 to 6 ms in onnxruntime, with about 1 100 to 1 300 nodes. AOTInductor
+  Student-t mixture bisects on a Chebyshev series of its cdf, design 0021) and the
+  negative binomial heads 54 to 66 ms, with ONNX graphs of up to 18 000 nodes. For them
+  onnxruntime is 1.7 to 3.9 times slower than eager PyTorch. The Poisson and binomial
+  heads need no bisection beyond two steps: Newton on a signed root puts their quantile
+  within one count (design 0024), and they serve in 3 to 5 ms eager and 5 to 9 ms in
+  onnxruntime, with 1 100 to 2 200 nodes. AOTInductor
   is 2.9 to 8 times faster than eager for the mixtures and 1.2 to 1.5 times for the
   gamma, beta, Dirichlet, Poisson and zero-inflated heads, but slower for the binomial and
   negative binomial heads. These numbers use the default 30 steps of the bisecting count

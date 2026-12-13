@@ -1,8 +1,6 @@
 """Binomial distribution head: successes out of a known number of trials."""
 
-import math
 from collections.abc import Sequence
-from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -13,9 +11,6 @@ from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 
 __all__ = ["IndependentBinomial"]
-
-# Bisection steps without a total_count in the constructor: counts up to 2**30 - 1.
-DEFAULT_STEPS = 30
 
 
 def check_total_count(name: str, total_count: float | Tensor | None) -> None:
@@ -28,13 +23,6 @@ def check_total_count(name: str, total_count: float | Tensor | None) -> None:
             f"{name} needs total_count as whole numbers >= 0, got {t.flatten()[:4].tolist()}; "
             "pass the number of trials of each element"
         )
-
-
-def check_steps(steps: object) -> int:
-    """Return ``bisection_steps`` as an int >= 1, or raise ``ValueError``."""
-    if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
-        raise ValueError(f"bisection_steps must be an int >= 1, got {steps!r}")
-    return steps
 
 
 def prob(x: Tensor) -> Tensor:
@@ -63,14 +51,6 @@ class IndependentBinomial(DistributionHead):
     total_count : float or Tensor of shape event_shape, default=None
         Number of trials of every row. ``None`` means that every call passes it per row,
         ``head(raw, total_count=...)``.
-    bisection_steps : int, default=None
-        Halvings of the integer bisection of the quantiles; covers counts up to
-        ``2**bisection_steps - 1``. ``None`` means just enough for the ``total_count`` of
-        the constructor, :math:`\lceil \log_2(n + 1) \rceil` (5 for ``n = 20``), or 30
-        without one; ``load_state_dict`` derives them again from the loaded
-        ``total_count``. A per-row ``total_count`` above it gets wrong quantiles and
-        samples, and warns in the losses and on export. Each step adds a cdf evaluation
-        to an exported graph.
 
     Attributes
     ----------
@@ -82,7 +62,7 @@ class IndependentBinomial(DistributionHead):
     Raises
     ------
     ValueError
-        If ``total_count`` is not whole numbers >= 0, or ``bisection_steps < 1``.
+        If ``total_count`` is not whole numbers >= 0.
 
     See Also
     --------
@@ -106,11 +86,23 @@ class IndependentBinomial(DistributionHead):
     up to :math:`n = 10^7`; the sum of ``lgamma`` terms loses 2.7 nats there (design 0003,
     P2). Targets that are not whole numbers in :math:`[0, n]` have ``log_prob = -inf``, and
     ``NLLLoss(validate=True)`` reports them. The cdf is the regularised incomplete beta
-    function :math:`I_{1 - p}(n - k, k + 1)` (special tier); quantiles bisect it between
-    Cantelli brackets and may be off by one where a level sits within 1e-4 of a jump. The
+    function :math:`I_{1 - p}(n - k, k + 1)` (special tier). Quantiles are
+    :math:`\lceil x \rceil - 1` or :math:`\lceil x \rceil` for the root :math:`x` of
+    :math:`G(x) = \Phi^{-1}(q)`, with
+    :math:`G(x) = \operatorname{sgn}(x - np) \sqrt{2 n \operatorname{KL}(x / n \,\|\, p)}`,
+    since :math:`F(k - 1) \le \Phi(G(k)) \le F(k)` for every integer :math:`k` [1]_: six
+    safeguarded Newton steps find :math:`x` and two steps of integer bisection with the
+    cdf pick the quantile, for any number of trials (design 0024). Where a level lies
+    within the accuracy of the cdf of a jump, the neighbouring count can come out. The
     mean is :math:`np` and the standard deviation :math:`\sqrt{np(1 - p)}`. Labels are not
     standardised. ``rsample`` does not exist. ``init_bias_(proj, probs=...)`` sets the
     starting success probability.
+
+    References
+    ----------
+    .. [1] Zubkov, A. M. and Serov, A. A. (2013). A complete proof of universal
+       inequalities for the distribution function of the binomial law. *Theory of
+       Probability and Its Applications* 57(3). :arxiv:`1207.3838`
 
     Examples
     --------
@@ -132,27 +124,10 @@ class IndependentBinomial(DistributionHead):
         *,
         event_shape: int | Sequence[int] = (),
         total_count: float | Tensor | None = None,
-        bisection_steps: int | None = None,
     ) -> None:
         check_total_count(type(self).__name__, total_count)
-        self.bisection_steps = None if bisection_steps is None else check_steps(bisection_steps)
         super().__init__(event_shape=event_shape)
         self._register_known_default("total_count", total_count)
-        self._derive_steps()
-
-    def _derive_steps(self) -> None:
-        # A Python int, fixed outside forward: tracing cannot read the buffer's values.
-        default = getattr(self, "total_count", None)
-        largest = None if default is None else float(default.max())
-        self._derived_steps = (
-            DEFAULT_STEPS if largest is None else max(1, math.ceil(math.log2(largest + 1)))
-        )
-
-    def _load_from_state_dict(
-        self, state_dict: dict[str, Any], prefix: str, *args: Any, **kwargs: Any
-    ) -> None:
-        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
-        self._derive_steps()  # the loaded total_count may need more steps
 
     def _signature_kwargs(self) -> dict[str, object]:
         kwargs = super()._signature_kwargs()
@@ -165,7 +140,7 @@ class IndependentBinomial(DistributionHead):
     def _constructor_kwargs(self) -> dict[str, object]:
         kwargs = super()._constructor_kwargs()
         kwargs.pop("min_positive", None)
-        return {**kwargs, "bisection_steps": self.bisection_steps}
+        return kwargs
 
     def param_specs(self) -> dict[str, ParamSpec]:
         """Declare ``logits`` (from raw) and ``total_count`` (known), of shape ``event_shape``.
@@ -250,46 +225,22 @@ class IndependentBinomial(DistributionHead):
         eta = p["logits"]
         return torch.sqrt(p["total_count"] * prob(eta) * prob(-eta))
 
-    def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
+    def _quantile_at(self, p: Params, q: Tensor, z: Tensor | None = None) -> Tensor:
+        """Quantiles at levels ``q`` that broadcast against ``p[..., None]`` (design 0024).
+
+        ``z``, the normal quantiles of ``q``, is computed in the graph unless given.
+        """
         zero = torch.zeros_like(q)
         eta, n = p["logits"][..., None] + zero, p["total_count"][..., None] + zero
-        mean = n * prob(eta)
-        std = torch.sqrt(n * prob(eta) * prob(-eta))
-        lo, hi = _math.count_bracket(mean, std, q)
-        hi = torch.minimum(hi, n)
-        lo = torch.minimum(lo, hi - 1)
-        return _math.integer_bisect(lambda k: self._cdf_at(eta, n, k), lo, hi, q, self._steps())
-
-    def _steps(self) -> int:
-        """Return the bisection steps: given, or enough for the constructor total_count."""
-        # The bracket (lo, hi] lies in (-1, n]: n + 1 integers, halved at every step.
-        return self.bisection_steps if self.bisection_steps is not None else self._derived_steps
-
-    def _steps_warning(self, p: Params) -> list[str]:
-        """Warn when a per-row ``total_count`` exceeds what the derived steps cover."""
-        if self.bisection_steps is not None or getattr(self, "total_count", None) is None:
-            return []
-        steps = self._steps()
-        largest = float(p["total_count"].max())
-        if largest <= 2**steps - 1:
-            return []
-        need = max(1, math.ceil(math.log2(largest + 1)))
-        return [
-            f"{type(self).__name__} bisects its quantiles in {steps} steps, enough for the "
-            f"total_count of the constructor, up to {2**steps - 1} trials; params have "
-            f"total_count up to {largest:g}, whose quantiles would be wrong. Pass "
-            f"bisection_steps={need} to the constructor."
-        ]
-
-    def _loss_warnings(self, p: Params, y: Tensor, observed: Tensor) -> list[str]:
-        return self._steps_warning(p)
-
-    def _export_warnings(self, p: Params, summaries: Sequence[str]) -> list[str]:
-        return self._steps_warning(p)
+        if z is None:
+            z = _math.ndtri(q, 1 - q)
+        x = _math.binomial_signed_root(n, eta, z)
+        return _math.count_quantile_pick(lambda k: self._cdf_at(eta, n, k), x, q, upper=n)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["logits"]
-        return self._quantile_at(p, torch.tensor(levels, dtype=ref.dtype, device=ref.device))
+        q = torch.tensor(levels, dtype=ref.dtype, device=ref.device)
+        return self._quantile_at(p, q, _math.normal_quantiles(levels, ref))
 
     def _safe_value(self, p: Params) -> Tensor:
         return torch.zeros_like(p["logits"])

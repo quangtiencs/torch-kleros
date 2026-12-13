@@ -368,10 +368,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   design 0002, D10). All are off with `validate=False`, which `torch.compile(fullgraph=True)`
   needs, and the one-time checks are also skipped while `torch.compiler.is_compiling()`. The
   exporters run a second eager check on the example inputs before tracing
-  (`_export_warnings`; W2 and W3 of design 0002, §14). The binomial head warns on the first
-  loss and at export when a per-row `total_count` exceeds what the bisection steps derived
-  from its constructor cover, and the negative binomial and zero-inflated negative binomial
-  heads when a standard deviation exceeds their `max_stddev` (design 0021). The sparse GP
+  (`_export_warnings`; W2 and W3 of design 0002, §14). The negative binomial and
+  zero-inflated negative binomial heads warn on the first loss and at export when a
+  standard deviation exceeds their `max_stddev` (design 0021). The sparse GP
   heads warn on the first loss and at export when `init_inducing_` has not run, and at export when the lengthscale
   exceeds the largest distance between inducing points, and the classification head at
   export when `num_inducing < 2 · num_categories` (design 0006, D9). No head method and nothing on the
@@ -533,15 +532,14 @@ inside compiled or exported code, call the head methods directly.
     `min_positive` a bisection's error is bounded only in x, by
     `(hi − lo) · 2^−bisection_steps`; where the exact quantile is not representable (it
     rounds to a bound of the dtype), the result is the nearest representable value.
-  - **Integer quantiles** (counts) are `min{k : F(k) ≥ q}`. `IndependentPoisson` and its
-    zero-inflated head solve `G(x) = Φ⁻¹(q)` for the signed root
+  - **Integer quantiles** (counts) are `min{k : F(k) ≥ q}`. `IndependentPoisson`, its
+    zero-inflated head and `IndependentBinomial` solve `G(x) = Φ⁻¹(q)` for the signed root
     `G(x) = sgn(x − mean)·√(2D(x))` of twice the divergence from the member with mean `x`,
     by safeguarded Newton; proven bounds `F(k − 1) ≤ Φ(G(k)) ≤ F(k)` put the quantile at
     `⌈x⌉ − 1` or `⌈x⌉`, and two steps of integer bisection on `(⌈x − ½⌉ − 2, ⌈x + ½⌉]` pick
-    it (design 0024). The other count heads bisect between Cantelli brackets, 30 steps by
-    default; `IndependentBinomial` derives them from the `total_count` of its constructor,
-    and the negative binomial heads from `max_stddev` and the extreme levels of each call
-    (design 0021, D2 and D6). Where `q` lies within the accuracy of the cdf of a jump of
+    it (design 0024). The negative binomial heads bisect between Cantelli brackets, 30 steps
+    by default, or as many as `max_stddev` and the extreme levels of each call need
+    (design 0021, D6). Where `q` lies within the accuracy of the cdf of a jump of
     `F`, a neighbouring count can come out; the level error stays within the tier.
 
 **9.11 Sampling** is split into a random step and a deterministic step:

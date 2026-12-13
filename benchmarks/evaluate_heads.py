@@ -121,7 +121,7 @@ HALLEY = {"IndependentBeta", "Dirichlet", "IndependentZeroOneInflatedBeta"}
 # Bisection without a bisection_steps argument: the mixture view of the normal members.
 BISECTION = {"EnsembleAverageDistribution"}
 # Newton on the signed root of the divergence, then two integer bisection steps (design 0024).
-SIGNED_ROOT = {"IndependentPoisson", "IndependentZeroInflatedPoisson"}
+SIGNED_ROOT = {"IndependentPoisson", "IndependentZeroInflatedPoisson", "IndependentBinomial"}
 
 # Verdict thresholds (documented in docs/user_guide/evaluation.rst).
 STABLE_LOGPROB = 1e-4  # float32 log_prob error, relative to 1 + |log_prob|

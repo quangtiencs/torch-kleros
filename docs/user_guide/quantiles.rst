@@ -33,8 +33,8 @@ Bisection
    (default 30). Each step halves the bracket and adds one cdf evaluation to an exported
    graph, so the graph grows linearly with ``bisection_steps``.
 
-Count heads return :math:`\min\{k : F(k) \ge q\}`. The Poisson heads find it from a
-signed root (below); the other count heads bisect on the integers, except the discrete
+Count heads return :math:`\min\{k : F(k) \ge q\}`. The Poisson and binomial heads find it
+from a signed root (below); the other count heads bisect on the integers, except the discrete
 Laplace head, whose quantile is closed form, and the beta-binomial head, which counts a
 table of its cdf. The copulas return the quantiles of their marginal
 head. Labels, directions and SPD matrices have no order, so their ``quantiles`` raises
@@ -97,7 +97,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.VariationalDiscriminativeClassificationCategorical`  none               labels have no order: ``NotImplementedError``
 :class:`~kleros.layers.VariationalGenerativeClassificationCategorical`      none               labels have no order: ``NotImplementedError``
 :class:`~kleros.layers.IndependentOrdinalLogistic`                          closed form        counts the cutpoints with ``c_k - eta < logit(q)``
-:class:`~kleros.layers.IndependentBinomial`                                 integer bisection  on ``betainc``, Cantelli brackets
+:class:`~kleros.layers.IndependentBinomial`                                 signed root        Newton on ``G(x) = ndtri(q)`` below the mean (mirrored), then two integer bisection steps
 :class:`~kleros.layers.IndependentBetaBinomial`                             enumeration        counts a table of the cdf at ``0, ..., max_total_count``; NaN above it
 :class:`~kleros.layers.MultivariateStudentTTriL`                            closed form        marginal, ``loc + norm(L_i) * t_q``
 :class:`~kleros.layers.MultivariateStudentTLowRank`                         closed form        marginal, ``loc + sqrt(norm(W_i)**2 + d_i**2) * t_q``
@@ -157,7 +157,11 @@ of twice the divergence: :math:`F(k - 1) \le \Phi(G(k)) \le F(k)` for every inte
 :math:`G` is nearly linear, and one in :math:`x - \lambda` find :math:`x`; two steps of
 integer bisection with the cdf then pick the quantile among three integers, so the graph
 holds two cdf evaluations per level at any rate, and ``transform_noise`` stays within two
-counts of the quantile even at levels the cdf cannot resolve (design 0024).
+counts of the quantile even at levels the cdf cannot resolve (design 0024). The binomial
+head does the same with :math:`G(x) = \operatorname{sgn}(x - np) \sqrt{2 n
+\operatorname{KL}(x / n \,\|\, p)}`, for which Zubkov and Serov (2013) prove the same
+bound: six Newton steps, solved below the mean and mirrored above it, and two bisection
+steps capped at ``total_count``, for any number of trials.
 
 The other count heads bisect between Cantelli brackets about :math:`32\sigma` apart for levels in
 :math:`[10^{-3}, 1 - 10^{-3}]`, so their quantiles are exact with

@@ -2416,7 +2416,7 @@
   },
   "inference": {
    "cdf": true,
-   "quantiles": "integer bisection",
+   "quantiles": "signed root",
    "rsample": false,
    "summaries": [
     "mean",
@@ -2427,14 +2427,14 @@
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 9.131395499935024,
-   "onnx_export_s": 8.939479625001695,
-   "onnx_nodes": 3092,
-   "onnx_kb": 1875.785,
-   "onnx_ms": 22.57460450164217,
-   "pt2_ms": 10.655041500285733,
-   "aoti_compile_s": 84.39299533299709,
-   "aoti_ms": 11.469813000076101
+   "eager_ms": 4.564708498946857,
+   "onnx_export_s": 4.926309916001628,
+   "onnx_nodes": 2217,
+   "onnx_kb": 1339.188,
+   "onnx_ms": 9.381979005411267,
+   "pt2_ms": 5.398250505095348,
+   "aoti_compile_s": 34.68119183300587,
+   "aoti_ms": 3.906271005689632
   }
  },
  "IndependentCategorical": {

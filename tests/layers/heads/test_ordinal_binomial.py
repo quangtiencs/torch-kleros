@@ -188,48 +188,79 @@ def test_beta_binomial_load_state_dict_derives_the_table_again() -> None:
     assert head.quantile(p, 0.5).item() == 250.0  # symmetric about n / 2
 
 
-@pytest.mark.parametrize(("n", "steps"), [(1, 1), (20, 5), (31, 5), (32, 6), (1000, 10)])
-def test_binomial_steps_follow_the_constructor_total_count(n: int, steps: int) -> None:
+def _binomial_quantile(n: np.ndarray, p: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """min{k : F(k) >= q} in float64 by integer bisection, the survival function above 1/2."""
+    from scipy import special
+
+    up = q > 0.5
+
+    def ok(k):
+        kk, ni = np.clip(k, 0, n), n.astype(np.int64)
+        below = np.where(up, special.bdtrc(kk, ni, p) <= 1 - q, special.bdtr(kk, ni, p) >= q)
+        return (k >= n) | ((k >= 0) & below)
+
+    lo, hi = np.full(q.shape, -1.0), np.broadcast_to(n, q.shape).astype(float)
+    while (hi - lo > 1).any():
+        mid = np.floor((lo + hi) / 2)
+        good = ok(mid)
+        hi, lo = np.where(good, mid, hi), np.where(good, lo, mid)
+    return hi
+
+
+@pytest.mark.parametrize("n", [0, 1, 20, 1000, 10**5, 10**6])
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float32])
+def test_binomial_quantiles_from_the_signed_root(n: int, dtype) -> None:
+    """Six Newton steps and two bisection steps for any n (design 0024, D2)."""
     head = Binomial(total_count=n)
-    assert head._steps() == steps
-    assert Binomial()._steps() == 30
-    assert Binomial(total_count=n, bisection_steps=12)._steps() == 12
-    # every quantile is still exact: against scipy at extreme and central probabilities
-    logits = torch.linspace(-9, 9, 37, dtype=torch.float64)
+    logits = torch.linspace(-12, 12, 97, dtype=dtype)
     p = head(logits[:, None])
-    levels = (0.001, 0.1, 0.5, 0.9, 0.999)
-    q = head.quantiles(p, levels).numpy()
-    probs = torch.sigmoid(logits).numpy()
-    ref = np.stack([stats.binom.ppf(level, n, probs) for level in levels], -1)
-    np.testing.assert_array_equal(q, ref)
+    levels = (1e-4, 0.001, 0.1, 0.5, 0.9, 0.999, 1 - 1e-4)
+    got = head.quantiles(p, levels).double().numpy()
+    probs = torch.sigmoid(logits.double()).numpy()[:, None]
+    q = np.broadcast_to(np.array(levels), got.shape)
+    want = _binomial_quantile(np.full(got.shape, float(n)), np.broadcast_to(probs, got.shape), q)
+    wrong = got != want
+    if dtype == torch.float64:
+        assert not wrong.any()
+        return
+    # float32: off by one only where the float32 cdf cannot tell q from a jump.
+    assert np.abs(got - want).max() <= 1
+    near = stats.binom.cdf(np.minimum(got, want), n, np.broadcast_to(probs, got.shape))
+    assert not wrong.any() or np.abs(near - q)[wrong].max() <= 1e-5
 
 
-def test_binomial_warns_when_rows_exceed_the_derived_steps() -> None:
-    head = Binomial(total_count=20)  # 5 steps: up to 31 trials
-    raw = torch.zeros(4, 1)
-    ok = head(raw, total_count=torch.full((4,), 31.0))
-    assert head._export_warnings(ok, ("mean",)) == []
-    big = head(raw, total_count=torch.full((4,), 100.0))
-    (message,) = head._export_warnings(big, ("mean",))
-    assert "bisection_steps=7" in message
-    assert head._loss_warnings(big, torch.zeros(4), torch.ones(4, dtype=torch.bool)) == [message]
-    assert Binomial(total_count=20, bisection_steps=5)._export_warnings(big, ()) == []
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_binomial_noise_at_the_extreme_levels_stays_near_the_quantile(dtype) -> None:
+    # The bisection between Cantelli brackets ended up to 244 counts off for n = 1000 at
+    # levels the cdf cannot resolve; the signed root stays within three.
+    head = Binomial(total_count=1000)
+    logits = torch.linspace(-9, 9, 37, dtype=dtype)
+    p = head(logits[:, None])
+    info = torch.finfo(dtype)
+    u = torch.tensor([info.tiny, 1e-30, 1e-7, 1 - 1e-6, 1 - info.eps / 2], dtype=dtype)
+    got = head.transform_noise(p, u[:, None].expand(5, 37).contiguous()).double().numpy()
+    probs = np.broadcast_to(torch.sigmoid(logits.double()).numpy(), got.shape)
+    q = np.broadcast_to(u.double().numpy()[:, None], got.shape)
+    want = _binomial_quantile(np.full(got.shape, 1000.0), probs, q)
+    assert np.isfinite(got).all() and np.abs(got - want).max() <= 3
 
 
-def test_binomial_load_state_dict_derives_the_steps_again() -> None:
-    head = Binomial(total_count=10)  # 4 steps
+def test_binomial_per_row_total_count_needs_no_steps() -> None:
+    # The steps once followed the constructor's total_count, and larger rows warned.
+    head = Binomial(total_count=20)
+    big = head(torch.zeros(4, 1), total_count=torch.full((4,), 1e6))
+    assert head._export_warnings(big, ("mean",)) == []
+    assert head.quantile(big, 0.5).tolist() == [5e5] * 4
     head.load_state_dict(Binomial(total_count=1000).state_dict())
-    assert head._steps() == 10
-    p = head(torch.zeros(1, 1))
-    assert head.quantile(p, 0.5).item() == 500.0  # the median of Binomial(1000, 0.5)
+    assert head.quantile(head(torch.zeros(1, 1)), 0.5).item() == 500.0
 
 
 @pytest.mark.onnx
-def test_binomial_derived_steps_export(tmp_path) -> None:
+def test_binomial_signed_root_export(tmp_path) -> None:
     import onnxruntime as ort
 
     torch.manual_seed(0)
-    head = Binomial(event_shape=1, total_count=20)  # 5 steps, fixed when constructed
+    head = Binomial(event_shape=1, total_count=20)
     model = torch.nn.Sequential(torch.nn.Linear(4, head.input_size), head)
     path = tmp_path / "binomial.onnx"
     levels = (0.001, 0.5, 0.999)
