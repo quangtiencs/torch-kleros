@@ -365,7 +365,7 @@ class IndependentGamma(DistributionHead):
         k = k.expand_as(log_hi)
         gammainc = _math.gammainc_at(k)  # hoisted out of the loop
         # d F / d log y = x f(x) with x = y / scale, centred as the prefactor of the series.
-        log_norm = 0.5 * torch.log(k) - _math.LOG_SQRT_2PI - _math.stirling_rem(k)
+        log_norm = 0.5 * torch.log(k) - _math.LOG_SQRT_2PI - _math._stirling_rem_lanczos(k)
 
         def cdf(t: Tensor) -> Tensor:
             return gammainc(torch.exp(t - log_scale))

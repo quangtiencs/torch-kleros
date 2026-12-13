@@ -45,6 +45,30 @@ def test_stirling_remainder_and_phi_ratio() -> None:
     np.testing.assert_allclose(got, ref, rtol=1e-12, atol=1e-300)
 
 
+def test_float32_stirling_remainder_below_the_switch() -> None:
+    """Five shifts and the series at a + 5 (design 0024, Q4), against mpmath.
+
+    The Lanczos form, which the series of the incomplete gamma and beta functions keep,
+    loses 4.2e-6 on [1, 10) and 1.1e-6 below 1 in float32.
+    """
+    a = np.concatenate([np.logspace(-4, 0, 400), np.linspace(1, 10, 2000)[:-1], [10.0, 20.0]])
+    mpmath.mp.dps = 40
+    ref = np.array(
+        [
+            float(
+                mpmath.loggamma(v) - ((v - 0.5) * mpmath.log(v) - v + mpmath.log(2 * mpmath.pi) / 2)
+            )
+            for v in map(mpmath.mpf, a)
+        ]
+    )
+    got = _math.stirling_rem(_t(a, F32)).double().numpy()
+    small = a < 1
+    assert np.max(np.abs(got - ref)[small]) <= 1e-6
+    assert np.max(np.abs(got - ref)[~small]) <= 5e-8
+    kept = _math._stirling_rem_lanczos(_t(a, F32)).double().numpy()
+    assert np.max(np.abs(kept - ref)[~small]) > 1e-6
+
+
 # ---------------------------------------------------------------- normal distribution
 
 
@@ -656,13 +680,19 @@ def test_normal_abs_mean_is_the_expected_absolute_value(dtype, rtol) -> None:
     np.testing.assert_allclose(far.double().numpy(), [1e6, 2 * math.sqrt(2 / math.pi)], rtol=rtol)
 
 
-def test_stirling_remainder_has_its_gradient_at_the_switch() -> None:
-    # clamp passes no gradient at its bound: at a = 10 exactly the derivative was 0.
-    a = torch.tensor([9.5, 10.0, 10.5], dtype=F64, requires_grad=True)
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_stirling_remainder_has_its_gradient_at_the_switch(dtype) -> None:
+    # clamp passes no gradient at its bound: at a = 10 exactly the derivative was 0. In
+    # float32 the shifts also switch from the series to the direct form at a + j = 1.
+    a = torch.tensor([0.3, 1.0, 2.0, 9.5, 10.0, 10.5], dtype=dtype, requires_grad=True)
     (grad,) = torch.autograd.grad(_math.stirling_rem(a).sum(), a)
-    x = a.detach()
+    x = a.detach().double()
     want = torch.digamma(x) - torch.log(x) + 0.5 / x
-    torch.testing.assert_close(grad, want, rtol=1e-6, atol=0)
+    torch.testing.assert_close(grad.double(), want, rtol=1e-6 if dtype == F64 else 1e-4, atol=0)
+    if dtype == F32:
+        return
+    a = a[3:].detach().requires_grad_()
+    x = a.detach()
     # The same for its derivative, whose gradient the KL divergence of a gamma needs.
     (second,) = torch.autograd.grad(_math._stirling_rem_derivative(a).sum(), a)
     want = torch.polygamma(1, x) - 1 / x - 0.5 / (x * x)

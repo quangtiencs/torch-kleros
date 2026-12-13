@@ -171,6 +171,14 @@ binomial), 19 to 5 (binomial), 10 to 4 (Poisson). Inside `betainc` it would add 
 series being accurate to 2.5e-5 there. So: the new remainder for `log_prob` and the
 other training-path uses, the current one inside the series.
 
+Implemented as `_math.stirling_rem`, with the old form kept as `_math._stirling_rem_lanczos`
+for `gammainc`, `log_gammainc_pair`, `betainc` and the quantiles of the gamma, beta and
+beta-binomial heads, whose exported graphs keep their node counts. In
+`benchmarks/evaluate_heads.py` the float32 `log_prob` error of the twelve heads that use the
+remainder falls by 3 to 10 times (`Dirichlet` 4e-6 to 6e-7, `IndependentNegativeBinomial`
+2e-6 to 3e-7), with every verdict unchanged. On the way: `_math.lgamma` has a gradient of 0
+at exactly `x = 0.5`, where it clamps (not fixed here).
+
 ## Q3. Gamma quantiles above the median of small shapes
 
 Below a shape of 1 and above the median, Wilson–Hilferty falls short of the root, and

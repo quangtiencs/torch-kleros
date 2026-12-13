@@ -81,13 +81,15 @@ def beta_quantile(
     tail = torch.where(mirror, 1 - q, q)  # exact for q >= 1/2
     betainc = _math.betainc_at(aa, bb)  # hoisted out of the loop
     log_tail = torch.log(tail)
-    # The terms of log B(a, b) in the centred density, computed once (log_beta_prefactor).
+    # The terms of log B(a, b) in the centred density, computed once (log_beta_prefactor),
+    # with the remainder of the series (design 0024, Q4).
+    rem = _math._stirling_rem_lanczos
     s = aa + bb
     ra, rb = aa / s, bb / s
     log_norm = (
         0.5 * (torch.log(aa) + torch.log(bb) - torch.log(s))
         - _math.LOG_SQRT_2PI
-        - (_math.stirling_rem(aa) + _math.stirling_rem(bb) - _math.stirling_rem(s))
+        - (rem(aa) + rem(bb) - rem(s))
     )
 
     def cdf(t: Tensor) -> Tensor:

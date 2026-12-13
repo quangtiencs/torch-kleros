@@ -19,6 +19,13 @@ affected heads.
   not converge there (design 0024). At `concentration = 0.0126` and `q = 0.9999` the
   float64 quantile was 2e-5 off in relative terms (1e-4 in its tail); it is now within
   5e-10. The exported graph grows from 2 006 to 2 120 nodes.
+- The float32 Stirling remainder below 10, behind the centred `log_prob` of the gamma,
+  beta, Dirichlet, power spherical and count heads, comes from five upward shifts of a
+  series of positive terms instead of the Lanczos sum, whose terms cancel (design 0024):
+  its error falls from 4.2e-6 to 1.4e-8. The float32 `log_prob` error falls from 16 to 4
+  ulps for `IndependentNegativeBinomial`, 19 to 5 for `IndependentBinomial` and 10 to 4
+  for `IndependentPoisson`. Quantiles and cdfs, whose incomplete gamma and beta series are
+  no more accurate than the old remainder, keep it, and their graphs are unchanged.
 
 ## [0.16.0] - 2026-12-13
 

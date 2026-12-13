@@ -648,8 +648,14 @@ def lgamma(x: Tensor) -> Tensor:
     return torch.where(x >= 0.5, _lanczos(x.clamp(min=0.5)), _lanczos(x + 1) - torch.log(x))
 
 
-def stirling_rem(a: Tensor) -> Tensor:
-    """Return ``lgamma(a) - ((a - 1/2) log a - a + log(2 pi) / 2)``, the Stirling remainder."""
+def _stirling_rem_lanczos(a: Tensor) -> Tensor:
+    """Return the Stirling remainder from :func:`lgamma` below 10 and its series above.
+
+    In float32 the terms of the Lanczos sum cancel: absolute error 4.2e-6 on ``[1, 10)``.
+    The series of the incomplete gamma and beta functions use this form, since they are
+    no more accurate than that and their graphs would grow (design 0024, Q4). In float64
+    the error stays below 1e-12.
+    """
     # Not clamp: its gradient is 0 at the bound itself, here at a = 10 exactly.
     large = a >= 10.0
     switch = torch.full_like(a, 10.0)
@@ -660,6 +666,55 @@ def stirling_rem(a: Tensor) -> Tensor:
     small = torch.where(large, switch, a)
     direct = lgamma(small) - ((small - 0.5) * torch.log(small) - small + LOG_SQRT_2PI)
     return torch.where(large, series, direct)
+
+
+# Shifts of the float32 Stirling remainder below 10, and the terms of the series of
+# atanh(t) / t - 1 = sum_n t^(2n) / (2n + 1), t <= 1/3: the next term is below 2e-11.
+_STIRLING_SHIFTS = 5
+_ATANH_TERMS = 9
+
+
+def _stirling_step(c: Tensor) -> Tensor:
+    """Return ``r(c) - r(c + 1) = (c + 1/2) log1p(1/c) - 1`` for the remainder ``r``.
+
+    From ``c = 1`` as ``atanh(t)/t - 1`` with ``t = 1/(2c + 1)``, a series of positive
+    terms; below, where it converges slowly, directly (no cancellation there).
+    """
+    t = 1 / (2 * c + 1)
+    t2 = t * t
+    series = torch.zeros_like(t)
+    for n in range(_ATANH_TERMS, 0, -1):
+        series = t2 * (1 / (2 * n + 1) + series)
+    direct = (c + 0.5) * torch.log1p(1 / c) - 1
+    return torch.where(c < 1, direct, series)
+
+
+def stirling_rem(a: Tensor) -> Tensor:
+    """Return ``lgamma(a) - ((a - 1/2) log a - a + log(2 pi) / 2)``, the Stirling remainder.
+
+    From 10, its asymptotic series. Below 10 in float32, five upward shifts
+    ``r(a) = r(a + 1) + atanh(t)/t - 1``, ``t = 1/(2a + 1)``, then the series at
+    ``a + 5``: absolute error 1.4e-8 on ``[1, 10)`` and 6e-7 below 1, where the Lanczos
+    form loses 4.2e-6 and 1.1e-6 (design 0024, Q4). Float64 uses the Lanczos form, whose
+    error stays below 1e-12. The series of the incomplete gamma and beta functions, and the
+    quantiles built on them, call :func:`_stirling_rem_lanczos` instead.
+    """
+    if a.dtype == torch.float64:
+        return _stirling_rem_lanczos(a)
+    # Not clamp: its gradient is 0 at the bound itself, here at a = 10 exactly.
+    large = a >= 10.0
+    switch = torch.full_like(a, 10.0)
+    big = torch.where(large, a, switch)
+    small = torch.where(large, switch, a)
+    shifted = small + _STIRLING_SHIFTS
+    both = torch.stack([big, shifted])
+    inv = 1 / both
+    inv2 = inv * inv
+    series = inv * (1 / 12 - inv2 * (1 / 360 - inv2 * (1 / 1260 - inv2 * (1 / 1680 - inv2 / 1188))))
+    out = series[1]
+    for j in range(_STIRLING_SHIFTS):
+        out = out + _stirling_step(small + j)
+    return torch.where(large, series[0], out)
 
 
 def phi_ratio(num: Tensor, den: Tensor) -> Tensor:
@@ -1157,7 +1212,7 @@ def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
     normalisation and the coefficients of Temme's expansion keeps exported graphs small.
     """
     ac = a.clamp(max=GAMMAINC_SWITCH)
-    log_norm = -0.5 * torch.log(2 * math.pi * ac) - stirling_rem(ac)
+    log_norm = -0.5 * torch.log(2 * math.pi * ac) - _stirling_rem_lanczos(ac)
     use_series = a < GAMMAINC_SWITCH
     temme = _TemmeAt(a.clamp(min=GAMMAINC_SWITCH))
 
@@ -1219,7 +1274,7 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     lower = x <= split
     # Series, used below the split; above, it gets the harmless x = split.
     xs = torch.where(lower, x, split).clamp(min=torch.finfo(x.dtype).tiny)
-    rem = stirling_rem(ac)
+    rem = _stirling_rem_lanczos(ac)
     log_norm = -0.5 * torch.log(2 * math.pi * ac) - rem
     terms = _split_terms(x.dtype)
     log_p_series = -ac * phi_ratio(xs, ac) + log_norm + _gammainc_log_sum(ac, xs, terms)[0]
@@ -1293,14 +1348,20 @@ BETAINC_BLOCK = 128
 BETAINC_SWITCH = 1000.0
 
 
-def log_beta_prefactor(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
-    """Return ``log(x^a y^b / B(a, b))`` for ``x + y = 1``, centred: no large terms cancel."""
+def log_beta_prefactor(
+    a: Tensor, b: Tensor, x: Tensor, y: Tensor, rem: Callable[[Tensor], Tensor] = stirling_rem
+) -> Tensor:
+    """Return ``log(x^a y^b / B(a, b))`` for ``x + y = 1``, centred: no large terms cancel.
+
+    ``rem`` is the Stirling remainder; the series of the incomplete beta function pass
+    :func:`_stirling_rem_lanczos`.
+    """
     s = a + b
     return (
         -(a * phi_ratio(x, a / s) + b * phi_ratio(y, b / s))
         + 0.5 * (torch.log(a) + torch.log(b) - torch.log(s))  # a * b overflows float32
         - LOG_SQRT_2PI
-        - (stirling_rem(a) + stirling_rem(b) - stirling_rem(s))
+        - (rem(a) + rem(b) - rem(s))
     )
 
 
@@ -1315,7 +1376,7 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
     one = torch.ones_like(a)
     sa, sb = torch.where(big, one, a), torch.where(big, one, b)  # series shapes
     s = sa + sb
-    rem = stirling_rem(sa) + stirling_rem(sb) - stirling_rem(s)
+    rem = _stirling_rem_lanczos(sa) + _stirling_rem_lanczos(sb) - _stirling_rem_lanczos(s)
     half_log = 0.5 * (torch.log(sa) + torch.log(sb) - torch.log(s)) - LOG_SQRT_2PI - rem
     c1, c2 = 1 / (9 * a), 1 / (9 * b)  # Paulson
     log_ba = torch.log(b) - torch.log(a)
@@ -1355,7 +1416,7 @@ def log_betainc_lower(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
     its terms; larger ``x`` is outside the contract.
     """
     s = a + b
-    log_pref = log_beta_prefactor(a, b, x, y) - torch.log(a)
+    log_pref = log_beta_prefactor(a, b, x, y, _stirling_rem_lanczos) - torch.log(a)
 
     def log_step(n: Tensor) -> Tensor:
         return torch.log(x[..., None] * ((s[..., None] + n) / (a[..., None] + 1 + n)))

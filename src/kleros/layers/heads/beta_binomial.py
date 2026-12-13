@@ -1,7 +1,7 @@
 """Beta-binomial distribution head: overdispersed successes out of a known number of trials."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import torch
@@ -19,14 +19,23 @@ LOG_SQRT_2PI = 0.5 * math.log(2 * math.pi)
 DEFAULT_MAX_TOTAL_COUNT = 1000  # without a constructor total_count
 
 
-def log_pmf(k: Tensor, n: Tensor, a: Tensor, b: Tensor, p0: Tensor, q0: Tensor) -> Tensor:
+def log_pmf(
+    k: Tensor,
+    n: Tensor,
+    a: Tensor,
+    b: Tensor,
+    p0: Tensor,
+    q0: Tensor,
+    rem: Callable[[Tensor], Tensor] = _math.stirling_rem,
+) -> Tensor:
     """Return the beta-binomial log mass, centred (design 0003, form C of P2d).
 
     ``-(a + b) KL(p0 || p~) - (n + 2) KL(p1 || p~)`` with ``p~ = (k + a)/(n + a + b)``,
     ``p0 = a/(a + b)`` and ``p1 = (k + 1)/(n + 2)``, plus logarithms of moderate size and
-    Stirling remainders. ``q0 = 1 - p0`` is passed to keep it exact.
+    Stirling remainders. ``q0 = 1 - p0`` is passed to keep it exact. The table of the cdf
+    passes the cheaper remainder ``rem`` of the series (design 0024, Q4).
     """
-    phi, rem = _math.phi_ratio, _math.stirling_rem
+    phi = _math.phi_ratio
     s0 = a + b
     m = n + s0
     pt, qt = (k + a) / m, (n - k + b) / m
@@ -263,7 +272,7 @@ class IndependentBetaBinomial(DistributionHead):
         j = torch.arange(self.max_total_count + 1, dtype=n.dtype, device=n.device)
         nn = n[..., None]
         jj = torch.minimum(j, nn)
-        mass = torch.exp(log_pmf(jj, nn, a, b, p0, q0))
+        mass = torch.exp(log_pmf(jj, nn, a, b, p0, q0, _math._stirling_rem_lanczos))
         mass = torch.where(j <= nn, mass, torch.zeros_like(mass))
         return torch.cumsum(mass, -1), n
 

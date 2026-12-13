@@ -66,9 +66,11 @@ def remainder_errors() -> None:
     )
     a = torch.tensor(a64, dtype=torch.float32)
     big = a64 >= 1
+    # 0.16.0's remainder, kept for the series by design 0024 under this name.
+    lanczos = getattr(_math, "_stirling_rem_lanczos", _math.stirling_rem)
     forms = {
-        "Lanczos sum (0.16.0)": _math._stirling_rem_lanczos(a) if hasattr(_math, "_stirling_rem_lanczos") else _math.stirling_rem(a),
-        "Lanczos as P/Q": torch.where(a >= 0.5, lanczos_ratio(a.clamp(min=0.5)), _math.stirling_rem(a)),
+        "Lanczos sum (0.16.0)": lanczos(a),
+        "Lanczos as P/Q": torch.where(a >= 0.5, lanczos_ratio(a.clamp(min=0.5)), lanczos(a)),
         "five shifts + atanh series": shifted(a),
         "library": _math.stirling_rem(a),
     }
