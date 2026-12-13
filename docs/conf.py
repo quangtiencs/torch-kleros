@@ -23,6 +23,10 @@ templates_path = ["_templates"]
 html_static_path = ["_static"]
 html_theme = "pydata_sphinx_theme"
 html_title = "torch-kleros"
+html_logo = "_static/torch_kleros_mark.png"
+html_favicon = "_static/favicon.png"
+html_theme_options = {"logo": {"text": "torch-kleros"}}
+html_context = {"default_mode": "light"}  # the reader can still switch to dark
 default_role = "literal"
 
 autosummary_generate = True

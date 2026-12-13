@@ -1,20 +1,29 @@
-# torch-kleros
+<p align="center">
+  <img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/torch_kleros.png" alt="torch-kleros" width="340">
+</p>
+
+<p align="center">
+  <a href="https://pypi.org/project/torch-kleros/"><img src="https://img.shields.io/pypi/v/torch-kleros" alt="PyPI"></a>
+  <a href="https://pypi.org/project/torch-kleros/"><img src="https://img.shields.io/pypi/pyversions/torch-kleros" alt="Python"></a>
+  <a href="https://github.com/quangtiencs/torch-kleros/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License"></a>
+</p>
+
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#gallery">Gallery</a> ·
+  <a href="#uncertainty--aleatoric--epistemic">Quick start</a> ·
+  <a href="#components">Components</a> ·
+  <a href="#numerical-design">Numerical design</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
 
 torch-kleros is a library of probabilistic layers for modelling predictive uncertainty
 in PyTorch. **Distribution heads** predict the conditional distribution `p(y | x)` rather
-than a point estimate (aleatoric uncertainty). **Bayesian layers** and **variational last
-layers** keep a posterior over the network's weights (epistemic uncertainty). **Sparse
-Gaussian-process last layers** also score how far an input lies from the training data,
-and **spectral layers** bound how far a backbone stretches distances, so that unfamiliar
-inputs keep unfamiliar features. **Random Fourier features** turn a variational last layer
-into an approximate Gaussian process, with no inducing points. **Numerical embeddings**
-turn each column of a table into a vector before the backbone, so that it fits what
-changes abruptly with one feature, and an **ensemble backbone** packs several MLPs into
-one model, whose members disagree where the training data was sparse (epistemic
-uncertainty from one forward pass); a head serves the average of the members'
-distributions. A **nested layer** trains every prefix of a vector of features or a
-latent code at once, so that it can be cut to fewer numbers after training. The library
-provides:
+than a point estimate (aleatoric uncertainty). **Bayesian layers**, **variational last
+layers** and **ensembles** keep a posterior over the network's weights, or several sets
+of them (epistemic uncertainty), and **backbone layers** keep unfamiliar inputs apart
+from the training data, so that this uncertainty grows where it should. The models
+export to ONNX and `.pt2` as deterministic graphs. The library provides:
 
 - 58 distribution heads, from real values, signed integers and survival times to
   directions, SPD matrices and correlated vectors, two that assume no family, and one
@@ -28,12 +37,100 @@ provides:
 - spectrally normalised drop-in replacements for linear, convolutional and batch
   normalisation layers, for backbones whose features preserve distances;
 - random Fourier features of the RBF and Matérn kernels, with fixed orthogonal frequencies
-  and a trained lengthscale;
+  and a trained lengthscale, which turn a variational last layer into an approximate
+  Gaussian process;
 - periodic and piecewise-linear embeddings of numerical features for tabular backbones;
 - an ensemble backbone for tabular data, with a distribution head on each member and a
   head that serves the average of their distributions;
 - a linear layer that reads nested prefixes of its input, for features and latent codes
   that are cut to fewer numbers after training.
+
+## Installation
+
+From [PyPI](https://pypi.org/project/torch-kleros/) (Python 3.11 or later,
+`torch >= 2.14`), with pip:
+
+```bash
+pip install torch-kleros              # the library
+pip install "torch-kleros[export]"    # onnx, onnxscript and onnxruntime, for ONNX export
+```
+
+or with [uv](https://docs.astral.sh/uv/), as a dependency of a project or into the
+current environment:
+
+```bash
+uv add torch-kleros                   # adds it to pyproject.toml and installs it
+uv add "torch-kleros[export]"         # with the ONNX extra
+uv pip install torch-kleros           # into the active environment, as pip does
+```
+
+Before 1.0 a minor version may break the API; `CHANGELOG.md` lists every break and how to
+migrate. To work on the library, install it from a clone:
+
+```bash
+pip install -e ".[dev]"       # every extra, plus the test, lint and docs tools
+uv pip install -e ".[dev]"    # the same with uv
+```
+
+## Gallery
+
+Each figure comes from a complete task in
+[`examples/`](https://github.com/quangtiencs/torch-kleros/tree/main/examples) that
+compares a kleros layer with its alternatives; click a figure to read its script. Every
+script runs as is: `python examples/plot_<topic>.py`.
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_variational_last_layer.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/variational_last_layer.png" alt="Epistemic uncertainty without sampling: a variational last layer"></a><br>
+<sub>Epistemic uncertainty without sampling: a variational last layer</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_sparse_gp_classification.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/sparse_gp_classification.png" alt="Unfamiliar or ambiguous? A sparse GP classifier"></a><br>
+<sub>Unfamiliar or ambiguous? A sparse GP classifier</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_spectral_features.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/spectral_features.png" alt="Distance-aware features with spectral layers"></a><br>
+<sub>Distance-aware features with spectral layers</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_heavy_tails.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/heavy_tails.png" alt="Outliers: normal, Student's t and Laplace heads"></a><br>
+<sub>Outliers: normal, Student's t and Laplace heads</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_mixture_normal.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/mixture_normal.png" alt="Two modes: normal against a mixture of normals"></a><br>
+<sub>Two modes: normal against a mixture of normals</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_spline_quantile.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/spline_quantile.png" alt="A shape outside every family: the spline quantile head"></a><br>
+<sub>A shape outside every family: the spline quantile head</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_censored_targets.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/censored_targets.png" alt="Clipped readings: normal, truncated and censored heads"></a><br>
+<sub>Clipped readings: normal, truncated and censored heads</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_wind_direction.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/wind_direction.png" alt="Wind direction: normal against von Mises"></a><br>
+<sub>Wind direction: normal against von Mises</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_compositions.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/compositions.png" alt="Compositions: Dirichlet against independent beta heads"></a><br>
+<sub>Compositions: Dirichlet against independent beta heads</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_numerical_embeddings.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/numerical_embeddings.png" alt="Numerical embeddings for tabular regression"></a><br>
+<sub>Numerical embeddings for tabular regression</sub>
+</td>
+</tr>
+</table>
 
 ## Uncertainty = aleatoric + epistemic
 
@@ -290,33 +387,6 @@ the repository is in
   `head.to_torch(params)` converts to it.
 - Support for frameworks other than PyTorch, or for `torch` versions before 2.14.
 
-## Installation
-
-From [PyPI](https://pypi.org/project/torch-kleros/) (Python 3.11 or later,
-`torch >= 2.14`), with pip:
-
-```bash
-pip install torch-kleros              # the library
-pip install "torch-kleros[export]"    # onnx, onnxscript and onnxruntime, for ONNX export
-```
-
-or with [uv](https://docs.astral.sh/uv/), as a dependency of a project or into the
-current environment:
-
-```bash
-uv add torch-kleros                   # adds it to pyproject.toml and installs it
-uv add "torch-kleros[export]"         # with the ONNX extra
-uv pip install torch-kleros           # into the active environment, as pip does
-```
-
-Before 1.0 a minor version may break the API; `CHANGELOG.md` lists every break and how to
-migrate. To work on the library, install it from a clone:
-
-```bash
-pip install -e ".[dev]"       # every extra, plus the test, lint and docs tools
-uv pip install -e ".[dev]"    # the same with uv
-```
-
 ## Documentation
 
 ```bash
@@ -337,7 +407,8 @@ The documentation has three parts:
   - nested features;
   - serving;
   - the evaluation of every head.
-- **Gallery:** complete tasks, each comparing alternatives.
+- **Gallery:** complete tasks, each comparing alternatives (a selection is
+  [above](#gallery)).
 
 ## License
 

@@ -1,3 +1,8 @@
+.. image:: _static/torch_kleros.png
+   :alt: torch-kleros, probabilistic deep learning
+   :width: 320px
+   :align: center
+
 torch-kleros
 ============
 
