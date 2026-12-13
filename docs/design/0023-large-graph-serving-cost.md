@@ -23,7 +23,12 @@ accepted the same day:
   every percentile up to 99.9 improves (D1).
 - Q4 (a): the beta-binomial head keeps NaN beyond its table and warns in the losses and
   on export, as the binomial head does (`SPEC.md` §8.7).
-- Q5 (a): the next round is Temme's expansion of `betainc`.
+- Q5 (a): the next round is Temme's expansion of `betainc`. Prototyped the same day and
+  then declined by the user: it reached 1e-13 relative where Paulson's approximation gives
+  1e-3 to 1e-2 in the tails (`h = ab/(a+b) > 1000`), but an unrolled graph computes both
+  branches of every `betainc` call, so graphs grow (by an estimated 30 to 50 % for the
+  negative binomial) and serving slows, while the series could not be shortened in
+  exchange (its swap at `x = 1/2` needs its 512 terms). Not to be proposed again.
 
 ## Where the graphs are large
 
@@ -199,7 +204,12 @@ costs are unchanged within the factor of 1.5 between runs.
   10 to 15 % of a step; not measured.
 - **Temme's expansion of `betainc`** (deferred by 0021): accuracy above `ab/(a+b) = 1000`,
   where Paulson's approximation is 1.1e-6 absolute and wrong in relative terms in the
-  tails. Not a speed change by itself.
+  tails. Declined after a prototype (Q5).
+- **A defect of `betainc` found by that prototype**, still open: after the swap at
+  `x > 1/2` the series can stop before it has summed past its peak without the truncation
+  guard noticing, so `betainc(10100, 101, 0.95332)` is 3.0e-7 instead of 1.0e-100 (within
+  the documented absolute error of 2e-6). The lower tail also loses its relative accuracy
+  there when `a >> b`.
 - **`IndependentTruncatedNormal`** (3 364 nodes, 9 ms): three quantile paths, each needed
   in its own region; not studied.
 
