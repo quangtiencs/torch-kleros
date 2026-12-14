@@ -17,10 +17,16 @@ Constraint                Forward (raw to value)          Inverse (value to raw)
 ``"lower_cholesky"``      lower triangle, diagonal        diagonal ``inverse_softplus(d - m)``
                           ``softplus(x) + m``
 ``"unit_vector"``         ``x / ‖x‖`` on the last axis    identity, for unit vectors
+``"probit_logits"``       ``logit(Phi(x))``               ``Phi^-1(sigmoid(v))``
+``"cloglog_logits"``      ``logit(1 - exp(-e^x))``        ``log(softplus(v))``
+``"cauchit_logits"``      ``logit(1/2 + atan(x) / pi)``   ``tan(pi (sigmoid(v) - 1/2))``
 ========================  ==============================  =====================================
 
 Here ``m`` is ``min_positive``. ``"positive"`` suits scales, which standardisation keeps near 1;
 ``"positive_exp"`` (a log link) suits unitless shape values that span orders of magnitude.
+The last three are the probit, complementary log-log and cauchit links of a probability:
+their value is the logit of the probability, as for ``"logits_sigmoid"``, so a head reads
+it the same way whatever the link.
 """
 
 import math
@@ -29,7 +35,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from kleros._math import inverse_softplus
+from kleros._math import expm1, inverse_softplus, log1p, log_ndtr_safe, ndtri_log
 
 __all__ = ["Constraint", "get", "names"]
 
@@ -411,6 +417,102 @@ class _LogitsSigmoid(_Logits):
         return torch.log(probs) - torch.log1p(-probs)
 
 
+class _LinkLogits(_Logits):
+    """The logit of ``p = G(x)`` for an inverse link ``G`` other than the sigmoid.
+
+    The value is a logit, read with ``sigmoid`` as for ``"logits_sigmoid"``; only the map
+    from the raw value differs. ``inverse`` and ``inverse_probs`` return the raw value
+    ``G^-1(p)``. Subclasses give it from the logit, through ``log p`` and ``log(1 - p)``
+    so that both tails keep their digits.
+    """
+
+    def inverse(self, value: Tensor, min_positive: float) -> Tensor:
+        super().inverse(value, min_positive)  # finite logits
+        raw = self._raw_from_logits(value.double()).to(value.dtype)
+        return self._checked(raw, "logits")
+
+    def inverse_probs(self, probs: Tensor) -> Tensor:
+        """Return the raw value ``G^-1(p)`` of probabilities strictly between 0 and 1."""
+        _LOGITS_SIGMOID.inverse_probs(probs)  # the same check and message
+        p = probs.double()
+        raw = self._raw_from_logits(torch.log(p) - torch.log1p(-p)).to(probs.dtype)
+        return self._checked(raw, "probabilities")
+
+    def _checked(self, raw: Tensor, what: str) -> Tensor:
+        if not bool(torch.isfinite(raw).all()):
+            raise ValueError(
+                f"constraint {self.name!r} cannot reach these {what}: the raw value is not "
+                "finite in float64; pass probabilities further from 0 and 1"
+            )
+        return raw
+
+    def _raw_from_logits(self, logits: Tensor) -> Tensor:
+        raise NotImplementedError
+
+
+class _ProbitLogits(_LinkLogits):
+    """Probit link: ``p = Phi(x)``, the logit ``log Phi(x) - log Phi(-x)``."""
+
+    name = "probit_logits"
+
+    def forward(self, raw: Tensor, min_positive: float) -> Tensor:
+        # Both logs from the erfc approximation in the far tail: no underflow, ONNX-safe.
+        return log_ndtr_safe(raw) - log_ndtr_safe(-raw)
+
+    def _raw_from_logits(self, logits: Tensor) -> Tensor:
+        return ndtri_log(F.logsigmoid(logits), F.logsigmoid(-logits))
+
+
+# Above this raw value the complementary log-log link saturates: its logit exp(80) = 5.5e34
+# is finite in float32 (the cap of "positive_exp").
+_CLOGLOG_CAP = 80.0
+
+
+class _CloglogLogits(_LinkLogits):
+    """Complementary log-log link: ``p = 1 - exp(-e^x)``, the logit ``log(expm1(e^x))``."""
+
+    name = "cloglog_logits"
+
+    def forward(self, raw: Tensor, min_positive: float) -> Tensor:
+        # Below 0: x + log(expm1(u) / u) with u = e^x, a ratio in [1, e - 1] that tends to 1
+        # as u underflows; the clamp at -80 keeps u normal and leaves the logit at x, its
+        # value to the last digit. Above 0: u + log(1 - e^-u), where expm1(u) would overflow.
+        low = raw.clamp(min=-_CLOGLOG_CAP, max=0.0)
+        u_low = torch.exp(low)
+        below = raw + torch.log(expm1(u_low) / u_low)
+        u_high = torch.exp(raw.clamp(min=0.0, max=_CLOGLOG_CAP))
+        above = u_high + log1p(-torch.exp(-u_high))
+        return torch.where(raw <= 0, below, above)
+
+    def _raw_from_logits(self, logits: Tensor) -> Tensor:
+        # -log(1 - p) = softplus(logits); below -37 in float64, log(softplus(l)) == l.
+        return torch.where(logits < -37.0, logits, torch.log(F.softplus(logits.clamp(min=-37.0))))
+
+
+class _CauchitLogits(_LinkLogits):
+    """Cauchit link: ``p = 1/2 + atan(x) / pi``, the cdf of the standard Cauchy."""
+
+    name = "cauchit_logits"
+
+    def forward(self, raw: Tensor, min_positive: float) -> Tensor:
+        # Inside [-1, 1] both probabilities lie in [1/4, 3/4]. Beyond, the smaller one is
+        # atan(1 / |x|) / pi, never 1/2 - atan(|x|) / pi, which cancels.
+        central = raw.clamp(min=-1.0, max=1.0)
+        angle = torch.atan(central) / math.pi
+        inside = torch.log(0.5 + angle) - torch.log(0.5 - angle)
+        a = raw.abs().clamp(min=1.0)
+        tail = torch.log(0.5 + torch.atan(a) / math.pi) - torch.log(torch.atan(1 / a) / math.pi)
+        return torch.where(raw.abs() <= 1, inside, torch.sign(raw) * tail)
+
+    def _raw_from_logits(self, logits: Tensor) -> Tensor:
+        # Near 0, p - 1/2 = tanh(l / 2) / 2 avoids cancelling pi / 2; in the tails,
+        # s = sigmoid(-|l|) keeps its digits and x = sign(l) cot(pi s).
+        central = torch.tan(0.5 * math.pi * torch.tanh(0.5 * logits.clamp(-2.0, 2.0)))
+        small = torch.sigmoid(-logits.abs().clamp(min=2.0))
+        tail = torch.sign(logits) / torch.tan(math.pi * small)
+        return torch.where(logits.abs() <= 2.0, central, tail)
+
+
 class _PositiveExp(Constraint):
     name = "positive_exp"
 
@@ -428,17 +530,21 @@ class _PositiveExp(Constraint):
         return torch.log(value - min_positive)
 
 
+_LOGITS_SIGMOID = _LogitsSigmoid()
 _REGISTRY: dict[str, Constraint] = {
     c.name: c
     for c in (
         _Real(),
         _Positive(),
         _LogitsSoftmax(),
-        _LogitsSigmoid(),
+        _LOGITS_SIGMOID,
         _PositiveExp(),
         _UnitInterval(),
         _LowerCholesky(),
         _UnitVector(),
+        _ProbitLogits(),
+        _CloglogLogits(),
+        _CauchitLogits(),
     )
 }
 
@@ -502,6 +608,6 @@ def names() -> tuple[str, ...]:
     >>> import kleros
     >>> kleros.constraints.names()
     ('real', 'positive', 'logits_softmax', 'logits_sigmoid', 'positive_exp', 'unit_interval',
-     'lower_cholesky', 'unit_vector')
+     'lower_cholesky', 'unit_vector', 'probit_logits', 'cloglog_logits', 'cauchit_logits')
     """
     return tuple(_REGISTRY)

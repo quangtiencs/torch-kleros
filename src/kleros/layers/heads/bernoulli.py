@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Sequence
+from typing import Literal
 
 import torch
 import torch.nn.functional as F
@@ -12,13 +13,21 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 
 __all__ = ["IndependentBernoulli"]
 
+_LINKS: dict[str, str] = {
+    "logit": "logits_sigmoid",
+    "probit": "probit_logits",
+    "cloglog": "cloglog_logits",
+    "cauchit": "cauchit_logits",
+}
+
 
 class IndependentBernoulli(DistributionHead):
     r"""Bernoulli distribution head for binary targets.
 
-    Maps the network output to the logit of ``P(y = 1)`` for every element of the target.
-    It is binary classification with a calibrated probability: its NLL is the binary
-    cross-entropy, and it serves the probability, its standard deviation and samples.
+    Maps the network output through a link function (``"logit"`` by default) to the
+    logit of ``P(y = 1)`` for every element of the target. It is binary classification
+    with a calibrated probability: its NLL is the binary cross-entropy, its CRPS is the
+    Brier score, and it serves the probability, its standard deviation and samples.
 
     Read more in the :ref:`User Guide <heads-bernoulli>`.
 
@@ -26,11 +35,19 @@ class IndependentBernoulli(DistributionHead):
     ----------
     event_shape : int or tuple of int, default=()
         Shape of one target. ``()`` means one scalar target per sample.
+    link : {"logit", "probit", "cloglog", "cauchit"}, default="logit"
+        Link function mapping the raw network output :math:`\eta` to ``P(y = 1)``:
+        ``"logit"`` (:math:`\operatorname{sigmoid}(\eta)`), ``"probit"``
+        (:math:`\Phi(\eta)`), ``"cloglog"`` (:math:`1 - \exp(-e^\eta)`) or ``"cauchit"``
+        (:math:`\tfrac{1}{2} + \arctan(\eta)/\pi`). The distribution parameter is always
+        ``logits`` = :math:`\operatorname{logit}(p)`.
 
     Attributes
     ----------
     input_size : int
         Number of raw features the head expects, ``prod(event_shape)``.
+    link : str
+        Link function name.
 
     Raises
     ------
@@ -38,7 +55,7 @@ class IndependentBernoulli(DistributionHead):
         If ``target_loc`` or ``target_scale`` is passed: binary targets are not
         standardised.
     ValueError
-        If ``event_shape`` is invalid.
+        If ``event_shape`` is invalid or ``link`` is unknown.
 
     See Also
     --------
@@ -53,18 +70,23 @@ class IndependentBernoulli(DistributionHead):
         P(y) = p^y (1 - p)^{1 - y}, \quad y \in \{0, 1\}, \qquad
         p = \operatorname{sigmoid}(\ell)
 
-    with :math:`\ell` = ``logits`` (``"logits_sigmoid"``, no role). Targets may have any
-    real, integer or bool dtype; values other than 0 and 1 have ``log_prob = -inf``.
-    ``log_prob`` is ``-binary_cross_entropy_with_logits``, computed with ``softplus``. The
-    mean is :math:`p` and the standard deviation :math:`\sqrt{p (1 - p)}`, both computed as
-    exponentials of ``-softplus`` so that small probabilities keep relative accuracy in
-    ONNX (onnxruntime's sigmoid underflows below about -40). The cdf is a step:
-    :math:`1 - p` on :math:`[0, 1)`. The quantile is 1 when :math:`q > 1 - p` and 0
-    otherwise, computed by comparing :math:`\ell` with the constant
-    :math:`-\operatorname{logit}(q)`. The default summary is ``mean``, without quantiles.
-    ``rsample`` does not exist, because the outcome is discrete. ``init_bias_`` accepts
-    ``probs=`` for ``logits``.
+    with :math:`\ell` = ``logits`` (constraint ``"logits_sigmoid"``, ``"probit_logits"``,
+    ``"cloglog_logits"`` or ``"cauchit_logits"`` according to ``link``, no role). Targets
+    may have any real, integer or bool dtype; values other than 0 and 1 have
+    ``log_prob = -inf``. ``log_prob`` is ``-binary_cross_entropy_with_logits``, computed
+    with ``softplus``. The mean is :math:`p` and the standard deviation
+    :math:`\sqrt{p (1 - p)}`, both computed as exponentials of ``-softplus`` so that
+    small probabilities keep relative accuracy in ONNX (onnxruntime's sigmoid underflows
+    below about -40). The cdf is a step: :math:`1 - p` on :math:`[0, 1)`. The quantile is
+    1 when :math:`q > 1 - p` and 0 otherwise, computed by comparing :math:`\ell` with the
+    constant :math:`-\operatorname{logit}(q)`. The default summary is ``mean``, without
+    quantiles. ``rsample`` does not exist, because the outcome is discrete. ``init_bias_``
+    accepts ``probs=`` for ``logits``, inverted through ``link``.
 
+    :meth:`~kleros.layers.DistributionHead.crps` is the Brier score,
+    :math:`(y - p)^2` on :math:`\{0, 1\}`, written as
+    :math:`t (1 - p)^2 + (1 - t) p^2 + \max(-y, 0) + \max(y - 1, 0)` with
+    :math:`t = \operatorname{clamp}(y, 0, 1)` and both squares from ``-2 softplus``.
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
@@ -84,15 +106,33 @@ class IndependentBernoulli(DistributionHead):
     """
 
     has_kl = True
+    has_crps = True
 
-    def __init__(self, *, event_shape: int | Sequence[int] = ()) -> None:
+    def __init__(
+        self,
+        *,
+        event_shape: int | Sequence[int] = (),
+        link: Literal["logit", "probit", "cloglog", "cauchit"] = "logit",
+    ) -> None:
+        if link not in _LINKS:
+            raise ValueError(
+                f"IndependentBernoulli link must be one of {tuple(_LINKS)}, got {link!r}; "
+                "pass 'logit', 'probit', 'cloglog' or 'cauchit'"
+            )
+        self.link = link
         super().__init__(event_shape=event_shape)
 
+    def _signature_kwargs(self) -> dict[str, object]:
+        kwargs = super()._signature_kwargs()
+        if self.link != "logit":
+            kwargs["link"] = self.link
+        return kwargs
+
     def _constructor_kwargs(self) -> dict[str, object]:
-        return {"event_shape": list(self.event_shape)}
+        return {"event_shape": list(self.event_shape), "link": self.link}
 
     def param_specs(self) -> dict[str, ParamSpec]:
-        """Declare ``logits``, of shape ``event_shape``, with constraint ``"logits_sigmoid"``.
+        """Declare ``logits``, of shape ``event_shape``, with the link's constraint.
 
         ``logits`` has no role, so the head owns no standardisation buffers.
 
@@ -110,8 +150,10 @@ class IndependentBernoulli(DistributionHead):
         >>> import kleros
         >>> kleros.layers.IndependentBernoulli(event_shape=2).param_specs()
         {'logits': ParamSpec(shape=(2,), constraint='logits_sigmoid', role=None)}
+        >>> kleros.layers.IndependentBernoulli(event_shape=2, link="probit").param_specs()
+        {'logits': ParamSpec(shape=(2,), constraint='probit_logits', role=None)}
         """
-        return {"logits": ParamSpec(self.event_shape, "logits_sigmoid")}
+        return {"logits": ParamSpec(self.event_shape, _LINKS[self.link])}
 
     def default_quantiles(self) -> tuple[float, ...]:
         """Return no quantile levels: a binary quantile carries little beyond the mean.
@@ -189,3 +231,11 @@ class IndependentBernoulli(DistributionHead):
         lp1, lq1 = F.logsigmoid(p["logits"]), F.logsigmoid(q["logits"])
         lp0, lq0 = F.logsigmoid(-p["logits"]), F.logsigmoid(-q["logits"])
         return torch.exp(lp1) * (lp1 - lq1) + torch.exp(lp0) * (lp0 - lq0)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        logits = p["logits"]
+        # (1 - p)^2 and p^2 from -2 softplus so rare events keep relative accuracy.
+        p_sq = torch.exp(-2 * F.softplus(-logits))
+        q_sq = torch.exp(-2 * F.softplus(logits))
+        t = y.clamp(0.0, 1.0)
+        return t * q_sq + (1 - t) * p_sq + F.relu(-y) + F.relu(y - 1)

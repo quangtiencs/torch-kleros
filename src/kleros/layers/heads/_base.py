@@ -34,9 +34,11 @@ class ParamSpec:
     shape : tuple of int
         Shape of the constrained distribution parameter, without batch dims. Distribution
         parameters with a role start with the head's ``event_shape``.
-    constraint : {"real", "positive", "positive_exp", "unit_interval", "logits_softmax", \
-"logits_sigmoid"}
-        Name of the constraint in :mod:`kleros.constraints` that maps raw outputs to values.
+    constraint : str
+        Name of the constraint in :mod:`kleros.constraints` that maps raw outputs to values
+        (``"real"``, ``"positive"``, ``"positive_exp"``, ``"unit_interval"``,
+        ``"logits_softmax"``, ``"logits_sigmoid"``, ``"lower_cholesky"``, ``"unit_vector"``,
+        ``"probit_logits"``, ``"cloglog_logits"`` or ``"cauchit_logits"``).
     role : {None, "location", "scale"}, default=None
         How standardisation transforms the value: ``"location"`` becomes
         ``target_loc + target_scale * v``, ``"scale"`` becomes ``target_scale * v`` and
@@ -1900,7 +1902,7 @@ default=None
         aliases = {
             n.replace("logits", "probs"): n
             for n, (spec, _, _) in specs.items()
-            if spec.constraint in ("logits_softmax", "logits_sigmoid") and "logits" in n
+            if isinstance(constraints.get(spec.constraint), constraints._Logits) and "logits" in n
         }
         resolved: dict[str, tuple[str, bool, float | Tensor]] = {}
         for key, value in values.items():

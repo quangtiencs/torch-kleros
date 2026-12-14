@@ -36,7 +36,7 @@ is `logits_softmax` with no role.
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
 | `IndependentSplineQuantile(num_knots=19, levels=None)` | `loc` (E), `gaps` (E, K − 1; `positive`, `scale`), `left_scale`, `right_scale` (E; `positive`, `scale`) | closed form: the piece of each level is found in Python, `loc + offset_i + gaps_i·share`, or a tail with the logarithm of a constant | `u ~ U(0,1)` kept in the open interval; `Q(u)`, every piece adding its clamped share | yes |
 | `IndependentHistogram(bounds=, num_bins=64)` | `logits` (E, K) | closed form: the first bin whose cumulative mass reaches `q`, found with a comparison and a sum, then linear within it | `u ~ U(0,1)` kept in the open interval; `Q(u)` | no |
-| `IndependentBernoulli` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
+| `IndependentBernoulli(link="logit")` | `logits` (E, `logits_sigmoid`, `probit_logits`, `cloglog_logits` or `cauchit_logits`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start; above the median, the root of the right-tail asymptote `x^{k−1}e^{−x}(1 + (k − 1)/x + (k − 1)(k − 2)/x²)/Γ(k)` where it lies beyond `2(k + 1)`, or for `k < 1` beyond Wilson–Hilferty), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 | `IndependentBeta` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | safeguarded Halley in `logit y` (7 steps, `invbetai` start), bracket from the dtype's least subnormal to its mirror, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
@@ -166,11 +166,16 @@ Notes:
     plus the distance of `y` beyond a bound. `safe_value` is the middle of the range;
     `_to_support` clamps samples into `[low, high]`. `to_torch` raises
     `NotImplementedError`.
-- **`IndependentBernoulli`**: no standardisation (no role). `y` in any real, integer or bool
-  dtype; values other than 0 and 1 have `log_prob = −inf`. `log_prob` is
-  `−binary_cross_entropy_with_logits`; `p = exp(−softplus(−logits))` and `1 − p` likewise, so
-  rare events keep relative accuracy in ONNX. The cdf is a step. `safe_value` is 0.
-  `init_bias_(proj, probs=...)` works through the alias.
+- **`IndependentBernoulli`**: no standardisation (no role). `link` chooses the constraint
+  mapping raw outputs to `logits`: `"logit"` (`logits_sigmoid`, default), `"probit"`
+  (`probit_logits`), `"cloglog"` (`cloglog_logits`) or `"cauchit"` (`cauchit_logits`).
+  `y` in any real, integer or bool dtype; values other than 0 and 1 have
+  `log_prob = −inf`. `log_prob` is `−binary_cross_entropy_with_logits`;
+  `p = exp(−softplus(−logits))` and `1 − p` likewise, so rare events keep relative
+  accuracy in ONNX. The cdf is a step. `crps` is the Brier score `(y − p)²` on `{0, 1}`
+  (`t(1 − p)² + (1 − t)p² + max(−y, 0) + max(y − 1, 0)` with `t = clamp(y, 0, 1)`).
+  `safe_value` is 0. `init_bias_(proj, probs=...)` works through the alias, inverted
+  through `link`.
 - **`IndependentWeibull`**: `y > 0`, scale-only standardisation. The cdf is
   `−expm1(−(y/scale)^k)` with `_math.expm1`; `mean` and `stddev` come from
   `_math.weibull_moments`. `safe_value` is `scale`.
@@ -631,7 +636,8 @@ across elements like the member, and across vectors for joint members.
   with the members' marginal `loc` and `σ_i` (the head table above). Ordinal members: the smallest
   class whose cumulative averaged probability reaches `q`; nominal classes have no cdf or
   quantiles (`NotImplementedError`). `has_kl` for label and histogram members, `has_crps`
-  for `IndependentNormal`, `IndependentMixtureNormal` and `IndependentHistogram` members.
+  for `IndependentNormal`, `IndependentMixtureNormal`, `IndependentHistogram` and
+  `IndependentBernoulli` members.
 - **Summaries**: the member's, plus `noise_stddev` and `epistemic_stddev` when the member
   has `mean` and `stddev`; defaults and default quantiles are the member's.
 - **Noise → sample**: parts `member` `(*E')`, `U(0,1)`, with `E'` the event shape without

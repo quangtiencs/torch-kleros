@@ -223,9 +223,9 @@ unconstrained raw outputs to valid values, in the units of `y`:
 - `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 21 families, and `kl_divergence_uniform` against the
   uniform prior on the sphere, for variational autoencoders;
-- `crps`, the continuous ranked probability score, in closed form for 13 heads: the
+- `crps`, the continuous ranked probability score, in closed form for 14 heads: the
   location and scale families, the log-normal, gamma and censored normal heads, the normal
-  mixture, the spline quantile head and the histogram head;
+  mixture, the spline quantile head, the histogram head and the Bernoulli head;
 - `to_torch`, to a `torch.distributions` object.
 
 **Epistemic uncertainty.**

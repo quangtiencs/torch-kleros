@@ -666,7 +666,12 @@ def _init_values(head: kleros.layers.DistributionHead) -> dict[str, object]:
         base = base[0] if spec.shape == () else base.expand(spec.shape).clone()
         if spec.constraint == "logits_softmax":
             values[name.replace("logits", "probs")] = torch.softmax(base, -1)
-        elif spec.constraint == "logits_sigmoid":
+        elif spec.constraint in (
+            "logits_sigmoid",
+            "probit_logits",
+            "cloglog_logits",
+            "cauchit_logits",
+        ):
             values[name.replace("logits", "probs")] = base / 2.5  # inside (0, 1)
         elif spec.constraint == "unit_interval":
             values[name] = base / 2.5
@@ -695,7 +700,9 @@ def test_init_bias_round_trip(case: Case) -> None:
     for key, value in values.items():
         name = key.replace("probs", "logits")
         constraint = head.param_specs()[name].constraint
-        squash = torch.sigmoid if constraint == "logits_sigmoid" else lambda t: torch.softmax(t, -1)
+        squash = (
+            (lambda t: torch.softmax(t, -1)) if constraint == "logits_softmax" else torch.sigmoid
+        )
         got = squash(p[name]) if key != name else p[name]
         expected = torch.as_tensor(value).expand_as(got).to(got.dtype)
         np.testing.assert_allclose(got.detach().numpy(), expected.numpy(), rtol=1e-4, atol=3e-5)

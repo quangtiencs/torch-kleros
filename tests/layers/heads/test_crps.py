@@ -101,6 +101,16 @@ def _histogram(low: float, high: float):
     return build
 
 
+def _bernoulli(row: Row):
+    p = 1.0 / (1.0 + math.exp(-float(row["logits"])))
+    q = 1.0 - p
+    return (
+        lambda x: 0.0 if x < 0.0 else (q if x < 1.0 else 1.0),
+        lambda x: 1.0 if x < 0.0 else (p if x < 1.0 else 0.0),
+        (0.0, 1.0),
+    )
+
+
 def _student_t(df: float):
     return _frozen(lambda r: stats.t(df, r["loc"], r["scale"]), _at_loc)
 
@@ -141,6 +151,10 @@ CASES = [
     ),
     Case("IndependentMixtureNormal", {"num_components": 3}, _mixture),
     Case("IndependentHistogram", {"bounds": (-1.0, 2.5), "num_bins": 8}, _histogram(-1.0, 2.5)),
+    Case("IndependentBernoulli", {}, _bernoulli, support=(0.0, 1.0)),
+    Case("IndependentBernoulli", {"link": "probit"}, _bernoulli, support=(0.0, 1.0)),
+    Case("IndependentBernoulli", {"link": "cloglog"}, _bernoulli, support=(0.0, 1.0)),
+    Case("IndependentBernoulli", {"link": "cauchit"}, _bernoulli, support=(0.0, 1.0)),
 ]
 EVERY_HEAD = pytest.mark.parametrize("case", CASES, ids=lambda c: c.id)
 
@@ -156,8 +170,10 @@ def _draw(case: Case, rows: int, spread: float = 1.0, dtype: torch.dtype = F64, 
 
 def _scale(p: Params) -> torch.Tensor:
     """Return a scale of the distribution, per row."""
-    if "scale" not in p:  # a histogram: its bin width
-        return torch.full(p["logits"].shape[:1], 3.5 / 8, dtype=F64)
+    if "scale" not in p:
+        # Bernoulli has unit range; histogram has bin width 3.5 / 8.
+        val = 1.0 if p["logits"].ndim == 1 else 3.5 / 8
+        return torch.full(p["logits"].shape[:1], val, dtype=F64)
     s = p["scale"].double()
     return s.amin(-1) if "logits" in p else s
 
@@ -211,6 +227,10 @@ def test_crps_is_non_negative_and_its_gradient_in_y_is_2f_minus_1(case: Case) ->
         lo, hi = case.support
         latent = p["loc"] + 0.5 * p["scale"]
         y = latent.clamp(max(lo, -1e9) + 0.01, min(hi, 1e9) - 0.01)
+    if case.name == "IndependentBernoulli":
+        # The step cdf jumps at 0 and 1; test away from the jumps (below, inside, above).
+        y = torch.linspace(-0.75, 1.75, len(y), dtype=F64)
+        y = torch.where((y.abs() < 0.05) | ((y - 1).abs() < 0.05), y + 0.1, y)
     y = y.clone().requires_grad_()
     crps = head.crps(p, y)
     (grad,) = torch.autograd.grad(crps.sum(), y)
@@ -356,6 +376,11 @@ def test_a_target_beyond_the_support_adds_its_distance() -> None:
             head.crps(p, torch.zeros(50, dtype=F64)), near, rtol=1e-9, atol=0
         )
         torch.testing.assert_close(head.crps(p, -beyond), near + beyond, rtol=1e-9, atol=0)
+    bernoulli = kleros.layers.IndependentBernoulli().double()
+    p = bernoulli(torch.randn(50, 1, dtype=F64, generator=g))
+    for bound, sign in ((0.0, -1.0), (1.0, 1.0)):
+        at = bernoulli.crps(p, torch.full((50,), bound, dtype=F64))
+        torch.testing.assert_close(bernoulli.crps(p, bound + sign * beyond), at + beyond)
 
 
 def test_cauchy_score_is_finite_although_the_mean_is_not() -> None:

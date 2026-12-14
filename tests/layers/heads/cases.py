@@ -804,6 +804,18 @@ def _cases() -> list[Case]:
                 True,
             )
         )
+    for link in ("probit", "cloglog", "cauchit"):
+        out.append(
+            Case(
+                kleros.layers.IndependentBernoulli,
+                {"event_shape": (2,), "link": link},
+                lambda p: td.Bernoulli(logits=p["logits"]),
+                lambda p, y: stats.bernoulli.cdf(y, 1 / (1 + np.exp(-p["logits"]))),
+                lambda p, q: stats.bernoulli.ppf(q, 1 / (1 + np.exp(-p["logits"]))),
+                True,
+                discrete=True,
+            )
+        )
     for size in (2, 3):
         out.append(
             Case(

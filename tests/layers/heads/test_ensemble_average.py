@@ -250,11 +250,15 @@ def test_one_member_per_element_or_per_vector() -> None:
         assert ((counts - 1 / 3).abs() < 0.03).all()
 
 
-@pytest.mark.parametrize("name", ["normal", "mixture_normal", "histogram"])
+@pytest.mark.parametrize("name", ["normal", "mixture_normal", "histogram", "bernoulli"])
 def test_crps_against_the_integral(name: str) -> None:
     head = _make(name)
     p = {k: v[:2] for k, v in _params(head).items()}
     y = head.sample(p, generator=torch.Generator().manual_seed(1))
+    if name == "bernoulli":
+        ref = (y - head.mean(p)) ** 2
+        torch.testing.assert_close(head.crps(p, y), ref, rtol=1e-12, atol=0)
+        return
     # CRPS = int_0^inf F(y - s)^2 + (1 - F(y + s))^2 ds: smooth integrands on a fine grid.
     step = torch.linspace(0, 40, 200_001, dtype=torch.float64)
     shift = step.reshape(-1, *[1] * y.ndim)
@@ -314,7 +318,7 @@ def test_nominal_classes_have_no_cdf_or_quantiles() -> None:
         ("histogram", True, True),
         ("categorical", True, False),
         ("ordinal", True, False),
-        ("bernoulli", True, False),
+        ("bernoulli", True, True),
     ],
 )
 def test_closed_forms(name: str, kl: bool, crps: bool) -> None:

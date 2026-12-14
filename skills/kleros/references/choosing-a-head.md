@@ -141,7 +141,7 @@ trains the head.
 | `IndependentZeroOneInflatedBeta` | | `gate_logits` (E, 3), `proportion`, `concentration` | none | mean, stddev | no | no | no |
 | `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev | no | no | no |
 | `IndependentHistogram` | `bounds` | `logits` (E, K) | none | mean, stddev | no | yes | yes |
-| `IndependentBernoulli` | | `logits` | none | mean, stddev | no | yes | no |
+| `IndependentBernoulli` | | `logits` | none | mean, stddev | no | yes | yes |
 | `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode | no | yes | no |
 | `IndependentOrdinalLogistic` | `num_categories` | `loc`, `cutpoints` (E, K - 1) | none | probs (default), mode | no | no | no |
 | `IndependentBinomial` | | `logits`, `total_count` | none | mean, stddev | no | no | no |
@@ -192,8 +192,9 @@ Notes that change how a head is used:
   it at the share of zeros.
 - `IndependentBeta` targets must lie strictly in (0, 1); `Dirichlet` targets must be positive and
   sum to 1 within `1e-6 * E`. Clip or renormalise before training.
-- Count heads need non-negative whole numbers (int or float dtype); Bernoulli needs 0 or 1;
-  Categorical needs class indices `0, ..., K - 1`.
+- Count heads need non-negative whole numbers (int or float dtype); Bernoulli needs 0 or 1
+  (pass `link="probit"`, `"cloglog"` or `"cauchit"` for links other than `"logit"`, and
+  `CRPSLoss` trains it with the Brier score); Categorical needs class indices `0, ..., K - 1`.
 - `GaussianCopulaLowRank(marginal=..., rank=...)` takes a marginal head instance:
   `IndependentNormal`, `IndependentLogNormal`, `IndependentLogistic`,
   `IndependentLaplace`, `IndependentGumbel`, `IndependentWeibull`, `IndependentCauchy`,

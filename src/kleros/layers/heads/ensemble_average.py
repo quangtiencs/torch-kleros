@@ -121,7 +121,8 @@ class EnsembleAverageDistribution(DistributionHead):
     has_kl, has_crps : bool
         Whether the average distribution has a closed-form KL divergence (label and
         histogram members) or CRPS (:class:`IndependentNormal`,
-        :class:`IndependentMixtureNormal` and :class:`IndependentHistogram` members).
+        :class:`IndependentMixtureNormal`, :class:`IndependentHistogram` and
+        :class:`IndependentBernoulli` members).
 
     Raises
     ------
@@ -267,7 +268,12 @@ class EnsembleAverageDistribution(DistributionHead):
         super().__init__(event_shape=member.event_shape, min_positive=member.min_positive)
         self.member = member
         self.ensemble_size = ensemble_size
-        crps = (IndependentNormal, IndependentMixtureNormal, IndependentHistogram)
+        crps = (
+            IndependentNormal,
+            IndependentMixtureNormal,
+            IndependentHistogram,
+            IndependentBernoulli,
+        )
         object.__setattr__(self, "has_kl", isinstance(member, (*_CLASSES, *_SAME_FAMILY)))
         object.__setattr__(self, "has_crps", type(member) in crps)
 
@@ -1064,7 +1070,7 @@ default=None
         return self.member.kl_divergence(self._mixed_params(p), self._mixed_params(q))
 
     def _crps(self, p: Params, y: Tensor) -> Tensor:
-        if isinstance(self.member, IndependentHistogram):
+        if isinstance(self.member, IndependentHistogram | IndependentBernoulli):
             return self.member.crps(self._mixed_params(p), y)
         assert self._view is not None
         return self._view.crps(self._view_params(p), y)
