@@ -14,9 +14,6 @@ def test_names_and_get() -> None:
         "unit_interval",
         "lower_cholesky",
         "unit_vector",
-        "probit_logits",
-        "cloglog_logits",
-        "cauchit_logits",
     )
     for name in kleros.constraints.names():
         assert kleros.constraints.get(name).name == name
@@ -84,40 +81,6 @@ def test_logits_sigmoid_from_probs() -> None:
     for bad in (0.0, 1.0, 1.5):
         with pytest.raises(ValueError, match="strictly between 0 and 1"):
             c.inverse_probs(torch.tensor([bad]))
-
-
-@pytest.mark.parametrize("name", ["probit_logits", "cloglog_logits", "cauchit_logits"])
-def test_binary_link_constraints(name: str) -> None:
-    from scipy import stats
-
-    c = kleros.constraints.get(name)
-    raw = torch.tensor([-25.0, -5.0, -1.0, -0.2, 0.0, 0.2, 1.0, 5.0, 25.0], dtype=torch.float64)
-    logits = c.forward(raw, min_positive=1e-6)
-    probs = torch.sigmoid(logits)
-    x = raw.numpy()
-    if name == "probit_logits":
-        want = torch.as_tensor(stats.norm.cdf(x), dtype=torch.float64)
-    elif name == "cloglog_logits":
-        want = -torch.expm1(-torch.exp(raw))
-    else:
-        want = torch.as_tensor(stats.cauchy.cdf(x), dtype=torch.float64)
-    torch.testing.assert_close(probs, want, rtol=1e-6, atol=0)
-    # Inverse from probabilities and from logits both recover raw.
-    p_mid = torch.tensor([1e-6, 0.1, 0.5, 0.9, 1 - 1e-6], dtype=torch.float64)
-    torch.testing.assert_close(
-        torch.sigmoid(c.forward(c.inverse_probs(p_mid), 1e-6)), p_mid, rtol=1e-9, atol=0
-    )
-    for bad in (0.0, 1.0, -0.1, 1.5):
-        with pytest.raises(ValueError, match="strictly between 0 and 1"):
-            c.inverse_probs(torch.tensor([bad]))
-    with pytest.raises(ValueError, match="finite"):
-        c.inverse(torch.tensor([float("nan")]), 1e-6)
-    # Extreme raw values stay finite with finite gradients in float32.
-    extreme = torch.tensor([-120.0, -40.0, 0.0, 40.0, 120.0], requires_grad=True)
-    out = c.forward(extreme, min_positive=1e-6)
-    assert torch.isfinite(out).all()
-    (grad,) = torch.autograd.grad(out.sum(), extreme)
-    assert torch.isfinite(grad).all()
 
 
 def test_unit_interval_stays_inside() -> None:

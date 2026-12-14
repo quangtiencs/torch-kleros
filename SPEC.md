@@ -186,9 +186,6 @@ Heads never override `input_size` or `params_size`. Constructors must stay cheap
 | `unit_interval` | `m + (1 − 2m)·sigmoid(x)`, `m = min_positive` | `logit((v − m)/(1 − 2m))`; needs `m < v < 1 − m` |
 | `lower_cholesky` | lower triangle from the raw block; diagonal `softplus(x) + min_positive` | diagonal `inverse_softplus(v − min_positive)`; needs a lower-triangular matrix with diagonal `> min_positive` |
 | `unit_vector` (design 0005) | `x / ‖x‖` along the last axis, scaled by `max |x|` first, so that `x²` neither overflows nor underflows | the unit vector itself; needs `|‖v‖² − 1| <= 1e-6 · E` |
-| `probit_logits` | `log Φ(x) − log Φ(−x)` via `_math.log_ndtr_safe` (probit link, logit of `p = Φ(x)`) | `Φ⁻¹(sigmoid(v))` via `_math.ndtri_log`; `Φ⁻¹(p)` for probabilities (`0 < p < 1`) |
-| `cloglog_logits` | `log(expm1(e^x))`, capped at `x = 80` (complementary log-log link, logit of `p = 1 − exp(−e^x)`) | `log(softplus(v))`; `log(−log1p(−p))` for probabilities (`0 < p < 1`) |
-| `cauchit_logits` | `logit(½ + atan(x)/π)`, with `atan(1/|x|)/π` for the smaller tail beyond `|x| = 1` (cauchit link) | `tan(π(sigmoid(v) − ½))` (`sign(v)/tan(π·sigmoid(−|v|))` in the tails); `tan(π(p − ½))` for probabilities (`0 < p < 1`) |
 
 **5.3** A new constraint is added to this table together with its forward map, inverse and tests.
 
@@ -203,9 +200,9 @@ Heads never override `input_size` or `params_size`. Constructors must stay cheap
   `scale`, which standardisation keeps near 1; `positive_exp` for unitless positive distribution
   parameters without a role (shape values such as `asymmetry` or `tailweight`), which span orders
   of magnitude, so a log link trains them better. The cap at 80 keeps `exp` finite in float32.
-- **5.7 Probs alias**: a `logits` distribution parameter (`logits_softmax`, `logits_sigmoid`,
-  `probit_logits`, `cloglog_logits` or `cauchit_logits`) also accepts `probs`
-  (`gate_logits` → `gate_probs`) in `init_bias_`. Passing both is a `ValueError`.
+- **5.7 Probs alias**: a `logits` distribution parameter (`logits_softmax` or `logits_sigmoid`) also
+  accepts `probs` (`gate_logits` → `gate_probs`) in `init_bias_`. Passing both is a
+  `ValueError`.
 - **5.8 Raw layout**: the raw last dim concatenates each distribution parameter, in `param_specs()` order,
   flattened row-major. `IndependentNormal(event_shape=3)` → `[loc0, loc1, loc2, s0, s1, s2]`.
 - **5.9 Hyper-parameters** (`df`, `num_components`, `min_positive`, `bisection_steps`, ...) are

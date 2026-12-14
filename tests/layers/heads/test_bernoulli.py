@@ -50,6 +50,37 @@ def test_init_bias_with_probs_and_logits(link: str) -> None:
 
     with pytest.raises(ValueError, match="both 'logits' and its probs alias"):
         head.init_bias_(proj, logits=0.0, probs=0.5)
+    for bad in (0.0, 1.0, -0.1, 1.5):
+        with pytest.raises(ValueError, match="strictly between 0 and 1"):
+            head.init_bias_(proj, probs=bad)
+    with pytest.raises(ValueError, match="finite"):
+        head.init_bias_(proj, logits=float("nan"))
+
+
+@pytest.mark.parametrize("link", ("probit", "cloglog", "cauchit"))
+def test_link_round_trip_and_extreme_raw_values(link: str) -> None:
+    head = kleros.layers.IndependentBernoulli(event_shape=1, link=link)
+    proj = nn.Linear(2, 1)
+    # Exact round-trip in float64 from raw through logits and back via init_bias_.
+    raw = torch.linspace(-30, 30, 61, dtype=torch.float64)[:, None]
+    logits = head(raw)["logits"]
+    proj64 = nn.Linear(2, 1, dtype=torch.float64)
+    for r, lval in zip(raw[:, 0], logits[:, 0], strict=True):
+        head.init_bias_(proj64, zero_weight=True, logits=lval)
+        torch.testing.assert_close(proj64.bias[0].detach(), r, rtol=1e-9, atol=1e-9)
+    # Extreme raw values stay finite with finite gradients in float32.
+    extreme = torch.tensor([[-120.0], [-40.0], [0.0], [40.0], [120.0]], requires_grad=True)
+    out = head(extreme)["logits"]
+    assert torch.isfinite(out).all()
+    (grad,) = torch.autograd.grad(out.sum(), extreme)
+    assert torch.isfinite(grad).all()
+    # Unreachable logits (cauchit overflows float64 cotangent beyond |logits| ~ 710) raise
+    # without mutating proj.
+    if link == "cauchit":
+        before = proj.bias.detach().clone()
+        with pytest.raises(ValueError, match="cannot reach these logits"):
+            head.init_bias_(proj, logits=800.0)
+        assert torch.equal(proj.bias.detach(), before)
 
 
 def test_crps_is_brier_score_and_accepts_int_and_bool_targets() -> None:

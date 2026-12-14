@@ -34,11 +34,9 @@ class ParamSpec:
     shape : tuple of int
         Shape of the constrained distribution parameter, without batch dims. Distribution
         parameters with a role start with the head's ``event_shape``.
-    constraint : str
-        Name of the constraint in :mod:`kleros.constraints` that maps raw outputs to values
-        (``"real"``, ``"positive"``, ``"positive_exp"``, ``"unit_interval"``,
-        ``"logits_softmax"``, ``"logits_sigmoid"``, ``"lower_cholesky"``, ``"unit_vector"``,
-        ``"probit_logits"``, ``"cloglog_logits"`` or ``"cauchit_logits"``).
+    constraint : {"real", "positive", "positive_exp", "unit_interval", "logits_softmax", \
+"logits_sigmoid"}
+        Name of the constraint in :mod:`kleros.constraints` that maps raw outputs to values.
     role : {None, "location", "scale"}, default=None
         How standardisation transforms the value: ``"location"`` becomes
         ``target_loc + target_scale * v``, ``"scale"`` becomes ``target_scale * v`` and
@@ -1902,7 +1900,7 @@ default=None
         aliases = {
             n.replace("logits", "probs"): n
             for n, (spec, _, _) in specs.items()
-            if isinstance(constraints.get(spec.constraint), constraints._Logits) and "logits" in n
+            if spec.constraint in ("logits_softmax", "logits_sigmoid") and "logits" in n
         }
         resolved: dict[str, tuple[str, bool, float | Tensor]] = {}
         for key, value in values.items():
@@ -1938,13 +1936,8 @@ default=None
             if stats is not None and spec.role is not None:
                 loc, scale = (self._to_spec_shape(s, spec) for s in stats)
                 v = (v - loc) / scale if spec.role == "location" else v / scale
-            constraint = constraints.get(spec.constraint)
             try:
-                if is_probs:
-                    assert isinstance(constraint, constraints._Logits)
-                    raw = constraint.inverse_probs(v)
-                else:
-                    raw = constraint.inverse(v, self.min_positive)
+                raw = self._raw_from_init(target, v, spec, is_probs=is_probs)
             except ValueError as err:
                 units = (
                     " (checked in standardised units, value / target_scale)"
@@ -1975,6 +1968,16 @@ default=None
                 proj.bias[offset : offset + size] = flat.to(proj.bias.dtype)
                 if zero_weight:
                     proj.weight[offset : offset + size] = 0
+
+    def _raw_from_init(
+        self, name: str, value: Tensor, spec: ParamSpec, *, is_probs: bool
+    ) -> Tensor:
+        """Map one standardised ``init_bias_`` value (or probs alias) to its raw values."""
+        constraint = constraints.get(spec.constraint)
+        if is_probs:
+            assert isinstance(constraint, constraints._Logits)
+            return constraint.inverse_probs(value)
+        return constraint.inverse(value, self.min_positive)
 
     def _init_value(self, key: str, value: float | Tensor, spec: ParamSpec) -> Tensor:
         v = torch.as_tensor(value, dtype=torch.float64).detach().cpu()

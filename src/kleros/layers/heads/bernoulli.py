@@ -1,23 +1,80 @@
 """Bernoulli distribution head for binary targets."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from kleros._math import expm1, log1p, log_ndtr_safe, ndtri_log
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 
 __all__ = ["IndependentBernoulli"]
 
-_LINKS: dict[str, str] = {
-    "logit": "logits_sigmoid",
-    "probit": "probit_logits",
-    "cloglog": "cloglog_logits",
-    "cauchit": "cauchit_logits",
+# Above this raw value the complementary log-log link saturates: its logit exp(80) = 5.5e34
+# is finite in float32 (the cap of "positive_exp").
+_CLOGLOG_CAP = 80.0
+
+
+def _probit_forward(raw: Tensor) -> Tensor:
+    # Both logs from the erfc approximation in the far tail: no underflow, ONNX-safe.
+    return log_ndtr_safe(raw) - log_ndtr_safe(-raw)
+
+
+def _probit_inverse(logits: Tensor) -> Tensor:
+    return ndtri_log(F.logsigmoid(logits), F.logsigmoid(-logits))
+
+
+def _cloglog_forward(raw: Tensor) -> Tensor:
+    # Below 0: x + log(expm1(u) / u) with u = e^x, a ratio in [1, e - 1] that tends to 1
+    # as u underflows; the clamp at -80 keeps u normal and leaves the logit at x, its
+    # value to the last digit. Above 0: u + log(1 - e^-u), where expm1(u) would overflow.
+    low = raw.clamp(min=-_CLOGLOG_CAP, max=0.0)
+    u_low = torch.exp(low)
+    below = raw + torch.log(expm1(u_low) / u_low)
+    u_high = torch.exp(raw.clamp(min=0.0, max=_CLOGLOG_CAP))
+    above = u_high + log1p(-torch.exp(-u_high))
+    return torch.where(raw <= 0, below, above)
+
+
+def _cloglog_inverse(logits: Tensor) -> Tensor:
+    # -log(1 - p) = softplus(logits); below -37 in float64, log(softplus(l)) == l.
+    return torch.where(logits < -37.0, logits, torch.log(F.softplus(logits.clamp(min=-37.0))))
+
+
+def _cauchit_forward(raw: Tensor) -> Tensor:
+    # Inside [-1, 1] both probabilities lie in [1/4, 3/4]. Beyond, the smaller one is
+    # atan(1 / |x|) / pi, never 1/2 - atan(|x|) / pi, which cancels.
+    central = raw.clamp(min=-1.0, max=1.0)
+    angle = torch.atan(central) / math.pi
+    inside = torch.log(0.5 + angle) - torch.log(0.5 - angle)
+    a = raw.abs().clamp(min=1.0)
+    tail = torch.log(0.5 + torch.atan(a) / math.pi) - torch.log(torch.atan(1 / a) / math.pi)
+    return torch.where(raw.abs() <= 1, inside, torch.sign(raw) * tail)
+
+
+def _cauchit_inverse(logits: Tensor) -> Tensor:
+    # Near 0, p - 1/2 = tanh(l / 2) / 2 avoids cancelling pi / 2; in the tails,
+    # s = sigmoid(-|l|) keeps its digits and x = sign(l) cot(pi s).
+    central = torch.tan(0.5 * math.pi * torch.tanh(0.5 * logits.clamp(-2.0, 2.0)))
+    small = torch.sigmoid(-logits.abs().clamp(min=2.0))
+    tail = torch.sign(logits) / torch.tan(math.pi * small)
+    return torch.where(logits.abs() <= 2.0, central, tail)
+
+
+_LINKS = ("logit", "probit", "cloglog", "cauchit")
+_LINK_FORWARD: dict[str, Callable[[Tensor], Tensor]] = {
+    "probit": _probit_forward,
+    "cloglog": _cloglog_forward,
+    "cauchit": _cauchit_forward,
+}
+_LINK_INVERSE: dict[str, Callable[[Tensor], Tensor]] = {
+    "probit": _probit_inverse,
+    "cloglog": _cloglog_inverse,
+    "cauchit": _cauchit_inverse,
 }
 
 
@@ -70,8 +127,8 @@ class IndependentBernoulli(DistributionHead):
         P(y) = p^y (1 - p)^{1 - y}, \quad y \in \{0, 1\}, \qquad
         p = \operatorname{sigmoid}(\ell)
 
-    with :math:`\ell` = ``logits`` (constraint ``"logits_sigmoid"``, ``"probit_logits"``,
-    ``"cloglog_logits"`` or ``"cauchit_logits"`` according to ``link``, no role). Targets
+    with :math:`\ell` = ``logits`` (``"logits_sigmoid"``, no role), mapped from the raw
+    output through ``link``. Targets
     may have any real, integer or bool dtype; values other than 0 and 1 have
     ``log_prob = -inf``. ``log_prob`` is ``-binary_cross_entropy_with_logits``, computed
     with ``softplus``. The mean is :math:`p` and the standard deviation
@@ -116,7 +173,7 @@ class IndependentBernoulli(DistributionHead):
     ) -> None:
         if link not in _LINKS:
             raise ValueError(
-                f"IndependentBernoulli link must be one of {tuple(_LINKS)}, got {link!r}; "
+                f"IndependentBernoulli link must be one of {_LINKS}, got {link!r}; "
                 "pass 'logit', 'probit', 'cloglog' or 'cauchit'"
             )
         self.link = link
@@ -132,9 +189,11 @@ class IndependentBernoulli(DistributionHead):
         return {"event_shape": list(self.event_shape), "link": self.link}
 
     def param_specs(self) -> dict[str, ParamSpec]:
-        """Declare ``logits``, of shape ``event_shape``, with the link's constraint.
+        """Declare ``logits``, of shape ``event_shape``, with constraint ``"logits_sigmoid"``.
 
-        ``logits`` has no role, so the head owns no standardisation buffers.
+        ``logits`` has no role, so the head owns no standardisation buffers. Non-logit links
+        map raw outputs to ``logits`` in :meth:`forward` and invert them in
+        :meth:`init_bias_`.
 
         Returns
         -------
@@ -150,10 +209,29 @@ class IndependentBernoulli(DistributionHead):
         >>> import kleros
         >>> kleros.layers.IndependentBernoulli(event_shape=2).param_specs()
         {'logits': ParamSpec(shape=(2,), constraint='logits_sigmoid', role=None)}
-        >>> kleros.layers.IndependentBernoulli(event_shape=2, link="probit").param_specs()
-        {'logits': ParamSpec(shape=(2,), constraint='probit_logits', role=None)}
         """
-        return {"logits": ParamSpec(self.event_shape, _LINKS[self.link])}
+        return {"logits": ParamSpec(self.event_shape, "logits_sigmoid")}
+
+    def _unit_params(self, raw: Tensor) -> Params:
+        unit = super()._unit_params(raw)
+        if self.link != "logit":
+            unit["logits"] = _LINK_FORWARD[self.link](unit["logits"])
+        return unit
+
+    def _raw_from_init(
+        self, name: str, value: Tensor, spec: ParamSpec, *, is_probs: bool
+    ) -> Tensor:
+        logits = super()._raw_from_init(name, value, spec, is_probs=is_probs)
+        if self.link == "logit":
+            return logits
+        raw = _LINK_INVERSE[self.link](logits)
+        if not bool(torch.isfinite(raw).all()):
+            what = "probabilities" if is_probs else "logits"
+            raise ValueError(
+                f"link {self.link!r} cannot reach these {what}: the raw value is not "
+                "finite in float64; pass probabilities further from 0 and 1"
+            )
+        return raw
 
     def default_quantiles(self) -> tuple[float, ...]:
         """Return no quantile levels: a binary quantile carries little beyond the mean.
