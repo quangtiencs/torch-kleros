@@ -25,7 +25,16 @@ html_theme = "pydata_sphinx_theme"
 html_title = "torch-kleros"
 html_logo = "_static/torch_kleros_mark.png"
 html_favicon = "_static/favicon.png"
-html_theme_options = {"logo": {"text": "torch-kleros"}}
+html_theme_options = {
+    "logo": {"text": "torch-kleros"},
+    "icon_links": [
+        {
+            "name": "GitHub",
+            "url": "https://github.com/quangtiencs/torch-kleros",
+            "icon": "fa-brands fa-github",
+        },
+    ],
+}
 html_context = {"default_mode": "light"}  # the reader can still switch to dark
 default_role = "literal"
 
