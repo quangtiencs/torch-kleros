@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/torch_kleros_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/torch_kleros.png">
-    <img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/torch_kleros.png" alt="torch-kleros" width="260">
-  </picture>
+  <img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/torch_kleros.png" alt="torch-kleros" width="260">
 </p>
 
 <p align="center">
