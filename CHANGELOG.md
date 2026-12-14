@@ -11,6 +11,30 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-14
+
+### Added
+
+- `IndependentBernoulli` accepts `link={"logit", "probit", "cloglog", "cauchit"}`
+  (default `"logit"`), mapping unconstrained raw outputs to `logits` with ONNX-safe
+  formulas and inverting through `init_bias_` (`probs=` and `logits=`). The distribution
+  parameter stays `logits`, so every summary, loss and export works unchanged.
+- Closed-form CRPS (`has_crps = True`) for `IndependentBernoulli` — the Brier score
+  `(y − p)²` on `{0, 1}`, linear on `(0, 1)` and extended by distance outside `[0, 1]` —
+  and for `EnsembleAverageDistribution` with an `IndependentBernoulli` member.
+- Classifier comparison gallery example (`examples/plot_classifier_comparison.py`),
+  installation section and updated documentation logo.
+
+### Changed
+
+- Removed the standalone TabM gallery example (covered in the classifier comparison
+  example and the user guide).
+
+### Fixed
+
+- `examples/plot_spline_quantile.py` trains the parametric family heads with `NLLLoss` as
+  described, rather than switching heads with `has_crps` to `CRPSLoss`.
+
 ## [0.17.0] - 2026-12-13
 
 ### Changed
