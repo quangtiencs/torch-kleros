@@ -1,7 +1,14 @@
 .. image:: _static/torch_kleros.png
    :alt: torch-kleros, probabilistic deep learning
-   :width: 320px
+   :width: 240px
    :align: center
+   :class: only-light
+
+.. image:: _static/torch_kleros_dark.png
+   :alt: torch-kleros, probabilistic deep learning
+   :width: 240px
+   :align: center
+   :class: only-dark
 
 torch-kleros
 ============
