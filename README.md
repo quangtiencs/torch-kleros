@@ -17,33 +17,19 @@
   <a href="#documentation">Documentation</a>
 </p>
 
-torch-kleros is a library of probabilistic layers for modelling predictive uncertainty
-in PyTorch. **Distribution heads** predict the conditional distribution `p(y | x)` rather
-than a point estimate (aleatoric uncertainty). **Bayesian layers**, **variational last
-layers** and **ensembles** keep a posterior over the network's weights, or several sets
-of them (epistemic uncertainty), and **backbone layers** keep unfamiliar inputs apart
-from the training data, so that this uncertainty grows where it should. The models
-export to ONNX and `.pt2` as deterministic graphs. The library provides:
+**torch-kleros** is a PyTorch library of probabilistic layers for predictive uncertainty. **Distribution heads** parameterise the conditional distribution `p(y | x)` to capture aleatoric uncertainty, while **Bayesian layers**, **variational last layers**, and **ensembles** maintain posteriors over weights to capture epistemic uncertainty. **Distance-preserving backbones** prevent feature collapse so that uncertainty grows reliably away from the training manifold. Layers are numerically stable across training and inference, and models export to ONNX and PyTorch PT2 archive as deterministic computation graphs.
 
-- 58 distribution heads, from real values, signed integers and survival times to
-  directions, SPD matrices and correlated vectors, two that assume no family, and one
-  that averages the members of an ensemble;
-- numerically stable formulations, accurate in float32 as well as float64;
-- deterministic export to ONNX and `.pt2`, tested for every head, with optional
-  AOTInductor compilation;
-- Bayesian layers for any position in a network, and variational last layers, which
-  integrate their posterior in closed form: one forward pass returns both kinds of
-  uncertainty, and with a Gaussian-process last layer an out-of-distribution score;
-- spectrally normalised drop-in replacements for linear, convolutional and batch
-  normalisation layers, for backbones whose features preserve distances;
-- random Fourier features of the RBF and Matérn kernels, with fixed orthogonal frequencies
-  and a trained lengthscale, which turn a variational last layer into an approximate
-  Gaussian process;
-- periodic and piecewise-linear embeddings of numerical features for tabular backbones;
-- an ensemble backbone for tabular data, with a distribution head on each member and a
-  head that serves the average of their distributions;
-- a linear layer that reads nested prefixes of its input, for features and latent codes
-  that are cut to fewer numbers after training.
+The library provides:
+
+- **58 distribution heads** spanning continuous, bounded/survival, count and signed-integer, categorical/ordinal, directional, compositional, symmetric positive-definite matrix, and correlated multivariate or multimodal targets—plus two non-parametric heads and an ensemble-averaging head.
+- **Numerical stability:** centred, overflow-safe parameterisations accurate in both `float32` and `float64`.
+- **Deterministic serving:** verified export to ONNX and `.pt2` for every head, with optional AOTInductor compilation.
+- **Bayesian & variational last layers:** weight posteriors at any depth, and closed-form posterior marginalisation at the last layer—returning aleatoric and epistemic uncertainty (plus an OOD score for GP last layers) in a single forward pass.
+- **Spectral normalisation:** drop-in linear, convolutional, and batch-normalisation layers with bounded Lipschitz constants for distance-preserving representations.
+- **Random Fourier features:** orthogonal-frequency approximations to RBF and Matérn kernels with a learned lengthscale, turning a variational last layer into an approximate Gaussian process.
+- **Tabular embeddings:** periodic and piecewise-linear encodings for continuous numerical features.
+- **Tabular ensembles:** parameter-efficient ensemble backbones pairing per-member distribution heads with a mixture-averaged serving head.
+- **Nested-prefix linear layers:** Matryoshka projections supporting post-training truncation of feature vectors and latent codes.
 
 ## Installation
 
