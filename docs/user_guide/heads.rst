@@ -391,6 +391,14 @@ The class probabilities are computed in log space, never as a difference of two 
 which loses 5e-3 nats in float32 and reaches ``-inf`` in the tails (design 0003, P1). The
 head has no ``mean`` or ``stddev``: ordered classes have no metric.
 
+.. figure:: /auto_examples/images/sphx_glr_plot_ordered_classes_001.png
+   :target: ../auto_examples/plot_ordered_classes.html
+   :align: center
+
+   Wine quality grades: with all 4,872 labels the three heads are close; with 250, the
+   ordinal head's test NLL is 1.7 against 5.5 (categorical) and 3.8 (normal), the gap
+   largest on the rare grades (:ref:`sphx_glr_auto_examples_plot_ordered_classes.py`).
+
 .. _heads-binomial:
 
 Successes out of known trials
