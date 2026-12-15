@@ -809,9 +809,9 @@ Newton steps on the log tail for the gamma marginal (eight) and the Student's t 
 (four on its Chebyshev form, eight without it), whose exported sampling graphs are
 therefore larger; ``rsample`` is not available.
 
-A Gaussian copula makes joint extremes rare: however strong the correlation, the chance
-that two elements are both beyond their 0.999 quantile vanishes relative to the chance
-that one is. When extremes come together, as when one shock moves every element,
+A Gaussian copula makes joint extremes rare: for any correlation below 1, the chance
+that two elements are both beyond their :math:`q` quantile, relative to the chance that
+one is, goes to 0 as :math:`q` goes to 1 (it has no tail dependence). When extremes come together, as when one shock moves every element,
 :class:`~kleros.layers.StudentTCopulaLowRank` replaces the normal by a Student's t with
 fixed ``df`` and the same low-rank correlation (Demarta and McNeil, 2005): the scores are
 ``t_i = T_df^-1(F_i(y_i))``, and a shared scale draw links the tails of all elements.

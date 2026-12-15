@@ -619,8 +619,8 @@ assert [name for name, _ in features.named_parameters()] == ["lengthscale_rho"]
   only the lengthscale is. Freeze it with `features.lengthscale_rho.requires_grad_(False)`.
   They are orthogonal within each block of `in_features` rows, which lowers the error of
   the kernel estimate at no cost in the graph.
-- **`kernel="rbf"` is the best default here.** The Matérn kernels need about twice as many
-  outputs for the same kernel error, and in design 0014 they fitted better only on raw
+- **`kernel="rbf"` is the best default here.** The Matérn kernels need more outputs for the
+  same kernel error (about twice as many at 8 input dims, more in higher dims), and in design 0014 they fitted better only on raw
   inputs in one dim.
 - **Inputs on one scale.** The kernel has one lengthscale for all input dims: standardise
   raw columns first, as for any network. Behind a backbone nothing is needed.

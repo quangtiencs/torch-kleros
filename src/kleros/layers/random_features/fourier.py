@@ -51,7 +51,8 @@ class RandomFourierFeatures(nn.Module):
     kernel : {"rbf", "matern32", "matern52"}, default="rbf"
         The kernel that the inner products estimate. ``"rbf"`` suits smooth functions;
         ``"matern52"`` and ``"matern32"`` allow rougher ones, twice and once
-        differentiable, and need about twice as many outputs for the same error.
+        differentiable, and need more outputs for the same error: about twice as many
+        at ``in_features = 8``, more in higher dims (design 0014).
     lengthscale : float, default=None
         Initial lengthscale :math:`\ell > 0` of the kernel, in the units of the
         input. ``None`` means that :meth:`estimate_lengthscale_` sets it from the
@@ -126,8 +127,9 @@ class RandomFourierFeatures(nn.Module):
     about two lengthscales: in design 0014, in mean square, by a factor of 5 for the
     RBF kernel at ``in_features = 8`` and of 10 to 20 at 64, and by 1.3 to 2 for the
     Matérn kernels, whose random lengths dominate the error. They change nothing for
-    ``in_features = 1``. The Matérn kernels need about twice as many outputs as the
-    RBF for the same error.
+    ``in_features = 1``. The Matérn kernels therefore need more outputs than the RBF
+    for the same error: about twice as many at ``in_features = 8``, and more in higher
+    dims, where the orthogonal directions help the RBF more.
 
     A linear layer with weights :math:`w \sim N(0, I)` on :math:`\phi` is a draw of
     a Gaussian process with this kernel and amplitude 1. A last-layer head on top
