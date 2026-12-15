@@ -64,7 +64,8 @@ assert outputs["p50"].shape == (3, 1)
 - The head must be the **last module** and the model must return its params dict. If the head
   is not found automatically, pass `head=`.
 - Several inputs need `input_names=(...)`; one input is named `"x"`.
-- Example inputs need a batch size of at least 2 (`torch.export` specialises size-1 dims).
+- With `dynamic_batch=True` (the default), example inputs need a batch size of at least 2
+  (`torch.export` specialises size-1 dims); a static batch takes any size.
 - The exporter switches the model to `eval()` under `torch.no_grad()` and restores it after.
 - Standardisation statistics are baked into the graph: call `estimate_target_stats_` before export,
   and outputs are in original units.
