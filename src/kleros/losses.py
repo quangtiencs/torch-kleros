@@ -256,9 +256,10 @@ class NLLLoss(_HeadLoss):
     TypeError
         If ``head`` is not a :class:`~kleros.layers.DistributionHead`, is also a
         :class:`~kleros.layers.BayesianModule` (a last-layer head), which trains with
-        :class:`ELBOLoss`, or is a head that maximum likelihood does not train
+        :class:`ELBOLoss`, is a head that maximum likelihood does not train
         (:class:`~kleros.layers.IndependentSplineQuantile`), which trains with
-        :class:`CRPSLoss`.
+        :class:`CRPSLoss`, or is an :class:`~kleros.layers.EnsembleAverageDistribution`,
+        whose members train on their own loss.
     ValueError
         If ``reduction`` is unknown.
 
@@ -421,7 +422,9 @@ class CRPSLoss(_HeadLoss):
     Raises
     ------
     TypeError
-        If ``head`` is not a :class:`~kleros.layers.DistributionHead`.
+        If ``head`` is not a :class:`~kleros.layers.DistributionHead`, or is an
+        :class:`~kleros.layers.EnsembleAverageDistribution`, whose members train on their
+        own loss.
     NotImplementedError
         If the head has no closed-form score (``head.has_crps`` is ``False``).
     ValueError
@@ -599,10 +602,12 @@ class ELBOLoss(nn.Module):
     TypeError
         If ``head`` is not a :class:`~kleros.layers.DistributionHead`, is a head that
         maximum likelihood does not train
-        (:class:`~kleros.layers.IndependentSplineQuantile`), or ``model`` is not an
-        :class:`torch.nn.Module`.
+        (:class:`~kleros.layers.IndependentSplineQuantile`), is an
+        :class:`~kleros.layers.EnsembleAverageDistribution`, whose members train on their
+        own loss, or ``model`` is not an :class:`torch.nn.Module`.
     ValueError
-        If ``num_train`` is not a positive int, ``kl_weight`` is negative or not finite,
+        If ``num_train`` is not a positive int, ``kl_weight`` is not a finite number
+        ``>= 0`` (a bool is not one),
         ``model`` has no Bayesian module, or ``head`` was built for another ``num_train`` or
         ``kl_weight`` (:class:`~kleros.layers.VariationalRegressionStudentT`).
 
@@ -659,7 +664,12 @@ class ELBOLoss(nn.Module):
             raise TypeError(f"{type(head).__name__} {head._loss_error}")
         if isinstance(num_train, bool) or not isinstance(num_train, int) or num_train < 1:
             raise ValueError(f"ELBOLoss needs an int num_train >= 1, got {num_train!r}")
-        if not (isinstance(kl_weight, int | float) and math.isfinite(kl_weight) and kl_weight >= 0):
+        if (
+            isinstance(kl_weight, bool)
+            or not isinstance(kl_weight, int | float)
+            or not math.isfinite(kl_weight)
+            or kl_weight < 0
+        ):
             raise ValueError(f"ELBOLoss needs a finite kl_weight >= 0, got {kl_weight!r}")
         if not _bayesian_modules(model):
             raise ValueError(
@@ -732,5 +742,7 @@ class ELBOLoss(nn.Module):
 
 class _ELBOTerm(NLLLoss):
     """The likelihood term of :class:`ELBOLoss`, which also takes Bayesian heads."""
+
+    _label = "ELBOLoss"  # its errors name the loss that the user built
 
     _allows_bayesian_head: ClassVar[bool] = True

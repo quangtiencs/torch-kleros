@@ -84,8 +84,17 @@ def test_elbo_loss_errors() -> None:
         kleros.losses.ELBOLoss(head, model, num_train=0)
     with pytest.raises(ValueError, match="kl_weight >= 0"):
         kleros.losses.ELBOLoss(head, model, num_train=10, kl_weight=-1.0)
+    with pytest.raises(ValueError, match="kl_weight >= 0, got True"):
+        kleros.losses.ELBOLoss(head, model, num_train=10, kl_weight=True)
     with pytest.raises(ValueError, match="use kleros.losses.NLLLoss"):
         kleros.losses.ELBOLoss(head, nn.Sequential(nn.Linear(3, 2), head), num_train=10)
+    with pytest.raises(TypeError, match="expected an nn.Module"):
+        kleros.losses.ELBOLoss(head, "model", num_train=10)  # type: ignore[arg-type]
+    # The errors of the likelihood term name the loss that the user built.
+    loss_fn = kleros.losses.ELBOLoss(head, model, num_train=10)
+    params = model(torch.randn(4, 3))
+    with pytest.raises(ValueError, match=r"\.ELBOLoss expects y of shape"):
+        loss_fn(params, torch.randn(4, 1, 1))
 
 
 @pytest.mark.onnx
