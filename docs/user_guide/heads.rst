@@ -304,12 +304,13 @@ as demand or clicks, where a Poisson head is overconfident. ``rate`` is the mean
 standardised as for the Poisson head. Its cdf is the ONNX-safe incomplete beta function, and
 ``log_prob`` uses the centred beta prefactor.
 
-.. figure:: /auto_examples/images/sphx_glr_plot_count_regression_001.png
-   :target: ../auto_examples/plot_count_regression.html
+.. figure:: /auto_examples/images/sphx_glr_plot_overdispersed_counts_001.png
+   :target: ../auto_examples/plot_overdispersed_counts.html
    :align: center
 
-   On overdispersed counts the Poisson intervals are far too narrow
-   (:ref:`sphx_glr_auto_examples_plot_count_regression.py`).
+   Hourly rentals of a bike-sharing system: the PIT of held-out hours is U-shaped under
+   the Poisson head, whose 90 % intervals cover 58 % of them, and flat under the negative
+   binomial head (:ref:`sphx_glr_auto_examples_plot_overdispersed_counts.py`).
 
 .. _heads-bernoulli:
 

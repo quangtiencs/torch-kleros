@@ -71,6 +71,14 @@ the bounds of :class:`~kleros.layers.IndependentCensoredNormal`, the zero of the
 and zero-inflated heads, and 0 and 1 of
 :class:`~kleros.layers.IndependentZeroOneInflatedBeta`.
 
+.. figure:: /auto_examples/images/sphx_glr_plot_overdispersed_counts_001.png
+   :target: ../auto_examples/plot_overdispersed_counts.html
+   :align: center
+
+   PIT histograms of held-out hourly counts: U-shaped for a Poisson head, whose
+   intervals are too narrow, and flat for a negative binomial head
+   (:ref:`sphx_glr_auto_examples_plot_overdispersed_counts.py`).
+
 A head written by a user whose distribution has atoms must implement ``_cdf_below``;
 otherwise :meth:`~kleros.layers.DistributionHead.cdf_below` returns the cdf and the PIT
 histogram of a correct model is not flat.
