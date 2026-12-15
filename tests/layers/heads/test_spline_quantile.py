@@ -292,6 +292,14 @@ def test_heads_without_a_closed_form_have_no_crps() -> None:
         head.crps(p, torch.zeros(2))
     with pytest.raises(NotImplementedError, match="no closed-form CRPS"):
         head.bind(p).crps(torch.zeros(2))
+    # The estimate it names diverges without a mean, which these heads allow (df <= 1).
+    for heavy in (
+        kleros.layers.IndependentSkewStudentT(df=0.8),
+        kleros.layers.IndependentMixtureStudentT(df=0.8, num_components=2),
+    ):
+        q = heavy(torch.zeros(2, heavy.input_size))
+        with pytest.raises(NotImplementedError, match="needs a finite mean.*df <= 1"):
+            heavy.crps(q, torch.zeros(2))
     spline = Spline()
     q = _params(spline, batch=2)
     y = torch.zeros(2, dtype=torch.float64)

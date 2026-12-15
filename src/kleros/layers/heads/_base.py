@@ -1745,7 +1745,9 @@ default=None
             raise NotImplementedError(
                 f"{type(self).__name__} has no closed-form CRPS. Estimate it from samples: "
                 "z = head.sample(p, (2, n)); "
-                "(z[0] - y).abs().mean(0) - (z[0] - z[1]).abs().mean(0) / 2"
+                "(z[0] - y).abs().mean(0) - (z[0] - z[1]).abs().mean(0) / 2. "
+                "The estimate needs a finite mean: it does not converge for a distribution "
+                "without one, such as a Student's t with df <= 1"
             )
         p, batch = self._check_params(p)
         y = self._check_y(y, batch, _dtype_of(p), "crps")

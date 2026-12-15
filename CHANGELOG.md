@@ -19,6 +19,9 @@ affected heads.
   `init_bias_(proj, zero_weight=True, probs=0.25)` (or `0.75`) did not train at all.
 - The `init_bias_` error for a value a link cannot reach states the values received, and
   asks for logits closer to 0 when `logits=` was passed (it asked for probabilities).
+- The `crps` error of a head without a closed form says that the estimate from samples it
+  gives needs a finite mean: it diverges for `IndependentSkewStudentT`,
+  `IndependentMixtureStudentT` and other heads with `df <= 1`.
 
 ## [0.18.0] - 2026-12-14
 
