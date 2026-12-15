@@ -141,7 +141,7 @@ benchmarks/
 
 ```bash
 pip install -e ".[dev]"                 # all extras + scipy, pytest, ruff, mypy, sphinx tools
-pre-commit install                      # once per clone: commit-msg hook ("Commits" below)
+pre-commit install                      # once per clone: ruff and commit-msg hooks ("Commits")
 pytest -q                               # unit tests + doctests, the cheap ones first
 pytest -q -n auto -x                    # in parallel, one core per worker; stop at a failure
 pytest -q --lf                          # only the tests that failed in the last run
@@ -393,9 +393,12 @@ migrate>` footer. This applies to every change of the raw layout (SPEC §15, whi
 
 **Footers**: `Refs: #<issue>` or `Fixes: #<issue>`; `Co-Authored-By:` for co-authors.
 
-**Check**: the `commit-msg` hook in `.pre-commit-config.yaml` rejects an unknown type or scope
-and a malformed header. Keep its lists in sync with the tables above. It does not check the
-subject's mood, case, length or final period; review those by hand.
+**Check**: the `pre-commit` hooks in `.pre-commit-config.yaml` run `ruff check` and
+`ruff format --check` on the staged Python files; on a failure, run `ruff format` (or fix
+the lint) and stage again. Their `rev` follows the ruff of the dev environment. The
+`commit-msg` hook rejects an unknown type or scope and a malformed header. Keep its lists in
+sync with the tables above. It does not check the subject's mood, case, length or final
+period; review those by hand.
 
 **One commit, one logical change**
 

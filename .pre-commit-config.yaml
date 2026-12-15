@@ -1,5 +1,5 @@
 # Install once per clone: pre-commit install
-default_install_hook_types: [commit-msg]
+default_install_hook_types: [pre-commit, commit-msg]
 
 repos:
   - repo: https://github.com/compilerla/conventional-pre-commit
@@ -20,3 +20,15 @@ repos:
           - ci
           - chore
           - revert
+
+  # Lint and format check of the staged Python files. The rev follows the ruff of the
+  # dev environment, so that the hook and `ruff check . && ruff format --check .` agree.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        stages: [pre-commit]
+      - id: ruff-format
+        stages: [pre-commit]
+        args: [--check]
+        types_or: [python, pyi]
