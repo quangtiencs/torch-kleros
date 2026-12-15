@@ -12,6 +12,7 @@ from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import ParamSpec
 from kleros.layers.heads._location_scale import _LocationScaleHead
+from kleros.layers.heads.student_t import HILL_DF, _hill_log_tail
 
 __all__ = ["IndependentStudentTLearnedDf"]
 
@@ -129,11 +130,13 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
     ``t_q`` from a float64 bisection in Python for the head's current ``df``, one per level
     and element; they have no gradient in ``df``. The exporters freeze ``df``, so the
     exported graph holds ``t_q`` as a constant and only arithmetic. The cdf comes from the
-    ONNX-safe incomplete beta function, as for :class:`IndependentStudentT` (absolute error
-    below 1e-6 in float32). ``sample`` and ``rsample`` draw ``loc + scale * z / sqrt(g)``,
-    ``g ~ Gamma(nu / 2, nu / 2)``, with implicit reparameterisation, so samples have a
-    gradient in ``df``; :meth:`~kleros.layers.DistributionHead.base_noise` draws standard
-    Student's t noise for the head's current ``df``. There is no CRPS: it would need the
+    ONNX-safe incomplete beta function and, in float32, beyond ``z^2 = df`` from its series
+    in log space and inside from Hill's transform from ``df = 10``, where ``1 - I`` would
+    cancel: absolute error below 7e-7 in float32 and 1e-13 in float64. ``sample`` and
+    ``rsample`` draw ``loc + scale * z / sqrt(g)``, ``g ~ Gamma(nu / 2, nu / 2)``, with
+    implicit reparameterisation, so samples have a gradient in ``df``;
+    :meth:`~kleros.layers.DistributionHead.base_noise` draws standard Student's t noise
+    for the head's current ``df``. There is no CRPS: it would need the
     gradient of the incomplete beta function in ``df``. No extra is needed.
 
     The Fisher information of :math:`\nu` decays as :math:`\nu^{-4}` [1]_, so a learned
@@ -257,7 +260,22 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
         z2 = z * z
         x = 1 / (1 + z2 / df)
         rest = 1 / (1 + df / z2)
-        tail = 0.5 * _math.betainc(df / 2, torch.full_like(z, 0.5), x, rest)
+        half = torch.full_like(z, 0.5)
+        tail = 0.5 * _math.betainc(df / 2, half, x, rest)
+        if z.dtype != torch.float64:
+            # 1 - I of the symmetric series cancels in float32 once the tail is small (3e-5
+            # at df = 900), as in standard_log_tail: beyond z^2 = df the series without the
+            # symmetry, in log space; inside, Hill's transform from df = 10. In float64 the
+            # cancellation stays below the rounding of the cdf.
+            outer = z2 >= df
+            x_out = torch.where(outer, x, half)
+            rest_out = torch.where(outer, rest, half)
+            far = 0.5 * torch.exp(_math.log_betainc_lower(df / 2, half, x_out, rest_out))
+            hill = (df >= HILL_DF) & ~outer
+            t_in = torch.where(hill, z.abs(), torch.zeros_like(z))
+            df_in = torch.where(hill, df, torch.full_like(df, HILL_DF))
+            near = torch.where(hill, torch.exp(_hill_log_tail(t_in, df_in)), tail)
+            tail = torch.where(outer, far, near)
         return torch.where(z > 0, 1 - tail, tail)
 
     def _stddev(self, p: Params) -> Tensor:

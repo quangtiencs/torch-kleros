@@ -68,6 +68,29 @@ def test_cdf_without_scipy_matches_scipy_in_float32() -> None:
         assert err.max() <= 1e-6, df
 
 
+@pytest.mark.parametrize("df", [3.0, 30.0, 300.0, 1000.0, 3000.0])
+@pytest.mark.parametrize("learned", [False, True])
+def test_float32_cdf_keeps_the_lower_tail_for_large_df(df: float, learned: bool) -> None:
+    # 1 - I of the symmetric betainc series cancelled once the tail was small: 3.8e-6
+    # instead of 2e-31 at z = -12, df = 1000, and 3e-5 at worst for the learned df.
+    if learned and df >= 1000:
+        df = 999.0  # the learned df stays below 1000
+    head = (
+        kleros.layers.IndependentStudentTLearnedDf()
+        if learned
+        else kleros.layers.IndependentStudentT(df=df)
+    )
+    z = torch.cat([torch.linspace(-60, 60, 6001), -torch.logspace(-6, 18, 300)])
+    p = {"loc": torch.zeros_like(z), "scale": torch.ones_like(z)}
+    if learned:
+        p["df"] = torch.full_like(z, df)
+    got = head.cdf(p, z).double().numpy()
+    ref = stats.t.cdf(z.double().numpy(), float(torch.tensor(df)))
+    assert abs(got - ref).max() <= 7e-7
+    tail = (ref > 1e-30) & (ref < 1e-3)
+    assert (abs(got - ref)[tail] / ref[tail]).max() <= 3e-5
+
+
 @pytest.mark.parametrize(
     ("dtype", "tol"), [(torch.float64, 1e-7), (torch.float32, 2e-6)], ids=["f64", "f32"]
 )

@@ -74,8 +74,10 @@ Notes:
   `exp(loc.clamp(-80, 80))`.
 - **`IndependentStudentT`**: `df > 0`, fixed: a learned `df` would need the gradient of the
   incomplete beta function in `df`. `mean` needs `df > 1` and `stddev` needs `df > 2`, otherwise
-  `ValueError`. Its cdf, `_math.betainc(ν/2, ½, ν/(ν + z²), z²/(ν + z²))` mirrored below the
-  median, is ONNX-safe; no extra is needed (design 0001, Q8).
+  `ValueError`. Its cdf is ONNX-safe: the tail `exp(standard_log_tail(|z|))` mirrored above
+  the median, from the Chebyshev form where it has coefficients for `ν` and the dtype and from
+  Hill's transform in float32 beyond; otherwise `_math.betainc(ν/2, ½, ν/(ν + z²), z²/(ν + z²))`
+  (float64 above `ν ≈ 270`). No extra is needed (design 0001, Q8).
 - **`IndependentStudentTLearnedDf`** (design 0013): `ν` is the head's weight `df_raw`, one per
   element, shared by every row, starting at 5; `2 < ν < 1000`, so `mean` and `stddev` always
   exist. The normalising constant is `lgamma((ν + 1)/2) − lgamma(ν/2) − ½ log(νπ)` below
@@ -227,9 +229,9 @@ Notes:
   `NotImplementedError`.
 - **Mixtures of other families** share a private base with `IndependentMixtureNormal`
   (`layers/heads/_mixture.py`). Component cdfs are ONNX-safe: Laplace and logistic in closed
-  form, log-normal via `ndtr` of `log y`, Student's t via `betainc(ν/2, ½, ·, ·)` (special
-  tier). Inside the quantile bisection the Student's t cdf is a Chebyshev series fitted once
-  for `ν` (`student_t_cdf_cheb`, design 0021); `cdf` keeps `betainc`. The log-normal mixture lives on `log y` (transform, Jacobian and statistics as for
+  form, log-normal via `ndtr` of `log y`, Student's t via the cdf of `IndependentStudentT`.
+  Inside the quantile bisection the Student's t cdf is a Chebyshev series fitted once for `ν`
+  (`student_t_cdf_cheb`, design 0021). The log-normal mixture lives on `log y` (transform, Jacobian and statistics as for
   `IndependentLogNormal`). Moments exist when the components' do. `to_torch` builds a
   `MixtureSameFamily`.
 - **Hurdle and zero-inflated heads** share a private base (`layers/heads/_zero.py`): a gate

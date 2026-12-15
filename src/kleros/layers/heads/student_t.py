@@ -14,7 +14,20 @@ __all__ = ["IndependentStudentT"]
 
 
 def standard_cdf(z: Tensor, df: float) -> Tensor:
-    """Return the cdf of the standard Student's t with ``df`` degrees of freedom."""
+    """Return the cdf of the standard Student's t with ``df`` degrees of freedom.
+
+    The tail ``exp(standard_log_tail(|z|))``, mirrored above 0, where it comes from the
+    Chebyshev form (float32 up to ``df`` of about 1500, float64 up to about 270) or, in
+    float32, from Hill's transform: it keeps the relative accuracy of the lower tail and
+    never forms ``z^2``. Elsewhere the incomplete beta function, whose ``1 - I`` cancels
+    in float64 only far below the float64 rounding of the cdf. The float32 series alone
+    lost 4e-6 to that cancellation for large ``df`` (3.8e-6 instead of 2e-31 at
+    ``z = -12``, ``df = 1000``).
+    """
+    chebyshev = _math.student_t_cdf_chebyshev(df, z.dtype) is not None
+    if chebyshev or (z.dtype != torch.float64 and df >= HILL_DF):
+        tail = torch.exp(standard_log_tail(z.abs(), df))
+        return torch.where(z > 0, 1 - tail, tail)
     # x = df / (df + z^2) and 1 - x, each without cancellation or overflow of z^2.
     z2 = z * z
     x = 1 / (1 + z2 / df)
@@ -29,7 +42,7 @@ def standard_cdf(z: Tensor, df: float) -> Tensor:
 HILL_DF = 10.0
 
 
-def _hill_log_tail(t: Tensor, df: float) -> Tensor:
+def _hill_log_tail(t: Tensor, df: float | Tensor) -> Tensor:
     """Return ``log P(T > t)`` by Hill's transform to a normal score (ACM 395).
 
     Relative error of the tail below 6e-8 for ``df >= 10`` and ``t^2 <= df``.
@@ -208,9 +221,13 @@ class IndependentStudentT(_LocationScaleHead):
     :math:`\nu > 2`; otherwise they raise ``ValueError`` and are not served. Quantiles
     are closed form, ``loc + scale * t_q``, with ``t_q`` computed once in Python by
     bisection on a float64 cdf (relative error below 1e-12 at every level), so exported
-    graphs contain only arithmetic. The cdf, :math:`1 - \tfrac12 I_x(\nu/2, \tfrac12)` with
-    :math:`x = \nu / (\nu + z^2)`, mirrored below the median, comes from the ONNX-safe
-    incomplete beta function (absolute error below 1e-6 in float32). No extra is needed.
+    graphs contain only arithmetic. The cdf is the tail beyond :math:`|z|`, mirrored
+    above the median, from the ONNX-safe Chebyshev form of design 0021 where it has
+    coefficients (float32 up to ``df`` of about 1500, float64 up to about 270) and, beyond,
+    from Hill's transform in float32 and the incomplete beta function
+    :math:`\tfrac12 I_x(\nu/2, \tfrac12)`, :math:`x = \nu / (\nu + z^2)`, in float64.
+    Absolute error below 6e-7 in float32 and 1e-13 in float64; the float32 lower tail
+    keeps a relative accuracy of 3e-5. No extra is needed.
     ``rsample`` is available. ``df`` is fixed: a learned ``df`` would need the gradient of
     the incomplete beta function with respect to ``df``.
 

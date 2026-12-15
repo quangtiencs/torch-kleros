@@ -496,8 +496,10 @@ The same per-element mixture exists for other component families: Laplace
 (:class:`~kleros.layers.IndependentMixtureLogNormal`) and Student's t with a fixed ``df``
 (:class:`~kleros.layers.IndependentMixtureStudentT`). They share the layout, the exact
 quantile bracket and the noise of the normal mixture. Heavy-tailed components keep one
-outlier from creating a component of its own. The Student's t mixture bisects the incomplete
-beta function, so its quantiles meet the "special" tier and its graphs are larger.
+outlier from creating a component of its own. The Student's t mixture bisects a Chebyshev
+series of its component cdf, fitted once for ``df``, so its quantiles meet the "erf" tier;
+where the series would need more than 41 terms (float64 above ``df`` of about 270) it
+bisects the incomplete beta function instead, and its graphs are larger.
 
 
 .. _heads-spline-quantile:

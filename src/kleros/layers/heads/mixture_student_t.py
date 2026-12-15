@@ -86,7 +86,7 @@ class IndependentMixtureStudentT(_MixtureHead):
     where :math:`h` is analytic in :math:`u = -|z| / \sqrt{\nu + z^2} \in [-1, 0]`. Its
     absolute error is below 1e-8 in float32 (9 to 35 terms) and 1e-14 in float64 (16 to
     33 terms, up to ``df = 100``); above, or where float64 needs more than 41 terms, the
-    ONNX-safe incomplete beta function is used, as by :meth:`cdf`. Every step adds one
+    cdf of :class:`IndependentStudentT` is used, as by :meth:`cdf`. Every step adds one
     cdf evaluation to an exported graph. In float64, two safeguarded Newton steps follow
     the bisection, which brings the level error from up to 3e-5 (components far apart)
     to about 1e-12; float32 is at its rounding after the bisection and skips them.
