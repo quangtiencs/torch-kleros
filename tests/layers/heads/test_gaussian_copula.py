@@ -124,3 +124,21 @@ def test_standardisation_follows_the_roles_of_the_marginal() -> None:
     torch.testing.assert_close(head(raw)["cov_factor"], unit(raw)["cov_factor"])
     with pytest.raises(TypeError, match="scale-only"):
         Copula(marginal=kleros.layers.IndependentGamma(event_shape=2), rank=1, target_loc=1.0)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda m: kleros.layers.GaussianCopulaLowRank(marginal=m, rank=1),
+        lambda m: kleros.layers.StudentTCopulaLowRank(marginal=m, rank=1, df=4.0),
+    ],
+)
+def test_masked_target_outside_the_support_has_no_density(make) -> None:
+    # The masked path swapped the target for safe_value and kept a finite loss.
+    head = make(kleros.layers.IndependentGamma(event_shape=3))
+    p = _params(head, batch=2)
+    y = torch.tensor([[-1.0, 1.0, 1.0], [1.0, 1.0, -1.0]], dtype=torch.float64)
+    mask = torch.tensor([[True, True, False], [True, True, False]])
+    loss = kleros.losses.NLLLoss(head, reduction="none", validate=False)(p, y, mask=mask)
+    assert loss[0] == math.inf  # observed and outside: no density
+    assert torch.isfinite(loss[1])  # outside but masked: ignored

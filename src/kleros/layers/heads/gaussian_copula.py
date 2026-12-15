@@ -298,10 +298,13 @@ class GaussianCopulaLowRank(DistributionHead):
 
     def _log_prob_observed(self, p: Params, y: Tensor, observed: Tensor) -> Tensor:
         mp, w, d = self._split(p)
-        lp, z, _ = self._scores(mp, y)
+        lp, z, inside = self._scores(mp, y)
         m = observed.to(z.dtype)
         u, log_det = woodbury_whiten_observed(w, d, z, observed)
-        return (lp * m).sum(-1) - 0.5 * (u * u).sum(-1) + 0.5 * (z * z * m).sum(-1) - log_det
+        joint = (lp * m).sum(-1) - 0.5 * (u * u).sum(-1) + 0.5 * (z * z * m).sum(-1) - log_det
+        # An observed target outside the support has density 0 (SPEC §8.5).
+        valid = (inside | ~observed).all(-1)
+        return torch.where(valid, joint, torch.full_like(joint, -torch.inf))
 
     # ------------------------------------------------------------------ marginal methods
 

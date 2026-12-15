@@ -369,7 +369,7 @@ class StudentTCopulaLowRank(DistributionHead):
 
     def _log_prob_observed(self, p: Params, y: Tensor, observed: Tensor) -> Tensor:
         mp, w, d = self._split(p)
-        lp, t, _ = self._scores(mp, y)
+        lp, t, inside = self._scores(mp, y)
         m = observed.to(t.dtype)
         n = m.sum(-1)
         u, log_det = woodbury_whiten_observed(w, d, t, observed)
@@ -385,7 +385,10 @@ class StudentTCopulaLowRank(DistributionHead):
             - 0.5 * (n + nu) * _log1p_maha(u, nu)
             + 0.5 * (nu + 1) * (torch.log1p(t * t / nu) * m).sum(-1)
         )
-        return (lp * m).sum(-1) + copula
+        joint = (lp * m).sum(-1) + copula
+        # An observed target outside the support has density 0 (SPEC §8.5).
+        valid = (inside | ~observed).all(-1)
+        return torch.where(valid, joint, torch.full_like(joint, -torch.inf))
 
     # ------------------------------------------------------------------ marginal methods
 
