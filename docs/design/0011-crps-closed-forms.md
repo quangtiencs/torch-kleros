@@ -30,9 +30,11 @@ against `NLLLoss` and against the two alternatives that need no closed form.
 
 ## The score
 
-`CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx = E|X − y| − ½E|X − X'|` [1]. It is non-negative, in
-the units of `y`, and finite whenever `E|X|` is; for some distributions without a mean it
-is finite too (the Cauchy, the Student's t for more than ½ degree of freedom). For a
+`CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx` [1], which equals `E|X − y| − ½E|X − X'|` when
+`E|X|` is finite. It is non-negative, in the units of `y`, and finite whenever `E|X|` is;
+for some distributions without a mean it is finite too (the Cauchy, the Student's t for
+more than ½ degree of freedom), where both expectations are infinite and only the
+integral defines it. For a
 distribution with a bounded support, a target beyond a bound scores the value at the
 bound plus its distance to it.
 
@@ -67,15 +69,15 @@ result. Three published forms are not:
   `2y(Φ(w) − Φ(w − σ)) − (M − y)·erf((w − σ)/√2) − M·erf(σ/2)`: the difference of the two
   cdfs is the integral of the density over a width `σ`, taken by quadrature around its
   midpoint when `σ < 1e-3`; `M − y = y·expm1(log M − log y)`; `erf(σ/2)` comes from its
-  series, because `torch.erf` is accurate in absolute terms only (1e-4 of `erf(0.003)` in
-  float32). For `σ ≥ 1` the published form stands, with its products formed in log space.
+  series, because `torch.erf` is accurate in absolute terms only (in float32 its relative
+  error reaches 2e-2 near 1e-5). For `σ ≥ 1` the published form stands, with its products formed in log space.
 - *Gamma.* `y(2P(k, x) − 1) − kθ(2P(k + 1, x) − 1) − θ/B(½, k)` subtracts two terms of
   size `kθ`. With `P(k + 1, x) = P(k, x) − x·f(x)/k` it becomes
   `θ((x − k)(2P(k, x) − 1) + 2x·f(x) − 1/B(½, k))`, with `x·f(x)` from the centred
   prefactor that `log_prob` uses and `log(1/B(½, k))` from Stirling's formula.
 - *Censored normal.* The published form is the normal score minus two integrals of `Φ²`
   beyond the bounds, each of the size of the distance to the bound. The library splits
-  `∫_{−∞}^x Φ² = max(x, 0) + R(x)` with `R` bounded in [−0.57, 0.11], takes the linear
+  `∫_{−∞}^x Φ² = max(x, 0) + R(x)` with `R` bounded in [−0.57, 0.12], takes the linear
   parts as differences in original units and the rest as `R(z) − R(α)`.
 
 Each of the three, and the normal mixture, is clamped at 0: the score is non-negative, and
@@ -122,7 +124,7 @@ user guide states when the score is the better choice, with the numbers of appen
   instead; the gradients in the distribution parameters are not affected.
 - **The estimate from samples as the loss of these heads.** `E|X − y| − ½E|X − X'|` from
   two sets of 16 draws of `rsample`: its quantile error is 8 % above the closed form's on
-  data of the head's family, it costs 7 to 18 times more for the cheap families, it needs
+  data of the head's family, it costs 8 to 19 times more for the cheap families, it needs
   `rsample` (the normal mixture has none), and it does not converge for the Cauchy head
   in any seed (appendix B).
 - **The pinball loss on a grid of levels** through `head.quantiles`. It is the score's
@@ -408,7 +410,7 @@ Readings:
 - **The family fits.** `NLLLoss` is ahead, as the efficient estimator should be: the
   score's quantile error is 5 % higher after 2000 steps, 20 % higher after 250 and 30 %
   higher after 100, and it reaches an excess CRPS of 5 % after 64 steps on average
-  instead of 58, and an excess NLL of 0.05 nats after 91 instead of 62 (ten tasks, without
+  instead of 57, and an excess NLL of 0.05 nats after 91 instead of 62 (ten tasks, without
   the Cauchy one). The largest gradient norm is 0.27 to 0.57 under the score and 1.0 to
   4.8 under the NLL.
 - **Distant targets.** The score divides the quantile error by 4.5 and the excess CRPS by
@@ -429,7 +431,9 @@ Readings:
   estimate and fails in all three (1.4 to 65).
 - **The estimate from samples** equals the closed form under outliers and misfit, and is
   8 % behind it when the family fits. **The pinball loss** equals it between its levels
-  and is behind beyond them.
+  and is behind beyond them when the family fits or does not; with distant training
+  targets it is slightly ahead at every level (extreme error 0.18 against 0.21, as ratios
+  to `NLLLoss`).
 
 **Learning rate.** `NLLLoss` / `CRPSLoss` at four rates, the same tasks and seeds. No run
 had a non-finite step.
@@ -482,7 +486,9 @@ had a non-finite step.
 | Gumbel noise, normal head | 1.47 % / 0.87 % | 1.47 % / 0.89 % | 1.42 % / 0.92 % | 1.55 % / 1.03 % |
 | Student t noise (3 df), normal head | 1.95 % / 0.38 % | 2.35 % / 0.44 % | 2.43 % / 0.59 % | 2.29 % / 0.61 % |
 
-Both losses are flat across a factor of 30 when the family fits. With distant targets the
+Neither loss diverges when the family fits; from a rate of 0.001 to 0.03 the central
+error grows by a factor of 1.1 to 1.6 under the NLL and of 0.9 to 1.7 under the score
+(the Cauchy task aside). With distant targets the
 NLL of the normal head diverges at the largest rate (71 interquartile ranges, gradient
 norms up to 1.2e12) and that of the Gumbel head degrades from 3.3 to 12.7; the score is
 unchanged (0.065 to 0.071 and 0.084 to 0.087, gradient norms below 22).
@@ -507,9 +513,9 @@ is left out, being the same for every loss.
 | `IndependentCensoredNormal` | 0.46 ms | 1.33 ms | 1.39 ms | 0.36 ms |
 | `IndependentMixtureNormal` | 0.35 ms | 0.96 ms | — | 17.39 ms |
 
-The score costs what the NLL costs for five heads; 3 to 4.4 times more for the Gumbel,
+The score costs what the NLL costs for five heads; 2.7 to 4.4 times more for the Gumbel,
 censored normal and mixture heads; 12 to 18 times more for the gamma and log-normal
-heads; 76 times more for the Student's t head, whose cdf is an incomplete beta function
+heads; 75 times more for the Student's t head, whose cdf is an incomplete beta function
 (a series of 512 terms). In the fits of appendix B, with the network and while other
 runs shared the machine, a step of the Student's t head took 9 times as long under the
 score as under the NLL (22.7 ms against 2.4 ms), and one of the gamma head 5 times.

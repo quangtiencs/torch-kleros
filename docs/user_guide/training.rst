@@ -159,7 +159,7 @@ Student's t head, which need an incomplete gamma or beta function per element.
 from two sets of draws — :meth:`~kleros.layers.DistributionHead.sample` for evaluation,
 or ``rsample`` to train with gradients — as
 :math:`\mathbb{E}|X - y| - \tfrac12 \mathbb{E}|X - X'|`. With 16 draws per set its
-quantiles are 8 % further off than those of the closed form, at 7 to 18 times its cost
+quantiles are 8 % further off than those of the closed form, at 8 to 19 times its cost
 for the normal, Laplace, logistic, Cauchy and asymmetric Laplace heads, and it does not
 converge for a distribution without a mean.
 

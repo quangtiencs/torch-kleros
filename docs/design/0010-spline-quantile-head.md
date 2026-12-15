@@ -256,7 +256,7 @@ What the library code adds to the proposal, and its own measurements.
   training rows, one seed): quantile error 0.016 of the interquartile range, against
   0.017 for `IndependentMixtureNormal(num_components=3)`, 0.137 for
   `IndependentJohnsonSU` and 0.197 for `IndependentNormal`; the closed-form CRPS equals
-  the mean pinball loss over 100 levels to four digits.
+  twice the mean pinball loss over 100 levels to four digits.
 
 ## References
 

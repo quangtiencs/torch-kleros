@@ -1695,18 +1695,21 @@ default=None
 
         Notes
         -----
-        With :math:`F` the predicted cdf,
+        With :math:`F` the predicted cdf, the score is [1]_
 
         .. math::
 
             \mathrm{CRPS}(F, y) = \int_{-\infty}^{\infty}
                 \bigl(F(x) - \mathbf{1}\{x \ge y\}\bigr)^2 \, dx
-                = \mathbb{E}|X - y| - \tfrac{1}{2} \mathbb{E}|X - X'|
 
-        with :math:`X, X'` independent draws from :math:`F` [1]_. The second form gives
-        the Monte Carlo estimate that the error message of a head without a closed form
-        names. The score is finite whenever :math:`\mathbb{E}|X|` is, and for some
-        distributions without a mean (the Cauchy); its derivative in :math:`y` is
+        When :math:`\mathbb{E}|X|` is finite it equals
+        :math:`\mathbb{E}|X - y| - \tfrac{1}{2} \mathbb{E}|X - X'|`, with
+        :math:`X, X'` independent draws from :math:`F`, which gives the Monte Carlo
+        estimate that the error message of a head without a closed form names. The
+        score is finite whenever :math:`\mathbb{E}|X|` is, and for some distributions
+        without a mean (the Cauchy, the Student's t for ``df > 1/2``); there both
+        expectations are infinite, only the integral defines the score, and the
+        estimate from samples does not converge. Its derivative in :math:`y` is
         :math:`2 F(y) - 1`, between -1 and 1.
 
         Each head's Notes give its formula. The library's forms are centred: every term
