@@ -89,8 +89,8 @@ script runs as is: `python examples/plot_<topic>.py`.
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_mixture_normal.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/mixture_normal.png" alt="Two modes: normal against a mixture of normals"></a><br>
-<sub>Two modes: normal against a mixture of normals</sub>
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_survival_times.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/survival_times.png" alt="Right-censored times: the censored likelihood against two naive fits"></a><br>
+<sub>Right-censored times: the censored likelihood against two naive fits</sub>
 </td>
 <td width="50%" align="center" valign="top">
 <a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_spline_quantile.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/spline_quantile.png" alt="A shape outside every family: the spline quantile head"></a><br>

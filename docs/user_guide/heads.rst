@@ -486,12 +486,9 @@ and the largest component quantile. Each of the ``bisection_steps`` (default 30)
 cdf evaluation to an exported graph, so the graph grows linearly with it. ``rsample`` does
 not exist, because the choice of component is discrete.
 
-.. figure:: /auto_examples/images/sphx_glr_plot_mixture_normal_001.png
-   :target: ../auto_examples/plot_mixture_normal.html
-   :align: center
-
-   A two-component mixture reproduces both branches of the data; a normal head fills the
-   gap between them (:ref:`sphx_glr_auto_examples_plot_mixture_normal.py`).
+The spline quantile example compares a three-component mixture with a normal head and
+the spline quantile head on data with two branches
+(:ref:`sphx_glr_auto_examples_plot_spline_quantile.py`).
 
 
 .. _heads-mixtures:
