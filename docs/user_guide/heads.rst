@@ -1110,6 +1110,15 @@ target as observed, without an error; the loss warns once when no target of a ba
 is censored. Only right-censoring is supported: a time known to lie in an interval, or
 below a bound, needs a likelihood these heads do not have.
 
+.. figure:: /auto_examples/images/sphx_glr_plot_survival_times_001.png
+   :target: ../auto_examples/plot_survival_times.html
+   :align: center
+
+   Times until an event, 72 % of them censored: the censored likelihood follows the
+   Kaplan-Meier curve of held-out targets; treating censoring times as events, or
+   dropping them, predicts events far too early
+   (:ref:`sphx_glr_auto_examples_plot_survival_times.py`).
+
 .. _heads-discrete-laplace:
 
 Discrete Laplace
