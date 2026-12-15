@@ -25,7 +25,7 @@ def _t(values, dtype) -> torch.Tensor:
 @pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-13), (F32, 3e-6)])
 def test_lgamma(dtype, rtol) -> None:
     # Relative to max(1, |lgamma|): absolute near the zeros at 1 and 2, where float32 has
-    # its largest error (2.2e-6 near x = 3.3).
+    # its largest error (2.4e-6 near x = 3).
     x = np.concatenate([np.logspace(-3, 4, 500), np.linspace(0.3, 4, 371)])
     ref = np.array([math.lgamma(v) for v in x])
     got = _math.lgamma(_t(x, dtype)).double().numpy()

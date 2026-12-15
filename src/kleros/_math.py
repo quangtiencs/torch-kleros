@@ -444,7 +444,7 @@ def _poly(x: Tensor, coeffs: tuple[float, ...], monic: bool = False) -> Tensor:
 def _ndtr_lower(z: Tensor) -> Tensor:
     """Return ``Phi(z)`` for ``z <= -1.5`` with relative accuracy, from ONNX-safe ops.
 
-    float64 uses the Cephes rational approximations (relative error near 1e-13), float32 the
+    float64 uses the Cephes rational approximations (relative error 2e-15), float32 the
     Numerical Recipes one (1.2e-7), whose few small coefficients round less in float32.
     """
     a = (-z).clamp(min=1.5, max=40.0)  # Phi(-40) underflows float64; keeps -inf finite
@@ -468,7 +468,7 @@ def _ndtr_lower(z: Tensor) -> Tensor:
 def ndtr(z: Tensor) -> Tensor:
     """Return the standard normal cdf, with relative accuracy in the lower tail.
 
-    Below ``z = -1.5`` it uses an ``erfc`` approximation (relative error near 1e-13 in float64
+    Below ``z = -1.5`` it uses an ``erfc`` approximation (relative error 2e-15 in float64
     and 6e-7 in float32), so ``ndtr(-10)`` is ``7.6e-24`` rather than 0 in float32; above,
     ``erf``.
     """
@@ -513,7 +513,7 @@ def log_ndtr_safe(z: Tensor) -> Tensor:
     Below ``z = -1.5``, the log of the ``erfc`` approximation of :func:`ndtr`, which never
     underflows (``log Phi(-1e4) = -5e7``); above, ``log1p(-Phi(-z))`` with an accurate
     ``Phi(-z)``, which keeps the relative accuracy of the tiny values near 0. Relative error
-    below 1e-14 in float64 and 1.5e-6 in float32, the largest near ``z = 1.4``.
+    below 2e-15 in float64 and 1.5e-6 in float32, the largest near ``z = 1.4``.
     :func:`log_ndtr` is the training-path version, with torch's function and float32
     gradients to 1e-5.
     """
@@ -565,9 +565,9 @@ def ndtri(p: Tensor, p_upper: Tensor) -> Tensor:
     Works on the smaller of the two tail probabilities, mirrored for the upper half, so the
     upper tail keeps its accuracy when the caller passes ``1 - p`` exactly. Acklam's
     rational approximation (relative error 1.15e-9) is refined by two Newton steps on
-    ``log ndtr(z) = log t``, which reach the accuracy of :func:`ndtr`: about 1e-13 in
-    float64. Every operation is ONNX-safe and the cost is two ``ndtr`` evaluations, one
-    per Newton step.
+    ``log ndtr(z) = log t``, which reach the accuracy of :func:`ndtr`: an absolute error of
+    3e-14 in float64 and 2e-6 in float32. Every operation is ONNX-safe and the cost is two
+    ``ndtr`` evaluations, one per Newton step.
     """
     lower = p <= p_upper
     info = torch.finfo(p.dtype)
@@ -594,8 +594,8 @@ def ndtri_log(log_p: Tensor, log_p_upper: Tensor) -> Tensor:
     As :func:`ndtri`, but for probabilities that underflow: a truncated normal far in the
     tail asks for ``Phi^{-1}(1e-60)``, which float32 cannot hold. Acklam's tail formula
     needs only ``log t`` of the smaller tail ``t``; three Newton steps on
-    ``log_ndtr_safe(z) = log t`` refine it to the accuracy of the log cdf, about 1e-15 in
-    float64 and 2e-6 in float32. Every operation is ONNX-safe.
+    ``log_ndtr_safe(z) = log t`` refine it to the accuracy of the log cdf: 1e-15 in
+    float64 and 2e-6 in float32, relative to ``max(1, |z|)``. Every operation is ONNX-safe.
     """
     lower = log_p <= log_p_upper
     log_t = torch.where(lower, log_p, log_p_upper).clamp(max=LOG_HALF)
@@ -650,8 +650,8 @@ def _lanczos(x: Tensor) -> Tensor:
 def lgamma(x: Tensor) -> Tensor:
     """Return ``log Gamma(x)`` for ``x > 0`` (Lanczos, g = 7, n = 9).
 
-    Error below ``2.2e-6 * max(1, |log Gamma(x)|)`` in float32, so absolute near the zeros
-    at ``x = 1`` and ``x = 2``, and ``1e-13 * max(1, |log Gamma(x)|)`` in float64.
+    Error below ``2.4e-6 * max(1, |log Gamma(x)|)`` in float32, so absolute near the zeros
+    at ``x = 1`` and ``x = 2``, and ``1e-14 * max(1, |log Gamma(x)|)`` in float64.
     """
     return torch.where(x >= 0.5, _lanczos(x.clamp(min=0.5)), _lanczos(x + 1) - torch.log(x))
 
@@ -1285,8 +1285,8 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     in float64 for ``a`` from 0.05 to 299 and ``x`` a normal float (design 0004, P2;
     design 0009, F1): the sum of 120 (float32) or 180 (float64) log terms keeps ``log P``
     to about 1e-12, and
-    ``1 - P`` near the split multiplies that by ``P / Q``. From ``a = 300``, 2e-4 in
-    float32 and 1e-12 in float64, relative to ``max(1, |log|)``. ONNX-safe.
+    ``1 - P`` near the split multiplies that by ``P / Q``. From ``a = 300``, 3e-5 in
+    float32 and 5e-14 in float64, relative to ``max(1, |log|)``. ONNX-safe.
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
     ac = a.clamp(max=GAMMAINC_SWITCH)
@@ -2010,8 +2010,8 @@ def student_t_log_tail_cheb(t: Tensor, df: float, coeffs: Sequence[float]) -> Te
     ``(df/2) log w + log h(s)`` with the ``h`` of :func:`student_t_cdf_cheb`. ``h`` stays
     above 0.009 on ``[-1, 0]`` for ``df <= 1900``, so the absolute tolerance of its
     series is a relative one of the tail. The error of ``log P`` stays below
-    ``1.1e-6 * max(1, |log P|)`` in float32 (7e-7 measured) and
-    ``8e-13 * max(1, |log P|)`` in float64: the tail keeps its relative accuracy far
+    ``1.5e-6 * max(1, |log P|)`` in float32 and
+    ``5e-14 * max(1, |log P|)`` in float64: the tail keeps its relative accuracy far
     below the smallest float, where the series of
     :func:`betainc` underflows (design 0023, D2), and far out, where ``|log P|`` is large,
     the rounding of ``(df/2) log w`` dominates.
@@ -2062,8 +2062,9 @@ def student_t_ppf(q: float, df: float) -> float:
     ``q > 1/2`` is the mirror of ``1 - q``, which is exact. Below, bisection on
     ``u = asinh(t)`` over ``[-340, 0]``, 110 steps, on the float64 cdf of
     :func:`_student_t_below_float`, which keeps its relative accuracy in the far tail.
-    Relative error <= 1e-12 of the exact quantile of the float ``q``, for ``df`` from 0.3
-    to 1e6 and every ``q`` whose quantile is below ``sinh(340)`` in size.
+    Relative error of the exact quantile of the float ``q`` below 1e-13 for ``df`` from 0.3
+    to 1e4 and 5e-12 up to 1e6, where the float64 cdf loses digits, for every ``q`` whose
+    quantile is below ``sinh(340)`` in size.
     """
     if q > 0.5:
         return -student_t_ppf(1 - q, df)
