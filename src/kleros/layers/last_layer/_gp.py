@@ -278,6 +278,11 @@ class _SparseGP:
             )
         if not bool(torch.isfinite(rows).all()):
             raise ValueError(f"{name}.init_inducing_ got features that are not finite")
+        if n < 2:
+            raise ValueError(
+                f"{name}.init_inducing_ sets the lengthscale from distances between rows and "
+                f"needs at least 2 rows, got {n}; pass more training features"
+            )
         pick = torch.randperm(n, generator=generator)[:M].to(rows.device)
         sub = torch.randperm(n, generator=generator)[:LENGTHSCALE_ROWS].to(rows.device)
         ell = float(torch.pdist(rows[sub].double()).mean())

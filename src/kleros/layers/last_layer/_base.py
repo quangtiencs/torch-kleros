@@ -243,7 +243,10 @@ class _LastLayerHead(DistributionHead, BayesianModule):
 
         The expectation is over the posterior of the head's weights, in closed form, so it
         is a deterministic lower bound on the evidence once the KL divergence of
-        :meth:`kl` is added (design 0002, section 3). :class:`~kleros.losses.ELBOLoss` sums
+        :meth:`kl` is added (design 0002, section 3). The exception is
+        :class:`~kleros.layers.SparseGPClassificationCategorical` with
+        ``expected_nll="delta"``, whose second-order approximation of the expectation is
+        not a bound. :class:`~kleros.losses.ELBOLoss` sums
         it over event dims and adds the KL; :meth:`log_prob` is the predictive density.
 
         Parameters

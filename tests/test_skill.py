@@ -409,6 +409,12 @@ TRIGGERS = {
     ): lambda t: kleros.layers.SparseGPRegressionNormal(in_features=2).init_inducing_(
         torch.randn(10, 2)
     ),
+    (
+        "...init_inducing_ sets the lengthscale from distances between rows and needs at "
+        "least 2 rows, got 1"
+    ): lambda t: kleros.layers.SparseGPRegressionNormal(
+        in_features=2, num_inducing=1
+    ).init_inducing_(torch.randn(1, 2)),
     "... fit_posterior_ takes batches of (features, y) or (features, y, mask)": lambda t: (
         kleros.layers.VariationalRegressionNormal(in_features=2).fit_posterior_(
             (torch.randn(4, 2), torch.randn(4))

@@ -1313,7 +1313,7 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         ------
         ValueError
             If ``features`` does not have ``in_features`` columns, has fewer rows than
-            ``num_inducing``, is not finite, or has all rows equal.
+            ``num_inducing`` or than 2, is not finite, or has all rows equal.
 
         See Also
         --------
