@@ -176,19 +176,31 @@ class IndependentWeibull(DistributionHead):
         scale, k = p["scale"], p["concentration"]
         positive = y > 0
         log_z = self._log_ratio(torch.where(positive, y, scale), scale)
-        log_s = -torch.exp(k * log_z)  # log(1 - F) = -(y / scale)^k
-        z = _math.ndtri_log(_math.log1mexp(log_s), log_s)
+        t = k * log_z
+        log_s = -torch.exp(t)  # log(1 - F) = -(y / scale)^k
+        # log F = log(1 - exp(-e^t)) = t - e^t / 2 + O(e^2t) far in the lower tail, where
+        # e^t underflows to 0 in float32 below t = -103 and log1mexp would give -inf.
+        far = t < -20.0
+        t_far = torch.where(far, t, torch.full_like(t, -20.0))
+        log_f = torch.where(far, t_far - 0.5 * torch.exp(t_far), _math.log1mexp(log_s))
+        z = _math.ndtri_log(log_f, log_s)
         return torch.where(positive, z, torch.full_like(z, -torch.inf))
 
     def _from_normal_score(self, p: Params, w: Tensor) -> Tensor:
         # -log(1 - F): -log1p(-Phi(w)) below the median, -log Phi(-w) above.
         lower = w < 0
+        log_f = _math.log_ndtr_safe(w)
         minus_log_s = torch.where(
             lower,
-            -_math.log1p(-torch.exp(_math.log_ndtr_safe(w))),
+            -_math.log1p(-torch.exp(log_f)),
             -_math.log_ndtr_safe(-w),
         )
-        return _scaled_exp(p["scale"], torch.log(minus_log_s) / p["concentration"])
+        # log(-log1p(-F)) = log F + F/2 + O(F^2) far in the lower tail, where F underflows
+        # in float32 while (scale F^(1/k)) is still a normal float.
+        far = log_f < -20.0
+        log_f_far = torch.where(far, log_f, torch.full_like(log_f, -20.0))
+        log_m = torch.where(far, log_f_far + 0.5 * torch.exp(log_f_far), torch.log(minus_log_s))
+        return _scaled_exp(p["scale"], log_m / p["concentration"])
 
     def _mean(self, p: Params) -> Tensor:
         return p["scale"] * _math.weibull_moments(p["concentration"])[0]

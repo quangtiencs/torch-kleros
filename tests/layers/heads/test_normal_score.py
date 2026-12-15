@@ -80,3 +80,21 @@ def test_normal_score_float32_keeps_both_tails(head: kleros.layers.DistributionH
     back = back.double().numpy()
     ok = ok & _normal_floats(back, np.float32)  # only where float32 holds the exact target
     np.testing.assert_allclose(_exact_score(dist, back)[ok], SCORES[ok], rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_weibull_score_where_the_power_underflows(dtype) -> None:
+    # (y / scale)^k underflows float32 below about 1e-45 while y is still a normal float
+    # (k = 2: y < 1e-23): the score was -inf there instead of about -14.3.
+    head = L.IndependentWeibull()
+    y = np.array([1e-12, 1e-20, 1e-23, 1e-30, 1e-37])
+    for k in (2.0, 3.0):
+        p = {"scale": torch.ones(len(y), dtype=dtype), "concentration": torch.full((len(y),), k)}
+        p["concentration"] = p["concentration"].to(dtype)
+        got = head._normal_score(p, torch.tensor(y, dtype=dtype)).double().numpy()
+        y_in = torch.tensor(y, dtype=dtype).double().numpy()
+        want = _exact_score(stats.weibull_min(k), y_in)
+        np.testing.assert_allclose(got, want, rtol=1e-4 if dtype == torch.float32 else 1e-10)
+        # and back: the targets of these scores, which underflowed to 0 the same way
+        back = head._from_normal_score(p, torch.tensor(want, dtype=dtype)).double().numpy()
+        np.testing.assert_allclose(back, y_in, rtol=1e-3 if dtype == torch.float32 else 1e-9)
