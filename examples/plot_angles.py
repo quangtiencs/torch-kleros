@@ -21,8 +21,10 @@ data.
 # Download the hourly readings
 # ----------------------------
 # The archive is cached in ``~/.cache/kleros`` and checked against its SHA-256. Rows at
-# every full hour are kept, and the few readings with a wind speed of -9999 dropped.
+# every full hour are kept; the few readings with a wind speed of -9999, and the few
+# hours whose neighbours are not exactly one and three hours away, are dropped below.
 import csv
+import datetime
 import hashlib
 import io
 import math
@@ -65,6 +67,8 @@ def values(name: str) -> torch.Tensor:
     return torch.tensor([float(r[column[name]]) for r in rows])
 
 
+stamp = [datetime.datetime.strptime(r[0], "%d.%m.%Y %H:%M:%S") for r in rows]
+hours = torch.tensor([(s - stamp[0]).total_seconds() / 3600 for s in stamp])
 year = torch.tensor([int(r[0][6:10]) for r in rows])
 hour = torch.tensor([float(r[0][11:13]) for r in rows])
 day = torch.tensor([float(r[0][0:2]) + 31 * (float(r[0][3:5]) - 1) for r in rows])
@@ -95,7 +99,12 @@ now = torch.stack(
     -1,
 )
 x, y = now[3:-1], angle[4:, None]
-valid = (speed[3:-1] >= 0) & (speed[4:] >= 0)
+valid = (
+    (speed[3:-1] >= 0)
+    & (speed[4:] >= 0)
+    & (hours[4:] - hours[3:-1] == 1)  # the target is exactly one hour ahead
+    & (hours[3:-1] - hours[:-4] == 3)  # the pressure change spans exactly three hours
+)
 x, y, target_year = x[valid], y[valid], year[4:][valid]
 current = angle[3:-1][valid]  # the direction now, known when predicting
 train, test = target_year <= 2014, target_year >= 2015
@@ -168,9 +177,9 @@ with torch.no_grad():
 # Left: the log score (NLL, lower is better) grouped by the direction *now*. Grouping by
 # the observed direction instead would favour whichever head puts its mass where the
 # targets fell, the "forecaster's dilemma" (Lerch et al., 2017); the direction now is
-# known when predicting, so the comparison stays fair. The von Mises head is better for
-# every direction, and far better around the cut, where the normal head jumps across the
-# circle. Right: the PIT of held-out hours. The von Mises PIT has a hump in the middle:
+# known when predicting, so the comparison stays fair. Away from the cut the two heads
+# are close; around it the von Mises head is far better, where the normal head jumps
+# across the circle. Right: the PIT of held-out hours. The von Mises PIT has a hump in the middle:
 # the next hour's direction lies close to the predicted one more often than a von Mises
 # distribution allows, so its 50 % arcs cover more than half of the hours, while its
 # 90 % arcs hold their level. The normal PIT is skewed, the mark of a biased mean. The
