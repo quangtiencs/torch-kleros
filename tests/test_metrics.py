@@ -158,6 +158,32 @@ def test_coverage_of_counts_is_at_least_the_level() -> None:
     assert rate[0] > 0.5 - 4 * math.sqrt(0.25 / N) and rate[1] > 0.9 - 4 * math.sqrt(0.09 / N)
 
 
+def test_intervals_of_angles_cross_the_cut() -> None:
+    # Von Mises quantiles lie on the branch (m - pi, m + pi] around the mean direction;
+    # targets in [-pi, pi) are compared on that branch, so arcs across the cut count.
+    head = L.IndependentVonMises()
+    n = N
+    p = {
+        "loc": torch.full((n,), math.pi - 0.2, dtype=torch.float64),
+        "concentration": torch.full((n,), 2.0, dtype=torch.float64),
+    }
+    y = _draw(head, p)
+    y = torch.remainder(y + math.pi, 2 * math.pi) - math.pi  # targets as angles in [-pi, pi)
+    rate = metrics.coverage(head, p, y, levels=(0.5, 0.9)).double().mean(0)
+    for got, level in zip(rate.tolist(), (0.5, 0.9), strict=True):
+        assert abs(got - level) < 4 * math.sqrt(level * (1 - level) / n)
+    # The interval score is that of the same angle on the branch of the quantiles.
+    shifted = y + 2 * math.pi * (y < 0).double()
+    torch.testing.assert_close(
+        metrics.interval_score(head, p, y, level=0.9),
+        metrics.interval_score(head, p, shifted, level=0.9),
+    )
+    torch.testing.assert_close(
+        metrics.quantile_score(head, p, y, qs=(0.2, 0.8)),
+        metrics.quantile_score(head, p, shifted, qs=(0.2, 0.8)),
+    )
+
+
 @pytest.mark.parametrize("levels", [(), (0.0,), (1.0,), (0.5, 0.5), (1.5,)])
 def test_coverage_levels_are_checked(levels) -> None:
     head = L.IndependentNormal()

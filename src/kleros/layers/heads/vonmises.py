@@ -233,6 +233,11 @@ class IndependentVonMises(DistributionHead):
         d = _math.vonmises_quantile(k, q + zero, z + zero)
         return self._centre(p)[..., None] + d
 
+    def _quantile_frame(self, p: Params, y: Tensor) -> Tensor:
+        # Quantiles lie in (m - pi, m + pi]: the same angle as y, on that branch.
+        m = self._centre(p)
+        return m - _math.wrap_angle(m - y)
+
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         ref = p["loc"]
         q = torch.tensor(levels, dtype=ref.dtype, device=ref.device)

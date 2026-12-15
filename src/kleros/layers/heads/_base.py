@@ -2157,6 +2157,15 @@ default=None
     def _transform_noise(self, p: Params, noise: Noise) -> Tensor:
         raise NotImplementedError
 
+    def _quantile_frame(self, p: Params, y: Tensor) -> Tensor:
+        """Return ``y`` in the coordinates of the quantiles, for comparisons with them.
+
+        The identity, except for a head whose quantiles lie on a circle cut elsewhere
+        than its targets (the von Mises head cuts it opposite the mean direction).
+        ``kleros.metrics`` compares targets with quantiles through this hook.
+        """
+        return y
+
     def _to_support(self, y: Tensor) -> Tensor:
         """Round samples that float rounding put outside the support back inside.
 

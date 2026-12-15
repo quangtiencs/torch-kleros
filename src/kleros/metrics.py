@@ -170,7 +170,7 @@ def pit(
 
 
 def coverage(head: DistributionHead, p: Params, y: Tensor, levels: Sequence[float]) -> Tensor:
-    """Check whether each target lies in the central intervals of its prediction.
+    r"""Check whether each target lies in the central intervals of its prediction.
 
     The mean over targets estimates the coverage of each level, which should be close to
     the level itself; the mean width of the same intervals measures sharpness.
@@ -209,7 +209,9 @@ def coverage(head: DistributionHead, p: Params, y: Tensor, levels: Sequence[floa
     -----
     The interval is closed, so for a discrete target it holds at least ``level`` of
     the probability and its coverage may exceed the level; that excess is not
-    miscalibration. The quantiles are those of
+    miscalibration. For :class:`~kleros.layers.IndependentVonMises` the interval is an
+    arc centred on the mean direction, which may cross the cut at :math:`\pm\pi`; the
+    target is compared on the same branch of the circle. The quantiles are those of
     :meth:`~kleros.layers.DistributionHead.quantiles`, as accurate as the head's
     Notes state.
 
@@ -228,7 +230,7 @@ def coverage(head: DistributionHead, p: Params, y: Tensor, levels: Sequence[floa
     lv = _check_levels("coverage", levels)
     q = head.quantiles(p, [(1 - level) / 2 for level in lv] + [(1 + level) / 2 for level in lv])
     lo, hi = q[..., : len(lv)], q[..., len(lv) :]
-    target = y[..., None]
+    target = head._quantile_frame(p, y)[..., None]
     return (lo <= target) & (target <= hi)
 
 
@@ -303,6 +305,7 @@ def interval_score(head: DistributionHead, p: Params, y: Tensor, level: float) -
     alpha = 1 - lv
     q = head.quantiles(p, (alpha / 2, 1 - alpha / 2))
     lo, hi = q[..., 0], q[..., 1]
+    y = head._quantile_frame(p, y)
     below = (lo - y).clamp(min=0)
     above = (y - hi).clamp(min=0)
     return (hi - lo) + (2 / alpha) * (below + above)
@@ -370,7 +373,7 @@ def quantile_score(head: DistributionHead, p: Params, y: Tensor, qs: Sequence[fl
     p, y = _check(head, p, y, "quantile_score")
     q = head.quantiles(p, qs)
     tau = torch.tensor([float(level) for level in qs], dtype=q.dtype, device=q.device)
-    d = y[..., None] - q
+    d = head._quantile_frame(p, y)[..., None] - q
     return torch.maximum(tau * d, (tau - 1) * d)
 
 

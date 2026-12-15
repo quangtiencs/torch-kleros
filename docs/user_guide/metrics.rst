@@ -90,7 +90,10 @@ Intervals and quantiles
 interval between the quantiles at :math:`(1 - \text{level})/2` and
 :math:`(1 + \text{level})/2`. Its mean should be close to the level, within about
 :math:`2\sqrt{\text{level}(1 - \text{level})/N}` for :math:`N` targets. For a discrete
-target the interval holds at least its level, so its coverage may exceed it.
+target the interval holds at least its level, so its coverage may exceed it. For
+:class:`~kleros.layers.IndependentVonMises` the interval is an arc centred on the mean
+direction, and a target is compared with it on the same branch of the circle, so arcs
+that cross the cut at :math:`\pm\pi` count correctly.
 
 Coverage alone rewards wide intervals. :func:`~kleros.metrics.interval_score` scores
 the width and the misses together [2]_:
