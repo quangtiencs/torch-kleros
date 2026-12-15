@@ -133,25 +133,41 @@ class IndependentBernoulli(DistributionHead):
         P(y) = p^y (1 - p)^{1 - y}, \quad y \in \{0, 1\}, \qquad
         p = \operatorname{sigmoid}(\ell)
 
-    with :math:`\ell` = ``logits`` (``"logits_sigmoid"``, no role), mapped from the raw
-    output through ``link``. Targets
-    may have any real, integer or bool dtype; values other than 0 and 1 have
-    ``log_prob = -inf``. ``log_prob`` is ``-binary_cross_entropy_with_logits``, computed
-    with ``softplus``. The mean is :math:`p` and the standard deviation
-    :math:`\sqrt{p (1 - p)}`, both computed as exponentials of ``-softplus`` so that
-    small probabilities keep relative accuracy in ONNX (onnxruntime's sigmoid underflows
-    below about -40). The cdf is a step: :math:`1 - p` on :math:`[0, 1)`. The quantile is
-    1 when :math:`q > 1 - p` and 0 otherwise, computed by comparing :math:`\ell` with the
-    constant :math:`-\operatorname{logit}(q)`. The default summary is ``mean``, without
-    quantiles. ``rsample`` does not exist, because the outcome is discrete. ``init_bias_``
-    accepts ``probs=`` for ``logits``, inverted through ``link``.
+    with :math:`\ell` = ``logits`` (``"logits_sigmoid"``, no role), mapped from
+    the raw output through ``link`` [3]_ [4]_. Targets may have any real, integer
+    or bool dtype; values other than 0 and 1 have ``log_prob = -inf``.
+    ``log_prob`` is ``-binary_cross_entropy_with_logits``, computed with
+    ``softplus``. The mean is :math:`p` and the standard deviation
+    :math:`\sqrt{p (1 - p)}`, both computed as exponentials of ``-softplus`` so
+    that small probabilities keep relative accuracy in ONNX (onnxruntime's sigmoid
+    underflows below about -40). The cdf is a step: :math:`1 - p` on
+    :math:`[0, 1)`. The quantile is 1 when :math:`q > 1 - p` and 0 otherwise,
+    computed by comparing :math:`\ell` with the constant
+    :math:`-\operatorname{logit}(q)`. The default summary is ``mean``, without
+    quantiles. ``rsample`` does not exist, because the outcome is discrete.
+    ``init_bias_`` accepts ``probs=`` for ``logits``, inverted through ``link``.
 
-    :meth:`~kleros.layers.DistributionHead.crps` is the Brier score,
-    :math:`(y - p)^2` on :math:`\{0, 1\}`, written as
+    :meth:`~kleros.layers.DistributionHead.crps` is the Brier score [1]_, the
+    CRPS of a binary outcome [2]_: :math:`(y - p)^2` on :math:`\{0, 1\}`,
+    written as
     :math:`t (1 - p)^2 + (1 - t) p^2 + \max(-y, 0) + \max(y - 1, 0)` with
-    :math:`t = \operatorname{clamp}(y, 0, 1)` and both squares from ``-2 softplus``.
-    :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
-    parameter sets of this head, centred so that it stays accurate when they are close.
+    :math:`t = \operatorname{clamp}(y, 0, 1)` and both squares from
+    ``-2 softplus``. :meth:`~kleros.layers.DistributionHead.kl_divergence` has a
+    closed form between two parameter sets of this head, centred so that it stays
+    accurate when they are close.
+
+    References
+    ----------
+    .. [1] Brier, G. W. (1950). Verification of forecasts expressed in terms of
+       probability. Monthly Weather Review, 78(1), 1-3.
+    .. [2] Gneiting, T. and Raftery, A. E. (2007). Strictly proper scoring rules,
+       prediction, and estimation. Journal of the American Statistical Association,
+       102(477), 359-378. :doi:`10.1198/016214506000001437`
+    .. [3] McCullagh, P. and Nelder, J. A. (1989). Generalized Linear Models, 2nd
+       edition. Chapman and Hall.
+    .. [4] Koenker, R. and Yoon, J. (2009). Parametric links for binary choice
+       models: a Fisherian-Bayesian colloquy. Journal of Econometrics, 152(2),
+       120-130.
 
     Examples
     --------
@@ -195,11 +211,11 @@ class IndependentBernoulli(DistributionHead):
         return {"event_shape": list(self.event_shape), "link": self.link}
 
     def param_specs(self) -> dict[str, ParamSpec]:
-        """Declare ``logits``, of shape ``event_shape``, with constraint ``"logits_sigmoid"``.
+        """Declare ``logits`` (shape ``event_shape``, constraint ``"logits_sigmoid"``).
 
-        ``logits`` has no role, so the head owns no standardisation buffers. Non-logit links
-        map raw outputs to ``logits`` in :meth:`forward` and invert them in
-        :meth:`init_bias_`.
+        ``logits`` has no role, so the head owns no standardisation buffers. Links
+        other than ``"logit"`` map raw outputs to ``logits`` in :meth:`forward` and
+        invert them in :meth:`init_bias_`.
 
         Returns
         -------

@@ -38,6 +38,8 @@ numerical methods. A method that is removed loses its row.
 | Closed-form CRPS of the log-normal distribution | The score of a positive target with a multiplicative spread; in a centred form that keeps its digits when the spread is small | Baran and Lerch (2015) | `kleros.layers.IndependentLogNormal.crps` | 0011, D3 |
 | Closed-form CRPS of the gamma distribution | The score of a positive target from one incomplete gamma function; in a centred form for large concentrations | Scheuerer and Möller (2015) | `kleros.layers.IndependentGamma.crps` | 0011, D3 |
 | Closed-form CRPS of a mixture of normals | The score of a distribution with several modes as a double sum over its components | Grimit et al. (2006) | `kleros.layers.IndependentMixtureNormal.crps` | 0011 |
+| Closed-form CRPS of a binary outcome | The score of a probability forecast of a binary event without sampling: the CRPS of a Bernoulli distribution is the Brier score | Brier (1950); Gneiting and Raftery (2007) | `kleros.layers.IndependentBernoulli.crps` | — |
+| Probit, complementary log-log and cauchit links | A probability of a binary event whose tails differ from the logistic: lighter (probit), asymmetric (complementary log-log) or heavy (cauchit) | McCullagh and Nelder (1989); Koenker and Yoon (2009), cauchit | `kleros.layers.IndependentBernoulli` (`link`) | — |
 | Mean scaling of positive targets | One scale statistic for positive and count targets that is defined with zeros and constant data | Salinas et al. (2020) | scale-only standardisation, `estimate_target_stats_` (`SPEC.md` §7) | 0001, Q2 |
 
 ## Uncertainty about the weights
@@ -151,6 +153,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Bishop, C. M. (2006). *Pattern Recognition and Machine Learning*. Springer.
 - Böhning, D. (1992). Multinomial logistic regression algorithm. *Annals of the Institute of
   Statistical Mathematics* 44(1), 197–200. doi:10.1007/BF00048682
+- Brier, G. W. (1950). Verification of forecasts expressed in terms of probability.
+  *Monthly Weather Review* 78(1), 1–3.
 - Castro-Camilo, D., Huser, R. and Rue, H. (2022). Practical strategies for generalized
   extreme value-based regression models for extremes. *Environmetrics* 33(6).
 - De Cao, N. and Aziz, W. (2020). The power spherical distribution. arXiv:2006.04437
@@ -216,6 +220,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   multinomial and binary regression. *Advances in Neural Information Processing Systems* 24.
 - Koenker, R. and Bassett, G. (1978). Regression quantiles. *Econometrica* 46(1), 33–50.
   doi:10.2307/1913643
+- Koenker, R. and Yoon, J. (2009). Parametric links for binary choice models: a
+  Fisherian–Bayesian colloquy. *Journal of Econometrics* 152(2), 120–130.
 - Kozubowski, T. J. and Inusah, S. (2006). A skew Laplace distribution on integers.
   *Annals of the Institute of Statistical Mathematics* 58(3), 555–571.
   doi:10.1007/s10463-005-0029-1
@@ -243,6 +249,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   *Neural Computation* 4(5), 720–736. doi:10.1162/neco.1992.4.5.720
 - McCullagh, P. (1980). Regression models for ordinal data. *Journal of the Royal
   Statistical Society, Series B* 42(2), 109–142.
+- McCullagh, P. and Nelder, J. A. (1989). *Generalized Linear Models*, 2nd edition.
+  Chapman and Hall.
 - Miyato, T., Kataoka, T., Koyama, M. and Yoshida, Y. (2018). Spectral normalization for
   generative adversarial networks. *ICLR*. arXiv:1802.05957
 - Mukhoti, J., Kirsch, A., van Amersfoort, J., Torr, P. H. S. and Gal, Y. (2023). Deep
