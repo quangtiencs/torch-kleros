@@ -1726,15 +1726,22 @@ default=None
 
         The CRPS compares the whole predicted cdf with the target. It is a proper scoring
         rule in the units of ``y``, lower is better, and for a point prediction it is the
-        absolute error. Heads with ``has_crps`` compute it in closed form: the location
-        and scale families, the log-normal, gamma and censored normal heads, the normal
-        mixture and the spline quantile head. :class:`~kleros.losses.CRPSLoss` trains a
-        head with it; the :ref:`User Guide <training-crps>` says when to prefer it to
-        the likelihood.
+        absolute error. Heads with ``has_crps`` compute it in closed form: every
+        ``Independent*`` head of a real, positive, bounded, count or ordinal target
+        except :class:`~kleros.layers.IndependentJohnsonSU`,
+        :class:`~kleros.layers.IndependentStudentTLearnedDf`, the mixtures of logistic
+        or Student's t components and the right-censored heads, and the von Mises head,
+        with the circular score. :class:`~kleros.losses.CRPSLoss` trains a head with it;
+        the :ref:`User Guide <training-crps>` says when to prefer it to the likelihood.
 
         .. versionchanged:: 0.9.0
             Closed forms for eleven more heads; before, for
             :class:`~kleros.layers.IndependentSplineQuantile` only.
+
+        .. versionchanged:: 0.19.0
+            Closed forms for eighteen more heads: the count, ordinal, bounded,
+            zero-mass and skewed heads, the Weibull, the mixtures of Laplace and
+            log-normal components, and the circular score of the von Mises head.
 
         Parameters
         ----------
@@ -1754,7 +1761,9 @@ default=None
             If the head has no closed-form score (``has_crps`` is ``False``).
         ValueError
             If the shape of ``y`` does not match, or the score is infinite for every
-            target (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1/2``).
+            target (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1/2``), or
+            has no closed form for the head's fixed ``df``
+            (:class:`~kleros.layers.IndependentSkewStudentT` with ``df <= 1``).
 
         See Also
         --------
@@ -1785,6 +1794,14 @@ default=None
         float32 when the distribution is narrow or far from 0, where the published
         formulas subtract terms of the size of ``y``. A target outside the support gets
         the score at the bound plus its distance to the bound.
+
+        On the integers the integral is the ranked probability score
+        :math:`\sum_k (F(k) - \mathbf{1}\{y \le k\})^2` at an integer ``y``, linear
+        between integers. On the circle (:class:`~kleros.layers.IndependentVonMises`) the
+        integral has no meaning; the score there is
+        :math:`\mathbb{E}\,d(X, y) - \tfrac{1}{2} \mathbb{E}\,d(X, X')` with :math:`d`
+        the arc distance, and its derivative in :math:`y` is
+        :math:`2 P(X \in (y - \pi, y)) - 1`.
 
         References
         ----------

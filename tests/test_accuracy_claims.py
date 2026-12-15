@@ -446,6 +446,25 @@ def _ein_exp(dtype: torch.dtype, gradient: bool) -> float:
     return _relative(value.detach().double().numpy(), np.array([ref(v) for v in x]))
 
 
+def _vonmises_crps(dtype: torch.dtype) -> float:
+    """Against the Fourier series of the score, summed exactly from scipy's Bessel ratios."""
+
+    def reference(a: np.ndarray, k: float) -> np.ndarray:
+        n = np.arange(1, int(12 * math.sqrt(k) + 60), 2, dtype=np.float64)
+        r = special.ive(n, k) / special.ive(0, k)
+        sums = [math.fsum((r * np.cos(n * v) - r * r / 2) / n**2) for v in a]
+        return math.pi / 4 - 4 / math.pi * np.array(sums)
+
+    worst = 0.0
+    for k in np.concatenate([np.logspace(-4, 6, 81), [49.9, 50.0, 50.1]]):
+        k = float(_rounded(k, dtype))
+        a = np.concatenate([np.linspace(0, np.pi, 81), np.linspace(0, 4 / max(k, 1) ** 0.5, 41)])
+        a_t = _t(a, dtype)
+        got = _math.vonmises_crps(a_t, torch.full_like(a_t, k)).double().numpy()
+        worst = max(worst, _relative(got, reference(a_t.double().numpy(), k)))
+    return worst
+
+
 # ---------------------------------------------------------------- the claims
 
 
@@ -504,6 +523,7 @@ CLAIMS: dict[str, list[Callable[[], float]]] = {
         lambda: max(_ein_exp(F64, True), _ein_exp(F32, True)),
     ],
     "erf_small": [lambda: _erf_small(F64), lambda: _erf_small(F32)],
+    "vonmises_crps": [lambda: _vonmises_crps(F64), lambda: _vonmises_crps(F32)],
 }
 
 

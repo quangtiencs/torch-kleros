@@ -1,0 +1,186 @@
+1. port against prototype: largest |difference| of value, of gradients
+| head | dtype | value | gradients | same non-finite pattern |
+|---|---|---|---|---|
+| IndependentWeibull | torch.float32 | 0 | 0 | True |
+| IndependentBeta | torch.float32 | 0 | 2.4e-07 | True |
+| IndependentZeroOneInflatedBeta | torch.float32 | 0 | 2.0e-04 | True |
+| IndependentWeibull | torch.float64 | 0 | 0 | True |
+| IndependentBeta | torch.float64 | 0 | 4.4e-16 | True |
+| IndependentZeroOneInflatedBeta | torch.float64 | 0 | 5.6e-13 | True |
+
+2. R: the port in float64 against mpmath (largest relative error)
+| head | rows | error |
+|---|---|---|
+| IndependentWeibull | 216 | 6.2e-14 |
+| IndependentBeta, phi <= 1e3 | 384 | 1.5e-12 |
+| IndependentBeta, phi >= 1e4 | 192 | 1.4e-05 |
+| IndependentZeroOneInflatedBeta, phi <= 1e3 | 240 | 1.6e-12 |
+| IndependentZeroOneInflatedBeta, phi = 1e6 | 80 | 1.1e-07 |
+
+3. P: the port in float32 against float64, relative to max(score, 1e-3 sd)
+| head | regime | error | negative / non-finite | non-finite gradients |
+|---|---|---|---|---|
+| Weibull | k=0.1, bulk | 1.2e-07 | 0 / 0 | 0 |
+| Weibull | k=0.1, mode | 5.3e-09 | 0 / 0 | 0 |
+| Weibull | k=0.1, tail 1e-6 | 1.2e-07 | 0 / 0 | 0 |
+| Weibull | k=0.1, +10 sd | 1.8e-07 | 0 / 0 | 0 |
+| Weibull | k=0.1, +1000 sd | 1.4e-07 | 0 / 0 | 0 |
+| Weibull | k=0.1, -10 sd | 1.2e-07 | 0 / 0 | 0 |
+| Weibull | k=0.1, y -> 0 | 4.3e-09 | 0 / 0 | 0 |
+| Weibull | k=0.1, y <= 0 | 5.2e-09 | 0 / 0 | 0 |
+| Weibull | k=0.3, bulk | 8.7e-07 | 0 / 0 | 0 |
+| Weibull | k=0.3, mode | 6.2e-07 | 0 / 0 | 0 |
+| Weibull | k=0.3, tail 1e-6 | 5.8e-07 | 0 / 0 | 0 |
+| Weibull | k=0.3, +10 sd | 1.9e-07 | 0 / 0 | 0 |
+| Weibull | k=0.3, +1000 sd | 1.6e-07 | 0 / 0 | 0 |
+| Weibull | k=0.3, -10 sd | 7.5e-07 | 0 / 0 | 0 |
+| Weibull | k=0.3, y -> 0 | 6.0e-07 | 0 / 0 | 0 |
+| Weibull | k=0.3, y <= 0 | 4.1e-07 | 0 / 0 | 0 |
+| Weibull | k=1, bulk | 1.7e-06 | 0 / 0 | 0 |
+| Weibull | k=1, mode | 2.2e-07 | 0 / 0 | 0 |
+| Weibull | k=1, tail 1e-6 | 2.2e-07 | 0 / 0 | 0 |
+| Weibull | k=1, +10 sd | 1.9e-07 | 0 / 0 | 0 |
+| Weibull | k=1, +1000 sd | 1.9e-07 | 0 / 0 | 0 |
+| Weibull | k=1, -10 sd | 2.8e-07 | 0 / 0 | 0 |
+| Weibull | k=1, y -> 0 | 2.2e-07 | 0 / 0 | 0 |
+| Weibull | k=1, y <= 0 | 1.3e-07 | 0 / 0 | 0 |
+| Weibull | k=3, bulk | 1.1e-06 | 0 / 0 | 0 |
+| Weibull | k=3, mode | 9.8e-07 | 0 / 0 | 0 |
+| Weibull | k=3, tail 1e-6 | 1.9e-07 | 0 / 0 | 0 |
+| Weibull | k=3, +10 sd | 2.1e-07 | 0 / 0 | 0 |
+| Weibull | k=3, +1000 sd | 2.4e-07 | 0 / 0 | 0 |
+| Weibull | k=3, -10 sd | 2.4e-07 | 0 / 0 | 0 |
+| Weibull | k=3, y -> 0 | 2.2e-07 | 0 / 0 | 0 |
+| Weibull | k=3, y <= 0 | 1.3e-07 | 0 / 0 | 0 |
+| Weibull | k=10, bulk | 1.5e-06 | 0 / 0 | 0 |
+| Weibull | k=10, mode | 1.3e-06 | 0 / 0 | 0 |
+| Weibull | k=10, tail 1e-6 | 2.6e-07 | 0 / 0 | 0 |
+| Weibull | k=10, +10 sd | 3.1e-07 | 0 / 0 | 0 |
+| Weibull | k=10, +1000 sd | 1.4e-07 | 0 / 0 | 0 |
+| Weibull | k=10, -10 sd | 1.7e-07 | 0 / 0 | 0 |
+| Weibull | k=10, y -> 0 | 1.4e-07 | 0 / 0 | 0 |
+| Weibull | k=10, y <= 0 | 1.0e-07 | 0 / 0 | 0 |
+| Weibull | k=100, bulk | 1.4e-06 | 0 / 0 | 0 |
+| Weibull | k=100, mode | 1.3e-06 | 0 / 0 | 0 |
+| Weibull | k=100, tail 1e-6 | 3.7e-07 | 0 / 0 | 0 |
+| Weibull | k=100, +10 sd | 2.7e-07 | 0 / 0 | 0 |
+| Weibull | k=100, +1000 sd | 1.3e-07 | 0 / 0 | 0 |
+| Weibull | k=100, -10 sd | 2.8e-07 | 0 / 0 | 0 |
+| Weibull | k=100, y -> 0 | 1.7e-07 | 0 / 0 | 0 |
+| Weibull | k=100, y <= 0 | 9.1e-08 | 0 / 0 | 0 |
+| Weibull | k=1000, bulk | 1.4e-06 | 0 / 0 | 0 |
+| Weibull | k=1000, mode | 1.2e-06 | 0 / 0 | 0 |
+| Weibull | k=1000, tail 1e-6 | 2.5e-07 | 0 / 0 | 0 |
+| Weibull | k=1000, +10 sd | 1.8e-07 | 0 / 0 | 0 |
+| Weibull | k=1000, +1000 sd | 2.3e-07 | 0 / 0 | 0 |
+| Weibull | k=1000, -10 sd | 2.5e-07 | 0 / 0 | 0 |
+| Weibull | k=1000, y -> 0 | 1.5e-07 | 0 / 0 | 0 |
+| Weibull | k=1000, y <= 0 | 8.5e-08 | 0 / 0 | 0 |
+| Weibull | k=10000, bulk | 1.5e-06 | 0 / 0 | 0 |
+| Weibull | k=10000, mode | 1.0e-06 | 0 / 0 | 0 |
+| Weibull | k=10000, tail 1e-6 | 2.7e-07 | 0 / 0 | 0 |
+| Weibull | k=10000, +10 sd | 2.3e-07 | 0 / 0 | 0 |
+| Weibull | k=10000, +1000 sd | 2.7e-07 | 0 / 0 | 0 |
+| Weibull | k=10000, -10 sd | 3.0e-07 | 0 / 0 | 0 |
+| Weibull | k=10000, y -> 0 | 1.3e-07 | 0 / 0 | 0 |
+| Weibull | k=10000, y <= 0 | 8.8e-08 | 0 / 0 | 0 |
+| Weibull | k=1.28e+06, bulk | 1.7e-06 | 0 / 0 | 0 |
+| Weibull | k=1.28e+06, mode | 8.7e-07 | 0 / 0 | 0 |
+| Weibull | k=1.28e+06, tail 1e-6 | 2.8e-07 | 0 / 0 | 0 |
+| Weibull | k=1.28e+06, +10 sd | 2.6e-07 | 0 / 0 | 0 |
+| Weibull | k=1.28e+06, +1000 sd | 2.6e-07 | 0 / 0 | 0 |
+| Weibull | k=1.28e+06, -10 sd | 2.1e-07 | 0 / 0 | 0 |
+| Weibull | k=1.28e+06, y -> 0 | 1.2e-07 | 0 / 0 | 0 |
+| Weibull | k=1.28e+06, y <= 0 | 1.1e-07 | 0 / 0 | 0 |
+| Beta | phi=0.01, bulk | 4.7e-07 | 0 / 0 | 0 |
+| Beta | phi=0.01, tail 1e-6 | 1.7e-07 | 0 / 0 | 0 |
+| Beta | phi=0.01, +10 sd | 4.1e-06 | 0 / 0 | 0 |
+| Beta | phi=0.01, -10 sd | 6.3e-08 | 0 / 0 | 0 |
+| Beta | phi=0.01, y -> 0 | 3.5e-06 | 0 / 0 | 0 |
+| Beta | phi=0.01, y -> 1 | 6.4e-07 | 0 / 0 | 0 |
+| Beta | phi=0.01, y = 0, 1 | 1.8e-07 | 0 / 0 | 0 |
+| Beta | phi=0.01, outside | 1.4e-07 | 0 / 0 | 0 |
+| Beta | phi=0.1, bulk | 1.4e-06 | 0 / 0 | 0 |
+| Beta | phi=0.1, tail 1e-6 | 1.2e-06 | 0 / 0 | 0 |
+| Beta | phi=0.1, +10 sd | 3.7e-06 | 0 / 0 | 0 |
+| Beta | phi=0.1, -10 sd | 6.0e-08 | 0 / 0 | 0 |
+| Beta | phi=0.1, y -> 0 | 2.3e-06 | 0 / 0 | 0 |
+| Beta | phi=0.1, y -> 1 | 3.9e-07 | 0 / 0 | 0 |
+| Beta | phi=0.1, y = 0, 1 | 9.6e-07 | 0 / 0 | 0 |
+| Beta | phi=0.1, outside | 1.3e-07 | 0 / 0 | 0 |
+| Beta | phi=1, bulk | 5.8e-06 | 0 / 0 | 0 |
+| Beta | phi=1, tail 1e-6 | 5.0e-06 | 0 / 0 | 0 |
+| Beta | phi=1, +10 sd | 1.9e-06 | 0 / 0 | 0 |
+| Beta | phi=1, -10 sd | 8.7e-08 | 0 / 0 | 0 |
+| Beta | phi=1, y -> 0 | 6.8e-06 | 0 / 0 | 0 |
+| Beta | phi=1, y -> 1 | 6.4e-07 | 0 / 0 | 0 |
+| Beta | phi=1, y = 0, 1 | 4.7e-06 | 0 / 0 | 0 |
+| Beta | phi=1, outside | 2.3e-07 | 0 / 0 | 0 |
+| Beta | phi=10, bulk | 1.1e-05 | 0 / 0 | 0 |
+| Beta | phi=10, tail 1e-6 | 1.1e-06 | 0 / 0 | 0 |
+| Beta | phi=10, +10 sd | 9.6e-06 | 0 / 0 | 0 |
+| Beta | phi=10, -10 sd | 1.2e-07 | 0 / 0 | 0 |
+| Beta | phi=10, y -> 0 | 1.0e-06 | 0 / 0 | 0 |
+| Beta | phi=10, y -> 1 | 1.0e-06 | 0 / 0 | 0 |
+| Beta | phi=10, y = 0, 1 | 1.5e-06 | 0 / 0 | 0 |
+| Beta | phi=10, outside | 5.0e-07 | 0 / 0 | 0 |
+| Beta | phi=100, bulk | 1.0e-05 | 0 / 0 | 0 |
+| Beta | phi=100, tail 1e-6 | 1.0e-05 | 0 / 0 | 0 |
+| Beta | phi=100, +10 sd | 1.6e-05 | 0 / 0 | 0 |
+| Beta | phi=100, -10 sd | 1.6e-05 | 0 / 0 | 0 |
+| Beta | phi=100, y -> 0 | 1.2e-06 | 0 / 0 | 0 |
+| Beta | phi=100, y -> 1 | 2.9e-07 | 0 / 0 | 0 |
+| Beta | phi=100, y = 0, 1 | 6.6e-07 | 0 / 0 | 0 |
+| Beta | phi=100, outside | 1.3e-07 | 0 / 0 | 0 |
+| Beta | phi=1000, bulk | 9.1e-06 | 0 / 0 | 0 |
+| Beta | phi=1000, tail 1e-6 | 1.9e-05 | 0 / 0 | 0 |
+| Beta | phi=1000, +10 sd | 4.0e-05 | 0 / 0 | 0 |
+| Beta | phi=1000, -10 sd | 3.2e-05 | 0 / 0 | 0 |
+| Beta | phi=1000, y -> 0 | 1.0e-06 | 0 / 0 | 0 |
+| Beta | phi=1000, y -> 1 | 1.2e-07 | 0 / 0 | 0 |
+| Beta | phi=1000, y = 0, 1 | 8.2e-07 | 0 / 0 | 0 |
+| Beta | phi=1000, outside | 9.9e-08 | 0 / 0 | 0 |
+| Beta | phi=10000, bulk | 4.4e-05 | 0 / 0 | 0 |
+| Beta | phi=10000, tail 1e-6 | 6.5e-05 | 0 / 0 | 0 |
+| Beta | phi=10000, +10 sd | 1.1e-04 | 0 / 0 | 0 |
+| Beta | phi=10000, -10 sd | 1.3e-04 | 0 / 0 | 0 |
+| Beta | phi=10000, y -> 0 | 9.6e-07 | 0 / 0 | 0 |
+| Beta | phi=10000, y -> 1 | 1.4e-07 | 0 / 0 | 0 |
+| Beta | phi=10000, y = 0, 1 | 2.8e-07 | 0 / 0 | 0 |
+| Beta | phi=10000, outside | 1.0e-07 | 0 / 0 | 0 |
+| Beta | phi=100000, bulk | 1.5e-04 | 0 / 0 | 0 |
+| Beta | phi=100000, tail 1e-6 | 1.5e-05 | 0 / 0 | 0 |
+| Beta | phi=100000, +10 sd | 3.2e-05 | 0 / 0 | 0 |
+| Beta | phi=100000, -10 sd | 1.4e-07 | 0 / 0 | 0 |
+| Beta | phi=100000, y -> 0 | 1.5e-07 | 0 / 0 | 0 |
+| Beta | phi=100000, y -> 1 | 1.4e-07 | 0 / 0 | 0 |
+| Beta | phi=100000, y = 0, 1 | 1.3e-07 | 0 / 0 | 0 |
+| Beta | phi=100000, outside | 1.1e-07 | 0 / 0 | 0 |
+| Beta | phi=1e+06, bulk | 4.4e-04 | 0 / 0 | 0 |
+| Beta | phi=1e+06, tail 1e-6 | 9.3e-05 | 0 / 0 | 0 |
+| Beta | phi=1e+06, +10 sd | 1.1e-04 | 0 / 0 | 0 |
+| Beta | phi=1e+06, -10 sd | 1.2e-07 | 0 / 0 | 0 |
+| Beta | phi=1e+06, y -> 0 | 1.1e-07 | 0 / 0 | 0 |
+| Beta | phi=1e+06, y -> 1 | 1.3e-07 | 0 / 0 | 0 |
+| Beta | phi=1e+06, y = 0, 1 | 1.2e-07 | 0 / 0 | 0 |
+| Beta | phi=1e+06, outside | 1.0e-07 | 0 / 0 | 0 |
+| ZOIB | beta-dominated (0.05, 0.9, 0.05), phi=0.1 | 2.2e-06 | 0 / 0 | 0 |
+| ZOIB | beta-dominated (0.05, 0.9, 0.05), phi=10 | 9.0e-06 | 0 / 0 | 0 |
+| ZOIB | beta-dominated (0.05, 0.9, 0.05), phi=1000 | 2.2e-05 | 0 / 0 | 0 |
+| ZOIB | beta-dominated (0.05, 0.9, 0.05), phi=1e+06 | 3.4e-05 | 0 / 0 | 0 |
+| ZOIB | balanced (0.3, 0.4, 0.3), phi=0.1 | 1.2e-06 | 0 / 0 | 0 |
+| ZOIB | balanced (0.3, 0.4, 0.3), phi=10 | 3.4e-06 | 0 / 0 | 0 |
+| ZOIB | balanced (0.3, 0.4, 0.3), phi=1000 | 4.9e-06 | 0 / 0 | 0 |
+| ZOIB | balanced (0.3, 0.4, 0.3), phi=1e+06 | 4.7e-07 | 0 / 0 | 0 |
+| ZOIB | atom at 0 dominates (0.98, 0.01, 0.01), phi=0.1 | 2.3e-07 | 0 / 0 | 0 |
+| ZOIB | atom at 0 dominates (0.98, 0.01, 0.01), phi=10 | 2.2e-07 | 0 / 0 | 0 |
+| ZOIB | atom at 0 dominates (0.98, 0.01, 0.01), phi=1000 | 2.5e-07 | 0 / 0 | 0 |
+| ZOIB | atom at 0 dominates (0.98, 0.01, 0.01), phi=1e+06 | 2.2e-07 | 0 / 0 | 0 |
+| ZOIB | tiny beta (0.4999, 2e-4, 0.4999), phi=0.1 | 1.7e-07 | 0 / 0 | 0 |
+| ZOIB | tiny beta (0.4999, 2e-4, 0.4999), phi=10 | 1.9e-07 | 0 / 0 | 0 |
+| ZOIB | tiny beta (0.4999, 2e-4, 0.4999), phi=1000 | 1.7e-07 | 0 / 0 | 0 |
+| ZOIB | tiny beta (0.4999, 2e-4, 0.4999), phi=1e+06 | 1.7e-07 | 0 / 0 | 0 |
+| ZOIB | tiny atoms (1e-6, 1 - 2e-6, 1e-6), phi=0.1 | 2.0e-06 | 0 / 0 | 0 |
+| ZOIB | tiny atoms (1e-6, 1 - 2e-6, 1e-6), phi=10 | 9.7e-06 | 0 / 0 | 0 |
+| ZOIB | tiny atoms (1e-6, 1 - 2e-6, 1e-6), phi=1000 | 2.4e-05 | 0 / 0 | 0 |
+| ZOIB | tiny atoms (1e-6, 1 - 2e-6, 1e-6), phi=1e+06 | 3.7e-04 | 0 / 0 | 0 |

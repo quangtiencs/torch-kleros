@@ -35,6 +35,46 @@ def in_counts(y: Tensor, n: Tensor) -> Tensor:
     return torch.isfinite(y) & (y >= 0) & (y <= n) & (y == torch.floor(y))
 
 
+# The ranked probability score by Parseval's identity (design 0026): midpoint nodes and
+# the Bernstein tail exp(-tail) of the clamp window, by dtype.
+_CRPS_NODES = {torch.float32: 24, torch.float64: 40}
+_CRPS_TAIL = {torch.float32: 20.0, torch.float64: 37.0}
+
+
+def binomial_crps(logits: Tensor, n: Tensor, y: Tensor) -> Tensor:
+    """Return the ranked probability score of a binomial ``(n, sigmoid(logits))`` at ``y``.
+
+    :func:`kleros._math.parseval_rps` with ``rho^2 = (1 - 4pq sin^2(theta/2))^n``, the
+    offset ``np - m = (n - m) p - m q``, exact at both ends of the support, and the
+    residual phase ``n arg(q e^(-ip theta) + p e^(iq theta))`` from ``sin(x) - x``.
+    """
+    threshold = 40.0 if logits.dtype == torch.float64 else 20.0
+    log_p = -F.softplus(-logits, threshold=threshold)
+    log_q = -F.softplus(logits, threshold=threshold)
+    p, q = torch.exp(log_p), torch.exp(log_q)
+    a = (4 * torch.exp(log_p + log_q)).clamp(max=1.0)[..., None]
+    pp, qq, nn = p[..., None], q[..., None], n[..., None]
+
+    def residual(theta: Tensor) -> Tensor:
+        return nn * torch.atan2(
+            pp * _math.sin_minus_x(qq * theta) - qq * _math.sin_minus_x(pp * theta),
+            qq * torch.cos(pp * theta) + pp * torch.cos(qq * theta),
+        )
+
+    return _math.parseval_rps(
+        y,
+        (n * p).detach(),
+        (n * p * q).detach(),
+        lambda m: (n - m) * p - m * q,
+        lambda s2: (nn / 2) * torch.log1p(-a * s2),
+        residual,
+        nodes=_CRPS_NODES.get(logits.dtype, 24),
+        tail=_CRPS_TAIL.get(logits.dtype, 20.0),
+        tail_scale=1 / 3,
+        upper=n,
+    )
+
+
 class IndependentBinomial(DistributionHead):
     r"""Binomial distribution head: successes out of a known number of trials.
 
@@ -98,6 +138,18 @@ class IndependentBinomial(DistributionHead):
     standardised. ``rsample`` does not exist. ``init_bias_(proj, probs=...)`` sets the
     starting success probability.
 
+    :meth:`~kleros.layers.DistributionHead.crps`, the ranked probability score
+    :math:`\sum_{k=0}^{n-1} (F(k) - \mathbf{1}\{y \le k\})^2`, is an integral of the
+    characteristic function :math:`\varphi` by Parseval's identity,
+    :math:`\frac{1}{\pi} \int_0^\pi |\varphi(\theta) - e^{i m \theta}|^2 /
+    (4 \sin^2(\theta/2)) \, d\theta` for an integer :math:`m`, written as a sum of two
+    non-negative terms and integrated by a midpoint rule on a conformal map of the
+    circle (24 nodes in float32, 40 in float64), at a cost independent of :math:`n`.
+    Its float32 error is below 1.1e-6 up to :math:`n = 100` and grows to 6e-6 at
+    :math:`n = 10^4` and 1.2e-4 at :math:`10^7`, relative to the score or to 1e-3
+    standard deviations: there the rounding of :math:`np` itself moves the score by as
+    much (design 0026).
+
     References
     ----------
     .. [1] Zubkov, A. M. and Serov, A. A. (2013). A complete proof of universal
@@ -118,6 +170,8 @@ class IndependentBinomial(DistributionHead):
     >>> head.log_prob(head(torch.zeros(2, 1), total_count=trials), torch.tensor([3.0, 9.0]))
     tensor([-2.0794,    -inf])
     """
+
+    has_crps = True
 
     def __init__(
         self,
@@ -221,6 +275,9 @@ class IndependentBinomial(DistributionHead):
     def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
         # Integer support: P(Y < y) = P(Y <= ceil(y) - 1).
         return self._cdf(p, torch.ceil(y) - 1)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        return binomial_crps(p["logits"], p["total_count"].to(y.dtype), y)
 
     def _mean(self, p: Params) -> Tensor:
         return p["total_count"] * prob(p["logits"])

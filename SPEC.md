@@ -442,13 +442,14 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   shift of 1.2e-5 in float32, so that float rounding never leaves a sample singular.
 - **9.4** `train_nll` is overridden only when a head trains with a different objective than its
   predictive NLL; `CATALOG.md` documents every override.
-- **9.5 CRPS** (`has_crps`, designs 0010 and 0011): `CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx`,
+- **9.5 CRPS** (`has_crps`, designs 0010, 0011 and 0026): `CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx`,
   a proper scoring rule in the units of `y`, in closed form. Where `E|X|` is finite it equals
   `E|X − y| − ½E|X − X'|`; without a mean both expectations are infinite and only the
   integral defines it. It is non-negative, finite wherever `E|X|` is and for some
   distributions without a mean (the Cauchy, the Student's t for `df > ½`), and its
-  derivative in `y` is `2F(y) − 1`. A head without a closed form raises
-  `NotImplementedError`, whose message gives the estimate from samples.
+  derivative in `y` is `2F(y) − 1`. On the integers the integral is the ranked probability
+  score `Σ_k (F(k) − 1{y ≤ k})²` at an integer `y`, linear between integers. A head without
+  a closed form raises `NotImplementedError`, whose message gives the estimate from samples.
   - **Centred forms.** The published formulas subtract terms of the size of `y` or of the
     mean to leave a score of the size of the spread. The library's forms are written in
     `d = |y − loc|` and `z = d / scale`, with every term of the size of the result (§8),
@@ -470,6 +471,20 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
     | `IndependentSplineQuantile` | a sum of non-negative terms per piece and per tail, `CATALOG.md` |
     | `IndependentHistogram` | a sum of non-negative terms per bin, `CATALOG.md` |
     | `IndependentBernoulli` | `t·(1 − p)² + (1 − t)·p² + max(−y, 0) + max(y − 1, 0)` with `t = clamp(y, 0, 1)`, equal to the Brier score `(y − p)²` on `{0, 1}`, both squares from `exp(−2·softplus(±logits))` |
+    | `IndependentOrdinalLogistic` | the ranked probability score `Σ_{k<K−1} (t_k·σ(c_k − η)² + (1 − t_k)·σ(η − c_k)²)`, `t_k = clamp(y − k, 0, 1)`, both squares from `exp(−2·softplus(∓(c_k − η)))`; beyond the labels the distance to the nearest is added |
+    | `IndependentDiscreteLaplace` | the ranked probability score as two geometric series in closed form, with `D = 1 + s₊ + s₋`, the tails `s₊/D·p₊^k` and `(1 + s₋)/D·p₋^{−k}` and their partial sums from `expm1`, the two signs of `m = floor(y)` joined with `where` |
+    | `IndependentBinomial` | Parseval's identity (`_math.parseval_rps`): `(1/π)∫₀^π |φ(θ) − e^{imθ}|²/(4 sin²(θ/2)) dθ`, `φ = ρe^{iα}` the characteristic function, as `(1 − ρ)² + 4ρ·sin²(ψ/2)`, `log ρ = (n/2)·log1p(−4pq·sin²(θ/2))`, `ψ = ((n − m)p − mq)·θ + n·arg(q·e^{−ipθ} + p·e^{iqθ})` from `sin(x) − x`; a midpoint rule on `tan(θ/2) = c·tan ω`, `c = min(1, 2/sd)`, 24 nodes in float32 and 40 in float64; linear between integers; a target beyond the window where each tail is below `e^{−20}` (`e^{−37}` in float64) by Bernstein's inequality scores the window's edge plus its distance |
+    | `IndependentPoisson` | the same with `log ρ = −2λ·sin²(θ/2)` and `ψ = (λ − m)θ + λ(sin θ − θ)` |
+    | `IndependentNegativeBinomial` | from `r = 10`: the same with `b = μ/r`, `log ρ = −(r/2)·log1p(4b(1 + b)·sin²(θ/2))`, `ψ = (μ − m)θ + r·(atan2(b sin θ, 1 + 2b·sin²(θ/2)) − bθ)` by a rotation where `bθ < 1`, `c` capped at `1/(b + ½)`, 48 nodes in float32 and 128 in float64. Below `r = 10`, with `n = floor(y)`, `fr = (1 + n/r)·P(n)` and `G = I_p(r + 1, n)`: `(y − μ)(2F − 1) + 2μ·fr − D` where `D < μ/2`, else `S₀ − y + 2yF − 2μG`, with `D = ½E|X − X'|` and `S₀ = E min(X, X')` by trapezoidal rules with non-negative integrands; a target above the Bernstein window (scale `1 + b`) scores the window's edge plus its distance |
+    | `IndependentBetaBinomial` | the ranked probability score over the cdf's table of `max_total_count + 1` masses, `F` from the cumulative sum from 0 and `1 − F` from the one from `n`, both divided by the total mass; NaN where `n > max_total_count` |
+    | `IndependentHurdleGamma`, `IndependentHurdleLogNormal`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial` | with the base's score `CRPS_c` and `π = P(y = 0)`: `π|y| + (1 − π)²·CRPS_c(0) + (1 − π)·(CRPS_c(y) − CRPS_c(0))`, the last term 0 at `y = 0`, so that nothing cancels as `π → 1`; for the log-normal, `(1 − π)·CRPS_c` is the score with `loc + log(1 − π)` at `(1 − π)·y` |
+    | `IndependentSkewStudentT(df=ν)`, `ν > 1` | `(y − loc)·(2F(y) − 1) + scale·(2sw·K₁·expm1(−(ν − 1)·L/2) + 2K₀·(p₀²/γ + (1 − p₀)²γ))`, `p₀ = 1/(1 + γ²)`, with `s`, `w`, `x` = `γ`, `1 − p₀`, `z/γ` above `loc` and `1/γ`, `p₀`, `γz` below, `L = log1p(x²/ν)`, `K₁`, `K₀` as for `IndependentStudentT`; `2T(|x|) − 1` from its series below `|x| = 1e-3` and the Student's t tail (`standard_log_tail`) above. `ν <= 1`: `crps` raises `ValueError` |
+    | `IndependentWeibull` | with `a = 1/k`, `z = y/scale`, `u = z^k`: `scale·S`, the integral of `F²` and `(1 − F)²` in `w = (x/scale)^k`. Up to `u = ½`, `S = a·L(a, u) + 2^(−a)Γ(1 + a)·Q(a, 2u)` with `L(a, u) = ∫₀^u (1 − e^(−w))² w^(a−1) dw` by its power series; above, `S = a·L(a, ½) + (z − 2^(−a)) − 2Γ(1 + a)(P(a, u) − P(a, ½)) + 2^(−a)Γ(1 + a)·Q(a, 1)`, every term of the order of `a`: `z − 2^(−a)` from `expm1`, the difference of `P` as an integral over `[½, u]` (series below `u = 2`, Legendre's continued fraction above for `a ≤ 1`, `log_gammainc_pair` for `a > 1`), `Γ(a, ½)` and `Γ(a, 1)` from Chebyshev series, `log z = log1p((y − scale)/scale)` from `y = scale/2`. `y <= 0`: `scale·2^(−a)Γ(1 + a) − y` |
+    | `IndependentBeta` | with `α = μφ`, `β = (1 − μ)φ`, `F = I_y(α, β)`, `g = y^α(1 − y)^β/B(α, β)` and `h = B(½, φ)/(B(½, α)B(½, β))`, both in log space: `(y − μ)(2F − 1) + (2g − h)/φ`. Near 0 (`y ≤ ½` and `yφ ≤ (α + 1)/2`) `CRPS(0) − y + 2A`, `A = E(y − X)₊ = (gy/α)·Σ m_n(1 + n(1 − μ))/(α + 1 + n)`, `m_0 = 1`, `m_(n+1) = m_n·y(φ + n)/(α + 1 + n)`, positive terms; near 1 the same for `1 − X`. `CRPS(0) = μ − h/φ = −μ·expm1(log(1 − μ) − ψ(α) − ψ(β) + ψ(φ))` with `ψ(x) = log(x·B(½, x))` from series that vanish at 0; `CRPS(1)` the mirror. `y <= 0`: `CRPS(0) − y`; `y >= 1`: `CRPS(1) + (y − 1)` |
+    | `IndependentZeroOneInflatedBeta` | with `(p₀, p_mid, p₁)` the gate and `X` the beta part, for `0 ≤ y ≤ 1`: `p_mid²·CRPS_beta(y) + p₀²·y + p₁²·(1 − y) + 2p₀p_mid·E(y − X)₊ + 2p_mid·p₁·E(X − y)₊`, five non-negative terms; `E(y − X)₊ = (y − μ)F + g/φ` and `E(X − y)₊ = (μ − y)(1 − F) + g/φ`, near a bound the small one from the positive series of `IndependentBeta` and the other from their difference `μ − y`. Beyond `[0, 1]`: the score at the bound plus the distance |
+    | `IndependentMixtureLaplace` | `½ Σᵢⱼ wᵢwⱼ·Bᵢⱼ` over `i ≤ j` (`2wᵢwⱼ` off the diagonal), `Bᵢⱼ = 2·max(0, min(locᵢ, locⱼ) − y, y − max(locᵢ, locⱼ)) + b₂e^{−d₂/b₂} + b₁(e^{−d₁/b₁} − e^{−a/b₁}) − e^{−a/b₁}·r²(b₁ + a·ψ(u))/(1 + r)`, with 1 the component of the larger scale, `a = |locᵢ − locⱼ|`, `dₖ = |y − locₖ|`, `r = b₂/b₁`, `u = a(b₁ − b₂)/(b₁b₂)`, `ψ(u) = (1 − e^{−u})/u` (its series below 0.1). Beyond the mixture (`|y − mean| > max(G, (|y| + |mean|)/8)`, `G = E|X − X'|`): `|y − mean| − G/2 + Σₖ wₖ(dₖ + bₖe^{−dₖ/bₖ} ∓ (y − locₖ))` |
+    | `IndependentMixtureLogNormal` | `½ Σᵢⱼ wᵢwⱼ·Bᵢⱼ` over `i ≤ j`, with `E|Xᵢ − Xⱼ| = 2M_b·P(|Z + D/τ| < τ/2) + M_a(1 − e^{−D})·erf((τ/2 + D/τ)/√2)`, `τ = hypot(scaleᵢ, scaleⱼ)`, `D = |log Mᵢ − log Mⱼ|`, `a` the component of the larger mean, a target a component of scale 0, the normal mass over a width below 2 by Gauss–Legendre around its midpoint. Both scales below 1: `Bᵢⱼ = E|Xᵢ − y| + E|Xⱼ − y| − E|Xᵢ − Xⱼ|`; both at least 1: `2(y − E min(Xᵢ, y) − E min(Xⱼ, y) + E min(Xᵢ, Xⱼ))`, the products with the weights in log space; one of each: while `log M` of the narrow one is below `log y + ½`, differences of normal cdfs over widths formed from differences of the distribution parameters, beyond it the form of two wide components. `y <= 0`: `Bᵢⱼ = 2(E min(Xᵢ, Xⱼ) − y)`. Beyond the mixture, where every mean fits the float range: as `IndependentMixtureLaplace` |
+    | `IndependentTruncatedNormal` | `|y − y_c| + scale·(N/D − W/D²)`, `y_c` the target clamped to `[low, high]`, `D`, `N`, `W` the integrals of the parent density, of `|t − z|` times it, and of `r − s` over pairs `s < r`. The interval is split at the parent median when it straddles it, into pieces from `a ≥ 0` on which the density is `φ(a)·exp(−s(a + s/2))`; per piece, closed forms in `T₁ = 1/M − x` (`M` the Mills ratio: a continued fraction from 3 in float32 and 4 in float64, a Chebyshev series in float32 below, `erfcx` in float64) and `e^{−L(c+L/2)}·M(c + L)/M(c)`, divided by `M(a)`, where `L(c + L/2) ≥ 3`, Gauss–Legendre below; `Z` is never formed |
 
   - **A target outside the support** gets the score that the definition gives it: the
     score at the bound plus the distance to it, finite where the NLL is `+inf`.
@@ -482,12 +497,29 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
     spread of `eps·|log y|` and `eps` respectively. The derivative of the
     `IndependentGamma` score in `y` loses its accuracy for `y` below 1e-7 of the mean,
     where its two terms cancel; the gradients in the distribution parameters do not.
-  - **No closed form here**: `IndependentTruncatedNormal`, `IndependentWeibull`,
-    `IndependentBeta` and the count heads have published forms, not yet implemented
-    (design 0011 says what each needs), as do the mixtures of Laplace and log-normal
-    components; no closed form is known for `IndependentJohnsonSU` and the mixtures of
-    logistic or Student's t components. The CRPS is a score of one real variable: joint, directional and
-    nominal heads have none by definition.
+    Measured in design 0026: in float32 the scores of `IndependentNegativeBinomial` and
+    `IndependentBeta` are as accurate as the incomplete beta function, about 2e-5 of the
+    score for the first and 4e-4 at a concentration of 1e6 for the second;
+    `IndependentWeibull` overflows below a concentration of 0.03 (0.006 in float64), where `Γ(1 + 1/k)`
+    does; the composition at a mass at zero loses `eps·E[Y_c]/CRPS` where the base is
+    narrow and far from 0 (1.4e-5 for `IndependentZeroInflatedPoisson` at a rate of 2e4);
+    the float32 error of `IndependentBinomial` grows with `n` (6e-6 at `n = 1e4`, 1.2e-4 at
+    `n = 1e7`);
+    `IndependentBetaBinomial` is NaN above `max_total_count`, as its cdf.
+  - **Circular CRPS** (`IndependentVonMises`, design 0026): the integral of the definition
+    has no meaning on the circle, so `crps` is the score of Grimit et al. (2006),
+    `E d(X, y) − ½ E d(X, X')` with `d` the arc distance in `[0, π]`. It is proper, and
+    strictly proper within the von Mises family; it ignores the even harmonics of a
+    general distribution on the circle. Its derivative in `y` is `2P(X ∈ (y − π, y)) − 1`,
+    bounded by 1 as on the line. With `a = |wrap(y − loc)|` and `κ` the concentration: a
+    Fourier series in the Bessel ratios below `κ = 50`, an asymptotic series in `1/κ`
+    above (`_math.vonmises_crps`).
+  - **No closed form here**: no closed form is known for `IndependentJohnsonSU`, the
+    mixtures of logistic or Student's t components and `IndependentStudentTLearnedDf`
+    (design 0013), nor for the right-censored heads, whose score would need the
+    censoring distribution. The CRPS is a score of one real variable: joint and nominal
+    heads have none by definition, and of the directional heads only
+    `IndependentVonMises` has one, the circular score above.
 - **9.6 KL divergence** (`has_kl`): closed forms within a family, for the encoder of a variational
   autoencoder against its prior. `p` and `q` must have the same batch shape (no broadcasting,
   §6). The formulas are centred, so they keep their accuracy when `p` is close to `q` and at large
@@ -639,8 +671,9 @@ loss = loss_fn(params, y, weight=None, mask=None)
   the unit of `y` that the head's buffers define (1 for a head without statistics): the
   score has the units of `y`, so a sum over elements in original units would be dominated
   by the element with the largest unit. The unit is `target_scale`, and
-  `exp(target_loc)·target_scale` for `IndependentLogNormal`, whose statistics describe
-  `log y`: a relative spread times the typical size of `y`. `head.crps` itself is in
+  `exp(target_loc)·target_scale` for `IndependentLogNormal`, `IndependentMixtureLogNormal`
+  and `IndependentHurdleLogNormal`, whose statistics describe `log y`: a relative spread
+  times the typical size of `y`. `head.crps` itself is in
   original units (§4).
 - **10.16** `NLLLoss` and `CRPSLoss` are both proper, so both recover the true distribution when the
   head's family contains it. They differ in what one target can do to the fit: the
@@ -650,7 +683,8 @@ loss = loss_fn(params, y, weight=None, mask=None)
   `weight = 1 / target_scale` of each row.
 - **10.18** A head without `has_crps` raises `NotImplementedError` when the loss is built; the
   message names the loss that trains it. `IndependentStudentT` with `df <= 1/2`, whose
-  score is infinite, raises `ValueError` at the first call.
+  score is infinite, and `IndependentSkewStudentT` with `df <= 1`, whose score has no
+  closed form there, raise `ValueError` at the first call.
 
 **10.19 ELBO** for models with Bayesian modules:
 

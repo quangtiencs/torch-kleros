@@ -399,6 +399,11 @@ class CRPSLoss(_HeadLoss):
         Trains eleven more heads; before, :class:`~kleros.layers.IndependentSplineQuantile`
         only.
 
+    .. versionchanged:: 0.19.0
+        Trains eighteen more heads: counts and ordered classes with the ranked probability
+        score, bounded, skewed and zero-mass heads, two more mixtures, and
+        :class:`~kleros.layers.IndependentVonMises` with the circular score.
+
     Parameters
     ----------
     head : DistributionHead
@@ -428,7 +433,9 @@ class CRPSLoss(_HeadLoss):
     NotImplementedError
         If the head has no closed-form score (``head.has_crps`` is ``False``).
     ValueError
-        If ``reduction`` is unknown.
+        If ``reduction`` is unknown; at the first call, if the head's score does not exist
+        for its fixed ``df`` (:class:`~kleros.layers.IndependentStudentT` with
+        ``df <= 1/2``, :class:`~kleros.layers.IndependentSkewStudentT` with ``df <= 1``).
 
     See Also
     --------
@@ -451,8 +458,10 @@ class CRPSLoss(_HeadLoss):
     The loss sees the head's buffers only, never :term:`per-row statistics` passed to the
     head's ``forward``: with those, pass ``weight = 1 / target_scale`` of each row. For
     the score in original units call ``head.crps``. The statistics of
-    :class:`~kleros.layers.IndependentLogNormal` describe ``log y``, so its unit of ``y``
-    is ``exp(target_loc) * target_scale``.
+    :class:`~kleros.layers.IndependentLogNormal`,
+    :class:`~kleros.layers.IndependentMixtureLogNormal` and
+    :class:`~kleros.layers.IndependentHurdleLogNormal` describe ``log y``, so their unit
+    of ``y`` is ``exp(target_loc) * target_scale``.
 
     The score is a proper scoring rule [1]_, as the likelihood is: the expectation of
     either is smallest at the true distribution, so both recover it when the head's

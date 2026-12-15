@@ -387,7 +387,10 @@ has a cdf and quantiles: the median class is served as ``p50``.
 
 The class probabilities are computed in log space, never as a difference of two sigmoids,
 which loses 5e-3 nats in float32 and reaches ``-inf`` in the tails (design 0003, P1). The
-head has no ``mean`` or ``stddev``: ordered classes have no metric.
+head has no ``mean`` or ``stddev``: ordered classes have no metric. Its CRPS is the ranked
+probability score, which credits probability on the classes next to the observed one;
+with a few hundred labels, :class:`~kleros.losses.CRPSLoss` overfits less than the
+likelihood (:ref:`training-crps`).
 
 .. figure:: /auto_examples/images/sphx_glr_plot_ordered_classes_001.png
    :target: ../auto_examples/plot_ordered_classes.html
@@ -504,7 +507,9 @@ quantile bracket and the noise of the normal mixture. Heavy-tailed components ke
 outlier from creating a component of its own. The Student's t mixture bisects a Chebyshev
 series of its component cdf, fitted once for ``df``, so its quantiles meet the "erf" tier;
 where the series would need more than 41 terms (float64 above ``df`` of about 270) it
-bisects the incomplete beta function instead, and its graphs are larger.
+bisects the incomplete beta function instead, and its graphs are larger. The Laplace and
+log-normal mixtures have a closed-form CRPS, a sum over pairs of components; the
+logistic and Student's t mixtures have none.
 
 
 .. _heads-spline-quantile:
@@ -910,7 +915,9 @@ such as ``[-pi, pi)`` or ``[0, 2 pi)``. The summaries are circular: ``mean`` is 
 direction in ``[-pi, pi)`` and ``circular_stddev`` replaces ``stddev``, which does not
 exist for angles. The cdf, quantiles and samples cut the circle opposite the mean
 direction, as ``scipy.stats.vonmises`` does, so a central interval never wraps; its ends
-can lie beyond ``pi`` or below ``-pi``.
+can lie beyond ``pi`` or below ``-pi``. ``crps`` is the circular score, with the arc
+distance in place of the absolute difference, so :class:`~kleros.losses.CRPSLoss` trains
+the head across the cut as well (:ref:`training-crps`).
 
 The cdf follows Hill's algorithm, ONNX-safe and accurate to ``3e-6``: a 52-term series for
 concentrations below 50 and a normal approximation above. Above 50 the quantile inverts

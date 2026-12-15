@@ -151,6 +151,13 @@ class IndependentBetaBinomial(DistributionHead):
     ``rsample`` does not exist, and ``to_torch`` raises ``NotImplementedError``: torch has no
     beta-binomial distribution.
 
+    :meth:`~kleros.layers.DistributionHead.crps`, the ranked probability score
+    :math:`\sum_{k=0}^{n-1} (F(k) - \mathbf{1}\{y \le k\})^2`, sums the squares
+    over the cdf's table, :math:`F` from the cumulative sum from 0 and :math:`1 - F`
+    from the one from :math:`n`, so that both tails keep their relative accuracy: within
+    3.2e-6 in float32 up to :math:`n = 10^4`. Its cost grows with ``max_total_count``,
+    as the cdf's does, and it is NaN where :math:`n` > ``max_total_count``.
+
     Examples
     --------
     >>> import torch
@@ -164,6 +171,8 @@ class IndependentBetaBinomial(DistributionHead):
     >>> head.quantiles(params, (0.1, 0.5, 0.9)).shape
     torch.Size([3, 3])
     """
+
+    has_crps = True
 
     def __init__(
         self,
@@ -265,16 +274,41 @@ class IndependentBetaBinomial(DistributionHead):
         lp = log_pmf(k, n, a, b, p0, q0)
         return torch.where(valid, lp, torch.full_like(lp, -torch.inf))
 
-    def _cumulative(self, p: Params) -> tuple[Tensor, Tensor]:
-        """Return the cumulative mass over ``0, ..., M``, ``[..., M + 1]``, and ``n``."""
+    def _masses(self, p: Params) -> tuple[Tensor, Tensor, Tensor]:
+        """Return the masses over ``0, ..., M``, ``[..., M + 1]`` (0 above ``n``), ``j``, ``n``."""
         n = p["total_count"]
         a, b, p0, q0 = (t[..., None] for t in self._shapes(p))
         j = torch.arange(self.max_total_count + 1, dtype=n.dtype, device=n.device)
         nn = n[..., None]
         jj = torch.minimum(j, nn)
         mass = torch.exp(log_pmf(jj, nn, a, b, p0, q0, _math._stirling_rem_lanczos))
-        mass = torch.where(j <= nn, mass, torch.zeros_like(mass))
+        return torch.where(j <= nn, mass, torch.zeros_like(mass)), j, n
+
+    def _cumulative(self, p: Params) -> tuple[Tensor, Tensor]:
+        """Return the cumulative mass over ``0, ..., M``, ``[..., M + 1]``, and ``n``."""
+        mass, _, n = self._masses(p)
         return torch.cumsum(mass, -1), n
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # The ranked probability score from the table of the cdf (design 0026): F from the
+        # cumulative sum from 0, S = 1 - F from the one from the top, so that each tail keeps
+        # its relative accuracy, both divided by the total mass.
+        mass, j, n = self._masses(p)
+        n = n.to(y.dtype)
+        total = mass.sum(-1, keepdim=True)
+        cdf = torch.cumsum(mass, -1) / total
+        upper = torch.flip(torch.cumsum(torch.flip(mass, (-1,)), -1), (-1,))
+        sf = torch.cat([upper[..., 1:], torch.zeros_like(upper[..., :1])], -1) / total
+        yc = torch.minimum(torch.maximum(y, torch.zeros_like(y)), n)
+        m = torch.floor(yc)[..., None]
+        t = (yc[..., None] - m).expand_as(cdf)
+        below = torch.where(
+            j < m, torch.ones_like(cdf), torch.where(j == m, t, torch.zeros_like(cdf))
+        )
+        terms = below * cdf * cdf + (1 - below) * sf * sf
+        terms = torch.where(j < n[..., None], terms, torch.zeros_like(terms))
+        value = terms.sum(-1) + (y - yc).abs()
+        return torch.where(n > self.max_total_count, torch.full_like(value, math.nan), value)
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         cum, n = self._cumulative(p)

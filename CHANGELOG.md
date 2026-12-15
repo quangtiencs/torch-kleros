@@ -30,6 +30,16 @@ affected heads.
   (`plot_overdispersed_counts.py`), wind directions across the cut at pi
   (`plot_angles.py`), ordered quality grades from few labels (`plot_ordered_classes.py`)
   and right-censored times against the Kaplan-Meier estimate (`plot_survival_times.py`).
+- `crps` in closed form, and so `kleros.losses.CRPSLoss`, for eighteen more heads (design
+  0026): the ranked probability score of `IndependentOrdinalLogistic`,
+  `IndependentDiscreteLaplace`, `IndependentPoisson`, `IndependentNegativeBinomial`,
+  `IndependentBinomial` and `IndependentBetaBinomial`; the scores of
+  `IndependentTruncatedNormal`, `IndependentWeibull`, `IndependentBeta`,
+  `IndependentZeroOneInflatedBeta`, `IndependentSkewStudentT` (`df > 1`; `ValueError`
+  below), `IndependentMixtureLaplace` and `IndependentMixtureLogNormal`; the hurdle and
+  zero-inflated heads, through their point mass at zero; and the circular score of
+  `IndependentVonMises`, with the arc distance. Each is centred for float32; each head's
+  Notes give its accuracy and cost.
 
 ### Fixed
 

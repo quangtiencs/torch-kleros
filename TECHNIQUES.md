@@ -39,6 +39,11 @@ numerical methods. A method that is removed loses its row.
 | Closed-form CRPS of the gamma distribution | The score of a positive target from one incomplete gamma function; in a centred form for large concentrations | Scheuerer and Möller (2015) | `kleros.layers.IndependentGamma.crps` | 0011, D3 |
 | Closed-form CRPS of a mixture of normals | The score of a distribution with several modes as a double sum over its components | Grimit et al. (2006) | `kleros.layers.IndependentMixtureNormal.crps` | 0011 |
 | Closed-form CRPS of a binary outcome | The score of a probability forecast of a binary event without sampling: the CRPS of a Bernoulli distribution is the Brier score | Brier (1950); Gneiting and Raftery (2007) | `kleros.layers.IndependentBernoulli.crps` | — |
+| Ranked probability score of ordered categories | A proper score of an ordinal forecast that credits probability placed near the observed class: the squared differences of the cumulative probabilities, the CRPS of a distribution on the labels | Epstein (1969) | `kleros.layers.IndependentOrdinalLogistic.crps`, trained by `kleros.losses.CRPSLoss` | 0026 |
+| Ranked probability score of counts | The CRPS of a distribution on the integers, a sum over the support, for count targets without sampling | Czado, Gneiting and Held (2009) | `crps` of `kleros.layers.IndependentPoisson`, `IndependentNegativeBinomial`, `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace` | 0026 |
+| Closed-form CRPS of the truncated normal, Weibull, beta and two-piece Student's t distributions | Their scores without sampling, rewritten in centred forms because the published ones subtract terms of the size of the mean (the truncated normal's divides by the mass of the interval) | Jordan, Krüger and Lerch (2019) | `crps` of `kleros.layers.IndependentTruncatedNormal`, `IndependentWeibull`, `IndependentBeta`, `IndependentZeroOneInflatedBeta`, `IndependentSkewStudentT` | 0026 |
+| Closed-form CRPS of mixtures by pairs of components | The score of a mixture as a sum over pairs of components of non-negative terms, so that coinciding or distant components do not cancel | Grimit et al. (2006) | `crps` of `kleros.layers.IndependentMixtureLaplace`, `IndependentMixtureLogNormal` | 0026 |
+| CRPS for circular variables | A proper score of a distribution of angles, with the arc distance in place of the absolute difference, whose gradient in the target is bounded | Grimit et al. (2006) | `kleros.layers.IndependentVonMises.crps`, `_math.vonmises_crps` | 0026 |
 | Probit, complementary log-log and cauchit links | A probability of a binary event whose tails differ from the logistic: lighter (probit), asymmetric (complementary log-log) or heavy (cauchit) | McCullagh and Nelder (1989); Koenker and Yoon (2009), cauchit | `kleros.layers.IndependentBernoulli` (`link`) | — |
 | Mean scaling of positive targets | One scale statistic for positive and count targets that is defined with zeros and constant data | Salinas et al. (2020) | scale-only standardisation, `estimate_target_stats_` (`SPEC.md` §7) | 0001, Q2 |
 
@@ -96,6 +101,7 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Complementary error function for single precision | A normal cdf accurate in the lower tail in float32 | Press et al. (2007), §6.2 (`erfcc`) | `_math.ndtr`, `_math.log_ndtr_safe` in float32 | 0001, D7 |
 | Uniform asymptotic expansion of Bessel functions | `log I_ν(κ)` for large orders and arguments without overflow | Olver (1954) | `_math.log_bessel_iv_scaled`, `_math.bessel_ratio_moments`; `VonMisesFisher` | 0005 |
 | Safeguarded Newton and Halley iterations with an implicit gradient | Quantiles of a cdf that has no closed-form inverse, in a fixed number of steps that an exported graph can unroll | measured in the design; the implicit-function gradient is `SPEC.md` §9 | `_math.newton_root`, `_math.halley_root`, `_math.bisect` (with a Newton polish of the mixture quantiles in float64), `_math.implicit_gradient` | 0009; 0021 |
+| Parseval's identity for the ranked probability score | The score of a count distribution with a wide support in a fixed number of operations: `(1/π)∫₀^π |φ(θ) − e^{imθ}|²/(4 sin²(θ/2)) dθ` from the characteristic function `φ`, by a midpoint rule after a change of variable that follows the width of the distribution | derived in the design | `_math.parseval_rps`; `crps` of `IndependentPoisson`, `IndependentBinomial`, `IndependentNegativeBinomial` from a concentration of 10 | 0026 |
 
 ## Evaluation of predictions
 
@@ -117,7 +123,7 @@ from. Add the reference when the file is next changed, then move the row up.
 | Technique | In kleros |
 |---|---|
 | Mean-field Gaussian posterior over weights with a `softplus` scale, trained with the ELBO | `kleros.layers.BayesianLinear`, `BayesianConv*`, `BayesianEmbedding`, `kleros.losses.ELBOLoss` |
-| Hurdle and zero-inflated models | `IndependentHurdleGamma`, `IndependentHurdleLogNormal`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial` |
+| Hurdle and zero-inflated models, and the CRPS of a distribution with a point mass at zero (design 0026) | `IndependentHurdleGamma`, `IndependentHurdleLogNormal`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial` |
 | Johnson's S_U distribution | `IndependentJohnsonSU` |
 | Censored and truncated normal regression | `IndependentCensoredNormal`, `IndependentTruncatedNormal` |
 | Implicit reparameterisation of gamma, beta and Dirichlet samples | `rsample` of `IndependentGamma`, `IndependentBeta`, `Dirichlet` (design 0001, Q4) |
@@ -176,6 +182,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Dawid, A. P. (1984). Present position and potential developments: some personal views.
   Statistical theory: the prequential approach. *Journal of the Royal Statistical Society
   A* 147(2), 278–292. doi:10.2307/2981683
+- Epstein, E. S. (1969). A scoring system for probability forecasts of ranked categories.
+  *Journal of Applied Meteorology* 8(6), 985–987.
 - De Cao, N. and Aziz, W. (2020). The power spherical distribution. arXiv:2006.04437
 - Demarta, S. and McNeil, A. J. (2005). The t copula and related copulas. *International
   Statistical Review* 73(1), 111–129. doi:10.1111/j.1751-5823.2005.tb00254.x

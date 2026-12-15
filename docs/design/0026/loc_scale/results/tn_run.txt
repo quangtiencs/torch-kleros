@@ -1,0 +1,37 @@
+reference vs quadrature: 0.0e+00
+low=0   | inside, scale ~ 1                  | R 4.3e-14 | P 1.1e-06 (nf 0, neg 0) | lp 1.1e-06 | pub 4.9e-01 (nf 20, neg 0) | G nf 0/0 f32 1.7e-04 dy64 4.0e-15 dy32 3.2e-07
+low=0   | relative spread 0.01               | R 1.3e-14 | P 1.1e-06 (nf 0, neg 0) | lp 5.7e-03 | pub 1.1e+02 (nf 2000, neg 0) | G nf 0/0 f32 1.9e-04 dy64 3.3e-15 dy32 4.4e-07
+low=0   | relative spread 0.0001             | R 2.3e-15 | P 1.2e-06 (nf 0, neg 0) | lp 2.5e+00 | pub 5.5e-07 (nf 1940, neg 0) | G nf 0/0 f32 2.2e-04 dy64 4.1e-15 dy32 2.4e-07
+low=0   | relative spread 1e-06              | R 2.1e-15 | P 7.5e-07 (nf 0, neg 0) | lp 2.2e+00 | pub 5.3e-07 (nf 1970, neg 0) | G nf 0/0 f32 1.5e-04 dy64 4.0e-15 dy32 2.1e-07
+low=0   | far tail, |alpha| = 3              | R 4.5e-14 | P 1.1e-06 (nf 0, neg 0) | lp 1.8e-06 | pub 2.4e-01 (nf 0, neg 0) | G nf 0/0 f32 2.3e-04 dy64 3.6e-15 dy32 3.8e-07
+low=0   | far tail, |alpha| = 10             | R 2.1e-15 | P 1.1e-06 (nf 0, neg 0) | lp 1.4e-05 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 2.0e-04 dy64 7.8e-16 dy32 3.8e-07
+low=0   | far tail, |alpha| = 30             | R 2.6e-15 | P 8.9e-07 (nf 0, neg 0) | lp 8.4e-05 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 2.5e-04 dy64 1.0e-15 dy32 3.8e-07
+low=0   | far tail, |alpha| = 100            | R 2.4e-15 | P 9.1e-07 (nf 0, neg 0) | lp 1.1e-03 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 2.3e-04 dy64 8.9e-16 dy32 3.3e-07
+low=0   | far tail, |alpha| = 1000           | R 2.4e-15 | P 1.1e-06 (nf 0, neg 0) | lp 7.0e-02 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 2.1e-04 dy64 8.9e-16 dy32 3.2e-07
+low=0   | far tail, |alpha| = 10000          | R 2.7e-15 | P 9.2e-07 (nf 0, neg 0) | lp 1.1e+01 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 1.9e-04 dy64 8.9e-16 dy32 2.3e-07
+high=0  | inside, scale ~ 1                  | R 3.2e-14 | P 1.5e-06 (nf 0, neg 0) | lp 1.4e-06 | pub 1.9e+02 (nf 20, neg 8) | G nf 0/0 f32 1.7e-04 dy64 4.0e-15 dy32 2.7e-07
+high=0  | relative spread 0.01               | R 2.7e-14 | P 1.3e-06 (nf 0, neg 0) | lp 1.1e-02 | pub 5.5e-02 (nf 1830, neg 0) | G nf 0/0 f32 2.0e-04 dy64 4.6e-15 dy32 3.2e-07
+high=0  | relative spread 0.0001             | R 2.3e-15 | P 9.1e-07 (nf 0, neg 0) | lp 2.4e+00 | pub 6.6e-07 (nf 2060, neg 0) | G nf 0/0 f32 1.6e-04 dy64 3.3e-15 dy32 3.1e-07
+high=0  | relative spread 1e-06              | R 2.4e-15 | P 6.3e-07 (nf 0, neg 0) | lp 1.3e+00 | pub 4.7e-07 (nf 2030, neg 0) | G nf 0/0 f32 1.7e-04 dy64 3.7e-15 dy32 2.6e-07
+high=0  | far tail, |alpha| = 3              | R 4.5e-14 | P 1.1e-06 (nf 0, neg 0) | lp 1.8e-06 | pub 6.6e-02 (nf 0, neg 0) | G nf 0/0 f32 2.3e-04 dy64 3.6e-15 dy32 3.8e-07
+high=0  | far tail, |alpha| = 10             | R 2.1e-15 | P 1.4e-06 (nf 0, neg 0) | lp 1.6e-05 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 2.0e-04 dy64 5.6e-16 dy32 3.8e-07
+high=0  | far tail, |alpha| = 30             | R 2.6e-15 | P 8.9e-07 (nf 0, neg 0) | lp 7.2e-05 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 2.5e-04 dy64 5.6e-16 dy32 3.8e-07
+high=0  | far tail, |alpha| = 100            | R 2.2e-15 | P 1.0e-06 (nf 0, neg 0) | lp 1.1e-03 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 2.3e-04 dy64 7.8e-16 dy32 3.3e-07
+high=0  | far tail, |alpha| = 1000           | R 2.4e-15 | P 8.7e-07 (nf 0, neg 0) | lp 7.0e-02 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 2.1e-04 dy64 8.9e-16 dy32 2.8e-07
+high=0  | far tail, |alpha| = 10000          | R 2.7e-15 | P 7.8e-07 (nf 0, neg 0) | lp 1.1e+01 | pub nan (nf 4000, neg 0) | G nf 0/0 f32 1.9e-04 dy64 6.7e-16 dy32 2.1e-07
+[0, 1]  | inside, scale ~ 1                  | R 2.5e-14 | P 9.9e-07 (nf 0, neg 0) | lp 1.6e-06 | pub 1.5e+02 (nf 11, neg 0) | G nf 0/0 f32 1.8e-04 dy64 4.9e-15 dy32 3.6e-07
+[0, 1]  | relative spread 0.01               | R 1.6e-14 | P 1.1e-06 (nf 0, neg 0) | lp 3.3e-03 | pub 1.3e+02 (nf 2783, neg 0) | G nf 0/0 f32 1.9e-04 dy64 3.3e-15 dy32 4.4e-07
+[0, 1]  | relative spread 0.0001             | R 2.3e-15 | P 1.2e-06 (nf 0, neg 0) | lp 1.6e+00 | pub 5.5e-07 (nf 2772, neg 0) | G nf 0/0 f32 2.2e-04 dy64 2.6e-15 dy32 2.4e-07
+[0, 1]  | relative spread 1e-06              | R 2.1e-15 | P 7.5e-07 (nf 0, neg 0) | lp 9.7e-01 | pub 5.3e-07 (nf 2849, neg 0) | G nf 0/0 f32 1.5e-04 dy64 4.0e-15 dy32 2.1e-07
+[0, 1]  | far tail, |alpha| = 3              | R 4.8e-14 | P 1.5e-06 (nf 0, neg 0) | lp 4.3e-06 | pub 1.3e+02 (nf 0, neg 98) | G nf 0/0 f32 2.4e-04 dy64 3.3e-15 dy32 3.6e-07
+[0, 1]  | far tail, |alpha| = 10             | R 2.7e-15 | P 1.2e-06 (nf 0, neg 0) | lp 1.6e-05 | pub nan (nf 4400, neg 0) | G nf 0/0 f32 2.1e-04 dy64 6.7e-16 dy32 3.8e-07
+[0, 1]  | far tail, |alpha| = 30             | R 2.6e-15 | P 1.1e-06 (nf 0, neg 0) | lp 6.9e-05 | pub nan (nf 4400, neg 0) | G nf 0/0 f32 1.8e-04 dy64 7.8e-16 dy32 3.5e-07
+[0, 1]  | far tail, |alpha| = 100            | R 1.9e-15 | P 9.2e-07 (nf 0, neg 0) | lp 8.3e-04 | pub nan (nf 4400, neg 0) | G nf 0/0 f32 2.7e-04 dy64 7.8e-16 dy32 3.8e-07
+[0, 1]  | far tail, |alpha| = 1000           | R 2.1e-15 | P 9.3e-07 (nf 0, neg 0) | lp 7.2e-02 | pub nan (nf 4400, neg 0) | G nf 0/0 f32 2.1e-04 dy64 1.0e-15 dy32 2.6e-07
+[0, 1]  | far tail, |alpha| = 10000          | R 2.7e-15 | P 9.1e-07 (nf 0, neg 0) | lp 8.9e+00 | pub nan (nf 4400, neg 0) | G nf 0/0 f32 1.8e-04 dy64 1.0e-15 dy32 1.8e-07
+[0, 1]  | narrow interval, width/scale 0.01  | R 2.0e-15 | P 9.6e-07 (nf 0, neg 0) | lp 5.9e-05 | pub 9.7e+05 (nf 33, neg 1269) | G nf 0/0 f32 1.7e-04 dy64 6.7e-16 dy32 3.2e-07
+[0, 1]  | narrow interval, width/scale 0.0001 | R 1.5e-15 | P 9.2e-07 (nf 0, neg 0) | lp 9.8e-03 | pub 3.8e+10 (nf 308, neg 1868) | G nf 0/0 f32 2.1e-04 dy64 6.7e-16 dy32 3.6e-07
+[0, 1]  | narrow interval, width/scale 1e-06 | R 1.8e-15 | P 9.2e-07 (nf 0, neg 0) | lp 6.1e-01 | pub 2.3e+14 (nf 1111, neg 1452) | G nf 0/0 f32 2.5e-04 dy64 5.6e-16 dy32 3.8e-07
+C low=0: nll 0.468 ms, crps 5.219 ms, ratio 11.1
+C high=0: nll 0.456 ms, crps 4.801 ms, ratio 10.5
+C [0, 1]: nll 2.212 ms, crps 4.804 ms, ratio 2.2

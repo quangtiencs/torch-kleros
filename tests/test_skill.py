@@ -529,17 +529,23 @@ TRIGGERS = {
     (
         "CRPSLoss needs a head with a closed-form CRPS (head.has_crps), and ... has none; "
         "train it with kleros.losses.NLLLoss(head)"
-    ): lambda t: kleros.losses.CRPSLoss(kleros.layers.IndependentWeibull(event_shape=1)),
+    ): lambda t: kleros.losses.CRPSLoss(kleros.layers.IndependentJohnsonSU(event_shape=1)),
     (
         "... has no closed-form CRPS in kleros (head.has_crps is False). Estimate it from samples"
-    ): lambda t: kleros.layers.IndependentWeibull(event_shape=1).crps(
-        kleros.layers.IndependentWeibull(event_shape=1)(torch.zeros(3, 2)), _y
+    ): lambda t: kleros.layers.IndependentJohnsonSU(event_shape=1).crps(
+        kleros.layers.IndependentJohnsonSU(event_shape=1)(torch.zeros(3, 4)), _y
     ),
     (
         "the CRPS of IndependentStudentT is infinite for df <= 1/2, got df=...; use df > 1/2, "
         "or train with kleros.losses.NLLLoss(head)"
     ): lambda t: kleros.layers.IndependentStudentT(event_shape=1, df=0.5).crps(
         {"loc": torch.zeros(3, 1), "scale": torch.ones(3, 1)}, _y
+    ),
+    (
+        "the CRPS of IndependentSkewStudentT needs df > 1, where the mean exists; got df=.... "
+        "Use df > 1, or train with kleros.losses.NLLLoss(head)"
+    ): lambda t: kleros.layers.IndependentSkewStudentT(event_shape=1, df=1.0).crps(
+        kleros.layers.IndependentSkewStudentT(event_shape=1, df=1.0)(torch.zeros(3, 3)), _y
     ),
     "IndependentSplineQuantile needs an odd int num_knots >= 3, so that the median is a knot": (
         lambda t: kleros.layers.IndependentSplineQuantile(num_knots=4)

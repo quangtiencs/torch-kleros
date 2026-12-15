@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Sequence
+from typing import NamedTuple
 
 import torch
 import torch.nn.functional as F
@@ -10,6 +11,8 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.gamma import log_inverse_beta_half
+from kleros.layers.heads.weibull import _lgamma1p
 
 __all__ = ["IndependentBeta"]
 
@@ -122,6 +125,171 @@ def beta_quantile(
     return y, torch.where(t > 0, upper, 1 - lower)
 
 
+# ---------------------------------------------------------------------- CRPS (design 0026)
+
+# Terms of the series of E(y - X)_+ near a bound, by dtype: its term ratios stay below 1/2
+# where it is used and its factor (1 + n (1 - mu)) grows linearly.
+_PARTIAL_TERMS = {torch.float32: 40, torch.float64: 64}
+# lgamma(1/2 + x) - lgamma(1/2) = sum_k c_k x^k, c_1 = digamma(1/2) = -gamma - 2 log 2,
+# c_k = (-1)^k (2^k - 1) zeta(k) / k: radius 1/2, used below x = 1/4 (40 terms, 1e-12).
+_HALF_SERIES = (-_math.EULER_GAMMA - 2 * math.log(2.0),) + tuple(
+    (-1) ** k * (2**k - 1) * _math._zeta(k) / k for k in range(2, 41)
+)
+_PSI_SERIES_UPTO = 0.25
+# From this b on, psi(phi) - psi(b) is formed from the Bregman divergence of lgamma.
+_B_BREGMAN = 1.0
+
+
+class _BetaCrpsParts(NamedTuple):
+    """The pieces of the beta score that the zero-one-inflated head shares."""
+
+    inside: Tensor  # 0 < y < 1
+    ys: Tensor  # y inside, mu elsewhere
+    cdf: Tensor  # I_ys(a, b)
+    g: Tensor  # ys^a (1 - ys)^b / B(a, b)
+    h: Tensor  # B(1/2, phi) / (B(1/2, a) B(1/2, b)); half the mean difference is h / phi
+    lower: Tensor  # near 0: the positive series of E(y - X)_+ converges
+    upper: Tensor  # near 1: the same for E(X - y)_+
+    below: Tensor  # E(y - X)_+ where lower
+    above: Tensor  # E(X - y)_+ where upper
+    at0: Tensor  # the score at y = 0, E min(X, X')
+    at1: Tensor  # the score at y = 1, E[1 - max(X, X')]
+
+
+def _psi(x: Tensor) -> Tensor:
+    """Return ``log(x B(1/2, x))``, which tends to 0 with ``x`` and keeps its digits there.
+
+    ``lgamma(1 + x) - (lgamma(x + 1/2) - lgamma(1/2))``: both differences from their
+    Maclaurin series below 1/4, from torch's ``lgamma`` up to 1; above,
+    ``log x - log(1 / B(1/2, x))``.
+    """
+    tiny = x < _PSI_SERIES_UPTO
+    xt = torch.where(tiny, x, torch.full_like(x, _PSI_SERIES_UPTO))
+    poly = torch.zeros_like(xt)
+    for c in reversed(_HALF_SERIES):
+        poly = (poly + c) * xt
+    series = _lgamma1p(xt) - poly
+    small = x < 1
+    xs = torch.where(small, x, torch.ones_like(x))
+    direct = _lgamma1p(xs) - (torch.lgamma(xs + 0.5) - 0.5 * math.log(math.pi))
+    xb = torch.where(small, torch.ones_like(x), x)
+    large = torch.log(xb) - log_inverse_beta_half(xb)
+    return torch.where(tiny, series, torch.where(small, direct, large))
+
+
+def _log_h_over_a_small(a: Tensor, b: Tensor) -> Tensor:
+    """Return ``log(h / a)`` for ``a < 1 <= b`` (safe arguments elsewhere).
+
+    ``-psi(a) + a (digamma(b) - digamma(b + 1/2)) + D(a + b, b) - D(a + b + 1/2, b + 1/2)``
+    with ``D`` the Bregman divergence of ``lgamma``: ``psi(a + b) - psi(b)`` without the
+    cancellation of two terms of the order of ``log b``.
+    """
+    ok = (a < 1) & (b >= _B_BREGMAN)
+    a = torch.where(ok, a, torch.full_like(a, 0.5))
+    b = torch.where(ok, b, torch.full_like(b, 2.0))
+    c = a + b
+    return (
+        -_psi(a)
+        + a * (torch.digamma(b) - torch.digamma(b + 0.5))
+        + _math.lgamma_bregman(c, b)
+        - _math.lgamma_bregman(c + 0.5, b + 0.5)
+    )
+
+
+def _bound_scores(mu: Tensor, phi: Tensor) -> tuple[Tensor, Tensor]:
+    """Return the scores at 0 and at 1, ``mu - h/phi`` and ``1 - mu - h/phi``.
+
+    ``-mu expm1(log(h / a))`` with ``log(h / a) = log(1 - mu) - psi(a) - psi(b) + psi(phi)``
+    (the logarithms of ``a``, ``b`` and ``phi`` cancel exactly), so they keep their relative
+    accuracy where ``mu - h/phi`` cancels: the score at 0 tends to ``mu^2`` as ``phi``
+    tends to 0.
+    """
+    a, b = mu * phi, (1 - mu) * phi
+    psi_a, psi_b, psi_phi = _psi(a), _psi(b), _psi(phi)
+    lam0 = torch.log1p(-mu) - psi_a - psi_b + psi_phi
+    lam1 = torch.log(mu) - psi_a - psi_b + psi_phi
+    lam0 = torch.where((a < 1) & (b >= _B_BREGMAN), _log_h_over_a_small(a, b), lam0)
+    lam1 = torch.where((b < 1) & (a >= _B_BREGMAN), _log_h_over_a_small(b, a), lam1)
+    return -mu * torch.expm1(lam0), -(1 - mu) * torch.expm1(lam1)
+
+
+def _partial_below(a: Tensor, phi: Tensor, mu1: Tensor, y: Tensor, log_g: Tensor) -> Tensor:
+    """Return ``E(y - X)_+ = (g y / a) sum_n m_n (1 + n mu1) / (a + 1 + n)``.
+
+    ``m_0 = 1``, ``m_(n+1) = m_n y (phi + n) / (a + 1 + n)``, the terms of the series of
+    ``I_y(a, b)``, and ``mu1 = 1 - mu``: positive terms whose ratios are at most 1/2 where
+    ``y <= 1/2`` and ``y phi <= (a + 1) / 2``. With ``b``, ``mu`` and ``1 - y`` in place
+    of ``a``, ``1 - mu`` and ``y``, it is ``E(X - y)_+``.
+    """
+    m = torch.ones_like(y)
+    total = torch.zeros_like(y)
+    for n in range(_PARTIAL_TERMS.get(y.dtype, 64)):
+        total = total + m * (1 + n * mu1) / (a + 1 + n)
+        m = m * y * (phi + n) / (a + 1 + n)
+    return torch.exp(log_g) * y / a * total
+
+
+def _floor_subnormal(y: Tensor) -> Tensor:
+    """Raise a positive subnormal ``y`` to the smallest normal float, the head's floor.
+
+    ``d log y / dy`` overflows below it in float32. The value moves by less than ``tiny``;
+    the gradient in ``y`` is kept, so the derivative of the score is taken at ``tiny``.
+    """
+    tiny = torch.finfo(y.dtype).tiny
+    low = (y > 0) & (y < tiny)
+    lifted = y + (torch.full_like(y, tiny) - y).detach()
+    return torch.where(low, lifted, y)
+
+
+def _beta_crps_parts(mu: Tensor, phi: Tensor, y: Tensor) -> _BetaCrpsParts:
+    """Return the pieces of the beta score at ``y`` (``y`` already floored)."""
+    a, b = mu * phi, (1 - mu) * phi
+    inside = (y > 0) & (y < 1)
+    ys = torch.where(inside, y, mu)
+    y1 = 1 - ys
+    cdf = _math.betainc(a, b, ys, y1)
+    g = torch.exp(_math.log_beta_prefactor(a, b, ys, y1))
+    h = torch.exp(log_inverse_beta_half(a) + log_inverse_beta_half(b) - log_inverse_beta_half(phi))
+    at0, at1 = _bound_scores(mu, phi)
+    # Near a bound: y <= 1/2 and y phi <= (a + 1) / 2, and the mirror near 1.
+    yc = 1 - y
+    lower = inside & (y <= 0.5) & (y * phi <= 0.5 * (a + 1))
+    upper = inside & (yc <= 0.5) & (yc * phi <= 0.5 * (b + 1))
+    safe_lo = 0.25 * torch.minimum(torch.full_like(a, 0.5), 0.5 * (a + 1) / phi)
+    safe_hi = 0.25 * torch.minimum(torch.full_like(b, 0.5), 0.5 * (b + 1) / phi)
+    yl = torch.where(lower, y, safe_lo)
+    yu = torch.where(upper, yc, safe_hi)
+    below = _partial_below(a, phi, 1 - mu, yl, _math.log_beta_prefactor(a, b, yl, 1 - yl))
+    above = _partial_below(b, phi, mu, yu, _math.log_beta_prefactor(b, a, yu, 1 - yu))
+    return _BetaCrpsParts(inside, ys, cdf, g, h, lower, upper, below, above, at0, at1)
+
+
+def _beta_crps_inside(mu: Tensor, phi: Tensor, parts: _BetaCrpsParts) -> Tensor:
+    """Return the beta score at ``parts.ys``, centred; meaningful where ``parts.inside``.
+
+    ``(y - mu)(2F - 1) + (2g - h) / phi``; near 0 the score at 0 minus ``y`` plus
+    ``2 E(y - X)_+`` from its positive series, near 1 its mirror.
+    """
+    ys, f = parts.ys, parts.cdf
+    inner = ((ys - mu) * (2 * f - 1) + (2 * parts.g - parts.h) / phi).clamp(min=0)
+    inner = torch.where(parts.lower, (parts.at0 - ys + 2 * parts.below).clamp(min=0), inner)
+    return torch.where(parts.upper, (parts.at1 - (1 - ys) + 2 * parts.above).clamp(min=0), inner)
+
+
+def _beta_crps(mu: Tensor, phi: Tensor, y: Tensor) -> Tensor:
+    """Return the CRPS of the beta distribution at ``y``, centred, for any ``y``.
+
+    Inside ``(0, 1)`` :func:`_beta_crps_inside`; at or below 0 the score at 0 plus the
+    distance to it, at or above 1 the score at 1 plus the distance.
+    """
+    y = _floor_subnormal(y)
+    parts = _beta_crps_parts(mu, phi, y)
+    inner = _beta_crps_inside(mu, phi, parts)
+    below = parts.at0.clamp(min=0) - y
+    above = parts.at1.clamp(min=0) + (y - 1)
+    return torch.where(parts.inside, inner, torch.where(y <= 0, below, above))
+
+
 class IndependentBeta(DistributionHead):
     r"""Beta distribution head for proportions in ``(0, 1)``.
 
@@ -189,6 +357,29 @@ class IndependentBeta(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has the closed form [3]_
+
+    .. math::
+
+        \mathrm{CRPS} = (y - \mu)(2F(y) - 1) + \frac{2 g(y) - h}{\phi},
+            \qquad g(y) = \frac{y^\alpha (1 - y)^\beta}{B(\alpha, \beta)}, \;
+            h = \frac{B(\tfrac12, \phi)}{B(\tfrac12, \alpha) B(\tfrac12, \beta)}
+
+    with :math:`\alpha = \mu\phi` and :math:`\beta = (1 - \mu)\phi`, both
+    :math:`g` and :math:`h` computed in log space. Near a bound, where this
+    difference would cancel, the score is the score at 0 minus ``y`` plus twice
+    :math:`\mathbb{E}(y - X)_+` from a series of positive terms (the mirror near
+    1), and the score at 0, :math:`\mu - h/\phi`, is formed without cancellation.
+    A target outside ``[0, 1]`` adds its distance to the bound. In float32 the error
+    is below 2e-5 of the score up to ``concentration = 100`` and below 7e-6 for
+    targets at or near a bound; above, it is that of the cdf, the regularised
+    incomplete beta function, whose float32 absolute error reaches 1e-5 at
+    ``concentration = 1e6`` (4e-4 of the score there; the published form of [3]_ is
+    wrong by 4.5e-3 at ``concentration = 1e3`` and by orders of magnitude at 1e6).
+    The gradients in the distribution parameters carry the same floor. The score
+    costs about 25 times the NLL. Its derivative in ``y`` is taken at the smallest
+    normal float for subnormal targets.
+
     References
     ----------
     .. [1] Ferrari, S. and Cribari-Neto, F. (2004). Beta regression for modelling rates
@@ -197,6 +388,9 @@ class IndependentBeta(DistributionHead):
     .. [2] Press, W. H., Teukolsky, S. A., Vetterling, W. T. and Flannery, B. P. (2007).
        *Numerical Recipes: The Art of Scientific Computing*, 3rd ed., section 6.4.
        Cambridge University Press. ISBN 978-0-521-88068-8.
+    .. [3] Jordan, A., Krüger, F. and Lerch, S. (2019). Evaluating probabilistic
+       forecasts with scoringRules. *Journal of Statistical Software* 90(12).
+       :doi:`10.18637/jss.v090.i12`
 
     Examples
     --------
@@ -215,6 +409,7 @@ class IndependentBeta(DistributionHead):
     has_kl = True
 
     has_rsample = True
+    has_crps = True
 
     def __init__(
         self,
@@ -271,6 +466,9 @@ class IndependentBeta(DistributionHead):
         a, b = self._shapes(p)
         x = y.clamp(0.0, 1.0)
         return _math.betainc(a, b, x, 1 - x)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        return _beta_crps(p["proportion"], p["concentration"], y)
 
     def _mean(self, p: Params) -> Tensor:
         return p["proportion"]

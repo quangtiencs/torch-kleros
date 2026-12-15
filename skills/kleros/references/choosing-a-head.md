@@ -127,39 +127,39 @@ trains the head.
 | `IndependentGumbel` | | `loc`, `scale` | affine | mean, stddev | yes | yes | yes |
 | `IndependentStudentT` | `df` (fixed) | `loc`, `scale` | affine | mean (df > 1), stddev (df > 2) | yes | no | yes (df > 1/2) |
 | `IndependentStudentTLearnedDf` | | `loc`, `scale`, `df` | affine | mean, stddev | yes | no | no |
-| `IndependentSkewStudentT` | `df` (fixed) | `loc`, `scale`, `asymmetry` | affine | mean (df > 1), stddev (df > 2) | no | no | no |
+| `IndependentSkewStudentT` | `df` (fixed) | `loc`, `scale`, `asymmetry` | affine | mean (df > 1), stddev (df > 2) | no | no | yes (df > 1) |
 | `IndependentCauchy` | | `loc`, `scale` | affine | none: quantiles only | yes | yes | yes |
 | `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev | yes | no | yes |
 | `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes | no | no |
 | `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev | yes | no | yes |
 | `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev | yes | yes | yes |
-| `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev | yes | yes | no |
+| `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev | yes | yes | yes |
 | `IndependentRightCensoredWeibull` | | `scale`, `concentration`, `uncensored` | scale-only | mean, stddev | yes | yes | no |
 | `IndependentRightCensoredLogNormal` | | `loc`, `scale` (of `log y`), `uncensored` | affine on `log y` | mean, stddev | yes | yes | no |
 | `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev | yes | yes | yes |
-| `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes | yes | no |
-| `IndependentZeroOneInflatedBeta` | | `gate_logits` (E, 3), `proportion`, `concentration` | none | mean, stddev | no | no | no |
-| `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev | no | no | no |
+| `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes | yes | yes |
+| `IndependentZeroOneInflatedBeta` | | `gate_logits` (E, 3), `proportion`, `concentration` | none | mean, stddev | no | no | yes |
+| `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev | no | no | yes |
 | `IndependentHistogram` | `bounds` | `logits` (E, K) | none | mean, stddev | no | yes | yes |
 | `IndependentBernoulli` | | `logits` | none | mean, stddev | no | yes | yes |
 | `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode | no | yes | no |
-| `IndependentOrdinalLogistic` | `num_categories` | `loc`, `cutpoints` (E, K - 1) | none | probs (default), mode | no | no | no |
-| `IndependentBinomial` | | `logits`, `total_count` | none | mean, stddev | no | no | no |
-| `IndependentBetaBinomial` | | `proportion`, `concentration`, `total_count` | none | mean, stddev | no | no | no |
-| `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no | yes | no |
-| `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no | no | no |
-| `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev | yes | no | no |
+| `IndependentOrdinalLogistic` | `num_categories` | `loc`, `cutpoints` (E, K - 1) | none | probs (default), mode | no | no | yes |
+| `IndependentBinomial` | | `logits`, `total_count` | none | mean, stddev | no | no | yes |
+| `IndependentBetaBinomial` | | `proportion`, `concentration`, `total_count` | none | mean, stddev | no | no | yes |
+| `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no | yes | yes |
+| `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no | no | yes |
+| `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev | yes | no | yes |
 | `IndependentCensoredNormal` | `low` and/or `high` | `loc`, `scale` (latent normal) | affine | mean, stddev | yes | no | yes |
 | `IndependentMixtureNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no | yes |
-| `IndependentMixtureLaplace` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no |
+| `IndependentMixtureLaplace` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no | yes |
 | `IndependentMixtureLogistic` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no |
 | `IndependentMixtureStudentT` | `num_components`, `df` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no |
-| `IndependentMixtureLogNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine on `log y` | mean, stddev | no | no | no |
-| `IndependentHurdleLogNormal` | | `gate_logits`, `loc`, `scale` | affine on `log y`, `y > 0` only | mean, stddev | no | no | no |
-| `IndependentHurdleGamma` | | `gate_logits`, `concentration`, `scale` | scale-only, `y > 0` only | mean, stddev | no | no | no |
-| `IndependentZeroInflatedPoisson` | | `gate_logits`, `rate` | scale-only | mean, stddev | no | no | no |
-| `IndependentZeroInflatedNegativeBinomial` | | `gate_logits`, `rate`, `concentration` | scale-only | mean, stddev | no | no | no |
-| `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev | no | yes | no |
+| `IndependentMixtureLogNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine on `log y` | mean, stddev | no | no | yes |
+| `IndependentHurdleLogNormal` | | `gate_logits`, `loc`, `scale` | affine on `log y`, `y > 0` only | mean, stddev | no | no | yes |
+| `IndependentHurdleGamma` | | `gate_logits`, `concentration`, `scale` | scale-only, `y > 0` only | mean, stddev | no | no | yes |
+| `IndependentZeroInflatedPoisson` | | `gate_logits`, `rate` | scale-only | mean, stddev | no | no | yes |
+| `IndependentZeroInflatedNegativeBinomial` | | `gate_logits`, `rate`, `concentration` | scale-only | mean, stddev | no | no | yes |
+| `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev | no | yes | yes (circular) |
 | `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default) | yes | yes | no |
 | `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default) | yes | yes | no |
 | `MultivariateStudentTTriL` | `event_shape` = E >= 2, `df` (fixed) | `loc` (E), `scale_tril` (E, E) | affine | mean (df > 1), stddev (df > 2) | yes | no | no |

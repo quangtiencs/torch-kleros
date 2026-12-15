@@ -11,12 +11,17 @@ from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.student_t import (
+    crps_constants,
     standard_from_log_tail,
     standard_log_tail,
     standard_tail,
 )
 
 __all__ = ["IndependentSkewStudentT"]
+
+# Below this |x| the CRPS takes 2 T(|x|) - 1 from its series, as IndependentStudentT does:
+# the tail has no finite gradient at x = 0, where a masked target sits.
+_CRPS_SERIES = 1e-3
 
 
 class IndependentSkewStudentT(DistributionHead):
@@ -52,7 +57,8 @@ class IndependentSkewStudentT(DistributionHead):
     Raises
     ------
     ValueError
-        If ``df <= 0`` or is not finite, or another argument is invalid.
+        If ``df <= 0`` or is not finite, or another argument is invalid; from
+        :meth:`~kleros.layers.DistributionHead.crps`, if ``df <= 1``.
 
     See Also
     --------
@@ -95,6 +101,26 @@ class IndependentSkewStudentT(DistributionHead):
     uniform side indicator, so ``rsample`` does not exist. ``to_torch`` raises
     ``NotImplementedError``.
 
+    :meth:`~kleros.layers.DistributionHead.crps` has a closed form for ``df > 1``,
+    where the mean exists, and raises ``ValueError`` for ``df <= 1``. With
+    :math:`z = (y - \mu) / \sigma` and, on the side of ``y``, the half-scale
+    :math:`s` (:math:`\gamma` above :math:`\mu`, :math:`1 / \gamma` below), the
+    probability :math:`w` of that side and :math:`x = z / s`,
+
+    .. math::
+
+        \mathrm{CRPS} = (y - \mu)(2 F(y) - 1) + \sigma \Bigl(2 s w K_1
+            \bigl((1 + x^2 / \nu)^{-(\nu - 1) / 2} - 1\bigr)
+            + 2 K_0 \bigl(p_0^2 / \gamma + (1 - p_0)^2 \gamma\bigr)\Bigr)
+
+    with :math:`K_1 = \mathrm{E}|T_\nu|` and :math:`K_0` the score of the standard
+    Student's t at its centre, as in :class:`IndependentStudentT`, whose score it
+    is at :math:`\gamma = 1`. Only the first term grows with :math:`|y - \mu|`; the
+    second, computed with ``expm1`` and ``log1p``, is bounded by :math:`2 s w K_1`,
+    and the third is the score at :math:`\mu`. In float32 the error is at most 2e-6
+    of the score for ``df`` from 1.5 to 30, :math:`\gamma` from 0.1 to 10 and
+    relative spreads down to 1e-6; the score costs about 3.5 times the NLL.
+
     References
     ----------
     .. [1] Fernandez, C. and Steel, M. F. J. (1998). On Bayesian modeling of fat tails
@@ -118,6 +144,8 @@ class IndependentSkewStudentT(DistributionHead):
 
     _noise_names = ("u", "t")
 
+    has_crps = True
+
     def __init__(
         self,
         *,
@@ -137,6 +165,7 @@ class IndependentSkewStudentT(DistributionHead):
         )
         self._m1 = 2 * nu * math.exp(self._log_norm) / (nu - 1) if nu > 1 else math.nan
         self._m2 = nu / (nu - 2) if nu > 2 else math.nan
+        self._crps_constants = crps_constants(nu) if nu > 1 else None
         super().__init__(
             event_shape=event_shape,
             target_loc=target_loc,
@@ -251,6 +280,44 @@ class IndependentSkewStudentT(DistributionHead):
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         return self._cdf_values(p["loc"], p["scale"], p["asymmetry"], y)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        nu = self.df
+        if self._crps_constants is None:
+            raise ValueError(
+                "the CRPS of IndependentSkewStudentT needs df > 1, where the mean exists; "
+                f"got df={nu!r}. Use df > 1, or train with kleros.losses.NLLLoss(head)"
+            )
+        k1, k0 = self._crps_constants
+        assert k1 is not None  # None only at df = 1
+        scale, g = p["scale"], p["asymmetry"]
+        log_g = torch.log(g)
+        log_p0, log_1mp0 = self._log_p0(log_g)
+        diff = y - p["loc"]
+        z = diff / scale
+        right = z >= 0
+        # On the target's side: half-scale s (g above loc, 1/g below), probability w of
+        # the side, and the standard Student's t argument x = z / s.
+        log_sw = torch.where(right, log_g + log_1mp0, log_p0 - log_g)
+        w = torch.exp(torch.where(right, log_1mp0, log_p0))
+        ax = torch.where(right, z / g, -z * g)
+        # 2 T(|x|) - 1 from the Chebyshev tail, and from its series next to 0.
+        small = ax < _CRPS_SERIES
+        xs = torch.where(small, torch.ones_like(ax), ax)
+        # The series from a safe argument too: ax * ax overflows for extreme asymmetry,
+        # and the zero gradient where sends into it would meet inf.
+        axs = torch.where(small, ax, torch.zeros_like(ax))
+        series = 2 * math.exp(self._log_norm) * axs * (1 - (nu + 1) / (6 * nu) * axs * axs)
+        odd = torch.where(small, series, 1 - 2 * torch.exp(standard_log_tail(xs, nu)))
+        # 2 F(y) - 1 = (2 p0 - 1) +- 2 w odd, with 2 p0 - 1 = -tanh(log g). The signed
+        # (y - loc) (2 F - 1) keeps the derivative 2 F - 1 in y also at y = loc.
+        two_f = -torch.tanh(log_g) + torch.where(right, 2 * w * odd, -2 * w * odd)
+        # The density term minus its value at loc, at most 0 and bounded by 2 s w K1; the
+        # score at loc, 2 K0 (p0^2 / g + (1 - p0)^2 g), a sum of positive terms.
+        spread = 2 * torch.exp(log_sw) * k1 * torch.expm1(-(nu - 1) / 2 * torch.log1p(ax * ax / nu))
+        centre = 2 * k0 * (torch.exp(2 * log_p0 - log_g) + torch.exp(2 * log_1mp0 + log_g))
+        # Rounding may leave the score a few ulp below 0 next to loc.
+        return (diff * two_f + scale * (spread + centre)).clamp(min=0.0)
 
     def _mean(self, p: Params) -> Tensor:
         g = p["asymmetry"]

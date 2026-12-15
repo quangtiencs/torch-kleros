@@ -16,7 +16,8 @@ the average of the members, nested features) · Special functions
 
 An entry states: params (shape, constraint, role), the target transform if any, how quantiles and
 `transform_noise` are computed, whether `rsample` exists, overrides of `safe_value` or
-`train_nll`, extra summaries, and restrictions.
+`train_nll`, extra summaries, and restrictions. The closed form of `crps` of every head with
+`has_crps` is in `SPEC.md` §9.5, the limits of each in its Notes.
 
 Unless stated otherwise, `loc` is `real` / `location`, `scale` is `positive` / `scale`, and `logits`
 is `logits_softmax` with no role.
@@ -711,6 +712,7 @@ The torch ops that `SPEC.md` §8 forbids on the serving path have ONNX-safe repl
 | `bessel_ratio_moments(ν, κ)` | `log A` and `A' = Var(μᵀy)` for `A = I_{ν+1}/I_ν`: the term-by-term difference of two Debye expansions and its derivative, or the ratio of the series | relative 5e-7 (float64), 5e-5 (float32) for `1 − A` and `A'` |
 | `log_ndtr(x)` (training path) | the asymptotic series below `x = -10` (float32) or `-40` (float64), so that float32 gradients stay correct (torch's are 0 at `x = -1e6`); `log1p(-ndtr(-x))` above `x = 5`, where torch's value loses its relative accuracy (8 % at `x = 15` in float64); `torch.special.log_ndtr` in between | relative 2e-6 (float32) for values, 1e-5 for gradients |
 | `ein_exp(t)` (training path, design 0011) | `Ein(e^t)`, the entire exponential integral `∫₀^x (1 − e^{−u})/u du`: its power series (30 terms) up to `t = 1.375`, `t + γ + E₁(e^t)` from 20 steps of the continued fraction of `E₁` above, which never forms `log(e^t)` | relative 1e-15 (float64), 3e-7 (float32); 1e-6 for the derivative |
+| `vonmises_crps(a, κ)` (training path, design 0026) | the circular CRPS of a von Mises distribution at arc distance `a = |wrap(y − loc)|`: below `κ = 50`, the Fourier series `π/4 − (4/π) Σ_{n odd} (ρ_n cos(na) − ρ_n²/2)/n²` in the Bessel ratios `ρ_n`, regrouped so that no term exceeds the result; above, an asymptotic series in `1/κ` (8 orders) | relative 4e-12 (float64), 9e-7 (float32), `κ` from 0.0001 to 10⁶, every `a` |
 | `erf_small(x)` (training path) | the Maclaurin series of `erf` (13 terms) for `abs(x) <= ½`; `torch.erf` is accurate in absolute terms only, 1e-4 of `erf(0.003)` in float32 | relative 5e-16 (float64), 2e-7 (float32) |
 
 Truncated series return 1 when their terms peak beyond the series length, which happens only

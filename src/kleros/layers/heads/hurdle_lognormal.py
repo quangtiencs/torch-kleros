@@ -76,6 +76,22 @@ class IndependentHurdleLogNormal(_ZeroHead):
     gate is discrete. ``init_bias_`` accepts ``gate_probs=`` for ``gate_logits``.
     ``to_torch`` raises ``NotImplementedError``.
 
+    :meth:`~kleros.layers.DistributionHead.crps` composes the score of
+    :class:`IndependentLogNormal` with the mass at 0: with :math:`Y_c > 0` the base,
+
+    .. math::
+
+        \mathrm{CRPS}(y) = \pi |y| + (1 - \pi)^2\, \mathrm{CRPS}_c(0)
+            + (1 - \pi) \bigl(\mathrm{CRPS}_c(y) - \mathrm{CRPS}_c(0)\bigr),
+
+    which follows from :math:`E|X - y| - \tfrac12 E|X - X'|` and is exact at
+    :math:`y = 0` for any :math:`\pi`. Its float32 error is the base's, plus a
+    cancellation of order :math:`\epsilon\, E[Y_c] / \mathrm{CRPS}` where the base
+    is narrow far from 0. :class:`~kleros.losses.CRPSLoss` divides it by the base's
+    unit. The weight :math:`1 - \pi` enters the log-normal score as a
+    shift of ``loc``, so the score stays finite where the base's mean overflows but
+    the weighted one does not.
+
     Examples
     --------
     >>> import torch
@@ -93,6 +109,8 @@ class IndependentHurdleLogNormal(_ZeroHead):
     True
     """
 
+    has_crps = True
+
     def __init__(
         self,
         *,
@@ -106,6 +124,13 @@ class IndependentHurdleLogNormal(_ZeroHead):
             target_loc=target_loc,
             target_scale=target_scale,
             min_positive=min_positive,
+        )
+
+    def _weighted_base_crps(self, base: Params, y: Tensor, log_w: Tensor) -> Tensor:
+        # w CRPS(y; loc, scale) = CRPS(w y; loc + log w, scale): w X is log-normal too, so
+        # the weighted score stays finite where the base's mean alone would overflow.
+        return self._base._crps(
+            {"loc": base["loc"] + log_w, "scale": base["scale"]}, y * torch.exp(log_w)
         )
 
     def _make_base(self, event_shape: int | Sequence[int], min_positive: float) -> DistributionHead:

@@ -1,0 +1,204 @@
+
+R1 - float64 (and the closed form at 60 digits) against the definition summed at 60 digits, largest relative error
+| head | form / cdf | error | rows |
+|---|---|---|---|
+| poisson | kleros | 3.9e-15 | 72 |
+| poisson | exact | 3.4e-15 | 72 |
+| poisson | closed form, 60 digits | 0 | 72 |
+| nb | kleros | 1.9e-12 | 140 |
+| nb | exact | 1.3e-12 | 140 |
+| nb | closed form, 60 digits | 2.2e-13 | 140 |
+
+R2 - float64 against the closed form at 30-60 digits (NB cdf from scipy), whole grid
+| head | cdf | relative | rel. to max(score, 1e-3 sd) | worst regime | rows | ref time |
+|---|---|---|---|---|---|---|
+| poisson | kleros | 4.1e-15 | 4.1e-15 | 3 | 324 | 0 s |
+| poisson | exact | 5.4e-15 | 5.4e-15 | 3 | 324 | 0 s |
+| nb | kleros | 1.5e-05 | 1.5e-05 | mu=1e+06, r=1000 | 972 | 4 s |
+| nb | exact | 1.1e-10 | 1.1e-10 | mu=1e+06, r=1 | 972 | 4 s |
+
+R3 - D = E|X - X'|/2 and S0 = E min(X, X') against 30 digits; NB: 110 pairs (mu, r), mu 1e-6..1e6, r 1e-3..1e6
+| case | D | S0 | nodes per element |
+|---|---|---|---|
+| float64 | 7.6e-16 | 2.7e-15 | 555 |
+| float32 | 2.5e-07 | 3.1e-07 | 135 |
+| Poisson, float64 | 2.3e-16 | 2.2e-16 | - |
+| Poisson, float32 | 2.0e-07 | 1.2e-07 | - |
+[R: 33 s]
+
+P - poisson, float32 against float64 (exact cdf) on the same rounded inputs, by regime; 4346 rows
+| regime | centred, cdf kleros (rel. / floored) | centred, cdf kleros64 (rel. / floored) | centred, cdf exact (rel. / floored) | centred, cdf kleros1 (rel. / floored) | centred, cdf torch (rel. / floored) | published (rel. / floored) | log_prob | neg. / non-finite (centred, kleros) | neg. / non-finite (published) |
+|---|---|---|---|---|---|---|---|---|---|
+| 1e-06 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 9.1e-02 / 9.4e-08 | 7.0e-08 | 0 / 0 | 0 / 0 |
+| 0.0001 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 1.3e-03 / 1.3e-06 | 6.0e-08 | 0 / 0 | 0 / 0 |
+| 0.01 | 1.1e-07 / 1.1e-07 | 1.1e-07 / 1.1e-07 | 1.1e-07 / 1.1e-07 | 1.1e-07 / 1.1e-07 | 1.1e-07 / 1.1e-07 | 3.0e-06 / 3.0e-06 | 7.2e-08 | 0 / 0 | 0 / 0 |
+| 0.3 | 2.5e-07 / 2.5e-07 | 9.2e-08 / 9.2e-08 | 9.2e-08 / 9.2e-08 | 2.5e-07 / 2.5e-07 | 1.2e-07 / 1.2e-07 | 7.8e-07 / 7.8e-07 | 4.5e-08 | 0 / 0 | 0 / 0 |
+| 1 | 6.8e-07 / 6.8e-07 | 2.5e-07 / 2.5e-07 | 2.5e-07 / 2.5e-07 | 6.8e-07 / 6.8e-07 | 2.0e-07 / 2.0e-07 | 2.7e-07 / 2.7e-07 | 6.9e-08 | 0 / 0 | 0 / 0 |
+| 3 | 1.8e-06 / 1.8e-06 | 6.9e-07 / 6.9e-07 | 6.9e-07 / 6.9e-07 | 1.7e-06 / 1.7e-06 | 6.9e-07 / 6.9e-07 | 4.5e-07 / 4.5e-07 | 5.7e-08 | 0 / 0 | 0 / 0 |
+| 30 | 1.6e-06 / 1.6e-06 | 3.4e-07 / 3.4e-07 | 3.4e-07 / 3.4e-07 | 2.7e-06 / 2.7e-06 | 6.3e-07 / 6.3e-07 | 7.9e-06 / 7.9e-06 | 1.6e-07 | 0 / 0 | 0 / 0 |
+| 1000 | 1.6e-06 / 1.6e-06 | 2.4e-07 / 2.4e-07 | 2.4e-07 / 2.4e-07 | 1.6e-06 / 1.6e-06 | 1.6e-06 / 1.6e-06 | 7.8e-04 / 7.8e-04 | 6.7e-07 | 0 / 0 | 0 / 0 |
+| 10000 | 4.5e-07 / 4.5e-07 | 3.8e-07 / 3.8e-07 | 3.8e-07 / 3.8e-07 | 6.3e-07 / 6.3e-07 | 4.9e-06 / 4.9e-06 | 1.3e-02 / 1.3e-02 | 1.3e-06 | 0 / 0 | 0 / 0 |
+| 100000 | 2.2e-07 / 2.2e-07 | 2.2e-07 / 2.2e-07 | 2.2e-07 / 2.2e-07 | 2.4e-07 / 2.4e-07 | 1.0e-05 / 1.0e-05 | 2.5e-01 / 2.5e-01 | 3.7e-06 | 0 / 0 | 0 / 0 |
+| 1e+06 | 4.9e-07 / 4.9e-07 | 2.3e-07 / 2.3e-07 | 2.3e-07 / 2.3e-07 | 6.0e-07 / 6.0e-07 | 2.8e-05 / 2.8e-05 | 4.4e+00 / 4.4e+00 | 1.2e-05 | 0 / 0 | 0 / 0 |
+| random | 6.9e-06 / 6.9e-06 | 1.3e-06 / 1.3e-06 | 1.3e-06 / 1.3e-06 | 1.6e-05 / 1.6e-05 | 4.9e-05 / 4.9e-05 | 1.6e+01 / 1.6e+01 | 1.2e-05 | 0 / 0 | 8 / 0 |
+
+P - poisson, float32 against float64 (exact cdf) on the same rounded inputs, by target; 4346 rows
+| target | centred, cdf kleros (rel. / floored) | centred, cdf kleros64 (rel. / floored) | centred, cdf exact (rel. / floored) | centred, cdf kleros1 (rel. / floored) | centred, cdf torch (rel. / floored) | published (rel. / floored) | log_prob | neg. / non-finite (centred, kleros) | neg. / non-finite (published) |
+|---|---|---|---|---|---|---|---|---|---|
+| y = 0 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 9.1e-02 / 3.0e-06 | 0 | 0 / 0 | 0 / 0 |
+| centre | 1.7e-06 / 1.7e-06 | 6.2e-07 / 6.2e-07 | 6.2e-07 / 6.2e-07 | 2.7e-06 / 2.7e-06 | 2.8e-05 / 2.8e-05 | 4.4e+00 / 4.4e+00 | 1.2e-05 | 0 / 0 | 0 / 0 |
+| 1000 sd | 4.4e-08 / 4.4e-08 | 4.4e-08 / 4.4e-08 | 4.4e-08 / 4.4e-08 | 4.4e-08 / 4.4e-08 | 4.4e-08 / 4.4e-08 | 4.4e-08 / 4.4e-08 | 8.3e-07 | 0 / 0 | 0 / 0 |
+| small counts | 1.7e-06 / 1.7e-06 | 5.8e-07 / 5.8e-07 | 5.8e-07 / 5.8e-07 | 1.5e-06 / 1.5e-06 | 5.8e-07 / 5.8e-07 | 3.6e-07 / 3.6e-07 | 7.2e-08 | 0 / 0 | 0 / 0 |
+| non-integer | 1.8e-06 / 1.8e-06 | 6.9e-07 / 6.9e-07 | 6.9e-07 / 6.9e-07 | 2.7e-06 / 2.7e-06 | 2.8e-05 / 2.8e-05 | 4.4e+00 / 4.4e+00 | 0 | 0 / 0 | 0 / 0 |
+| negative | 9.9e-08 / 9.9e-08 | 9.9e-08 / 9.9e-08 | 9.9e-08 / 9.9e-08 | 9.9e-08 / 9.9e-08 | 9.9e-08 / 9.9e-08 | 9.9e-08 / 9.9e-08 | 0 | 0 / 0 | 0 / 0 |
+| 10 sd | 9.2e-08 / 9.2e-08 | 9.2e-08 / 9.2e-08 | 9.2e-08 / 9.2e-08 | 9.2e-08 / 9.2e-08 | 9.2e-08 / 9.2e-08 | 8.2e-08 / 8.2e-08 | 1.5e-06 | 0 / 0 | 0 / 0 |
+| random | 6.9e-06 / 6.9e-06 | 1.3e-06 / 1.3e-06 | 1.3e-06 / 1.3e-06 | 1.6e-05 / 1.6e-05 | 4.9e-05 / 4.9e-05 | 1.6e+01 / 1.6e+01 | 1.2e-05 | 0 / 0 | 8 / 0 |
+
+P - nb, float32 against float64 (exact cdf) on the same rounded inputs, by regime; 5044 rows
+| regime | centred, cdf kleros (rel. / floored) | centred, cdf kleros64 (rel. / floored) | centred, cdf exact (rel. / floored) | published (rel. / floored) | log_prob | neg. / non-finite (centred, kleros) | neg. / non-finite (published) |
+|---|---|---|---|---|---|---|---|
+| mu=1e-06, r=0.001 | 9.5e-08 / 9.5e-08 | 9.5e-08 / 9.5e-08 | 9.5e-08 / 9.5e-08 | 4.4e-02 / 4.4e-08 | 1.3e-07 | 0 / 0 | 0 / 0 |
+| mu=1e-06, r=0.1 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 6.8e-02 / 6.8e-08 | 9.1e-07 | 0 / 0 | 0 / 0 |
+| mu=1e-06, r=1 | 1.7e-07 / 9.4e-08 | 1.7e-07 / 9.4e-08 | 1.7e-07 / 9.4e-08 | 2.3e-02 / 9.3e-08 | 2.2e-07 | 0 / 0 | 0 / 0 |
+| mu=1e-06, r=10 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 1.4e-01 / 3.8e-07 | 1.0e-06 | 0 / 0 | 0 / 0 |
+| mu=1e-06, r=1000 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 1.0e+00 / 2.0e-06 | 9.1e-07 | 0 / 0 | 0 / 0 |
+| mu=1e-06, r=1e+06 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | 9.4e-08 / 9.4e-08 | inf / inf | 9.1e-07 | 0 / 0 | 0 / 30 |
+| mu=0.001, r=0.001 | 9.4e-07 / 9.4e-07 | 9.2e-08 / 6.3e-08 | 9.2e-08 / 6.3e-08 | 6.2e-06 / 7.3e-08 | 1.7e-07 | 0 / 0 | 0 / 0 |
+| mu=0.001, r=0.1 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 1.2e-07 / 1.2e-07 | 2.2e-05 / 6.8e-07 | 1.8e-07 | 0 / 0 | 0 / 0 |
+| mu=0.001, r=1 | 1.5e-07 / 1.5e-07 | 1.5e-07 / 1.5e-07 | 1.5e-07 / 1.5e-07 | 2.7e-05 / 8.7e-07 | 1.8e-07 | 0 / 0 | 0 / 0 |
+| mu=0.001, r=10 | 9.0e-08 / 9.0e-08 | 9.0e-08 / 9.0e-08 | 9.0e-08 / 9.0e-08 | 2.6e-04 / 8.2e-06 | 4.5e-07 | 0 / 0 | 0 / 0 |
+| mu=0.001, r=1000 | 3.8e-07 / 6.7e-08 | 3.8e-07 / 6.7e-08 | 3.8e-07 / 6.7e-08 | 4.6e-02 / 1.5e-03 | 5.5e-07 | 0 / 0 | 0 / 0 |
+| mu=0.001, r=1e+06 | 1.0e-07 / 6.6e-08 | 1.0e-07 / 6.6e-08 | 1.0e-07 / 6.6e-08 | inf / inf | 5.5e-07 | 0 / 0 | 0 / 30 |
+| mu=1, r=0.001 | 7.0e-07 / 7.0e-07 | 2.2e-07 / 2.2e-07 | 2.2e-07 / 2.2e-07 | 4.9e-05 / 2.2e-06 | 8.5e-08 | 0 / 0 | 0 / 0 |
+| mu=1, r=0.1 | 1.7e-06 / 1.7e-06 | 1.9e-07 / 1.9e-07 | 1.9e-07 / 1.9e-07 | 4.1e-07 / 4.1e-07 | 1.1e-07 | 0 / 0 | 0 / 0 |
+| mu=1, r=1 | 4.9e-06 / 4.9e-06 | 3.3e-07 / 3.3e-07 | 3.3e-07 / 3.3e-07 | 9.2e-08 / 9.2e-08 | 9.0e-08 | 0 / 0 | 0 / 0 |
+| mu=1, r=10 | 4.8e-07 / 4.8e-07 | 3.1e-07 / 3.1e-07 | 3.1e-07 / 3.1e-07 | 5.5e-07 / 5.5e-07 | 1.7e-07 | 0 / 0 | 0 / 0 |
+| mu=1, r=1000 | 9.0e-07 / 9.0e-07 | 4.9e-07 / 4.9e-07 | 4.9e-07 / 4.9e-07 | 4.0e-05 / 4.0e-05 | 3.0e-07 | 0 / 0 | 0 / 0 |
+| mu=1, r=1e+06 | 6.8e-07 / 6.8e-07 | 4.1e-07 / 4.1e-07 | 4.1e-07 / 4.1e-07 | inf / inf | 3.5e-07 | 0 / 0 | 0 / 28 |
+| mu=100, r=0.001 | 2.6e-07 / 2.6e-07 | 1.3e-07 / 1.3e-07 | 1.3e-07 / 1.3e-07 | 3.7e-05 / 1.6e-06 | 1.8e-07 | 0 / 0 | 0 / 0 |
+| mu=100, r=0.1 | 9.0e-07 / 9.0e-07 | 1.8e-07 / 1.8e-07 | 1.8e-07 / 1.8e-07 | 8.0e-07 / 8.0e-07 | 1.0e-07 | 0 / 0 | 0 / 0 |
+| mu=100, r=1 | 5.2e-07 / 5.2e-07 | 4.5e-07 / 4.5e-07 | 4.5e-07 / 4.5e-07 | 2.9e-07 / 2.9e-07 | 8.4e-08 | 0 / 0 | 0 / 0 |
+| mu=100, r=10 | 4.2e-06 / 4.2e-06 | 4.4e-07 / 4.4e-07 | 4.4e-07 / 4.4e-07 | 1.1e-06 / 1.1e-06 | 1.4e-07 | 0 / 0 | 0 / 0 |
+| mu=100, r=1000 | 1.6e-05 / 1.6e-05 | 6.0e-07 / 6.0e-07 | 6.0e-07 / 6.0e-07 | 6.4e-06 / 6.4e-06 | 3.3e-07 | 0 / 0 | 0 / 0 |
+| mu=100, r=1e+06 | 3.3e-05 / 3.3e-05 | 5.0e-07 / 5.0e-07 | 5.0e-07 / 5.0e-07 | inf / inf | 2.2e-06 | 0 / 0 | 0 / 32 |
+| mu=10000, r=0.001 | 3.3e-07 / 3.3e-07 | 1.6e-07 / 1.6e-07 | 1.6e-07 / 1.6e-07 | 1.4e-05 / 6.0e-07 | 3.1e-07 | 0 / 0 | 0 / 0 |
+| mu=10000, r=0.1 | 7.9e-07 / 7.9e-07 | 2.4e-07 / 2.4e-07 | 2.4e-07 / 2.4e-07 | 8.3e-07 / 8.3e-07 | 1.2e-07 | 0 / 0 | 0 / 0 |
+| mu=10000, r=1 | 1.0e-06 / 1.0e-06 | 6.1e-07 / 6.1e-07 | 6.1e-07 / 6.1e-07 | 2.2e-07 / 2.2e-07 | 7.6e-08 | 0 / 0 | 0 / 0 |
+| mu=10000, r=10 | 1.7e-06 / 1.7e-06 | 2.3e-07 / 2.3e-07 | 2.3e-07 / 2.3e-07 | 7.0e-07 / 7.0e-07 | 1.2e-07 | 0 / 0 | 0 / 0 |
+| mu=10000, r=1000 | 2.4e-05 / 2.4e-05 | 2.0e-07 / 2.0e-07 | 2.0e-07 / 2.0e-07 | inf / inf | 5.5e-07 | 0 / 0 | 0 / 34 |
+| mu=10000, r=1e+06 | 3.3e-05 / 3.3e-05 | 1.7e-06 / 1.7e-06 | 1.9e-07 / 1.9e-07 | inf / inf | 1.5e-06 | 0 / 0 | 0 / 34 |
+| mu=1e+06, r=0.001 | 9.6e-07 / 9.6e-07 | 2.4e-07 / 1.5e-07 | 2.4e-07 / 1.5e-07 | 7.1e-05 / 3.1e-06 | 3.9e-07 | 0 / 0 | 0 / 0 |
+| mu=1e+06, r=0.1 | 4.6e-07 / 4.6e-07 | 2.4e-07 / 2.4e-07 | 2.4e-07 / 2.4e-07 | 4.6e-07 / 4.6e-07 | 8.7e-08 | 0 / 0 | 0 / 0 |
+| mu=1e+06, r=1 | 1.4e-06 / 1.4e-06 | 6.9e-07 / 6.9e-07 | 6.9e-07 / 6.9e-07 | 2.9e-07 / 2.9e-07 | 1.2e-07 | 0 / 0 | 0 / 0 |
+| mu=1e+06, r=10 | 1.3e-06 / 1.3e-06 | 4.1e-07 / 4.1e-07 | 4.1e-07 / 4.1e-07 | 6.5e-07 / 6.5e-07 | 1.6e-07 | 0 / 0 | 0 / 0 |
+| mu=1e+06, r=1000 | 2.0e-05 / 2.0e-05 | 1.5e-05 / 1.5e-05 | 4.4e-07 / 4.4e-07 | inf / inf | 7.8e-07 | 0 / 0 | 0 / 34 |
+| mu=1e+06, r=1e+06 | 3.2e-04 / 3.2e-04 | 1.7e-07 / 1.7e-07 | 1.7e-07 / 1.7e-07 | inf / inf | 9.9e-06 | 0 / 0 | 0 / 34 |
+| random | 2.5e-04 / 2.5e-04 | 1.6e-05 / 1.6e-05 | 8.4e-07 / 8.4e-07 | inf / inf | 9.4e-06 | 0 / 0 | 4 / 1165 |
+
+P - nb, float32 against float64 (exact cdf) on the same rounded inputs, by target; 5044 rows
+| target | centred, cdf kleros (rel. / floored) | centred, cdf kleros64 (rel. / floored) | centred, cdf exact (rel. / floored) | published (rel. / floored) | log_prob | neg. / non-finite (centred, kleros) | neg. / non-finite (published) |
+|---|---|---|---|---|---|---|---|
+| y = 0 | 3.8e-07 / 1.6e-07 | 3.8e-07 / 1.6e-07 | 3.8e-07 / 1.6e-07 | inf / inf | 1.0e-06 | 0 / 0 | 0 / 8 |
+| centre | 3.2e-04 / 3.2e-04 | 1.5e-05 / 1.5e-05 | 5.0e-07 / 5.0e-07 | inf / inf | 9.0e-06 | 0 / 0 | 0 / 70 |
+| 1000 sd | 5.6e-08 / 5.6e-08 | 5.6e-08 / 5.6e-08 | 5.6e-08 / 5.6e-08 | inf / inf | 2.9e-07 | 0 / 0 | 0 / 8 |
+| small counts | 3.2e-05 / 3.2e-05 | 3.6e-07 / 3.6e-07 | 3.6e-07 / 3.6e-07 | inf / inf | 3.7e-07 | 0 / 0 | 0 / 24 |
+| non-integer | 3.2e-04 / 3.2e-04 | 1.5e-05 / 1.5e-05 | 6.9e-07 / 6.9e-07 | inf / inf | 1.9e-07 | 0 / 0 | 0 / 120 |
+| negative | 2.3e-07 / 1.3e-07 | 2.3e-07 / 1.3e-07 | 2.3e-07 / 1.3e-07 | inf / inf | 0 | 0 / 0 | 0 / 16 |
+| 10 sd | 4.1e-06 / 4.1e-06 | 1.5e-07 / 1.5e-07 | 1.5e-07 / 1.5e-07 | inf / inf | 9.9e-06 | 0 / 0 | 0 / 10 |
+| random | 2.5e-04 / 2.5e-04 | 1.6e-05 / 1.6e-05 | 8.4e-07 / 8.4e-07 | inf / inf | 9.4e-06 | 0 / 0 | 4 / 1165 |
+[P: 0 s]
+
+G1 - theta dCRPS/dtheta against fourth-order differences of the float64 reference, error relative to max(|g|, 1e-3 max(sd, score))
+| head | parameter | dtype | cdf | phi_ratio | largest error | 99th percentile | worst row | non-finite |
+|---|---|---|---|---|---|---|---|---|
+| poisson | lam | float32 | kleros | library | 6.9e-04 | 1.5e-05 | 1e+06, y=1e+06 | 0 |
+| poisson | lam | float32 | kleros | fixed | 6.9e-04 | 1.5e-05 | 1e+06, y=1e+06 | 0 |
+| poisson | lam | float32 | kleros64 | fixed | 6.9e-04 | 1.8e-06 | 1e+06, y=1e+06 | 0 |
+| poisson | lam | float64 | kleros | library | 8.2e-08 | 9.8e-09 | 10000, y=10000 | 0 |
+| poisson | lam | float64 | kleros | fixed | 8.2e-08 | 9.8e-09 | 10000, y=10000 | 0 |
+| poisson | lam | float32 | torch | library | 1.5e+00 | 3.3e-01 | random, y=732532 | 0 |
+| nb | mu | float32 | kleros | library | 7.7e-01 | 4.0e-04 | mu=1e+06, r=1e+06, y=1e+06 | 0 |
+| nb | r | float32 | kleros | library | 1.9e-01 | 3.4e-03 | random, y=870 | 0 |
+| nb | mu | float32 | kleros | fixed | 7.7e-01 | 4.0e-04 | mu=1e+06, r=1e+06, y=1e+06 | 0 |
+| nb | r | float32 | kleros | fixed | 1.9e-01 | 3.4e-03 | random, y=870 | 0 |
+| nb | mu | float32 | kleros64 | fixed | 9.2e-04 | 2.2e-05 | mu=1e+06, r=1e+06, y=1e+06 | 0 |
+| nb | r | float32 | kleros64 | fixed | 3.8e-04 | 1.1e-04 | mu=1e+06, r=1000, y=1.03164e+06 | 0 |
+| nb | mu | float64 | kleros | library | 5.1e-05 | 1.1e-05 | random, y=349282 | 0 |
+| nb | r | float64 | kleros | library | 3.7e-04 | 4.2e-05 | mu=1e+06, r=1000, y=1.03164e+06 | 0 |
+| nb | mu | float64 | kleros | fixed | 5.1e-05 | 1.1e-05 | random, y=349282 | 0 |
+| nb | r | float64 | kleros | fixed | 3.7e-04 | 4.2e-05 | mu=1e+06, r=1000, y=1.03164e+06 | 0 |
+
+G2 - dCRPS/dy (float32, kleros cdf) against 2F(floor y) - 1 from scipy, absolute
+| head | non-integer y | all y | non-finite |
+|---|---|---|---|
+| poisson | 3.9e-06 | 3.9e-06 | 0 |
+| nb | 1.9e-04 | 1.9e-04 | 0 |
+[G: 1 s]
+
+C - 4000 elements, float32, forward + backward through the head, one thread, median
+| head | NLL | CRPS (kleros cdf) | CRPS (cdf in float64) | D and S0 only | published | other cdfs |
+|---|---|---|---|---|---|---|
+| IndependentPoisson | 0.49 ms | 13.07 ms (27x) | 31.73 ms (65x) | 0.66 ms | 0.27 ms (forward only) | cdf kleros1: 14.52 ms; cdf torch: 2.05 ms |
+| IndependentNegativeBinomial | 3.38 ms | 44.05 ms (13x) | 65.92 ms (19x) | 10.12 ms | 1.93 ms (forward only) |  |
+[C: 12 s]
+
+Z - zero-inflated score, float32 with the centred pieces, against 60 digits; relative error
+| base | cdf | composition | pi | y = 0 | other y | negative |
+|---|---|---|---|---|---|---|
+| poisson | kleros | brief | 1e-06 | 1.8e-04 | 1.8e-06 | 0 |
+| poisson | kleros | brief | 0.001 | 3.7e-04 | 1.6e-06 | 0 |
+| poisson | kleros | brief | 0.1 | 1.3e-04 | 1.7e-06 | 0 |
+| poisson | kleros | brief | 0.5 | 1.8e-04 | 1.6e-06 | 0 |
+| poisson | kleros | brief | 0.9 | 8.5e-03 | 8.2e-07 | 0 |
+| poisson | kleros | brief | 0.999 | 4.4e-01 | 1.9e-06 | 0 |
+| poisson | kleros | brief | 0.999999 | 5.4e+02 | 7.4e-08 | 1 |
+| poisson | kleros | centred | 1e-06 | 2.2e-07 | 1.8e-06 | 0 |
+| poisson | kleros | centred | 0.001 | 1.6e-07 | 1.7e-06 | 0 |
+| poisson | kleros | centred | 0.1 | 1.6e-07 | 1.9e-06 | 0 |
+| poisson | kleros | centred | 0.5 | 1.2e-07 | 1.7e-06 | 0 |
+| poisson | kleros | centred | 0.9 | 1.4e-07 | 2.1e-07 | 0 |
+| poisson | kleros | centred | 0.999 | 7.1e-08 | 6.6e-08 | 0 |
+| poisson | kleros | centred | 0.999999 | 1.2e-07 | 1.0e-07 | 0 |
+| poisson | exact | brief | 1e-06 | 1.8e-04 | 4.9e-07 | 0 |
+| poisson | exact | brief | 0.001 | 3.7e-04 | 7.2e-07 | 0 |
+| poisson | exact | brief | 0.1 | 1.3e-04 | 4.3e-07 | 0 |
+| poisson | exact | brief | 0.5 | 1.8e-04 | 2.4e-07 | 0 |
+| poisson | exact | brief | 0.9 | 8.5e-03 | 8.2e-07 | 0 |
+| poisson | exact | brief | 0.999 | 4.4e-01 | 1.9e-06 | 0 |
+| poisson | exact | brief | 0.999999 | 5.4e+02 | 7.4e-08 | 1 |
+| poisson | exact | centred | 1e-06 | 2.2e-07 | 6.2e-07 | 0 |
+| poisson | exact | centred | 0.001 | 1.6e-07 | 6.1e-07 | 0 |
+| poisson | exact | centred | 0.1 | 1.6e-07 | 5.2e-07 | 0 |
+| poisson | exact | centred | 0.5 | 1.2e-07 | 2.6e-07 | 0 |
+| poisson | exact | centred | 0.9 | 1.4e-07 | 1.2e-07 | 0 |
+| poisson | exact | centred | 0.999 | 7.1e-08 | 6.6e-08 | 0 |
+| poisson | exact | centred | 0.999999 | 1.2e-07 | 1.0e-07 | 0 |
+| nb | kleros | brief | 1e-06 | 9.0e-05 | 2.4e-05 | 0 |
+| nb | kleros | brief | 0.001 | 4.1e-05 | 2.4e-05 | 0 |
+| nb | kleros | brief | 0.1 | 7.8e-05 | 7.1e-06 | 0 |
+| nb | kleros | brief | 0.5 | 1.4e-04 | 1.9e-06 | 0 |
+| nb | kleros | brief | 0.9 | 1.2e-03 | 1.0e-06 | 0 |
+| nb | kleros | brief | 0.999 | 1.3e-01 | 1.9e-06 | 0 |
+| nb | kleros | brief | 0.999999 | 8.8e+01 | 6.8e-08 | 1 |
+| nb | kleros | centred | 1e-06 | 1.4e-07 | 2.5e-05 | 0 |
+| nb | kleros | centred | 0.001 | 1.3e-07 | 2.4e-05 | 0 |
+| nb | kleros | centred | 0.1 | 1.8e-07 | 7.1e-06 | 0 |
+| nb | kleros | centred | 0.5 | 1.1e-07 | 1.9e-06 | 0 |
+| nb | kleros | centred | 0.9 | 1.3e-07 | 4.4e-07 | 0 |
+| nb | kleros | centred | 0.999 | 1.8e-07 | 6.5e-08 | 0 |
+| nb | kleros | centred | 0.999999 | 1.2e-07 | 5.7e-08 | 0 |
+| nb | exact | brief | 1e-06 | 9.0e-05 | 2.1e-06 | 0 |
+| nb | exact | brief | 0.001 | 4.1e-05 | 5.7e-06 | 0 |
+| nb | exact | brief | 0.1 | 7.8e-05 | 3.3e-06 | 0 |
+| nb | exact | brief | 0.5 | 1.4e-04 | 1.8e-06 | 0 |
+| nb | exact | brief | 0.9 | 1.2e-03 | 1.0e-06 | 0 |
+| nb | exact | brief | 0.999 | 1.3e-01 | 1.9e-06 | 0 |
+| nb | exact | brief | 0.999999 | 8.8e+01 | 6.8e-08 | 1 |
+| nb | exact | centred | 1e-06 | 1.4e-07 | 3.1e-07 | 0 |
+| nb | exact | centred | 0.001 | 1.3e-07 | 3.1e-07 | 0 |
+| nb | exact | centred | 0.1 | 1.8e-07 | 1.7e-07 | 0 |
+| nb | exact | centred | 0.5 | 1.1e-07 | 2.1e-07 | 0 |
+| nb | exact | centred | 0.9 | 1.3e-07 | 9.7e-08 | 0 |
+| nb | exact | centred | 0.999 | 1.8e-07 | 6.5e-08 | 0 |
+| nb | exact | centred | 0.999999 | 1.2e-07 | 5.7e-08 | 0 |
+[Z: 0 s]

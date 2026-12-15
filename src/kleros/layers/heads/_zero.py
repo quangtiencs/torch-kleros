@@ -115,6 +115,26 @@ class _ZeroHead(DistributionHead):
         c = pi + one_m * self._base._cdf_below(base, y.clamp(min=0.0))
         return torch.where(y <= 0, torch.zeros_like(c), c.clamp(max=1.0))
 
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # A point mass pi at 0 and a base B >= 0. From E|X - y| - E|X - X'| / 2 over the
+        # mixture, CRPS = (1 - pi) CRPS_B(y) + pi (|y| - (1 - pi) CRPS_B(0)), written as
+        # pi |y| + (1 - pi)^2 CRPS_B(0) + (1 - pi) (CRPS_B(y) - CRPS_B(0)): at y = 0 the
+        # last term is 0 exactly, where the first form cancels to eps / (1 - pi) relative.
+        log_pi, log_1m, base = self._split(p)
+        at_y = self._weighted_base_crps(base, y, log_1m)
+        at_0 = self._weighted_base_crps(base, torch.zeros_like(y), log_1m)
+        step = torch.where(y == 0, torch.zeros_like(at_y), at_y - at_0)
+        value = torch.exp(log_pi) * y.abs() + torch.exp(log_1m) * at_0 + step
+        return value.clamp(min=0.0)
+
+    def _weighted_base_crps(self, base: Params, y: Tensor, log_w: Tensor) -> Tensor:
+        """Return ``exp(log_w) * CRPS_B(y)``; a scale family forms it without overflow."""
+        return torch.exp(log_w) * self._base._crps(base, y)
+
+    def _crps_unit(self, dtype: torch.dtype, device: torch.device) -> Tensor | None:
+        # The base family's unit, from this head's statistics (the base has none).
+        return type(self._base)._crps_unit(self, dtype, device)
+
     def _mean(self, p: Params) -> Tensor:
         _, log_1m, base = self._split(p)
         return torch.exp(log_1m) * self._base._mean(base)

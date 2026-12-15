@@ -211,9 +211,11 @@ unconstrained raw outputs to valid values, in the units of `y`:
 - `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 21 families, and `kl_divergence_uniform` against the
   uniform prior on the sphere, for variational autoencoders;
-- `crps`, the continuous ranked probability score, in closed form for 14 heads: the
-  location and scale families, the log-normal, gamma and censored normal heads, the normal
-  mixture, the spline quantile head, the histogram head and the Bernoulli head;
+- `crps`, the continuous ranked probability score, in closed form for 32 heads: every
+  `Independent*` head of a real, positive, bounded, count or ordinal target except the
+  Johnson S_U head, the learned-df Student's t, the mixtures of logistic and Student's t
+  components and the right-censored heads; the ranked probability score for counts and ordered classes, and
+  the circular score for the von Mises head;
 - `to_torch`, to a `torch.distributions` object.
 
 **Epistemic uncertainty.**
@@ -303,7 +305,7 @@ the heads with a closed-form score. It is the only loss of
 piecewise linear with exponential tails, and whose step density cannot be fitted by
 maximum likelihood (design 0010). For the other heads it is an alternative to the
 likelihood whose gradient in the target is bounded, so a few distant targets widen the
-fit much less (design 0011). `estimate_target_stats_` standardises targets inside the
+fit much less (designs 0011 and 0026). `estimate_target_stats_` standardises targets inside the
 head. Per-row statistics carry a known exposure, a series' history or a group's scale.
 `init_bias_` sets the starting distribution in original units.
 

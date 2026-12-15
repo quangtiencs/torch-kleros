@@ -83,11 +83,12 @@ loss = loss_fn(params, y, weight=weight, mask=mask)
 
 The continuous ranked probability score is a proper scoring rule on the whole cdf, in the
 units of the target. `CRPSLoss(head)` takes every head whose catalog row says CRPS yes
-(`head.has_crps`): the location and scale families (`IndependentNormal`,
-`IndependentLaplace`, `IndependentLogistic`, `IndependentCauchy`, `IndependentGumbel`,
-`IndependentStudentT`, `IndependentAsymmetricLaplace`), `IndependentLogNormal`,
-`IndependentGamma`, `IndependentCensoredNormal`, `IndependentMixtureNormal` and
-`IndependentSplineQuantile`.
+(`head.has_crps`): every `Independent*` head of a real, positive, bounded, count or
+ordinal target except `IndependentJohnsonSU`, `IndependentStudentTLearnedDf`,
+`IndependentMixtureLogistic`, `IndependentMixtureStudentT` and the right-censored heads.
+On counts and ordered classes it is the ranked probability score, `sum_k (F(k) - 1{y <=
+k})^2`; for `IndependentVonMises` it is the circular score `E d(X, y) - E d(X, X') / 2`
+with `d` the arc distance, whose gradient in `y` is also bounded by 1.
 
 It is the only loss of `IndependentSplineQuantile`, which predicts quantiles and whose
 density is a step function that maximum likelihood cannot fit: `NLLLoss(head)` raises
@@ -170,8 +171,9 @@ quantile error in units of the interquartile range, 0.05 to 0.95):
   `CRPSLoss` when you cannot (the served contract is a mean and a standard deviation), or
   when no family fits.
 - The loss is in **standardised units**: each element's score is divided by the head's
-  `target_scale` (by `exp(target_loc) * target_scale` for `IndependentLogNormal`, whose
-  statistics describe `log y`), so elements with large units do not dominate. `head.crps`
+  `target_scale` (by `exp(target_loc) * target_scale` for `IndependentLogNormal`,
+  `IndependentMixtureLogNormal` and `IndependentHurdleLogNormal`, whose statistics describe
+  `log y`), so elements with large units do not dominate. `head.crps`
   returns original units. With per-row statistics pass `weight=1 / target_scale` of each
   row.
 - The numbers of the two losses are not comparable: compare models by `head.crps` or
@@ -184,9 +186,16 @@ quantile error in units of the interquartile range, 0.05 to 0.95):
   (0.1 ms) for the normal, Laplace, logistic, Cauchy and asymmetric Laplace heads; 0.5 to
   2.4 ms for Gumbel, the normal mixture, censored normal and log-normal; 7 ms for gamma
   and 10 ms for `IndependentStudentT`, which pays one incomplete gamma or beta function
-  per element.
-- `IndependentStudentT` needs `df > 1/2`. `IndependentCauchy` has a finite score although
-  it has no mean.
+  per element. Measured against their own NLL: less for the ordinal head; 3 to 4 times
+  for the discrete Laplace, beta-binomial, Poisson and skew Student's t heads (2.6 for
+  the binomial, 2.7 for the truncated normal with two bounds); 7 to 11 times for the
+  zero-inflated Poisson, truncated normal with one bound and Laplace mixture heads; 20 to 40 times for the negative binomial, beta, zero-one inflated
+  beta, hurdle, zero-inflated negative binomial and von Mises heads; about 75 times
+  for `IndependentMixtureLogNormal` and 100 times for `IndependentWeibull`.
+- `IndependentStudentT` needs `df > 1/2` and `IndependentSkewStudentT` `df > 1`.
+  `IndependentCauchy` has a finite score although it has no mean.
+- `IndependentBetaBinomial`'s score is NaN where `total_count > max_total_count`, as its
+  cdf.
 - There is no ELBO with the CRPS: do not combine it with Bayesian layers.
 - `IndependentSplineQuantile`: evaluate with `head.crps(params, y).mean()` or the coverage
   of its quantiles; `head.nll` works too, but penalises the step density.

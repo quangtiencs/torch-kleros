@@ -1,0 +1,15 @@
+ 2:49  up  6:37, 2 users, load averages: 20.83 22.26 14.95
+
+## C: cost of the score and its backward pass, 4000 elements, float32, one thread (ms, median)
+| head | n | head.nll | bare -log_prob | centred CRPS | variant A | published (dense, max n) |
+|---|---|---|---|---|---|---|
+| IndependentBinomial | 10 | 1.28 | 1.27 | 6.21 | 17.31 | 1.32 |
+| IndependentBinomial | 100 | 1.19 | 1.17 | 5.61 | 19.77 | 14.51 |
+| IndependentBinomial | 10000 | 1.76 | 1.94 | 8.41 | 23.28 | 1657.48 |
+
+| head | n = max_total_count | head.nll | bare -log_prob | centred CRPS (table) | blocked table | published (table, lgamma) | cdf (forward only) |
+|---|---|---|---|---|---|---|---|
+| IndependentBetaBinomial | 10 | 10.74 | 10.65 | 23.4 | 9.1 | 4.9 | 11.1 |
+| IndependentBetaBinomial | 100 | 10.31 | 10.70 | 149.0 | 29.6 | 28.6 | 65.7 |
+| IndependentBetaBinomial (tables timed on 400 rows, x10) | 10000 | 4.27 | 4.08 | 17402.6 | 2142.2 | 3274.2 | 8790.5 |
+ 2:49  up  6:38, 2 users, load averages: 22.12 22.31 15.39

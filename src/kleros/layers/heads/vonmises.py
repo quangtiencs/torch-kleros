@@ -83,11 +83,35 @@ class IndependentVonMises(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.crps` is the circular CRPS [2]_,
+
+    .. math::
+
+        \mathrm{CRPS}(y) = E\, d(X, y) - \tfrac12 E\, d(X, X'),
+
+    with :math:`d` the arc distance, in radians: the CRPS of the real line with
+    :math:`|x - y|` replaced by the distance along the circle. It is not the integral
+    of :math:`(F - \mathbf{1})^2`, and its derivative in ``y`` is not :math:`2F - 1`
+    but :math:`2 P(X \in (y - \pi, y)) - 1`, the mass of the half circle behind ``y``
+    minus that of the half circle ahead. Below :math:`\kappa = 50` it is the Fourier
+    series of the arc distance, 26 non-negative terms with the Bessel ratios of the
+    cdf; above, expansions in :math:`1/\kappa` with exact coefficients. Its float32
+    error is about 1e-6 for targets within half a turn of ``loc``; a target several
+    turns away carries the float32 rounding of the angle, as ``log_prob`` does. The
+    score is proper, and strictly proper within the von Mises family, but not over all
+    distributions on the circle: it ignores the even harmonics, so a uniform forecast
+    and a mixture of two opposite modes score alike. :class:`~kleros.losses.CRPSLoss`
+    trains the head with it, at about 40 times the cost of the NLL.
+
     References
     ----------
     .. [1] Hill, G. W. (1977). Algorithm 518: Incomplete Bessel function I0. The von
        Mises distribution. ACM Transactions on Mathematical Software, 3(3), 279-284.
        :doi:`10.1145/355744.355753`
+    .. [2] Grimit, E. P., Gneiting, T., Berrocal, V. J. and Johnson, N. A. (2006). The
+       continuous ranked probability score for circular variables and its application
+       to mesoscale forecast ensemble verification. *Quarterly Journal of the Royal
+       Meteorological Society* 132(621C), 2925–2942. :doi:`10.1256/qj.05.235`
 
     Examples
     --------
@@ -112,6 +136,8 @@ class IndependentVonMises(DistributionHead):
     """
 
     has_kl = True
+
+    has_crps = True
 
     def __init__(
         self,
@@ -215,6 +241,11 @@ class IndependentVonMises(DistributionHead):
 
     def _centre(self, p: Params) -> Tensor:
         return _math.wrap_angle(p["loc"])
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # The circular CRPS, E d(X, y) - E d(X, X') / 2 with the arc distance d.
+        a = _math.wrap_angle(y - p["loc"]).abs()
+        return _math.vonmises_crps(a, p["concentration"])
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         m = self._centre(p)

@@ -93,10 +93,21 @@ class IndependentOrdinalLogistic(DistributionHead):
     metric. Labels are not standardised. Samples are quantiles of uniform noise; there is no
     ``rsample``. ``init_bias_(proj, loc=...)`` sets the starting location.
 
+    :meth:`~kleros.layers.DistributionHead.crps` is the ranked probability score [2]_,
+    :math:`\sum_{k=0}^{K-2} (F(k) - \mathbf{1}\{y \le k\})^2`, the CRPS of a
+    distribution on the labels :math:`0, \dots, K - 1`. Between two labels it
+    interpolates linearly and beyond the classes it adds the distance to the nearest
+    one, as the integral definition gives. Each square is
+    ``exp(-2 softplus(±(c_k - η)))``, within 5.2e-7 relative in float32, and the score
+    costs less than the NLL. :class:`~kleros.losses.CRPSLoss` trains the head with it
+    in units of one class.
+
     References
     ----------
     .. [1] McCullagh, P. (1980). Regression models for ordinal data. *Journal of the Royal
        Statistical Society, Series B* 42(2), 109–142.
+    .. [2] Epstein, E. S. (1969). A scoring system for probability forecasts of ranked
+       categories. *Journal of Applied Meteorology* 8(6), 985–987.
 
     Examples
     --------
@@ -113,6 +124,8 @@ class IndependentOrdinalLogistic(DistributionHead):
     tensor([[1.],
             [1.]])
     """
+
+    has_crps = True
 
     def __init__(self, *, num_categories: int, event_shape: int | Sequence[int] = ()) -> None:
         if (
@@ -354,6 +367,19 @@ class IndependentOrdinalLogistic(DistributionHead):
     def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
         # Integer support: P(Y < y) = P(Y <= ceil(y) - 1).
         return self._cdf(p, torch.ceil(y) - 1)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # The integral of the step cdf: on [k, k + 1), F(k)^2 below y and (1 - F(k))^2
+        # above it; at a label, the ranked probability score. Both squares come from
+        # -2 softplus, so a class far in a tail keeps its relative accuracy.
+        z = p["cutpoints"] - p["loc"][..., None]
+        f_sq = torch.exp(-2 * F.softplus(-z))
+        g_sq = torch.exp(-2 * F.softplus(z))
+        k = torch.arange(z.shape[-1], dtype=z.dtype, device=z.device)
+        below = (y[..., None] - k).clamp(0.0, 1.0)
+        last = float(self.num_categories - 1)
+        inside = (below * f_sq + (1 - below) * g_sq).sum(-1)
+        return inside + F.relu(-y) + F.relu(y - last)
 
     def _quantile_at(self, p: Params, logit_q: Tensor) -> Tensor:
         """Return the smallest class with ``cdf >= q``, from ``logit(q)`` in a trailing dim."""

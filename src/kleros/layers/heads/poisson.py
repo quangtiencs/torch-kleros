@@ -17,6 +17,31 @@ def _is_count(y: Tensor) -> Tensor:
     return torch.isfinite(y) & (y >= 0) & (y == torch.floor(y))
 
 
+# The ranked probability score by Parseval's identity (design 0026), as for the binomial.
+_CRPS_NODES = {torch.float32: 24, torch.float64: 40}
+_CRPS_TAIL = {torch.float32: 20.0, torch.float64: 37.0}
+
+
+def poisson_crps(rate: Tensor, y: Tensor) -> Tensor:
+    """Return the ranked probability score of a Poisson distribution at ``y``.
+
+    :func:`kleros._math.parseval_rps` with ``log rho = -2 lam sin^2(theta/2)``, the offset
+    ``lam - m`` and the residual phase ``lam (sin theta - theta)``.
+    """
+    lam = rate[..., None]
+    return _math.parseval_rps(
+        y,
+        rate.detach(),
+        rate.detach(),
+        lambda m: rate - m,
+        lambda s2: -2 * lam * s2,
+        lambda theta: lam * _math.sin_minus_x(theta),
+        nodes=_CRPS_NODES.get(rate.dtype, 24),
+        tail=_CRPS_TAIL.get(rate.dtype, 20.0),
+        tail_scale=1 / 3,
+    )
+
+
 class IndependentPoisson(DistributionHead):
     r"""Poisson distribution head for counts.
 
@@ -87,6 +112,16 @@ class IndependentPoisson(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.crps`, the ranked probability score
+    :math:`\sum_{k \ge 0} (F(k) - \mathbf{1}\{y \le k\})^2`, is an integral of the
+    characteristic function by Parseval's identity, as for
+    :class:`IndependentBinomial`: the phase is :math:`(\lambda - m)\theta +
+    \lambda(\sin\theta - \theta)`, and 24 nodes in float32 (40 in float64) give
+    3e-7 relative, or relative to 1e-3 standard deviations, at any rate, at 4 times
+    the cost of the NLL. A target beyond the window where each tail is below
+    :math:`e^{-20}` (:math:`e^{-37}` in float64) scores the window's edge plus its
+    distance.
+
     References
     ----------
     .. [1] Harremoës, P. (2016). Bounds on tail probabilities for negative binomial
@@ -108,6 +143,8 @@ class IndependentPoisson(DistributionHead):
     """
 
     has_kl = True
+
+    has_crps = True
 
     def __init__(
         self,
@@ -169,6 +206,9 @@ class IndependentPoisson(DistributionHead):
     def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
         # Integer support: P(Y < y) = P(Y <= ceil(y) - 1).
         return self._cdf(p, torch.ceil(y) - 1)
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        return poisson_crps(p["rate"], y)
 
     def _mean(self, p: Params) -> Tensor:
         return p["rate"]

@@ -1651,6 +1651,231 @@ def vonmises_quantile(k: Tensor, q: Tensor, z: Tensor) -> Tensor:
     return torch.where(small, d, closed)
 
 
+# ------------------------------------------------- ranked probability score (design 0026)
+
+
+def sin_minus_x(x: Tensor) -> Tensor:
+    """Return ``sin(x) - x`` to relative accuracy, a nested series below ``|x| = 1``."""
+    small = x.abs() < 1
+    xs = torch.where(small, x, torch.zeros_like(x))
+    x2 = xs * xs
+    acc = torch.ones_like(x)
+    for k in (8, 7, 6, 5, 4, 3, 2):
+        acc = 1 - x2 / ((2 * k) * (2 * k + 1)) * acc
+    xb = torch.where(small, torch.ones_like(x), x)
+    return torch.where(small, -xs * x2 / 6 * acc, torch.sin(xb) - xb)
+
+
+def parseval_rps(
+    y: Tensor,
+    mean: Tensor,
+    var: Tensor,
+    offset: Callable[[Tensor], Tensor],
+    log_rho: Callable[[Tensor], Tensor],
+    residual: Callable[[Tensor], Tensor],
+    *,
+    nodes: int,
+    tail: float,
+    tail_scale: Tensor | float,
+    upper: Tensor | None = None,
+    spread: float = 2.0,
+    c_max: Tensor | None = None,
+) -> Tensor:
+    """Return the ranked probability score of a distribution on ``0, 1, 2, ...`` at ``y``.
+
+    For an integer ``m``, ``sum_k (F(k) - 1{m <= k})^2`` is, by Parseval's identity,
+    ``(1/pi) int_0^pi |phi(theta) - e^(i m theta)|^2 / (4 sin^2(theta/2)) dtheta`` with
+    ``phi = rho e^(i alpha)`` the characteristic function. The integrand is
+    ``(1 - rho)^2 + 4 rho sin^2(psi/2)``, two non-negative terms, with
+    ``psi = alpha - m theta = offset(m) theta + residual(theta)``: ``offset(m)`` is
+    ``mean - m`` formed by the caller without cancellation, ``residual`` the rest of the
+    phase to relative accuracy, and ``log_rho`` takes ``sin^2(theta/2)``; each takes and
+    returns tensors with a trailing dim of nodes (``offset``: without it). The map
+    ``tan(theta/2) = c tan(omega)``, ``c = min(1, spread / sd)``, keeps the integrand
+    periodic, so the midpoint rule on ``nodes`` points converges geometrically; ``c_max``
+    caps ``c`` near a singularity of ``phi``. A real
+    target interpolates linearly between integers. A target beyond the window where each
+    tail is below ``exp(-tail)`` by Bernstein's inequality (variance ``var``, scale
+    ``tail_scale``), or beyond ``upper``, scores the window's edge plus the distance.
+    """
+    with torch.no_grad():
+        reach = tail * tail_scale
+        h = reach + torch.sqrt(reach * reach + 2 * tail * var)
+        hi = torch.floor(mean + h)
+        if upper is not None:
+            hi = torch.minimum(hi, upper)
+        lo = torch.minimum(torch.clamp(torch.ceil(mean - h), min=0.0), hi)
+        sd = torch.sqrt(var)
+        wide = sd > spread
+        c = torch.where(
+            wide, spread / torch.where(wide, sd, torch.ones_like(sd)), torch.ones_like(sd)
+        )
+        if c_max is not None:
+            c = torch.minimum(c, c_max)
+    yc = torch.minimum(torch.maximum(y, lo), hi)
+    extra = (y - yc).abs()
+    m = torch.floor(yc)
+    t = (yc - m)[..., None]
+    omega = [(j + 0.5) * (math.pi / 2) / nodes for j in range(nodes)]
+    tan = torch.tensor([math.tan(o) for o in omega], dtype=y.dtype, device=y.device)
+    weight = torch.tensor([1 / math.sin(o) ** 2 for o in omega], dtype=y.dtype, device=y.device)
+    tt = c[..., None] * tan
+    theta = 2 * torch.atan(tt)
+    lr = log_rho(tt * tt / (1 + tt * tt))
+    rho, gap = torch.exp(lr), -torch.expm1(lr)
+    psi = offset(m)[..., None] * theta + residual(theta)
+    base = gap * gap
+    at_m = base + 4 * rho * torch.sin(psi / 2) ** 2
+    at_next = base + 4 * rho * torch.sin((psi - theta) / 2) ** 2
+    integrand = ((1 - t) * at_m + t * at_next) * weight
+    return integrand.sum(-1) / (4 * nodes * c) + extra
+
+
+# ---------------------------------------------------------------- circular CRPS (design 0026)
+
+_CRPS_ORDER = 8  # terms of each large-concentration expansion (float64 error 3.6e-12 at 50)
+_CRPS_TINY = 1e-18  # floor of k on the series branch: d(1/k)/dk overflows float32 below 1e-19
+_ODD_ORDERS = tuple(range(1, VONMISES_TERMS + 1, 2))
+# sum over odd n > VONMISES_TERMS of 1 / n^2, where A_n = I_n / I_0 is negligible.
+_CRPS_TAIL = math.pi**2 / 8 - math.fsum(1.0 / (n * n) for n in _ODD_ORDERS)
+_PI_LO = 1.2246467991473532e-16  # pi - float64(pi)
+
+
+def _double_factorial(n: int) -> int:
+    return math.prod(range(n, 0, -2)) if n > 0 else 1
+
+
+def _circular_crps_coefficients() -> tuple[tuple[float, ...], ...]:
+    """Exact coefficients of the large-concentration expansions, as floats.
+
+    ``C``: ``i0e(k) sqrt(2 pi k) = sum_m c_m / (8k)^m``. ``M``: the series of
+    ``E[Theta 1{Theta > b}]`` in ``s = sin(theta / 2)``. ``R``: ``E d(X, X') / 2 =
+    R(1/k) / sqrt(pi k)`` (sympy, design 0026). ``Q``: the incomplete gamma terms of
+    ``P(Theta > b)``, flattened row by row.
+    """
+    from fractions import Fraction
+
+    order = _CRPS_ORDER
+    c_i0 = [
+        float(Fraction(_double_factorial(2 * m - 1) ** 2, math.factorial(m)) / 8**m)
+        for m in range(order)
+    ]
+    m_coef = [
+        float(Fraction(4**k * math.factorial(k - 1), k * math.comb(2 * k, k)))
+        for k in range(1, order + 1)
+    ]
+    r_coef = [
+        float(c)
+        for c in (
+            Fraction(1),
+            Fraction(11, 48),
+            Fraction(509, 2560),
+            Fraction(16277, 57344),
+            Fraction(865969, 1572864),
+            Fraction(123474557, 92274688),
+            Fraction(13603962985, 3489660928),
+            Fraction(56838845067, 4294967296),
+            Fraction(479571447557699, 9345848836096),
+        )
+    ]
+    beta = [float(Fraction(math.comb(2 * j, j), 4**j)) for j in range(order)]
+    q_coef = [
+        beta[j] * math.prod(r + 0.5 for r in range(i + 1, j))
+        for j in range(order)
+        for i in range(j)
+    ]
+    return tuple(c_i0), tuple(m_coef), tuple(r_coef), tuple(q_coef)
+
+
+_CRPS_C, _CRPS_M, _CRPS_R, _CRPS_Q = _circular_crps_coefficients()
+
+
+def _crps_q(j: int, i: int) -> float:
+    return _CRPS_Q[j * (j - 1) // 2 + i]
+
+
+def _horner(coeffs: Sequence[float], t: Tensor) -> Tensor:
+    out = torch.zeros_like(t)
+    for c in reversed(coeffs):
+        out = c + t * out
+    return out
+
+
+def _vonmises_crps_series(ks: Tensor, a: Tensor) -> Tensor:
+    """``(4/pi) [sum_odd (1/2 (1 - A_n)^2 + 2 A_n sin^2(n a / 2)) / n^2 + T / 2]``, k < 50.
+
+    Every term is non-negative. ``1 / (2n/k + r)`` rather than ``k / (2n + k r)``: the
+    second's gradient in ``k`` cancels where ``r`` is close to 1.
+    """
+    inv = 2 / ks
+    r = torch.zeros_like(ks)
+    ratios = []
+    for order in range(VONMISES_TERMS, 0, -1):
+        r = 1 / (order * inv + r)
+        ratios.append(r)
+    log_a = torch.cumsum(torch.log(torch.stack(ratios[::-1], -1)), -1)[..., 0::2]
+    n = torch.tensor(_ODD_ORDERS, dtype=ks.dtype, device=ks.device)
+    amp = torch.exp(log_a)
+    # 1 - A_n: the backward of expm1 is grad * (result + 1), which cancels for A_n small.
+    gap = torch.where(log_a < -0.5, 1 - amp, -torch.expm1(log_a))
+    half = torch.sin(a[..., None] * n / 2)
+    terms = (0.5 * gap * gap + 2 * amp * half * half) / (n * n)
+    return (4 / math.pi) * (terms.sum(-1) + 0.5 * _CRPS_TAIL)
+
+
+def _vonmises_crps_large(kb: Tensor, a: Tensor) -> Tensor:
+    """``G(b) - D(k)`` for ``k >= 50``, from expansions in ``s = sin(theta / 2)``.
+
+    ``b = min(a, pi - a)``; beyond ``pi / 2``, ``d(theta, a) = pi - d(theta, a - pi)``.
+    ``G(b) = E|Theta - b| = b (1 - 2Q) + 2 E[Theta 1{Theta > b}]`` and
+    ``D = E d(X, X') / 2``, exact but for terms of order ``exp(-k)``.
+    """
+    flip = a > math.pi / 2
+    # pi - a with pi in two parts: pi_hi - a is exact on [pi/2, pi] (Sterbenz), so b keeps
+    # its relative accuracy near the antipode.
+    pi_hi = float(torch.tensor(math.pi, dtype=a.dtype))
+    pi_lo = (math.pi - pi_hi) + _PI_LO
+    b = torch.where(flip, (pi_hi - a) + pi_lo, a)
+    sb = torch.sin(b / 2)
+    u = sb * sb
+    z = 2 * torch.sqrt(kb) * sb
+    x = 0.5 * z * z
+    e = 0.5 / kb
+    c_norm = _horner(_CRPS_C, 1 / kb)
+    ex = torch.exp(-x)
+    order = _CRPS_ORDER
+    poly_m = torch.zeros_like(kb)
+    for j in range(order - 1, -1, -1):
+        inner = _horner([_CRPS_M[j + i] for i in range(order - j)], e)
+        poly_m = inner * e / math.factorial(j) + u * poly_m
+    m1 = ex * torch.sqrt(kb / (2 * math.pi)) / c_norm * poly_m
+    poly_q = torch.zeros_like(kb)
+    for i in range(order - 2, -1, -1):
+        inner = _horner([_crps_q(j, i) for j in range(i + 1, order)], e)
+        poly_q = inner * e + u * poly_q
+    q = ndtr(-z) + ex * (z / SQRT_2) / (2 * math.sqrt(math.pi) * c_norm) * poly_q
+    g_b = b * (1 - 2 * q) + 2 * m1
+    g = torch.where(flip, math.pi - g_b, g_b)
+    d = _horner(_CRPS_R, 1 / kb) / (math.sqrt(math.pi) * torch.sqrt(kb))
+    return g - d
+
+
+def vonmises_crps(a: Tensor, k: Tensor) -> Tensor:
+    """Return the circular CRPS of a von Mises distribution, in radians.
+
+    ``E d(X, y) - E d(X, X') / 2`` with ``d`` the arc distance (Grimit et al., 2006), for
+    ``a = |y - loc|`` wrapped to ``[0, pi]`` and concentration ``k``. Below
+    ``VONMISES_SWITCH`` the Fourier series of ``|theta|`` with the Bessel ratios of the
+    backward recurrence, every term non-negative; above, expansions in ``1/k`` with
+    exact coefficients (design 0026). Relative error about 1e-6 in float32.
+    """
+    small = k < VONMISES_SWITCH
+    ks = torch.where(small, k, torch.ones_like(k))
+    ks = torch.where(ks > _CRPS_TINY, ks, torch.full_like(ks, _CRPS_TINY))
+    kb = torch.where(small, torch.full_like(k, VONMISES_SWITCH), k)
+    return torch.where(small, _vonmises_crps_series(ks, a), _vonmises_crps_large(kb, a))
+
+
 def log_bessel_ratio(k: Tensor) -> Tensor:
     """Return ``log(I1(k) / I0(k))``, ONNX-safe and without cancellation for large ``k``."""
     small, ks, kb = _vonmises_split(k)

@@ -76,6 +76,20 @@ class IndependentHurdleGamma(_ZeroHead):
     gate is discrete. ``init_bias_`` accepts ``gate_probs=`` for ``gate_logits``.
     ``to_torch`` raises ``NotImplementedError``.
 
+    :meth:`~kleros.layers.DistributionHead.crps` composes the score of
+    :class:`IndependentGamma` with the mass at 0: with :math:`Y_c > 0` the base,
+
+    .. math::
+
+        \mathrm{CRPS}(y) = \pi |y| + (1 - \pi)^2\, \mathrm{CRPS}_c(0)
+            + (1 - \pi) \bigl(\mathrm{CRPS}_c(y) - \mathrm{CRPS}_c(0)\bigr),
+
+    which follows from :math:`E|X - y| - \tfrac12 E|X - X'|` and is exact at
+    :math:`y = 0` for any :math:`\pi`. Its float32 error is the base's, plus a
+    cancellation of order :math:`\epsilon\, E[Y_c] / \mathrm{CRPS}` where the base
+    is narrow far from 0. :class:`~kleros.losses.CRPSLoss` divides it by the base's
+    unit.
+
     Examples
     --------
     >>> import torch
@@ -87,6 +101,8 @@ class IndependentHurdleGamma(_ZeroHead):
     tensor([[0.5000],
             [0.5000]])
     """
+
+    has_crps = True
 
     def __init__(
         self,

@@ -1,0 +1,98 @@
+
+## R (binomial): float64 forms against exact sums
+723 of 1500 rows against mpmath, the rest against scipy sums
+centred, 16 nodes: max rel err 1.4e-05  (n=2375286, logits=-11.6, y=59.0)
+centred, 24 nodes: max rel err 3.2e-08  (n=2375286, logits=-11.6, y=59.0)
+centred, 32 nodes: max rel err 1.7e-10  (n=5655370, logits=-12.7, y=17.37)
+centred, 40 nodes: max rel err 1.7e-10  (n=5655370, logits=-12.7, y=17.37)
+reference (scipy sums) against mpmath E|X-y| - E|X-X'|/2, 260 rows, n <= 60: 3.1e-15
+centred (float64 defaults: 40 nodes, tail e^-37) against mpmath, same rows: 4.1e-15
+published sum form, float64, against mpmath, same rows: 7.0e-07 (relative to max(score, 1e-3 sd): 1.5e-13)
+variant A (de Moivre + betainc), float64, against mpmath, same rows: 1.0e+00 (relative to max(score, 1e-3 sd): 9.8e-10)
+variant A, float64, all 1500 rows: max rel err 1.2e+03, relative to max(score, 1e-3 sd): 1.8e-05
+
+## R2 (binomial): sweep over n, logits and the targets that turn the phase most
+16 nodes, 8850 rows: max rel err 1.6e-05 (n=39811, logits=-7.5, y=59); 99.9th percentile 1.5e-05
+20 nodes, 8850 rows: max rel err 7.7e-07 (n=25119, logits=-7.5, y=45); 99.9th percentile 6.5e-07
+24 nodes, 8850 rows: max rel err 3.7e-08 (n=25119, logits=-7.5, y=45); 99.9th percentile 3.4e-08
+28 nodes, 8850 rows: max rel err 2.6e-09 (n=2512, logits=-5, y=50); 99.9th percentile 2.3e-09
+32 nodes, 8850 rows: max rel err 4.5e-10 (n=10000000, logits=-15, y=3.0); 99.9th percentile 2.2e-10
+40 nodes, 8850 rows: max rel err 4.5e-10 (n=10000000, logits=-15, y=3.0); 99.9th percentile 2.2e-10
+
+## R3 (binomial): n <= 2N with sd <= gamma, where the rule is exact
+24 nodes, n in [0, 48], sd <= 2.0: 356 rows, max rel err 3.6e-15
+24 nodes, n in [49, 60], sd <= 2.0: 48 rows, max rel err 3.4e-15
+40 nodes, n in [0, 60], sd <= 2.0: 404 rows, max rel err 3.6e-15
+
+## P (binomial): float32 against float64 on the same float32 inputs
+error relative to max(score, 1e-3 sd); 'pure' is relative to the score; log_prob: float32 against float64, error relative to max(|log_prob|, 1), rows with y in the support and log_prob > -80
+'offset in f64': the same float32 form with np - m formed in float64 (diagnostic); '1-ulp': change of the score for a change eps * max(1, |logits|) of the logits
+| regime | rows | centred | centred, pure | offset in f64 | 1-ulp | variant A | published | log_prob | neg/non-finite (centred) | neg (published) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| n=1, p near 0 | 56 | 1.1e-07 | 1.2e-06 | 1.1e-07 | 3.3e-07 | 2.2e-05 | 1.1e-07 | 4.8e-07 | 0 | 0 |
+| n=1, moderate p | 84 | 3.6e-07 | 3.6e-07 | 1.4e-07 | 4.3e-07 | 6.8e-06 | 3.3e-07 | 2.4e-07 | 0 | 0 |
+| n=1, p near 1 | 56 | 9.5e-08 | 1.2e-06 | 9.5e-08 | 3.3e-07 | 2.0e-02 | 7.1e-07 | 4.8e-07 | 0 | 0 |
+| n=10, p near 0 | 56 | 1.6e-07 | 1.2e-06 | 1.3e-07 | 5.7e-07 | 2.1e-05 | 1.3e-05 | 6.5e-07 | 0 | 0 |
+| n=10, moderate p | 84 | 3.6e-07 | 3.6e-07 | 2.3e-07 | 1.6e-07 | 6.6e-06 | 2.0e-06 | 2.4e-07 | 0 | 0 |
+| n=10, p near 1 | 56 | 1.6e-07 | 1.2e-06 | 1.3e-07 | 5.7e-07 | 3.1e-03 | 3.8e-06 | 6.5e-07 | 0 | 0 |
+| n=100, p near 0 | 56 | 1.1e-06 | 1.1e-06 | 6.4e-07 | 1.1e-06 | 7.3e-06 | 1.8e-03 | 4.8e-07 | 0 | 6 |
+| n=100, moderate p | 84 | 8.4e-07 | 8.4e-07 | 2.6e-07 | 3.7e-07 | 8.5e-06 | 2.7e-05 | 2.9e-07 | 0 | 0 |
+| n=100, p near 1 | 56 | 1.1e-06 | 1.1e-06 | 6.4e-07 | 1.1e-06 | 1.2e+00 | 2.2e-05 | 4.8e-07 | 0 | 0 |
+| n=10000, p near 0 | 56 | 6.0e-07 | 6.0e-07 | 5.4e-07 | 2.8e-06 | 4.7e-06 | 7.6e-02 | 1.0e-06 | 0 | 6 |
+| n=10000, moderate p | 84 | 6.1e-06 | 6.1e-06 | 2.2e-07 | 3.7e-06 | 3.0e-05 | 1.2e-02 | 2.1e-06 | 0 | 0 |
+| n=10000, p near 1 | 56 | 6.0e-07 | 6.0e-07 | 5.4e-07 | 2.8e-06 | 3.8e-02 | 6.9e-03 | 1.0e-06 | 0 | 0 |
+| n=1e+07, p near 0 | 56 | 1.7e-05 | 1.7e-05 | 3.5e-07 | 8.7e-05 | 5.1e-05 | (not run) | 2.1e-06 | 0 | - |
+| n=1e+07, moderate p | 84 | 1.2e-04 | 1.2e-04 | 1.9e-07 | 1.4e-04 | 8.5e-04 | (not run) | 6.3e-05 | 0 | - |
+| n=1e+07, p near 1 | 56 | 1.7e-05 | 1.7e-05 | 3.0e-07 | 8.7e-05 | 2.2e-01 | (not run) | 2.1e-06 | 0 | - |
+worst rows of the centred form: {'n=1, p near 0': (1, -5.0, 0.3700000047683716), 'n=1, moderate p': (1, 2.7, 1.0), 'n=1, p near 1': (1, 30.0, 0.3700000047683716), 'n=10, p near 0': (10, -5.0, 3.0), 'n=10, moderate p': (10, -0.466, 3.0), 'n=10, p near 1': (10, 5.0, 7.0), 'n=100, p near 0': (100, -9.0, 0.0), 'n=100, moderate p': (100, -0.493, 42.0), 'n=100, p near 1': (100, 9.0, 100.0), 'n=10000, p near 0': (10000, -5.0, 75.0), 'n=10000, moderate p': (10000, 0.496, 6263.0), 'n=10000, p near 1': (10000, 5.0, 9925.0), 'n=1e+07, p near 0': (10000000, -9.0, 1269.0), 'n=1e+07, moderate p': (10000000, -2.257, 946336.0), 'n=1e+07, p near 1': (10000000, 9.0, 9998731.0)}
+
+## G (binomial): gradients
+torch.float32: 75 degenerate rows (n = 0, |logits| up to 100): non-finite values 0, non-finite gradients 0, negative values 0
+torch.float64: 75 degenerate rows (n = 0, |logits| up to 100): non-finite values 0, non-finite gradients 0, negative values 0
+non-finite gradients: float32 0, float64 0 of 1960
+d CRPS / d logits, float32 against float64, relative to max(|g|, var): max 8.5e-05, median 7.5e-08 (worst n=10000000, logits=-2.26, y=947261.375)
+   rows with n = 1: max 4.5e-07
+   rows with n = 10: max 8.0e-07
+   rows with n = 100: max 6.8e-07
+   rows with n = 10000: max 2.6e-06
+   rows with n = 1e+07: max 8.5e-05
+d CRPS / d y at 65 non-integer targets against 2F(floor y) - 1: float64 1.8e-10, float32 1.1e-04 (absolute)
+float64 autograd against central differences (h = 1e-6), relative to max(|g|, 1e-3 var): max 7.4e-05 on the 849 rows where differences resolve the gradient
+
+## B4: the clamp window of the binomial
+Bernstein bound on the neglected terms, relative to max(1, 0.2 sd), over sd in [1e-4, 1e4]: 7.1e-09
+   sd = 0.01: half-width h = 13.3 = 1.33e+03 sd
+   sd = 1: half-width h = 15.9 = 15.9 sd
+   sd = 3: half-width h = 26.8 = 8.93 sd
+   sd = 10: half-width h = 70.3 = 7.03 sd
+   sd = 100: half-width h = 639.2 = 6.39 sd
+   sd = 1000: half-width h = 6331.2 = 6.33 sd
+
+## R (beta-binomial): float64 table form against mpmath, exact masses
+160 rows, n <= 300: max rel err 9.4e-13
+published sum form, float64, lgamma masses: max rel err 2.4e-05
+
+## P (beta-binomial): float32 against float64 on the same float32 inputs
+| regime | rows | centred (table) | centred, pure | centred, not normalised | blocked table | blocked, float64 | published | log_prob | neg/non-finite (centred) | neg (published) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| n=1, proportion near 0 | 50 | 1.0e-07 | 3.9e-06 | 1.8e-06 | 1.0e-07 | 3.0e-14 | 3.2e+04 | 1.8e-06 | 0 | 7 |
+| n=1, moderate proportion | 95 | 1.2e-06 | 1.2e-06 | 2.1e-06 | 2.1e-07 | 3.1e-15 | 1.8e+01 | 1.1e-06 | 0 | 11 |
+| n=1, proportion near 1 | 50 | 1.7e-07 | 4.4e-06 | 2.0e-06 | 1.7e-07 | 2.3e-14 | 3.2e+04 | 1.3e-06 | 0 | 3 |
+| n=10, proportion near 0 | 50 | 3.2e-06 | 4.2e-06 | 3.9e-06 | 8.8e-07 | 1.8e-12 | 7.0e+04 | 1.4e-06 | 0 | 6 |
+| n=10, moderate proportion | 148 | 1.1e-06 | 1.1e-06 | 3.6e-06 | 4.4e-07 | 4.2e-13 | 5.4e+02 | 6.9e-07 | 0 | 14 |
+| n=10, proportion near 1 | 50 | 9.9e-07 | 4.8e-06 | 2.7e-06 | 7.2e-06 | 9.1e-13 | 1.0e+04 | 1.8e-06 | 0 | 3 |
+| n=100, proportion near 0 | 62 | 1.4e-06 | 3.6e-06 | 3.1e-06 | 2.7e-07 | 8.8e-13 | 2.4e+03 | 1.6e-06 | 0 | 8 |
+| n=100, moderate proportion | 150 | 5.3e-07 | 5.3e-07 | 1.4e-06 | 3.0e-06 | 1.3e-14 | 7.0e+00 | 7.8e-07 | 0 | 6 |
+| n=100, proportion near 1 | 62 | 2.3e-06 | 2.6e-06 | 3.2e-06 | 1.1e-06 | 6.3e-13 | 1.5e+03 | 7.3e-07 | 0 | 2 |
+| n=1000, proportion near 0 | 76 | 1.2e-06 | 1.6e-06 | 2.3e-06 | 5.0e-07 | 4.8e-13 | 1.0e+00 | 1.7e-06 | 0 | 3 |
+| n=1000, moderate proportion | 150 | 6.0e-07 | 6.0e-07 | 2.2e-06 | 1.2e-06 | 5.5e-15 | 4.1e+00 | 1.0e-06 | 0 | 5 |
+| n=1000, proportion near 1 | 76 | 1.2e-06 | 2.6e-06 | 3.6e-06 | 5.9e-07 | 2.3e-13 | 1.0e+00 | 1.0e-06 | 0 | 0 |
+| n=10000, proportion near 0 | 85 | 1.4e-06 | 3.6e-06 | 2.7e-06 | 5.8e-07 | 6.9e-13 | 1.0e+04 | 1.5e-06 | 0 | 12 |
+| n=10000, moderate proportion | 150 | 7.0e-07 | 7.0e-07 | 2.5e-06 | 1.1e-06 | 4.2e-15 | 9.0e+05 | 1.3e-06 | 0 | 19 |
+| n=10000, proportion near 1 | 86 | 1.3e-06 | 4.2e-06 | 4.7e-06 | 2.8e-05 | 6.0e-13 | 9.8e+03 | 1.0e-06 | 0 | 9 |
+
+## G (beta-binomial): gradients in the distribution parameters, float32 against float64
+d/d proportion relative to max(|g|, n); d/d log(concentration) = c d/dc relative to max(|g|, sd)
+library phi_ratio: non-finite 0; d/d proportion max 9.7e-05 (median 1.1e-07, worst row (1000, 0.30000001192092896, 100.0, 0.0)); d/d log c max 6.7e-05 (median 8.2e-09, worst row (1000, 0.30000001192092896, 100.0, 0.0))
+phi_ratio with where: non-finite 0; d/d proportion max 3.5e-05 (median 1.1e-07, worst row (1000, 9.999999974752427e-07, 10000.0, 1000.0)); d/d log c max 2.8e-06 (median 7.3e-09, worst row (1000, 0.9990000128746033, 10000.0, 0.0))
+d CRPS / d y at 140 non-integer targets against 2F(floor y) - 1 (scipy): float64 9.3e-08, float32 7.4e-07

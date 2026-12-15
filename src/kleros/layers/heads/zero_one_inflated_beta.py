@@ -9,9 +9,46 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
-from kleros.layers.heads.beta import IndependentBeta, beta_quantile
+from kleros.layers.heads.beta import (
+    IndependentBeta,
+    _beta_crps_inside,
+    _beta_crps_parts,
+    _floor_subnormal,
+    beta_quantile,
+)
 
 __all__ = ["IndependentZeroOneInflatedBeta"]
+
+
+def _zoib_crps(logits: Tensor, mu: Tensor, phi: Tensor, y: Tensor) -> Tensor:
+    """Return the CRPS of atoms at 0 and 1 plus a beta, as five non-negative terms.
+
+    With ``(p0, pm, p1) = softmax(logits)``, ``A = E(y - X)_+`` and ``B = E(X - y)_+`` of
+    the beta ``X``, for ``0 <= y <= 1``:
+    ``pm^2 CRPS_beta(y) + p0^2 y + p1^2 (1 - y) + 2 p0 pm A + 2 pm p1 B``, the integral of
+    the squared difference of cdfs split by the parts of the mixture. ``A`` and ``B`` are
+    ``(y - mu) F + g / phi`` and ``(mu - y)(1 - F) + g / phi``; near a bound the small one
+    comes from its positive series and the other is it plus ``B - A = mu - y``. Beyond
+    ``[0, 1]`` the score at the bound plus the distance to it.
+    """
+    y = _floor_subnormal(y)
+    probs = F.softmax(logits, dim=-1)
+    p0, pm, p1 = probs[..., 0], probs[..., 1], probs[..., 2]
+    parts = _beta_crps_parts(mu, phi, y)
+    ys, f, g = parts.ys, parts.cdf, parts.g
+    beta = _beta_crps_inside(mu, phi, parts)
+    below = (ys - mu) * f + g / phi
+    above = (mu - ys) * (1 - f) + g / phi
+    below = torch.where(
+        parts.lower, parts.below, torch.where(parts.upper, parts.above - (mu - ys), below)
+    ).clamp(min=0)
+    above = torch.where(
+        parts.upper, parts.above, torch.where(parts.lower, parts.below + (mu - ys), above)
+    ).clamp(min=0)
+    inner = pm * pm * beta + p0 * p0 * ys + p1 * p1 * (1 - ys) + 2 * pm * (p0 * below + p1 * above)
+    at0 = pm * pm * parts.at0.clamp(min=0) + p1 * p1 + 2 * pm * p1 * mu
+    at1 = pm * pm * parts.at1.clamp(min=0) + p0 * p0 + 2 * pm * p0 * (1 - mu)
+    return torch.where(parts.inside, inner, torch.where(y <= 0, at0 - y, at1 + (y - 1)))
 
 
 class IndependentZeroOneInflatedBeta(DistributionHead):
@@ -79,6 +116,23 @@ class IndependentZeroOneInflatedBeta(DistributionHead):
     ``NotImplementedError``. ``init_bias_(proj, gate_probs=...)`` sets the starting gate
     probabilities.
 
+    :meth:`~kleros.layers.DistributionHead.crps` splits the integral by the parts
+    of the mixture: for :math:`0 \le y \le 1`
+
+    .. math::
+
+        \mathrm{CRPS} = p_\mathrm{mid}^2 \, \mathrm{CRPS}_\beta(y) + p_0^2 \, y
+            + p_1^2 (1 - y) + 2 p_0 p_\mathrm{mid} \, \mathbb{E}(y - X)_+
+            + 2 p_\mathrm{mid} p_1 \, \mathbb{E}(X - y)_+
+
+    with :math:`X` the beta part and :math:`\mathrm{CRPS}_\beta` the score of
+    :class:`IndependentBeta`: five non-negative terms, so no part cancels another
+    when an atom or the beta dominates. A target outside ``[0, 1]`` adds its
+    distance to the bound. The float32 error is below 1e-5 of the score up to
+    ``concentration = 10`` and 2.4e-5 at 1e3; above, it is the floor of the
+    incomplete beta function as for :class:`IndependentBeta` (4e-4 at 1e6 when the
+    beta part carries the mass). The score costs about 20 times the NLL.
+
     References
     ----------
     .. [1] Ospina, R. and Ferrari, S. L. P. (2010). Inflated beta distributions.
@@ -96,6 +150,8 @@ class IndependentZeroOneInflatedBeta(DistributionHead):
     >>> head.log_prob(params, torch.tensor([[0.0], [0.5], [1.0]])).shape
     torch.Size([3, 1])
     """
+
+    has_crps = True
 
     def __init__(
         self,
@@ -168,6 +224,9 @@ class IndependentZeroOneInflatedBeta(DistributionHead):
         x = y.clamp(0.0, 1.0)
         c = p0 + pm * _math.betainc(a, b, x, 1 - x)
         return torch.where(y <= 0, torch.zeros_like(c), torch.where(y > 1, torch.ones_like(c), c))
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        return _zoib_crps(p["gate_logits"], p["proportion"], p["concentration"], y)
 
     def _mean(self, p: Params) -> Tensor:
         probs = F.softmax(p["gate_logits"], dim=-1)

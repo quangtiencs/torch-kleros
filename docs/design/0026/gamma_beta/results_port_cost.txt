@@ -1,0 +1,5 @@
+| head | nll | crps | ratio |
+|---|---|---|---|
+| IndependentWeibull | 0.29 ms | 28.36 ms | 99x |
+| IndependentBeta | 3.87 ms | 91.75 ms | 24x |
+| IndependentZeroOneInflatedBeta | 4.33 ms | 88.72 ms | 21x |

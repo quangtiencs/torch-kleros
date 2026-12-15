@@ -1,0 +1,341 @@
+
+==================================================================
+R. float64 against mpmath quadrature of E d(X, y) - E d(X, X') / 2
+==================================================================
+E d(X,X') at kappa=0.3: I0 identity 1.5427799304563806246  Fourier 1.5427799304563806246
+E d(X,X') at kappa=2.0: I0 identity 0.94963632604823165129  Fourier 0.94963632604823165129
+E d(X,X') at kappa=30.0: I0 identity 0.20763444827086880196  Fourier 0.20763444827086880196
+E d(X,X') at kappa=2: double quadrature 0.949636326048231651
+   kappa           target              reference   float64 rel. error
+   1e-06             mean      0.785397526777835             0.00e+00
+   1e-06           0.1 sd      0.785397557936225             0.00e+00
+   1e-06             pi/2      0.785398163397607             0.00e+00
+   1e-06  opposite - 1 sd      0.785398507364738             0.00e+00
+   1e-06         opposite       0.78539880001738             1.41e-16
+   0.001             mean      0.784761702856614             0.00e+00
+   0.001           0.1 sd      0.784792861243389             0.00e+00
+   0.001             pi/2      0.785398322552352             1.41e-16
+   0.001  opposite - 1 sd      0.785742289637409             0.00e+00
+   0.001         opposite      0.786034942248089             0.00e+00
+     0.1             mean      0.723400268987655             4.60e-16
+     0.1           0.1 sd      0.725297084719714             1.53e-16
+     0.1             1 sd      0.835886804884281             1.33e-16
+     0.1             pi/2      0.786985743083982             1.41e-16
+     0.1  opposite - 1 sd      0.821336619507012             2.70e-16
+     0.1         opposite      0.850571217180309             0.00e+00
+       1             mean      0.341425829959117             0.00e+00
+       1           0.1 sd      0.346183650967413             1.60e-16
+       1             1 sd      0.745861464447544             0.00e+00
+       1             pi/2      0.912275254701976             1.22e-16
+       1  opposite - 1 sd       1.21691300360501             1.82e-16
+       1         opposite       1.48312467944484             0.00e+00
+       5             mean      0.108404658015664             3.84e-16
+       5           0.1 sd      0.110357949478647             2.52e-16
+       5             1 sd      0.287529198395338             1.93e-16
+       5             3 sd          1.15836726399             0.00e+00
+       5             pi/2       1.30384143403159             3.41e-16
+       5  opposite - 1 sd       2.32015366966784             1.91e-16
+       5         opposite       2.49927821004751             0.00e+00
+      20             mean     0.0526827588578039             1.32e-16
+      20           0.1 sd     0.0535915906243293             1.29e-16
+      20             1 sd      0.136605496441874             0.00e+00
+      20             3 sd      0.552104612325077             0.00e+00
+      20            10 sd       2.13752694600072             0.00e+00
+      20             pi/2       1.44312647495671             1.54e-16
+      20  opposite - 1 sd       2.74964745347154             0.00e+00
+      20         opposite       2.83357019105561             1.57e-16
+      49             mean     0.0334941155913499             4.54e-14
+      49           0.1 sd     0.0340679950394482             3.22e-14
+      49             1 sd     0.0865445879997247             4.65e-15
+      49             3 sd       0.34993097948371             2.06e-15
+      49            10 sd       1.35499880201348             8.19e-16
+      49             pi/2       1.48981398906826             5.96e-16
+      49  opposite - 1 sd        2.8930833901368             3.07e-16
+      49         opposite       2.94613386254517             0.00e+00
+      50             mean     0.0331586311437944             7.43e-14
+      50           0.1 sd     0.0337267110024495             5.35e-14
+      50             1 sd     0.0856737368757076             9.23e-15
+      50             3 sd      0.346411797755998             4.97e-15
+      50            10 sd        1.3413745244394             1.16e-15
+      50             pi/2       1.49062754628759             2.98e-16
+      50  opposite - 1 sd       2.89558135569948             1.53e-16
+      50         opposite       2.94809646143139             7.53e-16
+      50             mean     0.0331552936631393             3.60e-12
+      50           0.1 sd     0.0337233158340498             3.54e-12
+      50             1 sd     0.0856650740571089             1.29e-12
+      50             3 sd      0.346376790277605             1.88e-13
+      50            10 sd        1.3412389949122             7.62e-15
+      50             pi/2       1.49063563937435             6.85e-15
+      50  opposite - 1 sd        2.8956062046916             4.52e-14
+      50         opposite       2.94811598508557             4.74e-14
+      51             mean     0.0328265511358743             3.08e-12
+      51           0.1 sd     0.0333888918166939             3.02e-12
+      51             1 sd     0.0848118440348371             1.10e-12
+      51             3 sd      0.342928756869599             1.61e-13
+      51            10 sd       1.32789008418064             6.35e-15
+      51             pi/2       1.49143277388004             5.66e-15
+      51  opposite - 1 sd       2.89805370372524             3.82e-14
+      51         opposite        2.9500389966242             3.99e-14
+     200             mean     0.0165378300799345             6.29e-16
+     200           0.1 sd     0.0168202203461002             6.19e-16
+     200             1 sd     0.0426566789881477             3.25e-16
+     200             3 sd      0.172513290576601             0.00e+00
+     200            10 sd      0.668054046929765             0.00e+00
+     200             pi/2       1.53085618688671             0.00e+00
+     200  opposite - 1 sd       3.01905569478527             1.47e-16
+     200         opposite       3.04517454369348             0.00e+00
+   1e+03             mean    0.00739125271769789             7.04e-16
+   1e+03           0.1 sd    0.00751735157823394             8.08e-16
+   1e+03             1 sd     0.0190560071050664             5.46e-16
+   1e+03             3 sd     0.0770710017013103             1.80e-16
+   1e+03            10 sd       0.29846155229671             0.00e+00
+   1e+03             pi/2       1.55295099346319             0.00e+00
+   1e+03  opposite - 1 sd       3.08684597982131             0.00e+00
+   1e+03         opposite       3.09851073420868             0.00e+00
+   1e+04             mean    0.00233698670742659             7.42e-16
+   1e+04           0.1 sd    0.00237684921675828             3.65e-16
+   1e+04             1 sd    0.00602457595391764             4.32e-16
+   1e+04             3 sd     0.0243663711521992             0.00e+00
+   1e+04            10 sd     0.0943604750577999             0.00e+00
+   1e+04             pi/2       1.56515430165475             0.00e+00
+   1e+04  opposite - 1 sd       3.12428402735559             0.00e+00
+   1e+04         opposite       3.12797161660208             1.42e-16
+   1e+05             mean   0.000739009573783209             1.47e-16
+   1e+05           0.1 sd   0.000751614781062162             0.00e+00
+   1e+05             1 sd    0.00190509198123918             2.28e-16
+   1e+05             3 sd    0.00770514554856546             0.00e+00
+   1e+05            10 sd     0.0298387274544452             0.00e+00
+   1e+05             pi/2       1.56901219859009             0.00e+00
+   1e+05  opposite - 1 sd       3.13611930519894             1.42e-16
+   1e+05         opposite        3.1372853876064             0.00e+00
+   1e+06             mean   0.000233695014187637             6.96e-16
+   1e+06           0.1 sd   0.000237681117287332             3.42e-16
+   1e+06             1 sd   0.000602441519992039             3.60e-16
+   1e+06             3 sd    0.00243657534893903             1.78e-16
+   1e+06            10 sd    0.00943581278716066             0.00e+00
+   1e+06          1000 sd      0.999436060287357             0.00e+00
+   1e+06             pi/2       1.57023213708206             0.00e+00
+   1e+06  opposite - 1 sd       3.13986183264412             0.00e+00
+   1e+06         opposite       3.14023057914992             0.00e+00
+largest relative error, float64 form against quadrature: 3.60e-12
+targets across the cut and several turns away (float64): 1.03e-14
+
+=============================================================================
+Switch at kappa = 50: both branches in float64 against mpmath, just around it
+=============================================================================
+   kappa           target    Fourier  expansion
+      30             mean   1.62e-16   2.15e-10
+      30           0.1 sd   1.59e-16   2.11e-10
+      30             1 sd   0.00e+00   7.66e-11
+      30             3 sd   0.00e+00   1.07e-11
+      30            10 sd   1.28e-16   8.09e-13
+      30             pi/2   3.03e-16   9.57e-13
+      30  opposite - 1 sd   1.57e-16   4.01e-12
+      30         opposite   1.54e-16   4.16e-12
+    49.9             mean   7.09e-14   3.66e-12
+    49.9           0.1 sd   5.12e-14   3.60e-12
+    49.9             1 sd   8.74e-15   1.31e-12
+    49.9             3 sd   4.64e-15   1.91e-13
+    49.9            10 sd   1.16e-15   7.61e-15
+    49.9             pi/2   1.49e-16   6.85e-15
+    49.9  opposite - 1 sd   1.53e-16   4.60e-14
+    49.9         opposite   6.03e-16   4.82e-14
+      50             mean   7.47e-14   3.60e-12
+      50           0.1 sd   5.37e-14   3.54e-12
+      50             1 sd   9.72e-15   1.29e-12
+      50             3 sd   4.97e-15   1.88e-13
+      50            10 sd   1.16e-15   7.62e-15
+      50             pi/2   0.00e+00   6.85e-15
+      50  opposite - 1 sd   1.53e-16   4.52e-14
+      50         opposite   9.04e-16   4.74e-14
+     100             mean   4.27e-08   1.38e-14
+     100           0.1 sd   3.63e-08   1.34e-14
+     100             1 sd   8.34e-09   5.05e-15
+     100             3 sd   3.02e-09   7.95e-16
+     100            10 sd   2.81e-10   0.00e+00
+     100             pi/2   2.31e-12   0.00e+00
+     100  opposite - 1 sd   1.72e-10   0.00e+00
+     100         opposite   3.35e-10   1.48e-16
+
+=============================================================
+P. float32 against float64 on the same float32-rounded inputs
+=============================================================
+error relative to max(score, 1e-3 circular sd). Rows (2168 per kappa) in three groups:
+'mean': |y - loc| <= pi/2; 'anti': pi/2 < |y - loc| <= pi, the half around the
+antipode; 'turn': y one turn away from loc (112 named rows). log_prob: the absolute
+error in nats of the head's log_prob, float32 against float64, on the 'turn' rows
+   kappa  circ sd |       centred, float32         lp turn nonf neg |        direct, float32             f64 neg terms
+                  |      mean      anti      turn                   |      mean      anti      turn     mean          
+   1e-06 5.39e+00 |  1.64e-07  1.25e-07  1.16e-07  4.2e-08    0   0 |  6.56e-08  6.56e-08  5.21e-08  1.4e-16   0    60
+   0.001 3.90e+00 |  1.76e-07  1.99e-07  1.52e-07  1.2e-07    0   0 |  6.56e-08  6.56e-08  5.32e-08  4.2e-16   0    60
+     0.1 2.45e+00 |  1.35e-07  1.43e-07  1.82e-07  6.2e-08    0   0 |  8.63e-08  6.96e-08  8.28e-08  6.1e-16   0    62
+       1 1.27e+00 |  3.31e-07  3.98e-07  4.21e-07  4.7e-07    0   0 |  2.57e-07  1.62e-07  2.32e-07  8.1e-16   0    68
+       5 4.75e-01 |  2.77e-07  2.56e-07  1.06e-06  1.6e-06    0   0 |  2.02e-06  1.92e-07  1.80e-06  3.2e-15   0    76
+      20 2.27e-01 |  2.92e-07  2.87e-07  2.18e-06  1.0e-05    0   0 |  4.58e-06  2.38e-07  2.62e-06  7.7e-15   0    94
+      49 1.44e-01 |  3.36e-07  5.54e-07  3.34e-06  1.7e-05    0   0 |  8.24e-06  2.93e-07  5.70e-06  5.6e-14   0   116
+      50 1.42e-01 |  3.46e-07  3.15e-07  3.35e-06  1.8e-05    0   0 |  9.93e-06  2.72e-07  8.08e-06  8.6e-14   0   116
+      50 1.42e-01 |  6.43e-07  1.82e-07  3.35e-06  1.9e-05    0   0 |  9.28e-06  2.16e-07  6.25e-06  3.6e-12   0   116
+      51 1.41e-01 |  7.33e-07  1.46e-07  3.45e-06  1.8e-05    0   0 |  9.18e-06  2.32e-07  6.99e-06  3.1e-12   0   116
+     200 7.08e-02 |  7.90e-07  1.70e-07  6.76e-06  6.6e-05    0   0 |  1.58e-05  2.46e-07  8.12e-06  2.4e-14   0   172
+   1e+03 3.16e-02 |  6.66e-07  1.53e-07  1.49e-05  3.5e-04    0   0 |  4.23e-05  4.28e-07  2.03e-05  8.8e-14   0   312
+   1e+04 1.00e-02 |  9.20e-07  1.98e-07  4.70e-05  3.6e-03    0   0 |  1.20e-04  3.56e-07  4.59e-05  3.2e-13   0   860
+   1e+05 3.16e-03 |  6.69e-07  1.78e-07  1.48e-04  3.9e-02    0   0 |  5.76e-04  2.55e-07  2.04e-04  1.0e-12   0  2588
+   1e+06 1.00e-03 |  7.73e-07  2.02e-07  4.68e-04  3.3e-01    0   0 |         -         -         -        -   - >8000
+
+float32 error of the centred form per named target (loc in {0, 1, -3, pi - 1e-4}, both sides)
+kappa=1e-06  mean: 3.6e-09, 0.1 sd: 1.2e-07, pi/2: 4.8e-08, opposite - 1 sd: 4.5e-08, opposite: 5.2e-08
+kappa=1      mean: 2.4e-07, 0.1 sd: 2.5e-07, 1 sd: 1.5e-07, pi/2: 1.0e-07, opposite - 1 sd: 2.0e-07, opposite: 1.2e-07
+kappa=49     mean: 2.1e-08, 0.1 sd: 3.7e-08, 1 sd: 1.1e-07, 3 sd: 6.9e-08, 10 sd: 8.0e-08, pi/2: 2.3e-07, opposite - 1 sd: 2.1e-07, opposite: 4.1e-07
+kappa=50     mean: 4.2e-08, 0.1 sd: 1.8e-07, 1 sd: 7.7e-08, 3 sd: 1.1e-07, 10 sd: 3.7e-08, pi/2: 7.3e-08, opposite - 1 sd: 7.4e-08, opposite: 2.7e-08
+kappa=1000   mean: 1.0e-07, 0.1 sd: 2.8e-07, 1 sd: 1.9e-07, 3 sd: 2.9e-08, 10 sd: 2.4e-09, pi/2: 1.2e-07, opposite - 1 sd: 4.3e-08, opposite: 2.6e-09
+kappa=1e+06  mean: 4.4e-07, 0.1 sd: 5.2e-07, 1 sd: 2.8e-07, 3 sd: 1.3e-07, 10 sd: 9.0e-09, 1000 sd: 3.9e-08, pi/2: 5.8e-08, opposite - 1 sd: 9.0e-08, opposite: 2.4e-08
+
+============
+G. gradients
+============
+d CRPS / d y against 2 P(X in (y - pi, y)) - 1 (mpmath), float64 autograd;
+d CRPS / d kappa against mpmath (central difference of the quadrature, step 1e-12 k)
+kappa=   0.001             mean: dS/dy=+0.000000 (ref +0.000000)  dS/dkappa=-6.363012e-01 (rel. err 1.7e-16)
+kappa=   0.001             pi/2: dS/dy=+0.000637 (ref +0.000637)  dS/dkappa=+3.183097e-04 (rel. err 7.1e-13)
+kappa=   0.001         opposite: dS/dy=-0.000000 (ref +0.000000)  dS/dkappa=+6.369379e-01 (rel. err 1.7e-16)
+kappa=       1             mean: dS/dy=+0.000000 (ref +0.000000)  dS/dkappa=-2.563369e-01 (rel. err 2.2e-16)
+kappa=       1             1 sd: dS/dy=+0.538254 (ref +0.538254)  dS/dkappa=+7.303156e-02 (rel. err 5.7e-16)
+kappa=       1             pi/2: dS/dy=+0.560984 (ref +0.560984)  dS/dkappa=+2.015127e-01 (rel. err 4.1e-16)
+kappa=       1         opposite: dS/dy=-0.000000 (ref +0.000000)  dS/dkappa=+6.593624e-01 (rel. err 3.4e-16)
+kappa=      20             mean: dS/dy=+0.000000 (ref +0.000000)  dS/dkappa=-1.339164e-03 (rel. err 0.0e+00)
+kappa=      20             1 sd: dS/dy=+0.684795 (ref +0.684795)  dS/dkappa=+4.679159e-04 (rel. err 4.6e-16)
+kappa=      20             pi/2: dS/dy=+1.000000 (ref +1.000000)  dS/dkappa=+3.271069e-03 (rel. err 4.0e-16)
+kappa=      20         opposite: dS/dy=-0.000000 (ref +0.000000)  dS/dkappa=+7.881301e-03 (rel. err 4.4e-16)
+kappa=      49             mean: dS/dy=+0.000000 (ref -0.000000)  dS/dkappa=-3.440338e-04 (rel. err 2.2e-12)
+kappa=      49             1 sd: dS/dy=+0.683527 (ref +0.683527)  dS/dkappa=+1.189655e-04 (rel. err 1.6e-12)
+kappa=      49             pi/2: dS/dy=+1.000000 (ref +1.000000)  dS/dkappa=+8.343282e-04 (rel. err 9.1e-16)
+kappa=      49         opposite: dS/dy=-0.000000 (ref +0.000000)  dS/dkappa=+2.012690e-03 (rel. err 3.7e-13)
+kappa=      51             mean: dS/dy=+0.000000 (ref +0.000000)  dS/dkappa=-3.238690e-04 (rel. err 5.2e-11)
+kappa=      51             1 sd: dS/dy=+0.683493 (ref +0.683493)  dS/dkappa=+1.119616e-04 (rel. err 1.4e-10)
+kappa=      51             pi/2: dS/dy=+1.000000 (ref +1.000000)  dS/dkappa=+7.852820e-04 (rel. err 2.0e-12)
+kappa=      51         opposite: dS/dy=-0.000000 (ref +0.000000)  dS/dkappa=+1.894433e-03 (rel. err 1.1e-11)
+kappa=   1e+03             mean: dS/dy=+0.000000 (ref +0.000000)  dS/dkappa=-3.696796e-06 (rel. err 1.4e-15)
+kappa=   1e+03             1 sd: dS/dy=+0.682730 (ref +0.682730)  dS/dkappa=+1.269867e-06 (rel. err 6.7e-15)
+kappa=   1e+03             pi/2: dS/dy=+1.000000 (ref +1.000000)  dS/dkappa=+8.926762e-06 (rel. err 1.9e-16)
+kappa=   1e+03         opposite: dS/dy=-0.000000 (ref +0.000000)  dS/dkappa=+2.155032e-05 (rel. err 0.0e+00)
+kappa=   1e+06             mean: dS/dy=+0.000000 (ref +0.000000)  dS/dkappa=-1.168475e-10 (rel. err 0.0e+00)
+kappa=   1e+06             1 sd: dS/dy=+0.682690 (ref +0.682690)  dS/dkappa=+4.012410e-11 (rel. err 2.7e-13)
+kappa=   1e+06             pi/2: dS/dy=+1.000000 (ref +1.000000)  dS/dkappa=+2.820950e-10 (rel. err 0.0e+00)
+kappa=   1e+06         opposite: dS/dy=-0.000000 (ref +0.000000)  dS/dkappa=+6.810375e-10 (rel. err 0.0e+00)
+largest |dS/dy - (2P - 1)|: 1.95e-13; largest relative error of dS/dkappa: 1.40e-10
+Fourier forms of dS/dy (absolute) and dS/dkappa (relative) against autograd: 9.97e-16
+
+float32 against float64 gradients on the P grid, in loc and in log kappa (the raw
+variable of a positive_exp parameter). d/dloc: absolute error (|dS/dloc| <= 1);
+d/dlog k: absolute error divided by the largest |g64| at that kappa (it crosses 0).
+Row groups as in P
+   kappa |              d/dloc              |           d/dlog kappa           | nonfinite     max       max
+         |       mean       anti       turn |       mean       anti       turn |  f32, f64  |d/dy| |d/dlogk|
+   1e-06 |   4.58e-13   4.39e-13   4.24e-13 |   5.79e-07   9.37e-07   8.86e-07 |    0,   0   0.000  6.37e-07
+   0.001 |   1.55e-10   1.50e-10   3.74e-10 |   2.75e-07   6.18e-07   4.98e-07 |    0,   0   0.001  6.37e-04
+     0.1 |   2.54e-08   2.32e-08   3.74e-08 |   2.82e-07   4.08e-07   6.43e-07 |    0,   0   0.064  6.66e-02
+       1 |   1.34e-07   1.37e-07   3.48e-07 |   2.00e-07   5.95e-07   3.33e-07 |    0,   0   0.561  6.59e-01
+       5 |   2.33e-07   3.58e-07   1.02e-06 |   2.23e-07   5.41e-07   4.02e-07 |    0,   0   0.995  3.65e-01
+      20 |   2.59e-07   6.05e-07   2.05e-06 |   6.28e-07   1.49e-06   1.03e-06 |    0,   0   1.000  1.58e-01
+      49 |   4.17e-07   1.02e-06   3.21e-06 |   3.73e-07   7.01e-07   2.09e-06 |    0,   0   1.000  9.86e-02
+      50 |   3.60e-07   1.03e-06   3.24e-06 |   4.81e-07   8.89e-07   1.30e-06 |    0,   0   1.000  9.76e-02
+      50 |   4.24e-07   8.50e-07   3.14e-06 |   4.17e-07   5.21e-07   1.21e-06 |    0,   0   1.000  9.76e-02
+      51 |   4.60e-07   8.55e-07   3.40e-06 |   2.92e-07   3.66e-07   1.64e-06 |    0,   0   1.000  9.66e-02
+     200 |   4.32e-07   1.70e-06   6.65e-06 |   4.22e-07   9.47e-07   2.31e-06 |    0,   0   1.000  4.83e-02
+   1e+03 |   4.35e-07   4.11e-06   1.47e-05 |   3.36e-07   1.28e-06   4.80e-06 |    0,   0   1.000  2.16e-02
+   1e+04 |   4.14e-07   1.39e-05   4.68e-05 |   4.17e-07   3.59e-06   1.48e-05 |    0,   0   1.000  6.81e-03
+   1e+05 |   4.20e-07   4.41e-05   1.48e-04 |   3.96e-07   4.19e-06   4.66e-05 |    0,   0   1.000  2.15e-03
+   1e+06 |   3.98e-07   1.39e-04   4.69e-04 |   2.01e-07   2.65e-05   1.47e-04 |    0,   0   1.000  6.81e-04
+
+The same rows: d/dloc of log_prob, float32 against float64, divided by its largest |value|
+at that kappa (mean, anti, turn), next to the score's (absolute; its largest is 1)
+   1e-06 | log_prob  1.29e-07  1.55e-07  2.38e-07 | crps  4.58e-13  4.39e-13  4.24e-13
+   0.001 | log_prob  1.58e-07  1.63e-07  2.38e-07 | crps  1.55e-10  1.50e-10  3.74e-10
+     0.1 | log_prob  1.24e-07  1.57e-07  2.51e-07 | crps  2.54e-08  2.32e-08  3.74e-08
+       1 | log_prob  1.09e-07  1.75e-07  2.55e-07 | crps  1.34e-07  1.37e-07  3.48e-07
+       5 | log_prob  1.61e-07  1.55e-07  2.71e-07 | crps  2.33e-07  3.58e-07  1.02e-06
+      20 | log_prob  1.61e-07  1.55e-07  2.91e-07 | crps  2.59e-07  6.05e-07  2.05e-06
+      49 | log_prob  1.39e-07  2.02e-07  4.60e-07 | crps  4.17e-07  1.02e-06  3.21e-06
+      50 | log_prob  1.22e-07  1.64e-07  4.79e-07 | crps  3.60e-07  1.03e-06  3.24e-06
+      50 | log_prob  1.53e-07  1.55e-07  4.82e-07 | crps  4.24e-07  8.50e-07  3.14e-06
+      51 | log_prob  1.59e-07  1.50e-07  4.75e-07 | crps  4.60e-07  8.55e-07  3.40e-06
+     200 | log_prob  1.40e-07  1.55e-07  4.72e-07 | crps  4.32e-07  1.70e-06  6.65e-06
+   1e+03 | log_prob  1.26e-07  1.40e-07  2.43e-07 | crps  4.35e-07  4.11e-06  1.47e-05
+   1e+04 | log_prob  1.61e-07  1.42e-07  2.41e-07 | crps  4.14e-07  1.39e-05  4.68e-05
+   1e+05 | log_prob  1.35e-07  1.43e-07  2.39e-07 | crps  4.20e-07  4.41e-05  1.48e-04
+   1e+06 | log_prob  1.40e-07  1.53e-07  4.77e-07 | crps  3.98e-07  1.39e-04  4.69e-04
+
+d S / d a on 2001 angles a in [0, 10 sd] and [pi - 10 sd, pi] given exactly in float32
+(no subtraction y - loc): absolute error of float32 against float64
+kappa=1        mean: 1.45e-07
+kappa=1        anti: 1.45e-07
+kappa=49       mean: 4.77e-07
+kappa=49       anti: 5.36e-07
+kappa=50       mean: 3.73e-07
+kappa=50       anti: 3.11e-07
+kappa=1000     mean: 3.36e-07
+kappa=1000     anti: 3.04e-07
+kappa=1e+06    mean: 3.73e-07
+kappa=1e+06    anti: 3.48e-07
+at y = loc, kappa=1e-06: score 7.853975e-01, grads -0.000e+00, -6.366e-01
+at y = loc, kappa=10: score 7.515371e-02, grads -0.000e+00, -3.893e-03
+at y = loc, kappa=50: score 3.315529e-02, grads -0.000e+00, -3.337e-04
+at y = loc, kappa=1e+06: score 2.336949e-04, grads -0.000e+00, -1.168e-10
+
+======================================================================================
+Extreme concentrations, float32: score at offsets 0, 1e-20, 1e-6, 1e-3, 1, pi/2, 3, pi
+======================================================================================
+(the score in radians; 'NONFINITE' marks a non-finite value or gradient in loc or kappa)
+kappa=1e-30  : 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01
+kappa=1e-12  : 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01
+kappa=1e-06  : 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01, 7.854e-01
+kappa=1e+10  : 2.337e-06, 2.337e-06, 2.378e-06, 9.943e-04, 1.000e+00, 1.571e+00, 3.000e+00, 3.142e+00
+kappa=1e+20  : 2.337e-11, 2.337e-11, 1.013e-06, 1.000e-03, 1.000e+00, 1.571e+00, 3.000e+00, 3.142e+00
+kappa=1e+30  : 2.337e-16, 2.337e-16, 1.013e-06, 1.000e-03, 1.000e+00, 1.571e+00, 3.000e+00, 3.142e+00
+kappa=1e+38  : 2.337e-20, 2.337e-20, 1.013e-06, 1.000e-03, 1.000e+00, 1.571e+00, 3.000e+00, 3.142e+00
+kappa=3e+38  : 1.349e-20, 1.349e-20, 1.013e-06, 1.000e-03, 1.000e+00, 1.571e+00, 3.000e+00, 3.142e+00
+
+==========================================================================
+C. cost: 4000 elements, one thread, forward + backward, median of 200 runs
+==========================================================================
+head.nll                             0.160 ms
+crps_centred (both branches)         6.987 ms   ratio to nll   43.6
+  of which the Fourier branch        4.706 ms
+  of which the expansion branch      1.836 ms
+
+==============================================================================
+Propriety: expected score over Y ~ VM(mu0, k0), minimised on a grid of (mu, k)
+==============================================================================
+E_Y over 4096 equispaced Y (the periodic trapezoid rule) of crps_centred, float64
+mu0=+0.40, k0=0.5: argmin at mu - mu0 = -0.000 sd, log(k/k0) = +0.000  (grid steps 0.05 sd, 0.02); min 7.47960624e-01, at truth 7.47960624e-01
+mu0=+0.40, k0=5: argmin at mu - mu0 = -0.000 sd, log(k/k0) = +0.000  (grid steps 0.05 sd, 0.02); min 2.66954893e-01, at truth 2.66954893e-01
+mu0=-2.90, k0=200: argmin at mu - mu0 = +0.000 sd, log(k/k0) = +0.000  (grid steps 0.05 sd, 0.02); min 3.99401399e-02, at truth 3.99401399e-02
+mu0=+3.00, k0=10000: argmin at mu - mu0 = +0.000 sd, log(k/k0) = +0.000  (grid steps 0.05 sd, 0.02); min 5.64202514e-03, at truth 5.64202514e-03
+
+Not strictly proper beyond the family: d(t, y) + d(t, y + pi) = pi, so the score
+ignores even harmonics. Uniform forecast against axial data 1/2 VM(0, 4) + 1/2 VM(pi, 4):
+expected score of the uniform forecast 0.7853981634, of the true axial forecast 0.7853981634
+
+==========================================================================
+C. cost: 4000 elements, one thread, forward + backward, median of 200 runs
+==========================================================================
+head.nll                             0.145 ms
+crps_centred (both branches)         6.214 ms   ratio to nll   42.8
+  of which the Fourier branch        4.368 ms
+  of which the expansion branch      1.715 ms
+
+==========================================================================
+C. cost: 4000 elements, one thread, forward + backward, median of 200 runs
+==========================================================================
+head.nll                             0.160 ms
+crps_centred (both branches)         6.399 ms   ratio to nll   39.9
+  of which the Fourier branch        4.419 ms
+  of which the expansion branch      1.770 ms
+
+==========================================================================
+C. cost: 4000 elements, one thread, forward + backward, median of 200 runs
+==========================================================================
+head.nll                             0.180 ms
+crps_centred (both branches)         6.566 ms   ratio to nll   36.4
+  of which the Fourier branch        4.410 ms
+  of which the expansion branch      1.713 ms

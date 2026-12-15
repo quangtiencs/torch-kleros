@@ -1,0 +1,8 @@
+IndependentWeibull s=1 nll: 1.1e-05  non-finite f32 0  rows 19991
+IndependentWeibull s=1 crps: 4.6e-05  non-finite f32 0  rows 19991
+IndependentWeibull s=3 nll: 9.3e-02  non-finite f32 0  rows 17323
+IndependentWeibull s=3 crps: 1.5e-03  non-finite f32 0  rows 17323
+IndependentBeta s=1 nll: 1.6e-06  non-finite f32 0  rows 20000
+IndependentBeta s=1 crps: 1.7e-06  non-finite f32 0  rows 20000
+IndependentBeta s=3 nll: 7.0e-04  non-finite f32 0  rows 20000
+IndependentBeta s=3 crps: 8.4e-06  non-finite f32 0  rows 20000
