@@ -322,11 +322,13 @@ class _LowerCholesky(Constraint):
         n = value.shape[-1]
         upper = torch.triu(value, 1)
         diag = torch.diagonal(value, dim1=-2, dim2=-1)
-        if bool((upper != 0).any()) or not bool((diag > min_positive).all()):
+        finite = torch.isfinite(torch.tril(value)).all()
+        if bool((upper != 0).any()) or not bool(finite) or not bool((diag > min_positive).all()):
             raise ValueError(
-                "constraint 'lower_cholesky' expects lower-triangular matrices with a diagonal "
-                f"> min_positive ({min_positive:g}); got an upper part or a diagonal minimum of "
-                f"{float(diag.min()):g}. Pass torch.linalg.cholesky(covariance)"
+                "constraint 'lower_cholesky' expects lower-triangular matrices with finite "
+                f"entries and a diagonal > min_positive ({min_positive:g}); got an upper part, "
+                f"a value that is not finite or a diagonal minimum of {float(diag.min()):g}. "
+                "Pass torch.linalg.cholesky(covariance)"
             )
         eye = torch.eye(n, dtype=value.dtype, device=value.device)
         return torch.tril(value, -1) + eye * inverse_softplus(diag - min_positive)[..., None]

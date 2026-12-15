@@ -184,7 +184,7 @@ Heads never override `input_size` or `params_size`. Constructors must stay cheap
 | `logits_sigmoid` | identity; consumers apply `sigmoid` / `logsigmoid` | `log(p) − log1p(−p)`; needs `0 < p < 1` |
 | `positive_exp` | `exp(min(x, 80)) + min_positive` (log link) | `log(v − min_positive)`; needs `v > min_positive` |
 | `unit_interval` | `m + (1 − 2m)·sigmoid(x)`, `m = min_positive` | `logit((v − m)/(1 − 2m))`; needs `m < v < 1 − m` |
-| `lower_cholesky` | lower triangle from the raw block; diagonal `softplus(x) + min_positive` | diagonal `inverse_softplus(v − min_positive)`; needs a lower-triangular matrix with diagonal `> min_positive` |
+| `lower_cholesky` | lower triangle from the raw block; diagonal `softplus(x) + min_positive` | diagonal `inverse_softplus(v − min_positive)`; needs a lower-triangular matrix with finite entries and diagonal `> min_positive` |
 | `unit_vector` (design 0005) | `x / ‖x‖` along the last axis, scaled by `max |x|` first, so that `x²` neither overflows nor underflows | the unit vector itself; needs `|‖v‖² − 1| <= 1e-6 · E` |
 
 **5.3** A new constraint is added to this table together with its forward map, inverse and tests.

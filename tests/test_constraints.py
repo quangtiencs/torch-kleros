@@ -1,3 +1,5 @@
+import math
+
 import pytest
 import torch
 
@@ -105,6 +107,13 @@ def test_lower_cholesky_layout_and_round_trip() -> None:
     torch.testing.assert_close(back, raw)
     with pytest.raises(ValueError, match="cholesky"):
         c.inverse(torch.ones(3, 3), 1e-6)
+    # A value that is not finite passed, and init_bias_ wrote it into the bias.
+    for bad in (math.inf, math.nan):
+        for i, j in ((1, 0), (1, 1)):
+            value = torch.eye(2)
+            value[i, j] = bad
+            with pytest.raises(ValueError, match="finite entries"):
+                c.inverse(value, 1e-6)
 
 
 def test_unit_vector_normalises_the_last_axis() -> None:
