@@ -433,6 +433,12 @@ def _prepare(
             noise_labels = [f"noise.{n}" for n in noise_names]
         else:
             noise_args, noise_labels = [drawn], ["noise"]
+        taken = sorted(set(names) & set(noise_labels))
+        if taken:
+            raise ValueError(
+                f"noise_input=True adds the inputs {noise_labels}, but input_names already "
+                f"holds {taken}; rename those model inputs"
+            )
 
     served = _Served(model, head, chosen, levels, include_params, noise_names, len(inputs)).eval()
     output_names = list(chosen) + [_quantile_name(q) for q in levels]
@@ -494,8 +500,8 @@ def _metadata(
         **extra,
         "head": {"class": type(head).__name__, "kwargs": head._constructor_kwargs()},
         "inputs": [
-            {"name": n, "shape": shape_of(t, noise_dims if n.startswith("noise") else in_dims)}
-            for n, t in zip(plan.input_names, plan.args, strict=True)
+            {"name": n, "shape": shape_of(t, noise_dims if i >= served.n_inputs else in_dims)}
+            for i, (n, t) in enumerate(zip(plan.input_names, plan.args, strict=True))
         ],
         "outputs": out_meta,
     }

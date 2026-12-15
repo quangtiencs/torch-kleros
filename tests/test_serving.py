@@ -76,6 +76,25 @@ def test_exact_levels_in_metadata(tmp_path) -> None:
     assert meta["outputs"] == [{"name": "p2_5", "shape": ["batch", 2], "level": 0.025}]
 
 
+def test_input_names_and_noise_inputs(tmp_path) -> None:
+    # A model input whose name starts with "noise" got the shape labels of the noise,
+    # and a model input named "noise" made a program that no call could feed.
+    path = tmp_path / "m.onnx"
+    model = _model()
+    kleros.serving.export_onnx(
+        model, torch.randn(4, 3), path, input_names=("noise_level",), noise_input=True
+    )
+    meta = json.loads(onnx.load(path).metadata_props[0].value)
+    assert meta["inputs"] == [
+        {"name": "noise_level", "shape": ["batch", 3]},
+        {"name": "noise", "shape": ["samples", "batch", 2]},
+    ]
+    with pytest.raises(ValueError, match=r"already holds \['noise'\]; rename"):
+        kleros.serving.export_onnx(
+            model, torch.randn(4, 3), path, input_names=("noise",), noise_input=True
+        )
+
+
 def test_multiple_inputs_need_names(tmp_path) -> None:
     head = kleros.layers.IndependentNormal()
 
