@@ -200,8 +200,8 @@ Johnson SU
 ``y = loc + scale * sinh((z - skewness) / tailweight)``. It learns skewness and tail weight
 separately, so one head covers symmetric, skewed, light-tailed and heavy-tailed residuals,
 with closed-form quantiles and exact samples. Its moments grow quickly for small
-``tailweight`` and overflow float32 below about 0.107; quantiles overflow only when the
-quantile itself leaves the float32 range.
+``tailweight``: the standard deviation leaves the float32 range below about 0.106 at zero
+skewness. Moments and quantiles overflow only when they themselves leave the float range.
 
 .. figure:: /auto_examples/images/sphx_glr_plot_skewed_noise_001.png
    :target: ../auto_examples/plot_skewed_noise.html

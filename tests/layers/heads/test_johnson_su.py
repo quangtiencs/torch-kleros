@@ -41,3 +41,33 @@ def test_quantiles_and_samples_do_not_overflow_before_the_scale() -> None:
     torch.testing.assert_close(
         s32.double(), head.transform_noise(p64, noise.double()), rtol=1e-4, atol=0
     )
+
+
+def _moments_mpmath(skewness: float, tailweight: float, scale: float) -> tuple[float, float]:
+    mp.mp.dps = 50
+    g, d, s = mp.mpf(skewness), mp.mpf(tailweight), mp.mpf(scale)
+    w = mp.exp(1 / d**2)
+    mean = 0.5 - s * mp.sqrt(w) * mp.sinh(g / d)
+    var = s**2 * (w - 1) * (w * mp.cosh(2 * g / d) + 1) / 2
+    return float(mean), float(mp.sqrt(var))
+
+
+def test_moments_overflow_only_beyond_the_float_range() -> None:
+    # The variance was formed before its square root, and sqrt(w) before sinh: the
+    # float32 stddev was inf from tailweight 0.149 (1e19), the mean NaN at zero skewness.
+    head = kleros.layers.IndependentJohnsonSU()
+    for dtype, rtol in ((torch.float32, 2e-5), (torch.float64, 1e-12)):
+        big = torch.finfo(dtype).max
+        for tailweight in (0.03, 0.08, 0.107, 0.12, 0.149, 0.2, 1.0, 50.0):
+            for skewness in (0.0, 0.3, -2.0):
+                for scale in (1e-3, 1.0, 1e3):
+                    values = {"loc": 0.5, "scale": scale, "skewness": skewness}
+                    p = {k: torch.tensor([v], dtype=dtype) for k, v in values.items()}
+                    p["tailweight"] = torch.tensor([tailweight], dtype=dtype)
+                    mean, sd = _moments_mpmath(skewness, tailweight, scale)
+                    for got, want in ((head.mean(p), mean), (head.stddev(p), sd)):
+                        got = float(got)
+                        if abs(want) > big:
+                            assert abs(got) == float("inf")
+                        else:
+                            assert abs(got - want) <= rtol * max(abs(want), 0.5), (got, want)

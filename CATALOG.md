@@ -102,9 +102,10 @@ Notes:
   `NotImplementedError`: torch has no equivalent family.
 - **`IndependentJohnsonSU`**: scipy's `johnsonsu(a=skewness, b=tailweight)`. With
   `w = exp(1/tailweight²)`: `mean = loc − scale·√w·sinh(skewness/tailweight)`,
-  `var = ½·scale²·(w − 1)(w·cosh(2·skewness/tailweight) + 1)`, `w − 1` from `_math.expm1`. In
-  float32 the moments overflow when `tailweight < 0.107`; quantiles overflow only when the
-  quantile itself exceeds the float32 range. `to_torch` raises
+  `var = ½·scale²·(w − 1)(w·cosh(2·skewness/tailweight) + 1)`, `w − 1` from `_math.expm1`,
+  both in log space where a factor would overflow, so that they overflow only where they leave
+  the float range (in float32 the stddev below `tailweight ≈ 0.106` at zero skewness);
+  quantiles overflow only when the quantile itself exceeds the float32 range. `to_torch` raises
   `NotImplementedError`.
 - **`IndependentSplineQuantile`** (design 0010): a piecewise-linear quantile function with
   an exponential tail on each side, `Q(a) = k_1 + s_l·log(a/a_1)` below the first level,

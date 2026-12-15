@@ -14,6 +14,9 @@ from kleros.layers.heads._base import DistributionHead, ParamSpec
 __all__ = ["IndependentJohnsonSU"]
 
 _LOG_2 = math.log(2.0)
+# Below this exponent the moments are formed directly; above, in log space, so that they
+# overflow only where they leave the float range (exp(80) is finite in float32).
+_MOMENT_SPLIT = 80.0
 # Beyond |z| = 1e18, asinh z = log 2|z| and log(1 + z^2) = 2 log|z| hold to 1e-36.
 _FAR = 1e18
 
@@ -100,8 +103,10 @@ class IndependentJohnsonSU(DistributionHead):
     With :math:`w = \exp(1/\delta^2)`, the mean is
     :math:`\xi - \lambda \sqrt{w} \sinh(\gamma / \delta)` and the variance
     :math:`\tfrac12 \lambda^2 (w - 1)(w \cosh(2 \gamma / \delta) + 1)`, with ``w - 1``
-    computed without cancellation. In float32 they overflow when ``tailweight < 0.107``;
-    quantiles overflow only when the quantile itself exceeds the float32 range. Quantiles
+    computed without cancellation. Both are formed in log space where a factor would
+    overflow, so they overflow only where they leave the float range: in float32 the
+    standard deviation for ``tailweight`` below about 0.106 at zero skewness. Quantiles
+    likewise overflow only when the quantile itself exceeds the float32 range. Quantiles
     are closed form,
     :math:`\xi + \lambda \sinh((z_q - \gamma) / \delta)` with :math:`z_q` from
     :class:`statistics.NormalDist`, and need no extra. ``rsample`` is available.
@@ -187,14 +192,39 @@ class IndependentJohnsonSU(DistributionHead):
         return _math.ndtr(p["skewness"] + p["tailweight"] * torch.asinh(z))
 
     def _mean(self, p: Params) -> Tensor:
+        # scale sqrt(w) sinh(g), g = skewness / tailweight. Where sqrt(w) or sinh would
+        # overflow although the product need not (sqrt(w) * 0 at zero skewness), in log
+        # space: |sinh g| = exp(|g| - log 2) (1 - exp(-2|g|)).
         delta = p["tailweight"]
-        return p["loc"] - p["scale"] * torch.exp(0.5 / delta**2) * torch.sinh(p["skewness"] / delta)
+        half_log_w = 0.5 / delta**2
+        g = p["skewness"] / delta
+        far = half_log_w + g.abs() > _MOMENT_SPLIT
+        hw_near = torch.where(far, torch.zeros_like(g), half_log_w)
+        g_near = torch.where(far, torch.zeros_like(g), g)
+        near = p["scale"] * torch.exp(hw_near) * torch.sinh(g_near)
+        a = torch.where(far, g.abs(), torch.ones_like(g))
+        log_far = torch.log(p["scale"]) + half_log_w + a + _math.log1mexp(-2 * a) - _LOG_2
+        return p["loc"] - torch.where(far, torch.sign(g) * torch.exp(log_far), near)
 
     def _stddev(self, p: Params) -> Tensor:
+        # var = (w - 1)(w cosh(c) + 1) / 2 with w = exp(i), i = 1 / tailweight^2 and
+        # c = 2 skewness / tailweight. Where w cosh(c) would overflow, in log space:
+        # log var = i + log1mexp(-i) + log(exp(i + log cosh c) + 1) - log 2.
         gamma, delta = p["skewness"], p["tailweight"]
         inv2 = 1 / delta**2
-        var = 0.5 * _math.expm1(inv2) * (torch.exp(inv2) * torch.cosh(2 * gamma / delta) + 1)
-        return p["scale"] * torch.sqrt(var)
+        c = 2 * gamma / delta
+        far = 2 * inv2 + c.abs() > _MOMENT_SPLIT  # var < exp(2 i + |c|)
+        i_near = torch.where(far, torch.zeros_like(inv2), inv2)
+        c_near = torch.where(far, torch.zeros_like(c), c)
+        var = 0.5 * _math.expm1(i_near) * (torch.exp(i_near) * torch.cosh(c_near) + 1)
+        near = p["scale"] * torch.sqrt(var)
+        i_far = torch.where(far, inv2, torch.ones_like(inv2))
+        abs_c = c.abs()
+        log_cosh = abs_c + _math.log1p(torch.exp(-2 * abs_c)) - _LOG_2
+        log_var = (
+            i_far + _math.log1mexp(-i_far) + torch.nn.functional.softplus(i_far + log_cosh) - _LOG_2
+        )
+        return torch.where(far, torch.exp(torch.log(p["scale"]) + 0.5 * log_var), near)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         loc = p["loc"][..., None]

@@ -106,6 +106,27 @@ class ScipyReference:
         return torch.as_tensor(self.frozen.std())
 
 
+class JohnsonSUReference(ScipyReference):
+    """scipy's Johnson SU with moments from mpmath: scipy forms the variance in float64
+    and overflows where the standard deviation is still finite (tailweight < 0.05)."""
+
+    def __init__(self, p: dict[str, np.ndarray]) -> None:
+        super().__init__(stats.johnsonsu(p["skewness"], p["tailweight"], p["loc"], p["scale"]))
+        self.p = p
+
+    @property
+    def stddev(self) -> torch.Tensor:
+        mpmath.mp.dps = 30
+
+        def sd(g: float, d: float, s: float) -> float:
+            w = mpmath.exp(1 / mpmath.mpf(d) ** 2)
+            var = (w - 1) * (w * mpmath.cosh(2 * mpmath.mpf(g) / d) + 1) / 2
+            return float(s * mpmath.sqrt(var))
+
+        args = np.broadcast_arrays(self.p["skewness"], self.p["tailweight"], self.p["scale"])
+        return torch.as_tensor(np.vectorize(sd)(*args))
+
+
 def _np(p: Params) -> dict[str, np.ndarray]:
     return {k: v.detach().double().numpy() for k, v in p.items()}
 
@@ -566,11 +587,7 @@ def _cases() -> list[Case]:
             Case(
                 kleros.layers.IndependentJohnsonSU,
                 {"event_shape": e},
-                lambda p: ScipyReference(
-                    stats.johnsonsu(
-                        _np(p)["skewness"], _np(p)["tailweight"], _np(p)["loc"], _np(p)["scale"]
-                    )
-                ),
+                lambda p: JohnsonSUReference(_np(p)),
                 lambda p, y: stats.johnsonsu.cdf(
                     y, p["skewness"], p["tailweight"], p["loc"], p["scale"]
                 ),

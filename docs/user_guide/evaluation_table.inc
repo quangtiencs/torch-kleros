@@ -79,7 +79,7 @@
    * - :class:`~kleros.layers.IndependentJohnsonSU`
      - **stable to raw x10**. Finite gradients at raw x30: 98.4%. log_prob 2e-07 (wide 5e-07); quantiles 7e-07 (wide 5e-05)
      - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 18.26, at 2000 steps 13.437
-     - Quantiles: closed form; rsample: yes. Eager 0.12 ms; ONNX 0.12 ms (52 nodes); .pt2 0.16 ms; AOTI 0.07 ms
+     - Quantiles: closed form; rsample: yes. Eager 0.17 ms; ONNX 0.24 ms (118 nodes); .pt2 0.24 ms; AOTI 0.23 ms
    * - :class:`~kleros.layers.IndependentLaplace`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 1e-07 (wide 2e-07); quantiles 1e-07 (wide 5e-05)
      - **moderate**. Steps to remove 90% of the excess NLL: 525. Excess at start 0.63, at 2000 steps 0.023
