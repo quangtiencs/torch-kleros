@@ -121,7 +121,7 @@ class PeriodicEmbeddings(nn.Module):
 
     The phase :math:`2\pi c_i x_i`, its cosine and its sine are computed in at least
     float32 with autocast off: bfloat16 rounds a phase near 100 to a multiple of 0.5,
-    which moves its cosine by up to 0.25 (0.97 instead of 1.0 at 100.3). Inputs should
+    which moves its cosine by up to 0.25 (1.0 instead of 0.97 at 100.3). Inputs should
     still be standardised, because the phase grows with :math:`|x_i|`. The result is
     cast to the dtype of the linear layer. Exported graphs use ``Cos`` and ``Sin``.
 

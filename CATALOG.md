@@ -513,7 +513,9 @@ changing weights and can leave the norm a few percent above `coeff`.
 `LICENSE`). Input `[B..., num_features]`, any batch shape; output
 `[B..., num_features, embedding_dim]` (the encoding: `[B..., num_features · num_bins]`); the
 attribute `output_shape` is the output shape without the batch dims. Parameter names are
-those of `rtdl_num_embeddings`, so its weights load. The input is cast to the dtype of the
+those of `rtdl_num_embeddings`, so the weights of its linear and periodic embeddings load;
+those of `PiecewiseLinearEmbeddings` need their rows moved around the padding (below) and
+the bin edges set with `estimate_bins_`. The input is cast to the dtype of the
 weights; the periodic phase `2π c x`, its cosine and sine, and the piecewise-linear offsets
 are computed in `promote_types(x.dtype, weight or buffer dtype, float32)` with autocast off
 (SPEC §8). Deterministic: no mode changes the output.

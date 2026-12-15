@@ -2,7 +2,8 @@
 
 rtdl_num_embeddings is not a dependency: these tests run where it happens to be installed
 (``pip install rtdl_num_embeddings``) and are skipped elsewhere. The parameter names are
-the same, so its weights load into the kleros layers.
+the same, so the weights of its linear and periodic embeddings load into the kleros
+layers; the piecewise-linear weight needs its rows moved around the padding.
 """
 
 import warnings
