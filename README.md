@@ -30,6 +30,7 @@ The library provides:
 - **Tabular embeddings:** periodic and piecewise-linear encodings for continuous numerical features.
 - **Tabular ensembles:** parameter-efficient ensemble backbones pairing per-member distribution heads with a mixture-averaged serving head.
 - **Nested-prefix linear layers:** Matryoshka projections supporting post-training truncation of feature vectors and latent codes.
+- **Evaluation:** calibration diagnostics and proper scores for any head on held-out data: randomised PIT, interval coverage and score, quantile, energy and variogram scores, and reliability diagrams with a reference for the calibration error.
 
 ## Installation
 
@@ -204,7 +205,8 @@ unconstrained raw outputs to valid values, in the units of `y`:
 | Aleatoric and epistemic | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical`, `SparseGPRegressionNormal`, `SparseGPClassificationCategorical` |
 
 **Methods**, where the family defines them:
-- `log_prob`, `nll`, `cdf`, `mean`, `stddev`;
+- `log_prob`, `nll`, `cdf`, `mean`, `stddev`, and `cdf_below`, `P(Y < y)`, which differs from
+  `cdf` at the atoms of counts, labels and censored or inflated targets;
 - `quantile(s)`: closed form, or root finding with an implicit gradient;
 - `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 21 families, and `kl_divergence_uniform` against the
@@ -311,6 +313,17 @@ summaries and quantiles, and record the exact quantile levels in their metadata.
 Randomness enters only as an explicit noise input. `load_pt2` returns a `ServedProgram`
 with named inputs and outputs.
 
+**Evaluation** (design 0025). A low loss does not say how a predictive distribution is
+wrong. `kleros.metrics` checks calibration and sharpness on held-out targets, for every
+head: `pit` gives the probability integral transform, uniform for a calibrated model and
+randomised at atoms so that this holds for counts and labels too; `coverage`,
+`interval_score` and `quantile_score` check intervals and quantiles; `energy_score` and
+`variogram_score` score the joint distribution of a target vector from samples;
+`reliability` returns the reliability diagram of a classifier and its expected calibration
+error, next to `ece_reference`, the error a perfectly calibrated classifier would show on
+the same predictions. Every function returns values per element or per row, in the units
+of `y`.
+
 ## Numerical design
 
 1. **Stability first, then speed, then ease of serving.** When they conflict, the earlier
@@ -394,6 +407,7 @@ The documentation has three parts:
   - TabM ensembles;
   - nested features;
   - serving;
+  - evaluating predictive distributions;
   - the evaluation of every head.
 - **Gallery:** complete tasks, each comparing alternatives (a selection is
   [above](#gallery)).

@@ -180,6 +180,20 @@ def test_cdf_is_the_mean_cdf(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", ORDERED)
+def test_cdf_below_is_the_mean_cdf_below(name: str) -> None:
+    head = _make(name)
+    p = _params(head)
+    y = head.sample(p, generator=torch.Generator().manual_seed(1))
+    c = head.member.cdf_below(p, head.member_target(y))
+    torch.testing.assert_close(head.cdf_below(p, y), c.mean(_k_dim(c, len(head.event_shape))))
+    if name in DISCRETE:  # the mass at y is the mixed probability of y
+        mass = head.cdf(p, y) - head.cdf_below(p, y)
+        torch.testing.assert_close(mass, torch.exp(head.log_prob(p, y)))
+    else:
+        torch.testing.assert_close(head.cdf_below(p, y), head.cdf(p, y))
+
+
+@pytest.mark.parametrize("name", ORDERED)
 def test_quantiles_invert_the_cdf(name: str) -> None:
     head = _make(name)
     p = _params(head, spread=2.0)
@@ -302,6 +316,8 @@ def test_nominal_classes_have_no_cdf_or_quantiles() -> None:
     p = _params(head)
     with pytest.raises(NotImplementedError, match="class labels have no order"):
         head.cdf(p, torch.zeros(5, 2, dtype=torch.float64))
+    with pytest.raises(NotImplementedError, match="class labels have no order"):
+        head.cdf_below(p, torch.zeros(5, 2, dtype=torch.float64))
     with pytest.raises(NotImplementedError, match="class labels have no order"):
         head.quantiles(p, (0.5,))
     with pytest.raises(ValueError, match="does not support the summary 'noise_stddev'"):

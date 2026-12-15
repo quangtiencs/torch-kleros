@@ -351,6 +351,10 @@ class IndependentOrdinalLogistic(DistributionHead):
         value = torch.where(k < 0, torch.zeros_like(value), value)
         return torch.where(k >= last, torch.ones_like(value), value)
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        # Integer support: P(Y < y) = P(Y <= ceil(y) - 1).
+        return self._cdf(p, torch.ceil(y) - 1)
+
     def _quantile_at(self, p: Params, logit_q: Tensor) -> Tensor:
         """Return the smallest class with ``cdf >= q``, from ``logit(q)`` in a trailing dim."""
         z = p["cutpoints"] - p["loc"][..., None]  # [..., K - 1]

@@ -19,6 +19,7 @@ for. Each rule starts with its ID (`§8.6`); cite rules by ID in commits and rev
 | A layer that is not a head (spectral, embeddings, random features, ensemble, nested) | §4, §6, §8, §11, §15 | its entry in `CATALOG.md`; "Adding a layer" |
 | A Bayesian module or a last-layer head | §8 to §12 | `CATALOG.md`, "Last-layer heads" and "Bayesian modules" |
 | A loss, or `kleros.infer` | §6, §8, §10, §12 | |
+| A metric (`kleros.metrics`), or `cdf_below` | §2, §6, §9, §17 | `docs/user_guide/metrics.rst` |
 | Export or serving | §8, §14 | |
 | `_math.py` | §8 | `CATALOG.md`, "Special functions"; rerun the heads it affects ("Adding a layer", step 6) |
 | A constraint or the raw layout | §5, §15 | `tests/layers/heads/test_golden_layout.py` first |
@@ -75,6 +76,7 @@ src/kleros/
   losses.py                # kleros.losses
   infer.py                 # kleros.infer
   serving.py               # kleros.serving
+  metrics.py               # kleros.metrics: calibration diagnostics and proper scores
 
 tests/                     # mirrors src/kleros
   layers/heads/
@@ -89,7 +91,7 @@ tests/                     # mirrors src/kleros
   layers/random_features/  # the map vs explicit references, kernel error, lengthscale, export
   layers/ensemble/         # members vs explicit MLPs, select_members_, export, tabm parity
   layers/matryoshka/       # every size vs an explicit linear layer, select_size_, export
-  test_constraints.py · test_losses.py · test_infer.py · test_serving.py
+  test_constraints.py · test_losses.py · test_infer.py · test_serving.py · test_metrics.py
 docs/
   conf.py
   index.rst
@@ -383,7 +385,7 @@ English:
 | `random-features` | `layers/random_features/` |
 | `ensemble` | `layers/ensemble/` |
 | `matryoshka` | `layers/matryoshka/` |
-| `constraints`, `losses`, `infer`, `serving` | The namespace of that name |
+| `constraints`, `losses`, `infer`, `serving`, `metrics` | The namespace of that name |
 | `core` | `__init__.py`, `_math.py`, `_typing.py` |
 | `spec` | `SPEC.md`, `CATALOG.md` |
 | `agents` | `AGENTS.md` |

@@ -226,6 +226,10 @@ class DistributionHead(nn.Module):
     ``super().__init__``, because the base class reads :meth:`param_specs` while it
     initialises. They implement the private hooks ``_log_prob``, ``_cdf``, ``_mean``,
     ``_stddev``, ``_quantiles``, ``_draw_noise``, ``_transform_noise`` and ``_to_torch``.
+    A head whose distribution has atoms (integer support, a point mass at a bound or at
+    0) also implements ``_cdf_below``, ``P(Y < y)``; the default, ``_cdf``, is right
+    only for a distribution without atoms, and a wrong one makes
+    :func:`kleros.metrics.pit` non-uniform for a correct model.
 
     Examples
     --------
@@ -1210,6 +1214,60 @@ default=None
         y = self._check_y(y, batch, _dtype_of(p), "cdf")
         return self._cdf(p, y)
 
+    def cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        """Compute ``P(Y < y)``, the cdf without the mass at ``y``, per element.
+
+        Equal to :meth:`cdf` where the distribution has no atom at ``y``. It differs at
+        the atoms: the integers of count, label and ordinal heads, the bounds of
+        :class:`~kleros.layers.IndependentCensoredNormal`, the zero of the hurdle and
+        zero-inflated heads, and 0 and 1 of
+        :class:`~kleros.layers.IndependentZeroOneInflatedBeta`. There
+        ``cdf(p, y) - cdf_below(p, y)`` is the probability of ``y`` itself.
+        :func:`kleros.metrics.pit` needs both to draw the randomised PIT.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        y : Tensor of shape (*batch_shape, *event_shape)
+            Points in original units.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            ``P(Y < y)``.
+
+        Raises
+        ------
+        NotImplementedError
+            For nominal heads (categorical), whose labels have no order, and for
+            directional and matrix heads.
+
+        See Also
+        --------
+        cdf : ``P(Y <= y)``.
+        kleros.metrics.pit : The probability integral transform, randomised at atoms.
+
+        Notes
+        -----
+        A subclass with atoms implements the hook ``_cdf_below``; without it the
+        method returns :meth:`cdf`, which is right only for a distribution without
+        atoms. For integer support ``P(Y < y) = P(Y <= ceil(y) - 1)``.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentPoisson()
+        >>> p = {"rate": torch.tensor([2.0])}
+        >>> y = torch.tensor([1.0])
+        >>> torch.exp(head.log_prob(p, y)), head.cdf(p, y) - head.cdf_below(p, y)
+        (tensor([0.2707]), tensor([0.2707]))
+        """
+        p, batch = self._check_params(p)
+        y = self._check_y(y, batch, _dtype_of(p), "cdf_below")
+        return self._cdf_below(p, y)
+
     @_no_autocast
     def mean(self, p: Params) -> Tensor:
         """Compute the mean of the distribution per element.
@@ -2016,6 +2074,10 @@ default=None
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         raise NotImplementedError
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        """``P(Y < y)``; the default is right only for a distribution without atoms."""
+        return self._cdf(p, y)
+
     def _mean(self, p: Params) -> Tensor:
         raise NotImplementedError
 
@@ -2168,6 +2230,10 @@ class BoundDistribution:
     def cdf(self, y: Tensor) -> Tensor:
         """Compute the cdf; see :meth:`DistributionHead.cdf`."""
         return self.head.cdf(self.params, y)
+
+    def cdf_below(self, y: Tensor) -> Tensor:
+        """Compute ``P(Y < y)``; see :meth:`DistributionHead.cdf_below`."""
+        return self.head.cdf_below(self.params, y)
 
     def crps(self, y: Tensor) -> Tensor:
         """Compute the CRPS per element; see :meth:`DistributionHead.crps`."""

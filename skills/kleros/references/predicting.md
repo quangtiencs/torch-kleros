@@ -9,6 +9,7 @@ inference in `model.eval()` and `torch.no_grad()`.
 | `head.quantile(params, 0.9)` | one quantile | `[B..., *E]` |
 | `head.quantiles(params, (0.05, 0.5, 0.95))` | several, levels last | `[B..., *E, S]` |
 | `head.cdf(params, y)` | `P(Y <= y)` | `[B..., *E]` |
+| `head.cdf_below(params, y)` | `P(Y < y)`: differs from `cdf` at atoms (counts, labels, censored bounds) | `[B..., *E]` |
 | `head.log_prob(params, y)`, `head.pdf(params, y)` | density or mass | `[B..., *E]` (joint heads: `[B..., *E[:-1]]`) |
 | `head.nll(params, y)` | NLL per sample | `[B...]` |
 | `head.sample(params, (n,))` | draws, no gradient | `[n, B..., *E]` |

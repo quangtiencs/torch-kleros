@@ -179,6 +179,12 @@ class IndependentCensoredNormal(_LocationScaleHead):
         c = torch.where(y < self._lo, torch.zeros_like(c), c)
         return torch.where(y >= self._hi, torch.ones_like(c), c)
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        # Atoms at both bounds: P(Y < low) = 0, and P(Y < high) excludes the mass at high.
+        c = _math.ndtr((y - p["loc"]) / p["scale"])
+        c = torch.where(y <= self._lo, torch.zeros_like(c), c)
+        return torch.where(y > self._hi, torch.ones_like(c), c)
+
     def _crps(self, p: Params, y: Tensor) -> Tensor:
         # The integral of F^2 from low to y, plus that of (1 - F)^2 from y to high, with F
         # the latent normal cdf. Each is a difference of the integral A of Phi^2 (or of

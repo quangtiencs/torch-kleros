@@ -285,6 +285,10 @@ class IndependentBetaBinomial(DistributionHead):
         value = torch.where(k >= n, torch.ones_like(value), value)
         return torch.where(n > self.max_total_count, torch.full_like(value, math.nan), value)
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        # Integer support: P(Y < y) = P(Y <= ceil(y) - 1).
+        return self._cdf(p, torch.ceil(y) - 1)
+
     def _mean(self, p: Params) -> Tensor:
         return p["total_count"] * p["proportion"]
 

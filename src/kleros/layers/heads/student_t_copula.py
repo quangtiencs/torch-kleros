@@ -395,6 +395,9 @@ class StudentTCopulaLowRank(DistributionHead):
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         return self.marginal._cdf(self._split(p)[0], y)
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        return self.marginal._cdf_below(self._split(p)[0], y)
+
     def _mean(self, p: Params) -> Tensor:
         return self.marginal._mean(self._split(p)[0])
 

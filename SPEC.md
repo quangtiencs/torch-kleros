@@ -6,9 +6,10 @@ says how to work in the repository and which sections each kind of change must r
 
 Contents: 1 Scope · 2 Terms · 3 Example · 4 API rules · 5 Declaring heads · 6 Shapes ·
 7 Standardisation · 8 Numerics · 9 Head methods · 10 Training · 11 Initialisation ·
-12 Bayesian modules · 13 Layer catalog · 14 Serving · 15 Persistence · 16 Dependencies
+12 Bayesian modules · 13 Layer catalog · 14 Serving · 15 Persistence · 16 Dependencies ·
+17 Metrics
 
-**Rule IDs.** Every rule of §4 to §16 starts with its ID, `§8.6` for rule 6 of §8, and
+**Rule IDs.** Every rule of §4 to §17 starts with its ID, `§8.6` for rule 6 of §8, and
 holds every line indented below it; cite it as `SPEC §8.6`. IDs are never renumbered or
 reused: a new rule takes the next free number of its section, wherever it is placed, and a
 removed rule keeps its ID with the text "(retired)". `tests/test_spec.py` checks that IDs
@@ -78,6 +79,10 @@ These words have one meaning everywhere in the code and docs.
 | **inducing points** | The `M` points `Z` in feature space at which a sparse GP head keeps its posterior; variational parameters, not a model choice: more points never lower the optimal bound. `init_inducing_` sets them to training features (§11). |
 | **OOD score** | A summary that grows with the distance of an input from the training data: `ood_score = min(1, σ_f²/σ₀²)` of the sparse GP heads, 0 on well-covered training features and 1 where only the prior remains (`CATALOG.md`). `feature_log_density` of the classification heads is one with the opposite sign: lower is further. |
 | **OOD rank** | `ood_rank` of the sparse GP heads: the mid-rank of a raw OOD score (`ood_score` for regression, `−feature_log_density` for classification) among its quantiles on held-out validation data, in `[0, 1]`. Its thresholds mean the same for every model and both heads (`CATALOG.md`). |
+| **calibration** | Agreement between predicted probabilities and observed frequencies: events given probability 0.8 happen 80 % of the time, targets fall below the predicted 0.9 quantile 90 % of the time. Measured on held-out targets by `kleros.metrics` (§17). |
+| **sharpness** | How concentrated the predictive distributions are, a property of the predictions alone (for example the mean width of their 90 % intervals). Among calibrated models, the sharper is better. |
+| **proper scoring rule** | A score of a predictive distribution and an observed target whose expectation is best when the prediction is the true distribution, so a model cannot gain by misreporting: the NLL (log score), the CRPS, and the scores of `kleros.metrics` (§17). |
+| **PIT** | The probability integral transform `F(y)` of a target under its predictive cdf, drawn uniformly in `[P(Y < y), F(y)]` at an atom; uniform on `[0, 1]` for a calibrated model (`kleros.metrics.pit`, §9.14). |
 
 **Statistical reading.** A head is a generalised linear model on top of the network:
 
@@ -129,6 +134,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
    | `kleros.losses` | `NLLLoss`, `CRPSLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
    | `kleros.serving` | `export_onnx`, `export_pt2`, `load_pt2`, `ServedProgram`, `find_head` |
+   | `kleros.metrics` | `pit`, `coverage`, `interval_score`, `quantile_score`, `energy_score`, `variogram_score`, `reliability` |
    | `kleros.constraints` | the constraint registry (§5) |
 
    A new kind of component (for example optimizers) gets its own namespace, added to this table.
@@ -407,6 +413,7 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 | `nll(p, y)` | `[B...]` | training |
 | `train_nll(p, y)` | per-element training loss, `[B..., *event_shape]`; defaults to `-log_prob` | training |
 | `cdf(p, y)` | `[B..., *event_shape]` | serving when quantiles use it; otherwise may use scipy (documented) |
+| `cdf_below(p, y)` | `P(Y < y)`, `[B..., *event_shape]` | research (evaluation, §17) |
 | `mean(p)`, `stddev(p)` | `[B..., *event_shape]` | serving |
 | `quantile(p, q)`, `quantiles(p, qs)` | §6 | serving |
 | `safe_value(p)` | detached, in-support, shape of `y` | training |
@@ -558,6 +565,12 @@ inside compiled or exported code, call the head methods directly.
 
 - **9.12** Noise is a tensor, or a dict of tensors for multi-part noise, each `[*sample_shape, B..., *event_shape]`.
 - **9.13** `generator=` is a `torch.Generator`; otherwise the torch global generator is used.
+- **9.14 `cdf_below(p, y) = P(Y < y)`**, the cdf without the mass at `y` (design 0025, D1). It equals
+  `cdf` where the distribution has no atom, and `cdf − cdf_below` is the probability of `y` where it
+  has one. A head whose distribution has atoms (integer support, a point mass at a bound or at 0)
+  implements the hook `_cdf_below`; the default returns `_cdf`, which is right only without atoms.
+  It raises where `cdf` raises (§9.1). The contract test compares it with the reference cdf minus the
+  reference mass.
 
 ## 10. Training
 
@@ -872,3 +885,22 @@ served module with `torch.export.export` (`export_kwargs` go there).
   `[dev]` = every extra plus pytest, ruff, mypy and pre-commit.
 - **16.3** Optional dependencies are imported lazily inside functions, never at module import or in
   constructors. A missing one raises `ImportError` naming the extra.
+
+## 17. Metrics
+
+`kleros.metrics` evaluates predictive distributions on held-out targets: calibration (§2), sharpness
+and proper scoring rules (design 0025).
+
+- **17.1 Evaluation path only.** Metrics run eagerly and are never exported or used as a training
+  loss, so §8.6 and §8.8 do not bind them.
+- **17.2 Head first.** A metric takes `(head, p, y)` and checks them as the head's methods do (§6),
+  keyword-only arguments after them (§4.1). It returns a value per element (`[B..., *event_shape]`,
+  with a trailing dim for several levels) or per row (`[B...]`) for joint scores, in the units of `y`
+  (§4.5); it does not reduce, so masks and weights are a mean over the selected entries.
+- **17.3 Precision.** Pair sums and other cancelling sums run in float64; results have the dtype of `p`.
+- **17.4 Randomness** enters only through `generator=` (§9.13): the uniform draws of the PIT at atoms,
+  the samples of the energy and variogram scores, the resampled labels of `ece_reference`.
+- **17.5 Estimates name their bias.** A score estimated from samples uses an unbiased estimator where
+  one exists (the energy score divides its pair sum by `m(m − 1)`). The binned expected calibration
+  error is always returned with `ece_reference`, the error of a perfectly calibrated classifier on the
+  same predictions (design 0025, D2 and D3).

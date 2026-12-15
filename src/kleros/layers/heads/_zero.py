@@ -108,6 +108,13 @@ class _ZeroHead(DistributionHead):
         c = pi + one_m * self._base._cdf(base, y_base)
         return torch.where(y < 0, torch.zeros_like(c), c.clamp(max=1.0))
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        # The atom at 0 counts only above 0; the base family may have atoms of its own.
+        log_pi, log_1m, base = self._split(p)
+        pi, one_m = torch.exp(log_pi), torch.exp(log_1m)
+        c = pi + one_m * self._base._cdf_below(base, y.clamp(min=0.0))
+        return torch.where(y <= 0, torch.zeros_like(c), c.clamp(max=1.0))
+
     def _mean(self, p: Params) -> Tensor:
         _, log_1m, base = self._split(p)
         return torch.exp(log_1m) * self._base._mean(base)

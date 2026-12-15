@@ -160,6 +160,15 @@ class IndependentZeroOneInflatedBeta(DistributionHead):
         c = p0 + pm * _math.betainc(a, b, x, 1 - x)
         return torch.where(y < 0, torch.zeros_like(c), torch.where(y >= 1, torch.ones_like(c), c))
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        # Atoms at 0 and 1: P(Y < 0) = 0 and P(Y < 1) excludes the mass at 1.
+        probs = F.softmax(p["gate_logits"], dim=-1)
+        p0, pm = probs[..., 0], probs[..., 1]
+        a, b = self._shapes(p)
+        x = y.clamp(0.0, 1.0)
+        c = p0 + pm * _math.betainc(a, b, x, 1 - x)
+        return torch.where(y <= 0, torch.zeros_like(c), torch.where(y > 1, torch.ones_like(c), c))
+
     def _mean(self, p: Params) -> Tensor:
         probs = F.softmax(p["gate_logits"], dim=-1)
         return probs[..., 2] + probs[..., 1] * p["proportion"]

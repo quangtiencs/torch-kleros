@@ -295,6 +295,10 @@ class IndependentBernoulli(DistributionHead):
         zero, one = torch.zeros_like(q0), torch.ones_like(q0)
         return torch.where(y < 0, zero, torch.where(y < 1, q0, one))
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        # Integer support: P(Y < y) = P(Y <= ceil(y) - 1).
+        return self._cdf(p, torch.ceil(y) - 1)
+
     def _mean(self, p: Params) -> Tensor:
         return torch.exp(-F.softplus(-p["logits"]))
 

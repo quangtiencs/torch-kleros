@@ -158,6 +158,41 @@ def test_cdf_matches_reference(case: Case) -> None:
     _close(head.cdf(p, y), case.ref_cdf(numpy_params(p), y.numpy()), atol=1e-12)
 
 
+def _atoms(case: Case) -> list[float]:
+    """Points where the head puts a mass besides integers: bounds, the zero of a gate."""
+    if case.cls is kleros.layers.IndependentCensoredNormal:
+        return [float(case.kwargs[k]) for k in ("low", "high") if case.kwargs.get(k) is not None]
+    if case.cls is kleros.layers.IndependentZeroOneInflatedBeta:
+        return [0.0, 1.0]
+    if case.hurdle or "ZeroInflated" in case.cls.__name__:
+        return [0.0]
+    return []
+
+
+def test_cdf_below_matches_reference(case: Case) -> None:
+    # P(Y < y) = P(Y <= y) - P(Y = y): the reference cdf minus the reference mass at an atom
+    # (integers, bounds, the zero of a gate), the reference cdf itself elsewhere.
+    head = case.make()
+    p = random_params(head)
+    y = ref_target(case, p)
+    if case.nominal or case.directional or case.matrix:
+        with pytest.raises(NotImplementedError, match="no order"):
+            head.cdf_below(p, y)
+        return
+    atoms = _atoms(case)
+    for point in [y] + [torch.full_like(y, a) for a in atoms]:
+        at_atom = torch.full(point.shape, case.discrete, dtype=torch.bool)
+        for a in atoms:
+            at_atom |= point == a
+        ref = case.ref_cdf(numpy_params(p), point.numpy())
+        if case.discrete or atoms:  # elementwise heads; joint references give a joint mass
+            mass = case.reference(p).log_prob(point).exp().double()
+            ref = ref - torch.where(at_atom, mass, 0).numpy()
+        _close(head.cdf_below(p, point), ref, atol=1e-12)
+        _close(head.bind(p).cdf_below(point), ref, atol=1e-12)
+    assert torch.all(head.cdf_below(p, y) <= head.cdf(p, y))
+
+
 def test_out_of_support_is_minus_inf_not_nan(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(3,))

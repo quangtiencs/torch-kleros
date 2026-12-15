@@ -11,6 +11,21 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `kleros.metrics`, a new namespace that evaluates predictive distributions on held-out
+  targets (design 0025): `pit` (the probability integral transform, randomised at atoms so
+  that it is uniform for a correct model of counts and labels too), `coverage`,
+  `interval_score`, `quantile_score`, `energy_score` (unbiased estimator from samples),
+  `variogram_score`, and `reliability`, which returns the reliability diagram and the
+  expected calibration error of a classifier together with `ece_reference`, the error a
+  perfectly calibrated classifier shows on the same predictions.
+- `DistributionHead.cdf_below(p, y)`, `P(Y < y)`, on every head with a cdf, and on bound
+  distributions. It differs from `cdf` at the atoms of count, label and ordinal heads, the
+  bounds of `IndependentCensoredNormal`, the zero of the hurdle and zero-inflated heads and 0
+  and 1 of `IndependentZeroOneInflatedBeta`. A custom head with atoms implements the hook
+  `_cdf_below`.
+
 ## [0.18.1] - 2026-12-15
 
 ### Fixed

@@ -1042,6 +1042,12 @@ default=None
         c = self.member.cdf(p, self.member_target(y))
         return c.mean(self._k_dim(c, len(self.event_shape)))
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        if isinstance(self.member, IndependentCategorical):
+            return self._cdf(p, y)  # raises: labels have no order
+        c = self.member.cdf_below(p, self.member_target(y))
+        return c.mean(self._k_dim(c, len(self.event_shape)))
+
     def _mean(self, p: Params) -> Tensor:
         _, mean, kd = self._member_means(p)
         return mean.squeeze(kd)

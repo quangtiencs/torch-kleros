@@ -270,6 +270,23 @@ def _narrow_posterior() -> None:
 
 
 TRIGGERS = {
+    "kleros.metrics.pit needs targets observed at y, got ... right-censored targets": lambda t: (
+        kleros.metrics.pit(
+            kleros.layers.IndependentRightCensoredWeibull(),
+            kleros.layers.IndependentRightCensoredWeibull()(
+                torch.zeros(2, 2), uncensored=torch.tensor([1.0, 0.0])
+            ),
+            torch.ones(2),
+        )
+    ),
+    "kleros.metrics.reliability needs a classifier": lambda t: kleros.metrics.reliability(
+        kleros.layers.IndependentNormal(),
+        {"loc": torch.zeros(2), "scale": torch.ones(2)},
+        torch.zeros(2),
+    ),
+    "kleros.metrics.pit takes the head object as its first argument": lambda t: kleros.metrics.pit(
+        {"loc": torch.zeros(2)}, kleros.layers.IndependentNormal(), torch.zeros(2)
+    ),
     "IndependentNormal(event_shape=1) expects 2 input features ... got 64": lambda t: _normal()(
         torch.zeros(3, 64)
     ),

@@ -169,6 +169,10 @@ class IndependentNegativeBinomial(DistributionHead):
         prob, prob1 = self._probs(p)
         return self._cdf_at(p["concentration"], prob, prob1, y)
 
+    def _cdf_below(self, p: Params, y: Tensor) -> Tensor:
+        # Integer support: P(Y < y) = P(Y <= ceil(y) - 1).
+        return self._cdf(p, torch.ceil(y) - 1)
+
     def _mean(self, p: Params) -> Tensor:
         return p["rate"]
 

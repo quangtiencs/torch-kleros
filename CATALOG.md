@@ -212,8 +212,8 @@ Notes:
   (design 0024), within the accuracy of the cdf. `to_torch` passes `total_count = r`,
   `logits = log(μ/r)`. `safe_value` is 0.
 - **`IndependentCategorical`**: `y` holds class indices of exact shape `[B..., *E]` in any
-  dtype; other values have `log_prob = −inf`. No standardisation. `cdf` and `quantiles` raise
-  `NotImplementedError`; `mean` and `stddev` do not exist. Summaries `probs` (`[B..., *E, K]`)
+  dtype; other values have `log_prob = −inf`. No standardisation. `cdf`, `cdf_below` and `quantiles`
+  raise `NotImplementedError`; `mean` and `stddev` do not exist. Summaries `probs` (`[B..., *E, K]`)
   and `mode` (`argmax`, `int64`), both head methods; the default is `probs`. `safe_value` is 0.
 - **`IndependentTruncatedNormal`**: `low`, `high` are Python floats in original units (at least
   one; `None` for an open side; `low < high`). `α = (low − loc)/scale`, `β = (high − loc)/scale`,
@@ -633,7 +633,7 @@ across elements like the member, and across vectors for joint members.
   `state_dict` as `member.*`; `estimate_target_stats_` and `init_bias_` call the member's.
   `select_members_` sets `ensemble_size` of every such head in the model.
 - **Formulas**: `log_prob` = `logsumexp_i log p_i(y) − log k` (joint for joint members);
-  `cdf` = mean of the members' cdfs; `mean` = mean of the members' means; `stddev² =
+  `cdf` = mean of the members' cdfs, and `cdf_below` of their `cdf_below`; `mean` = mean of the members' means; `stddev² =
   noise_stddev² + epistemic_stddev²`, with `noise_stddev²` the mean member variance and
   `epistemic_stddev²` the variance of the member means (centred). `probs` is the mean of
   the members' probabilities and `mode` its `argmax`.

@@ -72,6 +72,9 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `IndependentHistogram needs bounds: pass bounds=(low, high)` | `IndependentHistogram()` without `bounds`. | `bounds=(low, high)` in original units, or `bounds="auto"` and `head.estimate_target_stats_(y_train)`. |
 | `IndependentHistogram(bounds='auto') has no bounds yet: call head.estimate_target_stats_(y_train) first` | A forward pass or a method before the bounds were estimated. | `head.estimate_target_stats_(y_train)` once, before training; `load_state_dict` restores them. |
 | `... has no closed-form KL divergence` | `kl_divergence` on a family without a closed form (Student-t, mixtures, ...). | Estimate it by Monte Carlo with `rsample`, or pick a head whose catalog row says KL yes. |
+| `kleros.metrics.pit needs targets observed at y, got ... right-censored targets` | `pit` on a right-censored head with `uncensored=0` rows. | Keep the uncensored rows: `keep = params['uncensored'] == 1`, then index `params` and `y` with it. |
+| `kleros.metrics.reliability needs a classifier` | `reliability` on a head over values. | Use `kleros.metrics.pit` or `kleros.metrics.coverage`. |
+| `kleros.metrics.pit takes the head object as its first argument` | Arguments in the wrong order. | `pit(head, params, y)`. |
 
 ## Warnings
 

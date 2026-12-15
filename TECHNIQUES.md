@@ -97,6 +97,18 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Uniform asymptotic expansion of Bessel functions | `log I_ν(κ)` for large orders and arguments without overflow | Olver (1954) | `_math.log_bessel_iv_scaled`, `_math.bessel_ratio_moments`; `VonMisesFisher` | 0005 |
 | Safeguarded Newton and Halley iterations with an implicit gradient | Quantiles of a cdf that has no closed-form inverse, in a fixed number of steps that an exported graph can unroll | measured in the design; the implicit-function gradient is `SPEC.md` §9 | `_math.newton_root`, `_math.halley_root`, `_math.bisect` (with a Newton polish of the mixture quantiles in float64), `_math.implicit_gradient` | 0009; 0021 |
 
+## Evaluation of predictions
+
+| Technique | Problem it solves | Source | In kleros | Design |
+|---|---|---|---|---|
+| Probability integral transform, randomised at atoms | Whether a whole predictive distribution is calibrated: `F(y)` is uniform for the true model, and drawing it in `[P(Y < y), F(y)]` keeps that true for counts, labels and censored or inflated targets | Dawid (1984); Czado, Gneiting and Held (2009) | `kleros.metrics.pit`, `kleros.layers.DistributionHead.cdf_below` | 0025 |
+| Interval score | A proper score of a central interval that charges its width and, in proportion to the distance, every target it misses | Gneiting and Raftery (2007) | `kleros.metrics.interval_score`, with `kleros.metrics.coverage` | 0025 |
+| Quantile (pinball) score | A proper score of each predicted quantile, whose integral over the levels is half the CRPS | Gneiting and Raftery (2007) | `kleros.metrics.quantile_score` | 0025 |
+| Energy score, unbiased estimator | A proper score of the joint distribution of a target vector, estimated from samples with pair sums divided by `m(m − 1)` | Gneiting et al. (2008) | `kleros.metrics.energy_score` | 0025 |
+| Variogram score | A proper score of the differences between the elements of a target vector, proposed because the energy score discriminates poorly between correlations | Scheuerer and Hamill (2015) | `kleros.metrics.variogram_score` | 0025 |
+| Reliability diagram and expected calibration error | Whether a classifier's probabilities match the frequencies observed, by bins of predicted probability | Guo et al. (2017) | `kleros.metrics.reliability` | 0025 |
+| Consistency resampling | The binned calibration error a perfectly calibrated classifier would show on the same predictions, from labels drawn from the predicted probabilities | Bröcker and Smith (2007) | `ece_reference` of `kleros.metrics.reliability` | 0025 |
+
 ## Implemented, no source recorded
 
 The code implements these, but neither a docstring nor a design cites where they come
@@ -155,8 +167,15 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   Statistical Mathematics* 44(1), 197–200. doi:10.1007/BF00048682
 - Brier, G. W. (1950). Verification of forecasts expressed in terms of probability.
   *Monthly Weather Review* 78(1), 1–3.
+- Bröcker, J. and Smith, L. A. (2007). Increasing the reliability of reliability diagrams.
+  *Weather and Forecasting* 22(3), 651–661. doi:10.1175/WAF993.1
 - Castro-Camilo, D., Huser, R. and Rue, H. (2022). Practical strategies for generalized
   extreme value-based regression models for extremes. *Environmetrics* 33(6).
+- Czado, C., Gneiting, T. and Held, L. (2009). Predictive model assessment for count data.
+  *Biometrics* 65(4), 1254–1261. doi:10.1111/j.1541-0420.2009.01191.x
+- Dawid, A. P. (1984). Present position and potential developments: some personal views.
+  Statistical theory: the prequential approach. *Journal of the Royal Statistical Society
+  A* 147(2), 278–292. doi:10.2307/2981683
 - De Cao, N. and Aziz, W. (2020). The power spherical distribution. arXiv:2006.04437
 - Demarta, S. and McNeil, A. J. (2005). The t copula and related copulas. *International
   Statistical Review* 73(1), 111–129. doi:10.1111/j.1751-5823.2005.tb00254.x
@@ -180,6 +199,10 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Gneiting, T. and Raftery, A. E. (2007). Strictly proper scoring rules, prediction, and
   estimation. *Journal of the American Statistical Association* 102(477), 359–378.
   doi:10.1198/016214506000001437
+- Gneiting, T., Stanberry, L. I., Grimit, E. P., Held, L. and Johnson, N. A. (2008).
+  Assessing probabilistic forecasts of multivariate quantities, with an application to
+  ensemble predictions of surface winds. *TEST* 17(2), 211–235.
+  doi:10.1007/s11749-008-0114-x
 - Gorishniy, Y., Kotelnikov, A. and Babenko, A. (2025). TabM: Advancing tabular deep
   learning with parameter-efficient ensembling. *ICLR*. arXiv:2410.24210
 - Gorishniy, Y., Rubachev, I. and Babenko, A. (2022). On embeddings for numerical features
@@ -193,6 +216,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   ranked probability score for circular variables and its application to mesoscale
   forecast ensemble verification. *Quarterly Journal of the Royal Meteorological Society*
   132(621C), 2925–2942. doi:10.1256/qj.05.235
+- Guo, C., Pleiss, G., Sun, Y. and Weinberger, K. Q. (2017). On calibration of modern
+  neural networks. *Proceedings of the 34th International Conference on Machine Learning*,
+  1321–1330. arXiv:1706.04599
 - Harremoës, P. (2016). Bounds on tail probabilities for negative binomial distributions.
   *Kybernetika* 52(6), 943–966. arXiv:1601.05179
 - Harrison, J., Willes, J. and Snoek, J. (2024). Variational Bayesian last layers. *ICLR*.
@@ -284,6 +310,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Salinas, D., Flunkert, V., Gasthaus, J. and Januschowski, T. (2020). DeepAR: probabilistic
   forecasting with autoregressive recurrent networks. *International Journal of
   Forecasting* 36(3), 1181–1191. doi:10.1016/j.ijforecast.2019.07.001
+- Scheuerer, M. and Hamill, T. M. (2015). Variogram-based proper scoring rules for
+  probabilistic forecasts of multivariate quantities. *Monthly Weather Review* 143(4),
+  1321–1334. doi:10.1175/MWR-D-14-00269.1
 - Scheuerer, M. and Möller, D. (2015). Probabilistic wind speed forecasting on a grid based
   on ensemble model output statistics. *The Annals of Applied Statistics* 9(3), 1328–1349.
   doi:10.1214/15-AOAS843

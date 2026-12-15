@@ -5,8 +5,8 @@ They train with the negative log likelihood and export to deterministic ONNX gra
 Bayesian modules learn a posterior over their own weights and train with the ELBO.
 """
 
-from kleros import constraints, infer, layers, losses, serving
+from kleros import constraints, infer, layers, losses, metrics, serving
 
 __version__ = "0.18.1"
 
-__all__ = ["__version__", "constraints", "infer", "layers", "losses", "serving"]
+__all__ = ["__version__", "constraints", "infer", "layers", "losses", "metrics", "serving"]
