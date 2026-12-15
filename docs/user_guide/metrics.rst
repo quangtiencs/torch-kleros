@@ -140,9 +140,9 @@ largest class probability otherwise) and returns, per bin, the mean probability 
 observed frequency: the two axes of a reliability diagram [6]_. The expected calibration
 error (ECE) is their mean absolute difference, weighted by the bin counts.
 
-The binned ECE is biased upwards. A perfectly calibrated classifier gets about 0.02 on
-2,000 predictions and 0.008 on 10,000 (design 0025), the size of the differences that
-are often reported as miscalibration. :func:`~kleros.metrics.reliability` therefore
+The binned ECE is biased upwards. With the default 15 equal-width bins, a perfectly
+calibrated classifier gets about 0.02 on 2,000 predictions and 0.01 on 10,000 (design
+0025), the size of the differences that are often reported as miscalibration. :func:`~kleros.metrics.reliability` therefore
 returns ``ece_reference`` with every ``ece``: the error of a perfectly calibrated
 classifier with the same predictions, estimated by drawing labels from the predicted
 probabilities [7]_. An ``ece`` close to ``ece_reference`` is as calibrated as this sample
@@ -157,6 +157,9 @@ Costs and limits
   :math:`O(m d^2)`, both in float64 and in chunks of rows or samples.
 * Right-censored targets have no PIT: :func:`~kleros.metrics.pit` raises for them and
   asks for the uncensored rows.
+* The energy and variogram scores measure differences on the real line, so they raise
+  for :class:`~kleros.layers.IndependentVonMises`, whose angles wrap around; score
+  angles with the NLL, the PIT, coverage and the interval score.
 * Calibration is marginal: a model can be calibrated on average and miscalibrated for a
   subgroup. Compute the metrics on subsets of the inputs to see it.
 

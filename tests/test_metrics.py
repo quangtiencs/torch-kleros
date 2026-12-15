@@ -195,8 +195,54 @@ def test_coverage_levels_are_checked(levels) -> None:
 def test_interval_score_level_is_checked() -> None:
     head = L.IndependentNormal()
     p = _params(head, n=2)
-    with pytest.raises(ValueError, match=r"levels in \(0, 1\)"):
+    with pytest.raises(ValueError, match=r"one level in \(0, 1\)"):
         metrics.interval_score(head, p, torch.zeros(2, dtype=torch.float64), level=1.0)
+
+
+@pytest.mark.parametrize("qs", [(), (0.0,), (0.5, 0.5)])
+def test_quantile_score_levels_are_checked(qs) -> None:
+    head = L.IndependentNormal()
+    p = _params(head, n=2)
+    with pytest.raises(ValueError, match=r"distinct qs in \(0, 1\)"):
+        metrics.quantile_score(head, p, torch.zeros(2, dtype=torch.float64), qs=qs)
+
+
+def test_one_float_level_is_a_list_of_one() -> None:
+    head = L.IndependentNormal()
+    p = _params(head, n=5)
+    y = _draw(head, p)
+    torch.testing.assert_close(
+        metrics.quantile_score(head, p, y, qs=0.3), metrics.quantile_score(head, p, y, qs=[0.3])
+    )
+    assert torch.equal(
+        metrics.coverage(head, p, y, levels=0.5), metrics.coverage(head, p, y, levels=[0.5])
+    )
+
+
+def test_levels_are_keyword_only() -> None:
+    head = L.IndependentNormal()
+    p = _params(head, n=2)
+    y = torch.zeros(2, dtype=torch.float64)
+    for fn, arg in (
+        (metrics.coverage, (0.5,)),
+        (metrics.interval_score, 0.9),
+        (metrics.quantile_score, (0.5,)),
+    ):
+        with pytest.raises(TypeError):
+            fn(head, p, y, arg)
+
+
+@pytest.mark.parametrize("fn", [metrics.energy_score, metrics.variogram_score])
+def test_sample_scores_refuse_angles(fn) -> None:
+    # Differences of angles wrap around the circle: a correct model near the cut at pi
+    # would score as if it were far off.
+    head = L.IndependentVonMises(event_shape=2)
+    p = {
+        "loc": torch.full((3, 2), math.pi - 0.1, dtype=torch.float64),
+        "concentration": torch.full((3, 2), 4.0, dtype=torch.float64),
+    }
+    with pytest.raises(NotImplementedError, match="angles from IndependentVonMises"):
+        fn(head, p, torch.zeros(3, 2, dtype=torch.float64))
 
 
 def test_quantile_score_integrates_to_the_crps() -> None:

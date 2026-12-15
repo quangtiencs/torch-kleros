@@ -75,6 +75,7 @@ Every kleros error says what was expected, what was received and the fix. The co
 | `kleros.metrics.pit needs targets observed at y, got ... right-censored targets` | `pit` on a right-censored head with `uncensored=0` rows. | Keep the uncensored rows: `keep = params['uncensored'] == 1`, then index `params` and `y` with it. |
 | `kleros.metrics.reliability needs a classifier` | `reliability` on a head over values. | Use `kleros.metrics.pit` or `kleros.metrics.coverage`. |
 | `kleros.metrics.pit takes the head object as its first argument` | Arguments in the wrong order. | `pit(head, params, y)`. |
+| `kleros.metrics.energy_score measures differences on the real line, got angles from IndependentVonMises` | `energy_score` or `variogram_score` on angles. | Score angles with `head.nll`, `kleros.metrics.pit`, `coverage` or `interval_score`. |
 
 ## Warnings
 

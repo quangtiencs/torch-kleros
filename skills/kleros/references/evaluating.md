@@ -68,5 +68,7 @@ Rules:
   `_cdf_below`, or its PIT is not uniform even when the model is right.
 - **Right-censored heads**: pass only the uncensored rows to `pit`.
 - **Categorical heads** have no PIT, intervals or sample scores; use `head.nll` and `reliability`.
+- **Angles** (`IndependentVonMises`): `energy_score` and `variogram_score` raise, since differences
+  wrap around the circle; `pit`, `coverage` and `interval_score` handle the cut at pi.
 - **Sample scores** are noisy per row (relative sd about 0.14 at 50 samples); compare means over
   many rows, with a fixed `generator=`.

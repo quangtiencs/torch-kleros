@@ -25,6 +25,7 @@ from kleros._typing import Params
 from kleros.layers.heads._base import DistributionHead, _dtype_of
 from kleros.layers.heads.bernoulli import IndependentBernoulli
 from kleros.layers.heads.ordinal_logistic import IndependentOrdinalLogistic
+from kleros.layers.heads.vonmises import IndependentVonMises
 
 __all__ = [
     "coverage",
@@ -51,15 +52,17 @@ def _check(head: DistributionHead, p: Params, y: Tensor, name: str) -> tuple[Par
     return p, head._check_y(y, batch, _dtype_of(p), name)
 
 
-def _check_levels(name: str, levels: Sequence[float]) -> list[float]:
-    """Return the central-interval levels as floats in (0, 1), distinct."""
+def _check_levels(
+    name: str, arg: str, levels: float | Sequence[float], meaning: str
+) -> list[float]:
+    """Return the levels as floats in (0, 1), distinct; one float is a list of one."""
     if isinstance(levels, int | float):
         levels = [levels]
     out = [float(level) for level in levels]
     if not out or any(not 0.0 < level < 1.0 for level in out) or len(set(out)) != len(out):
         raise ValueError(
-            f"kleros.metrics.{name} needs distinct levels in (0, 1), the probability of each "
-            f"central interval, e.g. levels=(0.5, 0.9), got {list(levels)}"
+            f"kleros.metrics.{name} needs distinct {arg} in (0, 1), {meaning}, e.g. "
+            f"{arg}=(0.5, 0.9), got {list(levels)}"
         )
     return out
 
@@ -169,7 +172,9 @@ def pit(
     return lower + u * (upper - lower)
 
 
-def coverage(head: DistributionHead, p: Params, y: Tensor, levels: Sequence[float]) -> Tensor:
+def coverage(
+    head: DistributionHead, p: Params, y: Tensor, *, levels: float | Sequence[float]
+) -> Tensor:
     r"""Check whether each target lies in the central intervals of its prediction.
 
     The mean over targets estimates the coverage of each level, which should be close to
@@ -191,7 +196,8 @@ def coverage(head: DistributionHead, p: Params, y: Tensor, levels: Sequence[floa
     Returns
     -------
     Tensor of shape (*batch_shape, *event_shape, len(levels)), dtype=bool
-        ``True`` where ``Q((1 - level) / 2) <= y <= Q((1 + level) / 2)``.
+        ``True`` where ``Q((1 - level) / 2) <= y <= Q((1 + level) / 2)``; the last dim
+        has size 1 for one float ``levels``.
 
     Raises
     ------
@@ -227,14 +233,14 @@ def coverage(head: DistributionHead, p: Params, y: Tensor, levels: Sequence[floa
             [False, False]])
     """
     p, y = _check(head, p, y, "coverage")
-    lv = _check_levels("coverage", levels)
+    lv = _check_levels("coverage", "levels", levels, "the probability of each central interval")
     q = head.quantiles(p, [(1 - level) / 2 for level in lv] + [(1 + level) / 2 for level in lv])
     lo, hi = q[..., : len(lv)], q[..., len(lv) :]
     target = head._quantile_frame(p, y)[..., None]
     return (lo <= target) & (target <= hi)
 
 
-def interval_score(head: DistributionHead, p: Params, y: Tensor, level: float) -> Tensor:
+def interval_score(head: DistributionHead, p: Params, y: Tensor, *, level: float) -> Tensor:
     r"""Compute the interval score of the central interval of one level.
 
     A proper score of an interval: its width plus a penalty, proportional to the
@@ -301,7 +307,12 @@ def interval_score(head: DistributionHead, p: Params, y: Tensor, level: float) -
     tensor([ 3.2900, 30.3900])
     """
     p, y = _check(head, p, y, "interval_score")
-    (lv,) = _check_levels("interval_score", [level])
+    if not isinstance(level, int | float) or isinstance(level, bool) or not 0 < level < 1:
+        raise ValueError(
+            "kleros.metrics.interval_score needs one level in (0, 1), the probability of the "
+            f"central interval, e.g. level=0.9, got {level!r}"
+        )
+    lv = float(level)
     alpha = 1 - lv
     q = head.quantiles(p, (alpha / 2, 1 - alpha / 2))
     lo, hi = q[..., 0], q[..., 1]
@@ -311,7 +322,9 @@ def interval_score(head: DistributionHead, p: Params, y: Tensor, level: float) -
     return (hi - lo) + (2 / alpha) * (below + above)
 
 
-def quantile_score(head: DistributionHead, p: Params, y: Tensor, qs: Sequence[float]) -> Tensor:
+def quantile_score(
+    head: DistributionHead, p: Params, y: Tensor, *, qs: float | Sequence[float]
+) -> Tensor:
     r"""Compute the quantile (pinball) score of the predicted quantiles at levels ``qs``.
 
     A proper score of each quantile: lower is better, in the units of ``y``. Averaged
@@ -328,13 +341,14 @@ def quantile_score(head: DistributionHead, p: Params, y: Tensor, qs: Sequence[fl
         Distribution parameters returned by the head.
     y : Tensor of shape (*batch_shape, *event_shape)
         Observed targets in original units.
-    qs : sequence of float
+    qs : float or sequence of float
         Levels in ``(0, 1)``, distinct.
 
     Returns
     -------
     Tensor of shape (*batch_shape, *event_shape, len(qs))
-        The score of each element at each level.
+        The score of each element at each level; the last dim has size 1 for one
+        float ``qs``.
 
     Raises
     ------
@@ -371,8 +385,9 @@ def quantile_score(head: DistributionHead, p: Params, y: Tensor, qs: Sequence[fl
     tensor([[0.2282, 0.5000, 0.0282]])
     """
     p, y = _check(head, p, y, "quantile_score")
-    q = head.quantiles(p, qs)
-    tau = torch.tensor([float(level) for level in qs], dtype=q.dtype, device=q.device)
+    levels = _check_levels("quantile_score", "qs", qs, "the levels of the quantiles")
+    q = head.quantiles(p, levels)
+    tau = torch.tensor(levels, dtype=q.dtype, device=q.device)
     d = head._quantile_frame(p, y)[..., None] - q
     return torch.maximum(tau * d, (tau - 1) * d)
 
@@ -391,6 +406,12 @@ def _sample_rows(
             f"kleros.metrics.{name} needs targets with a distance, got class labels without "
             f"an order from {type(head).__name__}. Use head.nll (the log score) or "
             "kleros.metrics.reliability"
+        )
+    if isinstance(_member(head), IndependentVonMises):
+        raise NotImplementedError(
+            f"kleros.metrics.{name} measures differences on the real line, got angles from "
+            "IndependentVonMises, whose difference wraps around the circle. Use head.nll, "
+            "kleros.metrics.pit, kleros.metrics.coverage or kleros.metrics.interval_score"
         )
     x = head.sample(p, (num_samples,), generator=generator)
     d = math.prod(head.event_shape)
@@ -434,7 +455,8 @@ def energy_score(
     Raises
     ------
     NotImplementedError
-        For nominal heads, whose labels have no distance.
+        For nominal heads, whose labels have no distance, and for
+        :class:`~kleros.layers.IndependentVonMises`, whose angles wrap around.
     ValueError
         If ``num_samples < 2`` or the shapes do not match.
 
@@ -533,7 +555,8 @@ def variogram_score(
     Raises
     ------
     NotImplementedError
-        For nominal heads, whose labels have no distance.
+        For nominal heads, whose labels have no distance, and for
+        :class:`~kleros.layers.IndependentVonMises`, whose angles wrap around.
     ValueError
         If a row has fewer than two elements, ``order <= 0``, ``num_samples < 1``, or
         the shapes do not match.
@@ -670,8 +693,9 @@ def reliability(
         \text{ECE} = \sum_b \frac{|B_b|}{N} \left| \overline{\text{conf}}(B_b)
             - \overline{\text{freq}}(B_b) \right|.
 
-    The binned estimate is biased upwards: a perfectly calibrated classifier gets
-    about 0.02 on 2,000 predictions and 0.008 on 10,000 (design 0025).
+    The binned estimate is biased upwards: with the default 15 equal-width bins, a
+    perfectly calibrated classifier gets about 0.02 on 2,000 predictions and 0.01 on
+    10,000 (design 0025).
     ``ece_reference`` measures that bias for the predictions at hand, by consistency
     resampling [2]_: it draws labels from the predicted probabilities, keeps the bins,
     and averages the ECE of the draws.

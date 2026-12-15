@@ -287,6 +287,12 @@ TRIGGERS = {
     "kleros.metrics.pit takes the head object as its first argument": lambda t: kleros.metrics.pit(
         {"loc": torch.zeros(2)}, kleros.layers.IndependentNormal(), torch.zeros(2)
     ),
+    "kleros.metrics.energy_score measures differences on the real line, got angles from "
+    "IndependentVonMises": lambda t: kleros.metrics.energy_score(
+        kleros.layers.IndependentVonMises(),
+        {"loc": torch.zeros(2), "concentration": torch.ones(2)},
+        torch.zeros(2),
+    ),
     "IndependentNormal(event_shape=1) expects 2 input features ... got 64": lambda t: _normal()(
         torch.zeros(3, 64)
     ),
