@@ -95,7 +95,7 @@ LOG_NDTR_UPPER = 5.0
 
 
 def log_ndtr(x: Tensor) -> Tensor:
-    """Return ``log Phi(x)`` with correct gradients in float32 (training path).
+    """Return ``log Phi(x)`` with accurate gradients in float32 (training path).
 
     ``torch.special.log_ndtr`` has accurate values, but its float32 gradient loses its digits
     below ``x = -1e3`` (6.5 times too large at ``-1e4``, 0.4 instead of 3e4 at ``-3e4``). Below
@@ -105,7 +105,8 @@ def log_ndtr(x: Tensor) -> Tensor:
     tiny negative number, ``log1p(-Phi(-x))`` keeps its relative accuracy, which torch's
     function loses (8 % at ``x = 15`` in float64, and no digit at ``x = 20``). In between,
     torch's function. Each branch gets a harmless input elsewhere, so that its gradient never
-    enters the sum.
+    enters the sum. Relative error in float32 below 2e-6 for the value and 1e-5 for the
+    gradient, the largest near ``x = -9.5``.
     """
     limit = LOG_NDTR_TAIL.get(x.dtype, LOG_NDTR_TAIL[torch.float32])
     tail = x < limit
@@ -512,8 +513,9 @@ def log_ndtr_safe(z: Tensor) -> Tensor:
     Below ``z = -1.5``, the log of the ``erfc`` approximation of :func:`ndtr`, which never
     underflows (``log Phi(-1e4) = -5e7``); above, ``log1p(-Phi(-z))`` with an accurate
     ``Phi(-z)``, which keeps the relative accuracy of the tiny values near 0. Relative error
-    about 2e-12 in float64 and 2e-7 in float32. :func:`log_ndtr` is the training-path
-    version, with torch's function and exact float32 gradients.
+    below 1e-14 in float64 and 1.5e-6 in float32, the largest near ``z = 1.4``.
+    :func:`log_ndtr` is the training-path version, with torch's function and float32
+    gradients to 1e-5.
     """
     lower = z < -1.5
     zl = torch.where(lower, z, torch.full_like(z, -1.5))
@@ -564,7 +566,8 @@ def ndtri(p: Tensor, p_upper: Tensor) -> Tensor:
     upper tail keeps its accuracy when the caller passes ``1 - p`` exactly. Acklam's
     rational approximation (relative error 1.15e-9) is refined by two Newton steps on
     ``log ndtr(z) = log t``, which reach the accuracy of :func:`ndtr`: about 1e-13 in
-    float64. Every operation is ONNX-safe and the cost is three ``ndtr`` evaluations.
+    float64. Every operation is ONNX-safe and the cost is two ``ndtr`` evaluations, one
+    per Newton step.
     """
     lower = p <= p_upper
     info = torch.finfo(p.dtype)
@@ -645,7 +648,11 @@ def _lanczos(x: Tensor) -> Tensor:
 
 
 def lgamma(x: Tensor) -> Tensor:
-    """Return ``log Gamma(x)`` for ``x > 0`` (Lanczos, g = 7, n = 9; relative error ~2e-6 f32)."""
+    """Return ``log Gamma(x)`` for ``x > 0`` (Lanczos, g = 7, n = 9).
+
+    Error below ``2.2e-6 * max(1, |log Gamma(x)|)`` in float32, so absolute near the zeros
+    at ``x = 1`` and ``x = 2``, and ``1e-13 * max(1, |log Gamma(x)|)`` in float64.
+    """
     return torch.where(x >= 0.5, _lanczos(x.clamp(min=0.5)), _lanczos(x + 1) - torch.log(x))
 
 
@@ -695,7 +702,7 @@ def stirling_rem(a: Tensor) -> Tensor:
 
     From 10, its asymptotic series. Below 10 in float32, five upward shifts
     ``r(a) = r(a + 1) + atanh(t)/t - 1``, ``t = 1/(2a + 1)``, then the series at
-    ``a + 5``: absolute error 1.4e-8 on ``[1, 10)`` and 6e-7 below 1, where the Lanczos
+    ``a + 5``: absolute error 1.4e-8 on ``[1, 10)`` and 7.5e-7 below 1, where the Lanczos
     form loses 4.2e-6 and 1.1e-6 (design 0024, Q4). Float64 uses the Lanczos form, whose
     error stays below 1e-12. The series of the incomplete gamma and beta functions, and the
     quantiles built on them, call :func:`_stirling_rem_lanczos` instead.
@@ -719,7 +726,12 @@ def stirling_rem(a: Tensor) -> Tensor:
 
 
 def phi_ratio(num: Tensor, den: Tensor) -> Tensor:
-    """Return ``r - 1 - log r`` with ``r = num / den``, without cancellation near ``r = 1``."""
+    """Return ``r - 1 - log r`` with ``r = num / den``, without cancellation near ``r = 1``.
+
+    The series in ``u = r - 1`` near 1 and ``u - log1p(u)`` elsewhere keep the relative
+    accuracy of ``u``; ``u`` itself is formed from the rounded ratio, so its relative error,
+    and that of the result, is about ``eps / |u|`` where ``num`` and ``den`` are close.
+    """
     r = num / den
     u = r - 1
     centred = u - torch.log1p(u.clamp(min=-0.5))
@@ -1271,7 +1283,8 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     method, and ``log P = log1p(-Q)``. From ``a = 300``, Temme's uniform expansion
     (:class:`_TemmeAt`, design 0021). Error of either log below 5e-5 in float32 and 1e-11
     in float64 for ``a`` from 0.05 to 299 and ``x`` a normal float (design 0004, P2;
-    design 0009, F1): the sum of 255 log terms keeps ``log P`` to about 1e-12, and
+    design 0009, F1): the sum of 120 (float32) or 180 (float64) log terms keeps ``log P``
+    to about 1e-12, and
     ``1 - P`` near the split multiplies that by ``P / Q``. From ``a = 300``, 2e-4 in
     float32 and 1e-12 in float64, relative to ``max(1, |log|)``. ONNX-safe.
     """
@@ -1477,7 +1490,9 @@ def weibull_moments(k: Tensor) -> tuple[Tensor, Tensor]:
 
     The variance factor is ``exp(2 lgamma(1 + 1/k)) * expm1(D)`` with
     ``D = lgamma(1 + 2/k) - 2 lgamma(1 + 1/k)`` from a zeta series for ``k >= 4``, so it
-    does not cancel for large ``k`` (relative error <= 2.5e-6 in float32 for every ``k``).
+    does not cancel for large ``k``. Relative error in float32 below 7e-6 for ``k >= 0.1``
+    and 1.5e-5 down to ``k = 0.05``, where the error of ``lgamma(1 + 2/k)`` grows with
+    the value.
     """
     t = 1 / k
     lg1 = lgamma(1 + t)
@@ -1747,8 +1762,10 @@ def log_bessel_iv_scaled(nu: float, k: Tensor) -> Tensor:
 
     The power series below ``s = sqrt(nu^2 + k^2) = 15``, Debye's uniform expansion above:
     ``nu^2 / (s + k) - nu log(nu + s) - log(2 pi s) / 2 + log1p(c)``. No term grows with
-    ``k`` and none cancels, so float32 keeps a relative error of 1e-7 for every order and
-    ``k`` up to 1e6 (design 0005, P1); the value is finite at ``k = 0``.
+    ``k`` and none cancels, so the error stays below ``3.5e-7 * max(1, |value|)`` in
+    float32 and ``1e-9 * max(1, |value|)`` in float64 for every order and ``k`` up to 1e6
+    (design 0005, P1); near ``k = 0``, where the value of order 0 vanishes, that bound is
+    absolute. The value is finite at ``k = 0``.
     """
     big, ks, kb = _bessel_split(nu, k)
     s = _hypot(nu, kb)
@@ -1946,8 +1963,10 @@ def student_t_cdf_cheb(z: Tensor, df: float, coeffs: Sequence[float]) -> Tensor:
     For ``z <= 0``, ``F(z) = w^(df/2) h(u)`` with ``w = df / (df + z^2)`` and
     ``u = -|z| / sqrt(df + z^2)``: ``h`` is analytic on ``[-1, 0]``, so its Chebyshev series
     in ``s = 2u + 1`` converges geometrically, and the factor ``w^(df/2)``, formed in log
-    space, carries the polynomial tail. ``F(z) = 1 - F(-z)`` above 0. The error is absolute,
-    below the tolerance that chose the coefficients (:func:`student_t_cdf_chebyshev`).
+    space, carries the polynomial tail. ``F(z) = 1 - F(-z)`` above 0. The series meets the
+    tolerance that chose the coefficients (:func:`student_t_cdf_chebyshev`), 1e-8 in
+    float32 and 1e-14 in float64; evaluated in float32, the rounding of ``w^(df/2)`` adds
+    up to 4e-7 in absolute terms (at ``df = 1000``).
     """
     a = z.abs()
     zz = a * a
@@ -1990,9 +2009,11 @@ def student_t_log_tail_cheb(t: Tensor, df: float, coeffs: Sequence[float]) -> Te
 
     ``(df/2) log w + log h(s)`` with the ``h`` of :func:`student_t_cdf_cheb`. ``h`` stays
     above 0.0126 on ``[-1, 0]`` for ``df <= 1000``, so the absolute tolerance of its
-    series is a relative one of the tail, below 8e-7 (float32) and 8e-13 (float64): the
+    series is a relative one of the tail. The error of ``log P`` stays below
+    ``8e-7 * max(1, |log P|)`` in float32 and ``8e-13 * max(1, |log P|)`` in float64: the
     tail keeps its relative accuracy far below the smallest float, where the series of
-    :func:`betainc` underflows (design 0023, D2).
+    :func:`betainc` underflows (design 0023, D2), and far out, where ``|log P|`` is large,
+    the rounding of ``(df/2) log w`` dominates.
     """
     log_w, ratio = student_t_log_w(t, df)
     return df / 2 * log_w + torch.log(_student_t_h(1 - 2 * ratio, coeffs))

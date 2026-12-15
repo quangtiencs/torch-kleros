@@ -24,7 +24,9 @@ def _t(values, dtype) -> torch.Tensor:
 
 @pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-13), (F32, 3e-6)])
 def test_lgamma(dtype, rtol) -> None:
-    x = np.logspace(-3, 4, 500)
+    # Relative to max(1, |lgamma|): absolute near the zeros at 1 and 2, where float32 has
+    # its largest error (2.2e-6 near x = 3.3).
+    x = np.concatenate([np.logspace(-3, 4, 500), np.linspace(0.3, 4, 371)])
     ref = np.array([math.lgamma(v) for v in x])
     got = _math.lgamma(_t(x, dtype)).double().numpy()
     assert np.max(np.abs(got - ref) / np.maximum(np.abs(ref), 1)) <= rtol
@@ -63,7 +65,7 @@ def test_float32_stirling_remainder_below_the_switch() -> None:
     )
     got = _math.stirling_rem(_t(a, F32)).double().numpy()
     small = a < 1
-    assert np.max(np.abs(got - ref)[small]) <= 1e-6
+    assert np.max(np.abs(got - ref)[small]) <= 8e-7
     assert np.max(np.abs(got - ref)[~small]) <= 5e-8
     kept = _math._stirling_rem_lanczos(_t(a, F32)).double().numpy()
     assert np.max(np.abs(kept - ref)[~small]) > 1e-6
@@ -427,9 +429,10 @@ def test_log_beta_prefactor_is_centred() -> None:
 # ---------------------------------------------------------------- Weibull and Student's t
 
 
-@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-9), (F32, 3e-6)])
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-9), (F32, 7e-6)])
 def test_weibull_moments(dtype, rtol) -> None:
-    k = np.array([0.3, 0.7, 1, 2, 3.9, 4, 10, 200, 1e3, 1e5])
+    # float32 loses most near k = 0.1 (5e-6) and for large k (the sd, 6.4e-6).
+    k = np.concatenate([[3.9, 4.0], np.geomspace(0.1, 1e6, 200)])
     mean, sd = _math.weibull_moments(_t(k, dtype))
     mpmath.mp.dps = 40
     ref_mean = [float(mpmath.gamma(1 + 1 / mpmath.mpf(v))) for v in k]
@@ -542,13 +545,14 @@ def _bessel_reference(nu: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.array(g), np.array(gap), np.array(var)
 
 
-@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-9), (F32, 3e-7)])
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-9), (F32, 3.5e-7)])
 @pytest.mark.parametrize("nu", BESSEL_ORDERS)
 def test_log_bessel_iv_scaled(dtype, rtol, nu) -> None:
     """Relative to max(1, |g|): every order and concentration, float32 included (P1)."""
     want, _, _ = _bessel_reference(nu)
     got = _math.log_bessel_iv_scaled(nu, _t(np.array(BESSEL_KAPPAS), dtype)).double().numpy()
-    np.testing.assert_allclose(got, want, rtol=0, atol=rtol * np.maximum(1, np.abs(want)).max())
+    err = np.abs(got - want) / np.maximum(1, np.abs(want))
+    assert err.max() <= rtol, (err.max(), BESSEL_KAPPAS[int(err.argmax())])
     zero = _math.log_bessel_iv_scaled(nu, torch.zeros(1, dtype=dtype))  # the uniform limit
     assert float(zero) == pytest.approx(-nu * math.log(2) - math.lgamma(nu + 1), rel=1e-6)
     huge = _math.log_bessel_iv_scaled(nu, torch.tensor([5e34], dtype=dtype))  # exp(80)
@@ -659,7 +663,13 @@ def test_log_ndtr_values_and_gradients(dtype, rtol) -> None:
     # torch's float32 gradient is 0.4 instead of 3e4 at x = -3e4; the reference gradient
     # phi / Phi comes from mpmath.
     # Up to x = 37: log Phi(x) is a tiny negative number there (-5.7e-300 at 37 in float64).
-    x = np.concatenate([-np.logspace(6, -2, 300), np.linspace(-1, 8, 50), np.linspace(8, 37, 30)])
+    x = np.concatenate(
+        [
+            -np.logspace(6, -2, 300),
+            np.linspace(-30, 8, 381),  # the float32 gradient loses most, 7e-6, near x = -9.5
+            np.linspace(8, 37, 30),
+        ]
+    )
     t = _t(x, dtype).requires_grad_()
     value = _math.log_ndtr(t)
     (grad,) = torch.autograd.grad(value.sum(), t)
@@ -677,12 +687,15 @@ def test_log_ndtr_values_and_gradients(dtype, rtol) -> None:
     )
 
 
-@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-12), (F32, 3e-7)])
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-12), (F32, 2e-6)])
 def test_log_ndtr_safe_matches_mpmath(dtype, rtol) -> None:
     # The ONNX-safe log cdf never underflows (log Phi(-1e4) = -5e7) and keeps the relative
     # accuracy of the tiny values above the median (-5e-198 at x = 30 in float64).
     mpmath.mp.dps = 400
     xs = [-1e4, -1e3, -200, -40, -20, -13, -10, -5, -1.6, -1.5, -1.0, 0.0, 1.0, 1.6, 5, 9, 15, 30]
+    # float32 has its largest error, 1.5e-6, near x = 1.4.
+    xs += np.linspace(-1.5, 3, 91).tolist()
+    xs = _t(np.array(xs), dtype).double().numpy().tolist()  # the reference at the rounded x
     got = _math.log_ndtr_safe(_t(np.array(xs), dtype)).double().numpy()
     for x, g in zip(xs, got, strict=True):
         want = float(mpmath.log(mpmath.ncdf(x)))
@@ -819,8 +832,12 @@ def test_log_betainc_lower_keeps_relative_accuracy_below_the_smallest_float(dtyp
 # ---------------------------------------------------------------- Student's t cdf, Chebyshev
 
 
-@pytest.mark.parametrize("df", [0.3, 1.0, 4.0, 30.0, 100.0])
-@pytest.mark.parametrize(("dtype", "atol"), [(F64, 1e-14), (F32, 5e-7)])
+@pytest.mark.parametrize(
+    ("df", "dtype", "atol"),
+    [(df, F64, 1e-14) for df in (0.3, 1.0, 4.0, 30.0, 100.0)]
+    # float32 rounds w^(df/2): 4e-7 at df = 1000, the last df with float32 coefficients.
+    + [(df, F32, 5e-7) for df in (0.3, 1.0, 4.0, 30.0, 100.0, 1000.0)],
+)
 def test_student_t_cdf_chebyshev(df, dtype, atol) -> None:
     coeffs = _math.student_t_cdf_chebyshev(df, dtype)
     assert coeffs is not None and len(coeffs) <= _math.STUDENT_T_CHEB_MAX_DEGREE + 1

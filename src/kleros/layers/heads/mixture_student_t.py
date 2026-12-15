@@ -84,7 +84,8 @@ class IndependentMixtureStudentT(_MixtureHead):
     component cdf is a Chebyshev series fitted once for ``df`` (design 0021): with
     :math:`w = \nu / (\nu + z^2)`, :math:`F(z) = w^{\nu/2} h(u)` for :math:`z \le 0`,
     where :math:`h` is analytic in :math:`u = -|z| / \sqrt{\nu + z^2} \in [-1, 0]`. Its
-    absolute error is below 1e-8 in float32 (9 to 35 terms) and 1e-14 in float64 (16 to
+    series meets 1e-8 in float32 (9 to 35 terms; the float32 evaluation adds rounding of
+    up to 4e-7) and 1e-14 in float64 (16 to
     33 terms, up to ``df = 100``); above, or where float64 needs more than 41 terms, the
     cdf of :class:`IndependentStudentT` is used, as by :meth:`cdf`. Every step adds one
     cdf evaluation to an exported graph. In float64, two safeguarded Newton steps follow
