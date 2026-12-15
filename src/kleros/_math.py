@@ -2231,8 +2231,10 @@ def negative_binomial_signed_root(mu: Tensor, r: Tensor, x_gamma: Tensor) -> Ten
     negative binomial with mean ``m`` from the one with mean ``mu`` and shape ``r``, and
     ``G_gamma`` that of the gamma distribution with shape ``r`` and mean ``mu``,
     ``sgn(x - mu) sqrt(2 r phi(x / mu))``. For the gamma quantile ``x_gamma`` at level
-    ``q``, ``P(M < m) <= q <= P(M <= m)`` (Harremoës, 2016, Theorem 7.1), so the
-    quantile is ``ceil(m) - 1`` or ``ceil(m)`` (design 0024, D3).
+    ``q``: for every integer ``k``, ``F(k - 1) <= F_gamma(x_k) <= F(k)`` with
+    ``G_gamma(x_k) = G(k)`` (Harremoës, 2016, Theorem 7.1). Both signed roots increase,
+    so ``F(ceil(m)) >= q > F(ceil(m) - 2)`` and the quantile is ``ceil(m) - 1`` or
+    ``ceil(m)`` (design 0024, D3).
 
     Safeguarded Newton in ``v = sqrt(m)`` from ``sqrt(x_gamma)``, inside
     ``[0, sqrt(max(4 x_gamma, 4 mu) + 100)]``; the slope of ``D`` is

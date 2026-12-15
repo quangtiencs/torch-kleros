@@ -205,9 +205,10 @@ Notes:
   `var = μ + μ²/r`; `rate` differs from NumPyro's `GammaPoisson` rate. Scale-only on `rate`, as
   for Poisson. `log_prob = log_beta_prefactor(r, k + 1, p, 1 − p) − log(k + r) − log(1 − p)` with
   `p = r/(r + μ)`, `1 − p = μ/(r + μ)` (centred). The cdf is `betainc(r, ⌊y⌋ + 1, p, 1 − p)`.
-  Quantiles rest on `P(Y < m) ≤ q ≤ P(Y ≤ m)` for the gamma quantile carried over by the
-  signed roots (Harremoës, 2016, Theorem 7.1), at any `μ`, `r` and level; the gamma quantile
-  takes no gradient. The bound fails by less than 1e-7 in level for `r < 0.02` and `μ > 1e6`
+  Quantiles rest on `F(k − 1) ≤ F_Γ(x_k) ≤ F(k)` for every integer `k`, with `x_k` the gamma
+  point of the same signed root, `G_Γ(x_k) = G(k)` (Harremoës, 2016, Theorem 7.1): the root
+  `m` of `G(m) = G_Γ(x_q)` then gives `F(⌈m⌉) ≥ q > F(⌈m⌉ − 2)`, at any `μ`, `r` and level;
+  the gamma quantile takes no gradient. The bound fails by less than 1e-7 in level for `r < 0.02` and `μ > 1e6`
   (design 0024), within the accuracy of the cdf. `to_torch` passes `total_count = r`,
   `logits = log(μ/r)`. `safe_value` is 0.
 - **`IndependentCategorical`**: `y` holds class indices of exact shape `[B..., *E]` in any

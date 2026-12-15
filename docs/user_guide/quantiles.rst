@@ -166,8 +166,10 @@ steps capped at ``total_count``, for any number of trials.
 The negative binomial and zero-inflated negative binomial heads start from the quantile
 :math:`x_q` of the gamma distribution with shape :math:`r` and mean :math:`\mu`, the
 mixing distribution of the counts, and carry it over with the signed roots of both
-families: the root :math:`m` of :math:`G(m) = G_\Gamma(x_q)` satisfies
-:math:`P(Y < m) \le q \le P(Y \le m)` (Harremoës, 2016, Theorem 7.1). Six Newton steps
+families. For every integer :math:`k`, :math:`F(k - 1) \le F_\Gamma(x_k) \le F(k)`
+where :math:`G_\Gamma(x_k) = G(k)` (Harremoës, 2016, Theorem 7.1); both signed roots
+increase, so the root :math:`m` of :math:`G(m) = G_\Gamma(x_q)` satisfies
+:math:`F(\lceil m \rceil) \ge q > F(\lceil m \rceil - 2)`. Six Newton steps
 give :math:`x_q`, four give :math:`m`, and two bisection steps pick the quantile, at any
 mean and concentration. The bound fails by less than ``1e-7`` in level for concentrations
 below 0.02 with means above :math:`10^6`, within the accuracy of the cdf. No count head

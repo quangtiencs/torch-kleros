@@ -75,7 +75,10 @@ class IndependentNegativeBinomial(DistributionHead):
     gamma distribution with shape :math:`r` and mean :math:`\mu`, and :math:`m` the root of
     :math:`G(m) = G_\Gamma(x_q)`, where :math:`G` and :math:`G_\Gamma` are the signed
     roots of twice the divergences of the two families from their member with mean
-    :math:`\mu`, :math:`P(Y < m) \le q \le P(Y \le m)` [1]_: the quantile is
+    :math:`\mu`: for every integer :math:`k`, :math:`F(k - 1) \le F_\Gamma(x_k) \le F(k)`
+    with :math:`G_\Gamma(x_k) = G(k)` and :math:`F_\Gamma` the gamma cdf [1]_. Both
+    signed roots increase, so
+    :math:`F(\lceil m \rceil) \ge q > F(\lceil m \rceil - 2)`: the quantile is
     :math:`\lceil m \rceil - 1` or :math:`\lceil m \rceil`. Six Newton steps give
     :math:`x_q`, four give :math:`m`, and two steps of integer bisection with the cdf pick
     the quantile, at any mean and concentration (design 0024). Where ``q`` lies within the
