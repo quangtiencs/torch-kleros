@@ -433,11 +433,13 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   real line, from `torch.finfo`), so `log_prob` of every sample is finite.
 - **9.4** `train_nll` is overridden only when a head trains with a different objective than its
   predictive NLL; `CATALOG.md` documents every override.
-- **9.5 CRPS** (`has_crps`, designs 0010 and 0011): `CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx
-  = E|X − y| − ½E|X − X'|`, a proper scoring rule in the units of `y`, in closed form. It
-  is non-negative, finite wherever `E|X|` is, and its derivative in `y` is `2F(y) − 1`. A
-  head without a closed form raises `NotImplementedError`, whose message gives the estimate
-  from samples.
+- **9.5 CRPS** (`has_crps`, designs 0010 and 0011): `CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx`,
+  a proper scoring rule in the units of `y`, in closed form. Where `E|X|` is finite it equals
+  `E|X − y| − ½E|X − X'|`; without a mean both expectations are infinite and only the
+  integral defines it. It is non-negative, finite wherever `E|X|` is and for some
+  distributions without a mean (the Cauchy, the Student's t for `df > ½`), and its
+  derivative in `y` is `2F(y) − 1`. A head without a closed form raises
+  `NotImplementedError`, whose message gives the estimate from samples.
   - **Centred forms.** The published formulas subtract terms of the size of `y` or of the
     mean to leave a score of the size of the spread. The library's forms are written in
     `d = |y − loc|` and `z = d / scale`, with every term of the size of the result (§8),
