@@ -11,6 +11,15 @@ affected heads.
 
 ## [Unreleased]
 
+### Fixed
+
+- `IndependentBernoulli(link="cauchit")` and `link="cloglog"` give the exact gradient where
+  their formulas switch, at raw output ±1 and 0. Before, the gradient there was 0 for
+  `"cauchit"` and wrong for `"cloglog"`, so a `"cauchit"` head started with
+  `init_bias_(proj, zero_weight=True, probs=0.25)` (or `0.75`) did not train at all.
+- The `init_bias_` error for a value a link cannot reach states the values received, and
+  asks for logits closer to 0 when `logits=` was passed (it asked for probabilities).
+
 ## [0.18.0] - 2026-12-14
 
 ### Added

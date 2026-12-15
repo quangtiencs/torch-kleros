@@ -32,12 +32,16 @@ def _cloglog_forward(raw: Tensor) -> Tensor:
     # Below 0: x + log(expm1(u) / u) with u = e^x, a ratio in [1, e - 1] that tends to 1
     # as u underflows; the clamp at -80 keeps u normal and leaves the logit at x, its
     # value to the last digit. Above 0: u + log(1 - e^-u), where expm1(u) would overflow.
-    low = raw.clamp(min=-_CLOGLOG_CAP, max=0.0)
+    # Each branch takes x through torch.where, not a clamp at 0: a clamp has a zero
+    # gradient at its bound, which would drop the derivative of the branch at x = 0.
+    zero = torch.zeros_like(raw)
+    nonpositive = raw <= 0
+    low = torch.where(nonpositive, raw, zero).clamp(min=-_CLOGLOG_CAP)
     u_low = torch.exp(low)
     below = raw + torch.log(expm1(u_low) / u_low)
-    u_high = torch.exp(raw.clamp(min=0.0, max=_CLOGLOG_CAP))
+    u_high = torch.exp(torch.where(nonpositive, zero, raw).clamp(max=_CLOGLOG_CAP))
     above = u_high + log1p(-torch.exp(-u_high))
-    return torch.where(raw <= 0, below, above)
+    return torch.where(nonpositive, below, above)
 
 
 def _cloglog_inverse(logits: Tensor) -> Tensor:
@@ -48,12 +52,14 @@ def _cloglog_inverse(logits: Tensor) -> Tensor:
 def _cauchit_forward(raw: Tensor) -> Tensor:
     # Inside [-1, 1] both probabilities lie in [1/4, 3/4]. Beyond, the smaller one is
     # atan(1 / |x|) / pi, never 1/2 - atan(|x|) / pi, which cancels.
-    central = raw.clamp(min=-1.0, max=1.0)
-    angle = torch.atan(central) / math.pi
+    # Each branch takes x through torch.where, not a clamp at |x| = 1, whose zero gradient
+    # at the bound would stop training where init_bias_ puts p = 1/4 or 3/4.
+    central = raw.abs() <= 1
+    angle = torch.atan(torch.where(central, raw, torch.zeros_like(raw))) / math.pi
     inside = torch.log(0.5 + angle) - torch.log(0.5 - angle)
-    a = raw.abs().clamp(min=1.0)
+    a = torch.where(central, torch.ones_like(raw), raw.abs())
     tail = torch.log(0.5 + torch.atan(a) / math.pi) - torch.log(torch.atan(1 / a) / math.pi)
-    return torch.where(raw.abs() <= 1, inside, torch.sign(raw) * tail)
+    return torch.where(central, inside, torch.sign(raw) * tail)
 
 
 def _cauchit_inverse(logits: Tensor) -> Tensor:
@@ -226,10 +232,15 @@ class IndependentBernoulli(DistributionHead):
             return logits
         raw = _LINK_INVERSE[self.link](logits)
         if not bool(torch.isfinite(raw).all()):
-            what = "probabilities" if is_probs else "logits"
+            what, fix = (
+                ("probabilities", "probabilities further from 0 and 1")
+                if is_probs
+                else ("logits", "logits closer to 0")
+            )
+            lo, hi = float(value.min()), float(value.max())
             raise ValueError(
-                f"link {self.link!r} cannot reach these {what}: the raw value is not "
-                "finite in float64; pass probabilities further from 0 and 1"
+                f"link {self.link!r} cannot reach these {what}: it needs {what} whose raw "
+                f"value is finite in float64, got values in [{lo:.6g}, {hi:.6g}]; pass {fix}"
             )
         return raw
 

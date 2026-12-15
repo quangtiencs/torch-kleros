@@ -78,9 +78,35 @@ def test_link_round_trip_and_extreme_raw_values(link: str) -> None:
     # without mutating proj.
     if link == "cauchit":
         before = proj.bias.detach().clone()
-        with pytest.raises(ValueError, match="cannot reach these logits"):
+        with pytest.raises(ValueError, match=r"got values in \[800, 800\]; pass logits closer"):
             head.init_bias_(proj, logits=800.0)
         assert torch.equal(proj.bias.detach(), before)
+
+
+@pytest.mark.parametrize("link", ("probit", "cloglog", "cauchit"))
+def test_link_gradient_is_exact_at_the_branch_points(link: str) -> None:
+    # The links switch formulas at 0 (cloglog) and at +-1 (cauchit); a clamp there would
+    # zero the gradient at the switch itself.
+    head = kleros.layers.IndependentBernoulli(event_shape=1, link=link).double()
+    raw = torch.tensor([[-1.0], [0.0], [1.0], [-1e-3], [1e-3]], dtype=torch.float64)
+    (grad,) = torch.autograd.grad(head(raw.requires_grad_())["logits"].sum(), raw)
+    step = 1e-6
+    with torch.no_grad():
+        want = (head(raw + step)["logits"] - head(raw - step)["logits"]) / (2 * step)
+    torch.testing.assert_close(grad, want, rtol=1e-6, atol=0)
+
+
+@pytest.mark.parametrize("link", LINKS)
+@pytest.mark.parametrize("probs", (0.25, 0.75, 0.6321205588285577))
+def test_training_starts_from_init_bias_at_every_base_rate(link: str, probs: float) -> None:
+    # 1/4 and 3/4 put the cauchit raw output at +-1, 1 - 1/e the cloglog one at 0.
+    torch.manual_seed(0)
+    head = kleros.layers.IndependentBernoulli(event_shape=1, link=link)
+    proj = nn.Linear(4, head.input_size)
+    head.init_bias_(proj, zero_weight=True, probs=probs)
+    y = torch.bernoulli(torch.full((64, 1), 0.3))
+    kleros.losses.NLLLoss(head)(head(proj(torch.randn(64, 4))), y).backward()
+    assert proj.bias.grad is not None and proj.bias.grad.abs().item() > 1e-3
 
 
 def test_crps_is_brier_score_and_accepts_int_and_bool_targets() -> None:
