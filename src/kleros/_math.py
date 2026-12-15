@@ -1842,13 +1842,6 @@ def _betainc_float(a: float, b: float, x: float, y: float) -> float:
     return 1 - v if swap else v
 
 
-def _student_t_cdf_float(t: float, df: float) -> float:
-    x = 1 / (1 + t * t / df)
-    y = 1 / (1 + df / (t * t)) if t != 0 else 0.0
-    tail = 0.5 * _betainc_float(df / 2, 0.5, x, y)
-    return 1 - tail if t > 0 else tail
-
-
 # Chebyshev form of the standard Student's t cdf for a fixed df (design 0021). Coefficients
 # come from STUDENT_T_CHEB_NODES points; a dtype keeps the terms above its tolerance, at most
 # STUDENT_T_CHEB_MAX_DEGREE + 1, and None (use the exact cdf) when that is not enough.
@@ -1989,17 +1982,59 @@ def student_t_log_tail_cheb(t: Tensor, df: float, coeffs: Sequence[float]) -> Te
     return df / 2 * log_w + torch.log(_student_t_h(1 - 2 * ratio, coeffs))
 
 
+def _student_t_below_float(t: float, q: float, df: float) -> bool:
+    """Return whether ``F(t) < q`` for ``t <= 0`` and ``q < 1/2``, with ``F`` the t cdf.
+
+    Far from the median, ``log F = a log w + log |u| + log cf - log(2a B(a, 1/2))``, with
+    ``w = df / (df + t^2)``, ``a = df / 2`` and the continued fraction of
+    :func:`_betacf_float`, compared with ``log q``: it keeps its relative accuracy far
+    below the smallest float, where ``1 - I`` of the symmetric series is rounding noise.
+    ``a log w = -a log1p(t^2 / df)`` and ``log B`` from Stirling's formula keep it centred
+    for large ``df``. Near the median, ``1 - 2F = I_{u^2}(1/2, a)`` is compared with
+    ``1 - 2q``, exact for ``q >= 1/4``, so that levels next to 1/2 keep their digits.
+    """
+    a = df / 2
+    t2 = t * t
+    s = df + t2
+    w = df / s
+    if w < (a + 1) / (a + 2.5):
+        log_b = (
+            math.lgamma(0.5)
+            - 0.5 * math.log(a)
+            - a * math.log1p(0.5 / a)
+            + 0.5
+            + _stirling_rem_float(a)
+            - _stirling_rem_float(a + 0.5)
+        )
+        log_f = (
+            -a * math.log1p(t2 / df)
+            - 0.5 * math.log1p(df / t2)
+            + math.log(_betacf_float(a, 0.5, w))
+            - math.log(2 * a)
+            - log_b
+        )
+        return log_f < math.log(q)
+    return _betainc_float(0.5, a, t2 / s, w) > 1 - 2 * q
+
+
 @functools.lru_cache(maxsize=4096)
 def student_t_ppf(q: float, df: float) -> float:
     """Return the Student's t quantile as a Python float (a constant of the hyper-parameter).
 
-    Bisection on ``u = asinh(t)`` over ``[-340, 340]``, 110 steps, on the float64 cdf of
-    :func:`betainc`; relative error <= 3e-12 for ``df`` from 0.3 to 1e6.
+    ``q > 1/2`` is the mirror of ``1 - q``, which is exact. Below, bisection on
+    ``u = asinh(t)`` over ``[-340, 0]``, 110 steps, on the float64 cdf of
+    :func:`_student_t_below_float`, which keeps its relative accuracy in the far tail.
+    Relative error <= 1e-12 of the exact quantile of the float ``q``, for ``df`` from 0.3
+    to 1e6 and every ``q`` whose quantile is below ``sinh(340)`` in size.
     """
-    lo, hi = -340.0, 340.0
+    if q > 0.5:
+        return -student_t_ppf(1 - q, df)
+    if q == 0.5:
+        return 0.0
+    lo, hi = -340.0, 0.0
     for _ in range(110):
         mid = 0.5 * (lo + hi)
-        if _student_t_cdf_float(math.sinh(mid), df) < q:
+        if _student_t_below_float(math.sinh(mid), q, df):
             lo = mid
         else:
             hi = mid

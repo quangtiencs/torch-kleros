@@ -207,8 +207,8 @@ class IndependentStudentT(_LocationScaleHead):
     :math:`\nu > 1` and the standard deviation :math:`\sigma \sqrt{\nu / (\nu - 2)}` for
     :math:`\nu > 2`; otherwise they raise ``ValueError`` and are not served. Quantiles
     are closed form, ``loc + scale * t_q``, with ``t_q`` computed once in Python by
-    bisection on a float64 cdf (relative error below 1e-10), so exported graphs contain
-    only arithmetic. The cdf, :math:`1 - \tfrac12 I_x(\nu/2, \tfrac12)` with
+    bisection on a float64 cdf (relative error below 1e-12 at every level), so exported
+    graphs contain only arithmetic. The cdf, :math:`1 - \tfrac12 I_x(\nu/2, \tfrac12)` with
     :math:`x = \nu / (\nu + z^2)`, mirrored below the median, comes from the ONNX-safe
     incomplete beta function (absolute error below 1e-6 in float32). No extra is needed.
     ``rsample`` is available. ``df`` is fixed: a learned ``df`` would need the gradient of

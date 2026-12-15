@@ -397,12 +397,43 @@ def test_weibull_moments(dtype, rtol) -> None:
     np.testing.assert_allclose(sd.double().numpy(), ref_sd, rtol=rtol)
 
 
+def _student_t_ppf_mpmath(q: float, df: float, start: float) -> float:
+    """The exact quantile of the float ``q``: Newton on ``log F`` from ``start``, 60 digits."""
+    mpmath.mp.dps = 60
+    if q > 0.5:
+        return -_student_t_ppf_mpmath(1 - q, df, -start)
+    nu, half = mpmath.mpf(df), mpmath.mpf(1) / 2
+    log_c = mpmath.loggamma((nu + 1) / 2) - mpmath.loggamma(nu / 2) - mpmath.log(nu * mpmath.pi) / 2
+    t, log_q = mpmath.mpf(start), mpmath.log(q)
+    for _ in range(100):
+        f = mpmath.betainc(nu / 2, half, 0, nu / (nu + t * t), regularized=True) / 2
+        density = mpmath.exp(log_c - (nu + 1) / 2 * mpmath.log1p(t * t / nu))
+        step = (mpmath.log(f) - log_q) * f / density
+        t = t - step if t - step < 0 else t / 2
+        if abs(step) < abs(t) * mpmath.mpf(10) ** -30:
+            break
+    return float(t)
+
+
 @pytest.mark.parametrize("df", [0.3, 0.5, 1, 2, 3, 4, 10, 30, 100, 1e3, 1e4, 1e6])
 def test_student_t_ppf(df) -> None:
     for q in (1e-4, 1e-3, 0.025, 0.1, 0.5, 0.9, 0.975, 0.999, 1 - 1e-4):
         ref = stats.t.ppf(q, df)
         got = _math.student_t_ppf(q, df)
         assert abs(got - ref) <= 1e-10 * max(abs(ref), 1e-300) or (ref == 0 and abs(got) < 1e-12)
+
+
+@pytest.mark.parametrize("df", [0.3, 1, 3, 30, 300, 1e3, 1e4, 1e6])
+def test_student_t_ppf_far_tails_and_median(df) -> None:
+    # The symmetric series of betainc cancels below 1e-10 for large df (-31.6 instead of
+    # -7.12 at df = 1e3, q = 1e-12), and log F next to the median loses 1/2 - q.
+    levels = (1e-300, 1e-100, 1e-30, 1e-12, 1e-10, 0.3, 0.5 - 1e-10, 0.5 + 1e-10)
+    for q in (*levels, 1 - 1e-8, 1 - 1e-14, 1 - 2**-53):
+        got = _math.student_t_ppf(q, df)
+        if abs(got) > 1e140:  # beyond the bracket for heavy tails
+            continue
+        ref = _student_t_ppf_mpmath(q, df, got)
+        assert abs(got - ref) <= 1e-12 * abs(ref), (df, q, got, ref)
 
 
 # ---------------------------------------------------------------- export
