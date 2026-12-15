@@ -34,8 +34,9 @@ affected heads.
 ### Removed
 
 - The synthetic gallery examples `plot_count_regression.py`, `plot_wind_direction.py`
-  (replaced by the real-data examples above) and `plot_mixture_normal.py` (covered by
-  `plot_spline_quantile.py`).
+  (replaced by the real-data examples above), `plot_mixture_normal.py` (covered by
+  `plot_spline_quantile.py`) and `plot_multiclass.py` (the categorical head is compared
+  in `plot_ordered_classes.py`).
 
 ## [0.18.1] - 2026-12-15
 

@@ -359,12 +359,10 @@ instead:
 
     kleros.serving.export_onnx(model, x[:8], "classifier.onnx", summaries=("probs", "mode"))
 
-.. figure:: /auto_examples/images/sphx_glr_plot_multiclass_001.png
-   :target: ../auto_examples/plot_multiclass.html
-   :align: center
-
-   Class probabilities and the predicted class of a three-class problem
-   (:ref:`sphx_glr_auto_examples_plot_multiclass.py`).
+:func:`kleros.metrics.reliability` checks that the predicted probabilities match the
+observed frequencies. When the classes have an order, the ordinal head below needs one
+output where this head needs one per class; on few labels the difference is large
+(:ref:`sphx_glr_auto_examples_plot_ordered_classes.py`).
 
 
 .. _heads-ordinal:
@@ -396,8 +394,9 @@ head has no ``mean`` or ``stddev``: ordered classes have no metric.
    :align: center
 
    Wine quality grades: with all 4,872 labels the three heads are close; with 250, the
-   ordinal head's test NLL is 1.7 against 5.5 (categorical) and 3.8 (normal), the gap
-   largest on the rare grades (:ref:`sphx_glr_auto_examples_plot_ordered_classes.py`).
+   ordinal head's test NLL is 1.7 against 5.5 (categorical) and 3.8 (normal). Per grade,
+   at 500 labels, the gap is largest on the rare grades
+   (:ref:`sphx_glr_auto_examples_plot_ordered_classes.py`).
 
 .. _heads-binomial:
 
