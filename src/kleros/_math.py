@@ -734,7 +734,9 @@ def phi_ratio(num: Tensor, den: Tensor) -> Tensor:
     """
     r = num / den
     u = r - 1
-    centred = u - torch.log1p(u.clamp(min=-0.5))
+    # The safe argument is chosen with where, not clamp: a clamp passes no gradient at its
+    # bound, which gave d/dnum = +1/den instead of -1/den at r = 0.5 exactly.
+    centred = u - torch.log1p(torch.where(r < 0.5, torch.zeros_like(u), u))
     direct = u - (torch.log(num) - torch.log(den))
     # Near r = 1, u - log1p(u) cancels; the series u^2/2 - u^3/3 + ... keeps relative accuracy.
     us = u.clamp(-0.01, 0.01)

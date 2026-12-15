@@ -47,6 +47,14 @@ def test_stirling_remainder_and_phi_ratio() -> None:
     np.testing.assert_allclose(got, ref, rtol=1e-12, atol=1e-300)
 
 
+def test_phi_ratio_gradient_at_its_switch_points() -> None:
+    """d/dnum (r - 1 - log r) = (1 - 1/r) / den on both sides of r = 0.5 and |r - 1| = 0.01."""
+    r = torch.tensor([0.4, 0.5, 0.6, 0.99, 1.01, 2.0], dtype=F64, requires_grad=True)
+    den = torch.full_like(r, 2.0)
+    (grad,) = torch.autograd.grad(_math.phi_ratio(r * den, den).sum(), r)
+    torch.testing.assert_close(grad, 1 - 1 / r.detach(), rtol=1e-12, atol=0)
+
+
 def test_float32_stirling_remainder_below_the_switch() -> None:
     """Five shifts and the series at a + 5 (design 0024, Q4), against mpmath.
 

@@ -31,6 +31,14 @@ affected heads.
   (`plot_angles.py`), ordered quality grades from few labels (`plot_ordered_classes.py`)
   and right-censored times against the Kaplan-Meier estimate (`plot_survival_times.py`).
 
+### Fixed
+
+- The gradient of `r − 1 − log r` (`_math.phi_ratio`, inside the log densities of the
+  Poisson, gamma, beta, beta-binomial, Dirichlet and power spherical heads, the incomplete
+  gamma and beta functions, and the KL divergences of several heads and of the Bayesian
+  and last-layer modules) had the wrong sign in the numerator at `r = 1/2` exactly, a
+  single point.
+
 ### Removed
 
 - The synthetic gallery examples `plot_count_regression.py`, `plot_wind_direction.py`
