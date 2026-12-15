@@ -225,8 +225,9 @@ Notes:
 - **`IndependentCensoredNormal`** (Tobit): `y == low` contributes `log Φ(α)`, `y == high`
   contributes `log Φ(−β)`, other `y` the normal density; the comparison is exact, so users pass
   clipped data. The cdf is `Φ(z)` on `[low, high)` and 1 from `high`. The variance is the
-  centred integral of the clipped variable, in which the `1/Z` terms cancel; narrow intervals
-  use quadrature. `safe_value` is `clamp(loc, low, high)`. `to_torch` raises
+  centred second moment of the clipped variable, the integral of `(y − mean)²` over the
+  interval plus each bound's point mass times its squared distance to the mean, so no large
+  moments cancel; narrow intervals use quadrature. `safe_value` is `clamp(loc, low, high)`. `to_torch` raises
   `NotImplementedError`.
 - **Mixtures of other families** share a private base with `IndependentMixtureNormal`
   (`layers/heads/_mixture.py`). Component cdfs are ONNX-safe: Laplace and logistic in closed

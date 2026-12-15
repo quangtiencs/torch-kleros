@@ -91,8 +91,9 @@ class IndependentCensoredNormal(_LocationScaleHead):
     the clipped readings as they are. The cdf is :math:`\Phi((y - \mu)/\sigma)` on
     ``[low, high)`` and 1 from ``high``; quantiles are closed form,
     ``clip(loc + scale * z_q, low, high)``. The mean and the variance integrate the clipped
-    variable; the variance is written as centred integrals in which the terms in
-    :math:`1/Z` cancel exactly, so it does not divide by a small mass, and narrow intervals
+    variable; the variance is the centred second moment, the integral of
+    :math:`(y - \text{mean})^2` over the interval plus each point mass at a bound times
+    its squared distance to the mean, so no large moments cancel, and narrow intervals
     use Gauss-Legendre quadrature. Samples are ``clip(loc + scale * eps, low, high)``, so
     ``rsample`` is available. ``to_torch`` raises ``NotImplementedError``.
 

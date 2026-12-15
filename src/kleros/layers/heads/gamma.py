@@ -205,8 +205,9 @@ class IndependentGamma(DistributionHead):
 
     The cdf is the ONNX-safe regularised incomplete gamma function. Quantiles solve
     :math:`F(y) = q` in ``log y`` by six steps of safeguarded Newton from the
-    Wilson-Hilferty approximation (from the right-tail asymptote above the median when
-    ``concentration < 1``), inside the bracket from
+    Wilson-Hilferty approximation; above the median, from the root of the right-tail
+    asymptote where it lies beyond :math:`2(k + 1)` and, when ``concentration < 1``, also
+    where it lies beyond Wilson-Hilferty. The steps stay inside the bracket from
     :math:`\theta (q\,\Gamma(k + 1))^{1/k}` (from :math:`P(k, x) \le x^k / \Gamma(k + 1)`)
     to the Cantelli bound :math:`\theta (k + \sqrt{k}\sqrt{q / (1 - q)})`; each step costs
     one evaluation of the cdf. They reach the accuracy of the cdf, so they meet

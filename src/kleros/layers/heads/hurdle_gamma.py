@@ -69,9 +69,8 @@ class IndependentHurdleGamma(_ZeroHead):
     :math:`(1 - \pi) \operatorname{Var}[Y_c] + \pi (1 - \pi) E[Y_c]^2`.
 
     The quantile is 0 for :math:`q \le \pi`, otherwise the base quantile at
-    :math:`(q - \pi) / (1 - \pi)`, given with its complement :math:`(1 - q) / (1 -
-    \pi)`; the base quantile solves the incomplete gamma function by safeguarded Newton,
-    as :class:`IndependentGamma` does ("special" tier).
+    :math:`(q - \pi) / (1 - \pi)`, which solves the incomplete gamma function by
+    safeguarded Newton, as :class:`IndependentGamma` does ("special" tier).
     ``sample`` draws the gate and the base directly; ``transform_noise`` is the
     ONNX-safe inverse cdf of ``U(0, 1)`` noise. ``rsample`` does not exist, because the
     gate is discrete. ``init_bias_`` accepts ``gate_probs=`` for ``gate_logits``.
