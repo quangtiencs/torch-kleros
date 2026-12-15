@@ -919,12 +919,13 @@ the mean and two quantiles has about 750 nodes.
     head = kleros.layers.IndependentVonMises(event_shape=1)
     proj = torch.nn.Linear(32, head.input_size)
 
-.. figure:: /auto_examples/images/sphx_glr_plot_wind_direction_001.png
-   :target: ../auto_examples/plot_wind_direction.html
+.. figure:: /auto_examples/images/sphx_glr_plot_angles_001.png
+   :target: ../auto_examples/plot_angles.html
    :align: center
 
-   Wind directions that cross the cut at ``pi``: the normal head on the raw angle jumps to
-   the opposite direction (:ref:`sphx_glr_auto_examples_plot_wind_direction.py`).
+   Hourly wind directions one hour ahead: the normal head on the raw angle loses most
+   where the direction now lies near the cut; the PIT shows the shape the von Mises
+   head still misses (:ref:`sphx_glr_auto_examples_plot_angles.py`).
 
 .. _heads-directions:
 

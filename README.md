@@ -103,8 +103,8 @@ script runs as is: `python examples/plot_<topic>.py`.
 <sub>Clipped readings: normal, truncated and censored heads</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_wind_direction.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/wind_direction.png" alt="Wind direction: normal against von Mises"></a><br>
-<sub>Wind direction: normal against von Mises</sub>
+<a href="https://github.com/quangtiencs/torch-kleros/blob/main/examples/plot_angles.py"><img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/readme/angles.png" alt="Angles across the cut: normal against von Mises"></a><br>
+<sub>Angles across the cut: normal against von Mises</sub>
 </td>
 </tr>
 <tr>
