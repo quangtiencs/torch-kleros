@@ -2008,10 +2008,11 @@ def student_t_log_tail_cheb(t: Tensor, df: float, coeffs: Sequence[float]) -> Te
     """Return ``log P(T > t)`` for ``t >= 0`` from the Chebyshev form, ONNX-safe.
 
     ``(df/2) log w + log h(s)`` with the ``h`` of :func:`student_t_cdf_cheb`. ``h`` stays
-    above 0.0126 on ``[-1, 0]`` for ``df <= 1000``, so the absolute tolerance of its
+    above 0.009 on ``[-1, 0]`` for ``df <= 1900``, so the absolute tolerance of its
     series is a relative one of the tail. The error of ``log P`` stays below
-    ``8e-7 * max(1, |log P|)`` in float32 and ``8e-13 * max(1, |log P|)`` in float64: the
-    tail keeps its relative accuracy far below the smallest float, where the series of
+    ``1.1e-6 * max(1, |log P|)`` in float32 (7e-7 measured) and
+    ``8e-13 * max(1, |log P|)`` in float64: the tail keeps its relative accuracy far
+    below the smallest float, where the series of
     :func:`betainc` underflows (design 0023, D2), and far out, where ``|log P|`` is large,
     the rounding of ``(df/2) log w`` dominates.
     """

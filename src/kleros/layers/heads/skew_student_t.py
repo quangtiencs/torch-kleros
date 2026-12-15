@@ -88,7 +88,7 @@ class IndependentSkewStudentT(DistributionHead):
     The cdf is :math:`2 p_0 \, T_\nu(\gamma z)` for :math:`z < 0` and
     :math:`1 - 2 (1 - p_0) \, T_\nu(-z / \gamma)` for :math:`z \ge 0`, ONNX-safe: the
     Student's t tail comes from a Chebyshev series fitted once for ``df`` (float32 up to
-    ``df = 1000``, float64 up to about 200), the incomplete beta function otherwise.
+    ``df`` of about 1900, float64 up to about 270), the incomplete beta function otherwise.
     Quantiles invert the active half-t tail by safeguarded Newton in ``asinh(t)``, four
     steps on the Chebyshev tail and eight on the incomplete beta function (special
     tier), with implicit-function gradients. Samples draw a standard Student's t and a

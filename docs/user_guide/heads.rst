@@ -825,7 +825,7 @@ Gaussian copula, their log densities differing by about ``1 / df``.
 
 It takes the same nine marginals. Its scores need the log tail of the Student's t with
 relative accuracy for every ``df``. It comes from the Chebyshev form of the Student's t
-cdf fitted once for ``df`` (float32 up to ``df = 1000``, float64 up to about 200), which
+cdf fitted once for ``df`` (float32 up to ``df`` of about 1900, float64 up to about 270), which
 keeps that accuracy below the smallest float. Beyond, the incomplete beta series cancels
 once ``df`` is large, so from ``df = 10`` on the tail inside ``|t| < sqrt(df)`` comes
 from Hill's transform to a normal score (Hill, 1970), accurate to about ``1e-8`` in
@@ -1025,7 +1025,7 @@ closed-form quantiles.
 quantiles cost more than those of the Student's t: the level of the active half
 depends on :math:`\gamma`, so it cannot be computed once at export. Four safeguarded
 Newton steps invert the tail of the half-t on its Chebyshev form (eight where ``df`` has
-none: float64 above about 200), about 1000 ONNX nodes and 3 ms for three levels on a
+none: float64 above about 270), about 1000 ONNX nodes and 3 ms for three levels on a
 CPU, against 19 nodes for the Student's t. The tail keeps its relative accuracy for
 every ``df``, so the quantiles do too.
 

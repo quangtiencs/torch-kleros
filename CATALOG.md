@@ -282,8 +282,8 @@ Notes:
   Woodbury whitening and `_log1p_maha`; a mask gives the exact observed sub-copula. `cdf`,
   quantiles and summaries are the marginal's. The Student's t log tail (`standard_log_tail`)
   keeps its relative accuracy for every `df`: the Chebyshev form (`student_t_log_tail_cheb`,
-  design 0023) where `student_t_cdf_chebyshev` has coefficients (float32 up to `df = 1000`,
-  float64 up to about 200), four Newton steps for its inverse. Otherwise, below `df = 10`,
+  design 0023) where `student_t_cdf_chebyshev` has coefficients (float32 up to `df` of about 1900,
+  float64 up to about 270), four Newton steps for its inverse. Otherwise, below `df = 10`,
   the incomplete beta series; from `df = 10` on, Hill's transform (ACM 395) at `t² < df`,
   where the series would cancel, and the series without its symmetry, in log space,
   beyond; eight Newton steps.
@@ -699,8 +699,8 @@ The torch ops that `SPEC.md` §8 forbids on the serving path have ONNX-safe repl
 | `betainc(a, b, x, 1 − x)` | centred prefactor and a 512-term series (swap at `x > ½`), summed in blocks of 128, plus the terms left out as a geometric series, for `ab/(a + b) ≤ 1000`, Paulson's approximation above | 1e-4 (float32, `min(a, b) < 1e5`); 6e-6 (float64, worst near the switch) |
 | `weibull_moments(k)` | `lgamma`, and a zeta series for `k ≥ 4` | relative 7e-6 for `k ≥ 0.1`, 1.5e-5 down to `k = 0.05` (float32) |
 | `student_t_ppf(q, df)` | pure Python, bisection on the float64 cdf: Lentz continued fraction in log space in the tails, `1 − 2F` from the series near the median, the mirror `−t(1 − q)` above ½ | relative 1e-12 (`ν` from 0.3 to 1e6, every level) |
-| `student_t_cdf_cheb(z, df, coeffs)` (design 0021) | `F(z) = w^{ν/2} h(u)` for `z ≤ 0`, `w = ν/(ν + z²)`, `u = −|z|/√(ν + z²)`, with `h` a Chebyshev series in `u` (Clenshaw); `student_t_cdf_chebyshev(df, dtype)` fits it once in Python (Lentz continued fraction at 96 nodes) with the fewest terms that meet the dtype, or returns `None` beyond 41 terms | absolute 1e-14 (float64, `ν ≤ 100`); the series 1e-8 (float32, `ν ≤ 1000`), evaluated in float32 4e-7 at `ν = 1000` from the rounding of `w^{ν/2}` |
-| `student_t_log_tail_cheb(t, df, coeffs)` (design 0023) | `log P(T > t) = (ν/2) log w + log h(s)` with the series of `student_t_cdf_cheb`; `log w` and `s` from `r = √ν/t` beyond `t = √ν`, never forming `t²`; `h ≥ 0.0126` on `[−1, 0]` for `ν ≤ 1000`, so the absolute tolerance of `h` is a relative one of the tail | `log P` to 8e-13 (float64, `ν` up to about 200) and 8e-7 (float32, `ν ≤ 1000`) relative to `max(1, |log P|)`, at any `t` |
+| `student_t_cdf_cheb(z, df, coeffs)` (design 0021) | `F(z) = w^{ν/2} h(u)` for `z ≤ 0`, `w = ν/(ν + z²)`, `u = −|z|/√(ν + z²)`, with `h` a Chebyshev series in `u` (Clenshaw); `student_t_cdf_chebyshev(df, dtype)` fits it once in Python (Lentz continued fraction at 96 nodes) with the fewest terms that meet the dtype, or returns `None` beyond 41 terms | absolute 1e-14 (float64, 17 to 41 terms, `ν` up to about 270); the series 1e-8 (float32, 8 to 40 terms, `ν` up to about 1900), evaluated in float32 4e-7 at `ν = 1000` from the rounding of `w^{ν/2}` |
+| `student_t_log_tail_cheb(t, df, coeffs)` (design 0023) | `log P(T > t) = (ν/2) log w + log h(s)` with the series of `student_t_cdf_cheb`; `log w` and `s` from `r = √ν/t` beyond `t = √ν`, never forming `t²`; `h ≥ 0.009` on `[−1, 0]` for `ν ≤ 1900`, so the absolute tolerance of `h` is a relative one of the tail | `log P` to 8e-13 (float64, `ν` up to about 270) and 1.1e-6 (float32, `ν` up to about 1900; 7e-7 measured) relative to `max(1, |log P|)`, at any `t` |
 | `log_ndtr_safe(x)` (serving path) | the log of `ndtr`'s `erfc` factors below `x = -1.5`, so it never underflows; `log1p(-ndtr(-x))` above | relative 1e-14 (float64), 1.5e-6 (float32) |
 | `ndtri_log(log p, log(1 − p))` | Acklam's tail formula from `log t` of the smaller tail and three Newton steps on `log_ndtr_safe`, with the Mills ratio taken directly | relative 1e-15 (float64), 2e-6 (float32), for `log p` down to `-6e8` |
 | `log_bessel_iv_scaled(ν, κ)` (design 0005) | `log I_ν(κ) − ν log κ − κ`: power series (40 terms) for `√(ν² + κ²) < 15`, Debye's uniform expansion (8 terms, in `s = √(ν² + κ²)` and `ν/s`, regular at `ν = 0`) above | 1e-9 (float64), 3.5e-7 (float32) relative to `max(1, |value|)`, `ν <= 511.5`, `κ <= 1e6` |

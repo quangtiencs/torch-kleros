@@ -17,7 +17,7 @@ def standard_cdf(z: Tensor, df: float) -> Tensor:
     """Return the cdf of the standard Student's t with ``df`` degrees of freedom.
 
     The tail ``exp(standard_log_tail(|z|))``, mirrored above 0, where it comes from the
-    Chebyshev form (float32 up to ``df`` of about 1500, float64 up to about 270) or, in
+    Chebyshev form (float32 up to ``df`` of about 1900, float64 up to about 270) or, in
     float32, from Hill's transform: it keeps the relative accuracy of the lower tail and
     never forms ``z^2``. Elsewhere the incomplete beta function, whose ``1 - I`` cancels
     in float64 only far below the float64 rounding of the cdf. The float32 series alone
@@ -59,7 +59,7 @@ def standard_log_tail(t: Tensor, df: float) -> Tensor:
     """Return ``log P(T > t)`` for ``t >= 0``, with relative accuracy far in the tail.
 
     Where :func:`_math.student_t_cdf_chebyshev` has coefficients for ``df`` and the dtype
-    (float32 up to ``df = 1000``, float64 up to about 200): the Chebyshev form
+    (float32 up to ``df`` of about 1900, float64 up to about 270): the Chebyshev form
     (:func:`_math.student_t_log_tail_cheb`), which never underflows (design 0023, D2).
     Otherwise, below ``HILL_DF``: the series of betainc, floored at the smallest normal
     float. From ``HILL_DF`` on: Hill's transform at ``t^2 < df`` and the series without its
@@ -223,7 +223,7 @@ class IndependentStudentT(_LocationScaleHead):
     bisection on a float64 cdf (relative error below 1e-12 at every level), so exported
     graphs contain only arithmetic. The cdf is the tail beyond :math:`|z|`, mirrored
     above the median, from the ONNX-safe Chebyshev form of design 0021 where it has
-    coefficients (float32 up to ``df`` of about 1500, float64 up to about 270) and, beyond,
+    coefficients (float32 up to ``df`` of about 1900, float64 up to about 270) and, beyond,
     from Hill's transform in float32 and the incomplete beta function
     :math:`\tfrac12 I_x(\nu/2, \tfrac12)`, :math:`x = \nu / (\nu + z^2)`, in float64.
     Absolute error below 6e-7 in float32 and 1e-13 in float64; the float32 lower tail
