@@ -252,10 +252,12 @@ class BayesianConv1d(_BayesianConv):
     Notes
     -----
     The posterior, the prior, the scale floor and the centred KL divergence are those of
-    :class:`~kleros.layers.BayesianLinear`. Neighbouring outputs share weights, so the
-    local reparameterisation draws them independently although sampled weights would
-    correlate them; each output still has the exact marginal distribution, and the ELBO
-    gradient stays unbiased.
+    :class:`~kleros.layers.BayesianLinear`. Neighbouring outputs of one sample share
+    weights, which would correlate them, but the local reparameterisation draws them
+    independently. Each output keeps its exact marginal distribution, their joint
+    distribution does not, so the loss is not an unbiased estimate of the ELBO of the
+    weight posterior, as sampled weights would give; it trades that bias for gradients
+    of lower variance. Outputs of different samples are independent either way.
 
     Examples
     --------
@@ -325,10 +327,12 @@ class BayesianConv2d(_BayesianConv):
     Notes
     -----
     The posterior, the prior, the scale floor and the centred KL divergence are those of
-    :class:`~kleros.layers.BayesianLinear`. Neighbouring outputs share weights, so the
-    local reparameterisation draws them independently although sampled weights would
-    correlate them; each output still has the exact marginal distribution, and the ELBO
-    gradient stays unbiased.
+    :class:`~kleros.layers.BayesianLinear`. Neighbouring outputs of one sample share
+    weights, which would correlate them, but the local reparameterisation draws them
+    independently. Each output keeps its exact marginal distribution, their joint
+    distribution does not, so the loss is not an unbiased estimate of the ELBO of the
+    weight posterior, as sampled weights would give; it trades that bias for gradients
+    of lower variance. Outputs of different samples are independent either way.
 
     Examples
     --------

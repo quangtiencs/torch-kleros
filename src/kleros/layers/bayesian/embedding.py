@@ -61,9 +61,11 @@ class BayesianEmbedding(BayesianModule):
     The posterior, the prior, the scale floor and the centred KL divergence are those of
     :class:`~kleros.layers.BayesianLinear`, summed over the whole table: rows that no
     training sample looks up stay at their initial posterior, and the KL term pulls them
-    toward the prior. A row looked up twice in one batch gets two independent draws,
-    which keeps each lookup's distribution exact and the ELBO gradient unbiased. The means
-    start from :math:`\mathcal{N}(0, \sigma_p^2)`.
+    toward the prior. A row looked up twice gets two independent draws, which keeps each
+    lookup's distribution exact. Across samples, this is a weight draw per sample, and
+    the loss stays an unbiased estimate of the ELBO; within one sample, such as a
+    sequence that repeats an index, the lookups would share one draw, and there it is
+    not. The means start from :math:`\mathcal{N}(0, \sigma_p^2)`.
 
     Examples
     --------

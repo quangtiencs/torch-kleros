@@ -737,12 +737,16 @@ constraint's inverse.
 - **12.9 Posterior and prior**: mean-field Gaussian `N(μ, σ²)` per weight with
   `σ = softplus(ρ) + 1e-6·σ_p`, and a fixed prior `N(0, σ_p²)`; `prior_scale=None` means
   `σ_p = 1/√fan_in`. Means start as in the plain layer, `σ = init_scale·σ_p` (default 0.1).
+  `BayesianEmbedding` has `σ_p = 1` by default and draws its means from the prior,
+  `N(0, σ_p²)`, which is the plain layer's `N(0, 1)` at the default.
 - **12.10 KL** is closed form and centred, `½ Σ (φ(σ²/σ_p²) + μ²/σ_p²)` with `φ(r) = r − 1 − log r`
   (`_math.phi_ratio`), computed in at least float32 (§8).
 - **12.11 Sampling** uses the local reparameterisation trick for linear and convolutional layers:
   the pre-activation is drawn from `N(x·μ, x²·σ²)` with its variance in at least float32, also
   under autocast, plus the smallest normal float before the square root, so a zero input keeps
-  a finite gradient.
+  a finite gradient. The outputs of one sample that share weights (the positions of a
+  convolution) are drawn independently: each keeps its marginal, and the loss is then not an
+  unbiased estimate of the ELBO.
 - **12.12 Export**: `export_onnx` and `export_pt2` turn sampling off in every Bayesian module for the
   export, also inside `mc_sample`, and restore it: exported graphs are the posterior mean.
 - **12.13** `ELBOLoss` raises `ValueError` for a model without a Bayesian module (use `NLLLoss`), a
