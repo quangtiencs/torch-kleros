@@ -1031,6 +1031,9 @@ default=None
         -------
         Tensor of shape (*batch_shape, *event_shape)
             Log density in original units.
+            For a joint head, one value per vector, of shape
+            ``(*batch_shape, *event_shape[:-1])``; one per matrix for
+            :class:`~kleros.layers.Wishart`, ``event_shape[:-2]``.
 
         Raises
         ------
@@ -1078,6 +1081,9 @@ default=None
         -------
         Tensor of shape (*batch_shape, *event_shape)
             Density in original units.
+            For a joint head, one value per vector, of shape
+            ``(*batch_shape, *event_shape[:-1])``; one per matrix for
+            :class:`~kleros.layers.Wishart`, ``event_shape[:-2]``.
 
         See Also
         --------
@@ -1145,6 +1151,9 @@ default=None
         -------
         Tensor of shape (*batch_shape, *event_shape)
             Loss per element.
+            For a joint head, one value per vector, of shape
+            ``(*batch_shape, *event_shape[:-1])``; one per matrix for
+            :class:`~kleros.layers.Wishart`, ``event_shape[:-2]``.
 
         See Also
         --------
@@ -1609,9 +1618,10 @@ default=None
         Returns
         -------
         Tensor of shape (*batch_shape, *event_shape)
-            The divergence per element, or per vector for joint heads (shape
-            ``(*batch_shape, *event_shape[:-1])``). Sum over event dims for the divergence
-            of the whole target.
+            The divergence per element, or per vector for joint heads, of shape
+            ``(*batch_shape, *event_shape[:-1])``; per matrix for
+            :class:`~kleros.layers.Wishart`, ``event_shape[:-2]``. Sum over event dims for
+            the divergence of the whole target.
 
         Raises
         ------

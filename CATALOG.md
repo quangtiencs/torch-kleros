@@ -318,7 +318,9 @@ Notes:
   solves (`‖L⁻¹ L_Y‖_F²` for Wishart, `‖L_Y⁻¹ L‖_F²` for InverseWishart); non-SPD or
   asymmetric targets get `−inf`, and a partial mask puts a matrix out of support.
   `InverseWishart` `mean` exists for `df > p + 1` and `stddev` for `df > p + 3`. Both have
-  closed-form centred KL divergences and `rsample` via Bartlett factors; `safe_value` is `I_p`.
+  closed-form centred KL divergences and `rsample` via Bartlett factors; every sample is
+  symmetrised and gets `100·eps·max(diag)` added to its diagonal, a shift of every sample, not
+  only of those that rounding left singular (an exception to SPEC §9.3). `safe_value` is `I_p`.
   No standardisation role: `min_positive` is an absolute floor on the diagonal of
   `scale_tril`, and `init_bias_(proj, scale_tril=...)` starts the head at the data's scale.
 - **`IndependentRightCensoredWeibull` and `IndependentRightCensoredLogNormal`**: survival

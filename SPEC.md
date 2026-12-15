@@ -430,7 +430,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 - **9.3 Samples lie in the support.** `sample`, `rsample` and `transform_noise` round a draw that
   float rounding puts on a bound or beyond the largest float to the nearest float inside
   (`_to_support`: `[tiny, 1 − eps/2]` on (0, 1), `[tiny, max]` on (0, ∞), `±max` on the
-  real line, from `torch.finfo`), so `log_prob` of every sample is finite.
+  real line, from `torch.finfo`), so `log_prob` of every sample is finite. `Wishart` and
+  `InverseWishart` instead add `100·eps·max(diag)` to the diagonal of every sample, a relative
+  shift of 1.2e-5 in float32, so that float rounding never leaves a sample singular.
 - **9.4** `train_nll` is overridden only when a head trains with a different objective than its
   predictive NLL; `CATALOG.md` documents every override.
 - **9.5 CRPS** (`has_crps`, designs 0010 and 0011): `CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx`,

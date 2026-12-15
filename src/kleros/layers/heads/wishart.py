@@ -74,7 +74,10 @@ class Wishart(_WishartHead):
     ``NotImplementedError``: SPD matrices have no total order. ``base_noise`` draws the
     lower-triangular Bartlett factor [2]_ :math:`A` (depends only on ``df`` and ``p``), and
     ``transform_noise`` returns :math:`(L A)(L A)^\top`, which is ONNX-safe and
-    differentiable, so ``rsample`` is available.
+    differentiable, so ``rsample`` is available. Every sample is symmetrised and gets
+    :math:`100\,\epsilon \max_i S_{ii}` added to its diagonal (:math:`\epsilon` the
+    machine epsilon of the dtype), so that rounding never leaves it singular: a relative
+    shift of 1.2e-5 in float32 and 2.2e-14 in float64.
 
     There is no standardisation: ``log_prob`` and every summary are in the units of
     the target, and ``min_positive`` is an absolute floor on the diagonal of

@@ -80,7 +80,9 @@ class InverseWishart(_WishartHead):
     ``base_noise`` draws the Bartlett factor [2]_ :math:`A` and inverts it to
     :math:`B = A^{-\top}` outside the serving graph; ``transform_noise`` returns
     :math:`(L B)(L B)^\top`, which uses matrix multiplications only, is ONNX-safe and
-    differentiable, so ``rsample`` is available. ``to_torch`` raises
+    differentiable, so ``rsample`` is available. As for :class:`Wishart`, every sample
+    gets :math:`100\,\epsilon \max_i S_{ii}` added to its diagonal, so that rounding never
+    leaves it singular. ``to_torch`` raises
     ``NotImplementedError``.
 
     There is no standardisation: ``log_prob`` and every summary are in the units of
