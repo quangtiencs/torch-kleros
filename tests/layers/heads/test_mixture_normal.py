@@ -110,3 +110,12 @@ def test_mixture_quantiles_polish_with_newton_in_float64() -> None:
     z = (q[..., None] - p["loc"].numpy()[:, None, :]) / p["scale"].numpy()[:, None, :]
     level = (w * stats.norm.cdf(z)).sum(-1)
     assert np.max(np.abs(level - np.array(levels))) <= 1e-11
+
+
+def test_mixture_student_t_mean_without_a_stddev() -> None:
+    # 1 < df <= 2: the mean exists, the stddev does not; the mean used to compute both.
+    head = kleros.layers.IndependentMixtureStudentT(df=1.5, num_components=3, event_shape=2)
+    assert head.default_summaries() == ("mean",)
+    p = head(torch.randn(4, head.input_size, dtype=torch.float64))
+    w = torch.softmax(p["logits"], -1)
+    torch.testing.assert_close(head.mean(p), (w * p["loc"]).sum(-1), rtol=1e-12, atol=0)

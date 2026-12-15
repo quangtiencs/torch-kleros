@@ -203,7 +203,8 @@ class _MixtureHead(DistributionHead):
         return self._moment_comp._mean(comp_p), self._moment_comp._stddev(comp_p)
 
     def _mean(self, p: Params) -> Tensor:
-        m, _ = self._component_moments(p)
+        # The component means alone: a Student's t mixture with 1 < df <= 2 has no stddev.
+        m = self._moment_comp._mean({"loc": p["loc"], "scale": p["scale"]})
         return (torch.softmax(p["logits"], -1) * m).sum(-1)
 
     def _stddev(self, p: Params) -> Tensor:

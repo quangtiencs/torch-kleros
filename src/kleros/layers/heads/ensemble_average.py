@@ -971,11 +971,20 @@ default=None
 
     # ------------------------------------------------------------------ hooks
 
-    def _moments(self, p: Params) -> tuple[Tensor, Tensor, Tensor]:
-        """Return the mean, the mean member variance and the variance of the member means."""
-        m, s = self.member.mean(p), self.member.stddev(p)
+    def _member_means(self, p: Params) -> tuple[Tensor, Tensor, int]:
+        """Return the members' means, their mean (keeping the member dim) and that dim."""
+        m = self.member.mean(p)
         kd = self._k_dim(m, len(self.event_shape))
-        mean = m.mean(kd, keepdim=True)
+        return m, m.mean(kd, keepdim=True), kd
+
+    def _moments(self, p: Params) -> tuple[Tensor, Tensor, Tensor]:
+        """Return the mean, the mean member variance and the variance of the member means.
+
+        Only for members with a standard deviation: the mean alone comes from
+        :meth:`_member_means`, so that it is served where the variance does not exist.
+        """
+        m, mean, kd = self._member_means(p)
+        s = self.member.stddev(p)
         return mean.squeeze(kd), (s * s).mean(kd), ((m - mean) ** 2).mean(kd)
 
     def _mixed_class_log_probs(self, p: Params) -> Tensor:
@@ -1034,7 +1043,8 @@ default=None
         return c.mean(self._k_dim(c, len(self.event_shape)))
 
     def _mean(self, p: Params) -> Tensor:
-        return self._moments(p)[0]
+        _, mean, kd = self._member_means(p)
+        return mean.squeeze(kd)
 
     def _stddev(self, p: Params) -> Tensor:
         _, noise, epistemic = self._moments(p)

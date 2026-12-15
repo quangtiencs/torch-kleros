@@ -335,6 +335,24 @@ def test_summaries_follow_the_member() -> None:
     assert _make("categorical").default_summaries() == ("probs",)
 
 
+@pytest.mark.parametrize(
+    "member",
+    [
+        lambda: L.IndependentStudentT(df=2.0, event_shape=2),
+        lambda: L.IndependentMixtureStudentT(df=1.5, num_components=2),
+        lambda: L.MultivariateStudentTTriL(event_shape=3, df=1.5),
+    ],
+)
+def test_mean_without_a_stddev(member) -> None:
+    # The mean is served for 1 < df <= 2, where the members have no stddev: it used to
+    # compute their stddev anyway and raise.
+    head = L.EnsembleAverageDistribution(member=member(), ensemble_size=K)
+    assert head.default_summaries() == ("mean",)
+    p = head(torch.randn(5, K, head.member.input_size, dtype=torch.float64))
+    expected = head.member.mean(p).mean(-1 - len(head.event_shape))
+    torch.testing.assert_close(head.mean(p), expected, rtol=1e-12, atol=0)
+
+
 # ---------------------------------------------------------------- training goes through the member
 
 
