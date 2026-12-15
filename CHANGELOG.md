@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-15
+
 ### Fixed
 
 - `IndependentBernoulli(link="cauchit")` and `link="cloglog"` give the exact gradient where
