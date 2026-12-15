@@ -221,12 +221,18 @@ def inverse_factor(A: Tensor) -> Tensor:
 
 
 def check_floor(name: str, smallest: Tensor) -> None:
-    """Raise if a whitened posterior standard deviation is below what the head can store."""
+    """Raise if a whitened conditional standard deviation is below what the head can store.
+
+    ``smallest`` holds the diagonal of the Cholesky factor of the whitened covariance:
+    the standard deviation of each weight given the ones before it, which is the marginal
+    one for a diagonal covariance. The head stores that diagonal with a floor.
+    """
     low = float(smallest.min())
     if not low > 2 * TRIL_FLOOR:
         raise ValueError(
             f"{name}.fit_posterior_ found a posterior narrower than the head can store: a "
-            f"standard deviation of {low:.1e} times its prior scale, below {2 * TRIL_FLOOR:g}; "
+            f"conditional standard deviation (a diagonal entry of the Cholesky factor of the "
+            f"covariance) of {low:.1e} times its prior scale, below {2 * TRIL_FLOOR:g}; "
             "pass a smaller prior_scale to the head or a larger kl_weight"
         )
 

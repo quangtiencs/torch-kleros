@@ -401,8 +401,8 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
             If a batch is not a pair or a triple of tensors of matching shapes, an observed
             label is not a class index, ``batches`` has no row, ``num_train``,
             ``kl_weight``, ``max_iter`` or ``tol`` is invalid, or the posterior is narrower
-            than the head can store (a standard deviation below ``2e-6`` times the
-            prior's).
+            than the head can store (a conditional standard deviation, a diagonal entry of
+            the Cholesky factor of the covariance, below ``2e-6`` times the prior's).
         TypeError
             If ``mask`` is not a bool tensor.
 
@@ -1839,10 +1839,11 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
         ------
         ValueError
             If ``expected_nll="delta"``, a batch is not a pair or a triple of tensors of
-            matching shapes, an observed label is not a class index, ``batches`` has no
-            row, ``num_train``, ``kl_weight``, ``max_iter`` or ``tol`` is invalid, or the
-            posterior is narrower than the head can store (a standard deviation below
-            ``2e-6`` times the prior's).
+            matching shapes, an observed label is not a class index, ``batches`` has no row,
+            ``num_train``, ``kl_weight``, ``max_iter`` or ``tol`` is invalid, or the
+            posterior is narrower than the head can store (a conditional standard deviation,
+            a diagonal entry of the Cholesky factor of the covariance, below ``2e-6`` times
+            the prior's).
         TypeError
             If ``mask`` is not a bool tensor.
 

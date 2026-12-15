@@ -697,7 +697,9 @@ constraint's inverse.
   Cholesky factor of the precision, reversed, never from an inverse. A malformed batch, an
   observed non-finite target or a label that is not a class index, no rows, an invalid
   argument, `expected_nll="delta"`, an output of the GP head with no observed target, or a
-  posterior standard deviation below `2e-6` times the prior's raise `ValueError`.
+  posterior conditional standard deviation (a diagonal entry of the Cholesky factor of the
+  whitened covariance, the marginal one for a diagonal covariance) below `2e-6` times the
+  prior's raise `ValueError`.
 - **11.8 Piecewise-linear embeddings** need `layer.estimate_bins_(x_train)` before training, under
   `torch.no_grad()`: `x_train` is `[N, num_features]` with `N > num_bins`; the bin edges become
   its quantiles (`CATALOG.md`). It sets the buffer `bins_estimated` and returns the layer. The wrong

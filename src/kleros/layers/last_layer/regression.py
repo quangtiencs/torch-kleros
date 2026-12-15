@@ -587,7 +587,8 @@ class VariationalRegressionNormal(_NormalPredictive, _RegressionHead):
             If a batch is not a pair or a triple of tensors of matching shapes, an observed
             target is not finite, ``batches`` has no row, ``num_train``, ``kl_weight`` or
             ``fit_noise`` is invalid, or the posterior is narrower than the head can store
-            (a standard deviation below ``2e-6`` times the prior's).
+            (a conditional standard deviation, a diagonal entry of the Cholesky factor of
+            the covariance, below ``2e-6`` times the prior's).
         TypeError
             If ``mask`` is not a bool tensor.
 
@@ -949,7 +950,8 @@ class VariationalRegressionStudentT(_RegressionHead):
         ValueError
             If a batch is not a pair or a triple of tensors of matching shapes, an observed
             target is not finite, ``batches`` has no row, ``fit_noise`` is not a bool, or
-            the posterior is narrower than the head can store (a standard deviation below
+            the posterior is narrower than the head can store (a conditional standard
+            deviation, a diagonal entry of the Cholesky factor of the covariance, below
             ``2e-6`` times the prior's).
         TypeError
             If ``mask`` is not a bool tensor.
