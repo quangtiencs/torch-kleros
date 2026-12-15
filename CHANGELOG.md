@@ -25,6 +25,17 @@ affected heads.
   bounds of `IndependentCensoredNormal`, the zero of the hurdle and zero-inflated heads and 0
   and 1 of `IndependentZeroOneInflatedBeta`. A custom head with atoms implements the hook
   `_cdf_below`.
+- Four gallery examples on real data, each downloaded once, cached in `~/.cache/kleros`
+  and checked against its SHA-256: overdispersed hourly counts checked with the PIT
+  (`plot_overdispersed_counts.py`), wind directions across the cut at pi
+  (`plot_angles.py`), ordered quality grades from few labels (`plot_ordered_classes.py`)
+  and right-censored times against the Kaplan-Meier estimate (`plot_survival_times.py`).
+
+### Removed
+
+- The synthetic gallery examples `plot_count_regression.py`, `plot_wind_direction.py`
+  (replaced by the real-data examples above) and `plot_mixture_normal.py` (covered by
+  `plot_spline_quantile.py`).
 
 ## [0.18.1] - 2026-12-15
 
