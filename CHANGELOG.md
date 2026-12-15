@@ -22,6 +22,37 @@ affected heads.
 - The `crps` error of a head without a closed form says that the estimate from samples it
   gives needs a finite mean: it diverges for `IndependentSkewStudentT`,
   `IndependentMixtureStudentT` and other heads with `df <= 1`.
+- The float32 cdf of `IndependentStudentT`, `IndependentStudentTLearnedDf` and the heads
+  built on it (`IndependentMixtureStudentT`, the multivariate t marginals,
+  `VariationalRegressionStudentT`) keeps the lower tail: it gave 3.8e-6 instead of 2e-31 at
+  `z = -12` for `df = 1000`, an absolute error up to 4.6e-5; now at most 7e-7.
+- The quantiles of `IndependentStudentT` (`student_t_ppf`) keep a relative error of 1e-12 in
+  both tails; far in a tail the relative error reached 4.
+- The incomplete gamma and beta series add the terms they left out as a geometric tail
+  instead of returning 1 where the series ran out: `gammainc` is accurate to 1e-10 in
+  float64 for `a < 300`, and `betainc` to 6e-6 near its switch to Paulson's approximation.
+- `mean` of `IndependentMixtureStudentT` and `EnsembleAverageDistribution` is served when
+  the components have a mean but no standard deviation (`1 < df <= 2`).
+- With a mask, `GaussianCopulaLowRank` and `StudentTCopulaLowRank` gave a finite log
+  density to an observed target outside the marginal's support; it is now `-inf`, as
+  without a mask. Masked elements are still ignored.
+- The Weibull normal score of the copulas stays finite where `(y/scale)^k` underflows
+  float32 (it was NaN).
+- `IndependentJohnsonSU` forms `mean` and `stddev` without overflowing a factor; they
+  overflow only where the moment itself leaves the float range.
+- `kleros.serving` labels the inputs after the model's own as noise in the metadata (a
+  model input named `noise_level` got the noise dims), and raises `ValueError` when a model
+  input is named like a noise input.
+- `ELBOLoss` names itself in the errors of its likelihood term (they said `NLLLoss`) and
+  rejects `kl_weight=True`.
+- The `lower_cholesky` constraint rejects infinite and NaN values in `init_bias_`.
+- `init_inducing_` of the sparse GP heads asks for at least 2 feature rows instead of
+  reporting that one row is "all equal".
+- Documentation: accuracy bounds of the special functions re-measured; the bound of the
+  spectral layers is approximate; the local reparameterisation of convolutions is not an
+  unbiased estimate of the ELBO; the negative binomial quantile bound holds at integer
+  counts; Wishart samples get a small ridge on the diagonal; the CRPS of Laplace and
+  log-normal mixtures has a closed form that is not implemented yet.
 
 ## [0.18.0] - 2026-12-14
 
