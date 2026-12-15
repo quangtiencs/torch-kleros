@@ -133,18 +133,28 @@ def test_event_shape_and_masks() -> None:
 
 def test_generator_chunks_batch_dims_and_num_train(monkeypatch) -> None:
     phi, y = _data(N=240)
-    one = Disc(in_features=5, num_categories=4).double().fit_posterior_([(phi, y)], tol=TOL)
+    # The MM steps start from the head's means and stop on the change of the bound, which
+    # leaves the means about 3e-7 from the optimum, depending on the start: every head
+    # starts from the same state, so that only the way the data come in differs.
+    start = Disc(in_features=5, num_categories=4).double().state_dict()
+
+    def head() -> Disc:
+        out = Disc(in_features=5, num_categories=4).double()
+        out.load_state_dict(start)
+        return out
+
+    one = head().fit_posterior_([(phi, y)], tol=TOL)
     gen = (pair for pair in [(phi[:100], y[:100]), (phi[100:], y[100:])])
-    chunks = Disc(in_features=5, num_categories=4).double().fit_posterior_(gen, tol=TOL)
-    grid = Disc(in_features=5, num_categories=4).double()
+    chunks = head().fit_posterior_(gen, tol=TOL)
+    grid = head()
     grid.fit_posterior_([(phi.reshape(4, 60, 5), y.reshape(4, 60))], tol=TOL)
     monkeypatch.setattr(_fit, "CHUNK", 7)  # several float64 chunks per step
-    small = Disc(in_features=5, num_categories=4).double().fit_posterior_([(phi, y)], tol=TOL)
+    small = head().fit_posterior_([(phi, y)], tol=TOL)
     for other in (chunks, grid, small):
         _assert_same(one, other, rtol=1e-6, atol=1e-8)
-    twice = Disc(in_features=5, num_categories=4).double()
+    twice = head()
     twice.fit_posterior_([(phi.repeat(2, 1), y.repeat(2))], tol=TOL)
-    scaled = Disc(in_features=5, num_categories=4).double()
+    scaled = head()
     scaled.fit_posterior_([(phi, y)], num_train=480, tol=TOL)
     _assert_same(twice, scaled, rtol=1e-6, atol=1e-8)
 
@@ -185,8 +195,9 @@ def test_float32_head_matches_float64() -> None:
 def test_mps_heads() -> None:
     phi, y = _data()
     head = Disc(in_features=5, num_categories=4).to("mps")
-    head.fit_posterior_([(phi.float().to("mps"), y.to("mps"))])
-    ref = Disc(in_features=5, num_categories=4).double().fit_posterior_([(phi, y)])
+    # tol=TOL: the default 1e-9 stops up to 7e-5 from the optimum, depending on the start.
+    head.fit_posterior_([(phi.float().to("mps"), y.to("mps"))], tol=TOL)
+    ref = Disc(in_features=5, num_categories=4).double().fit_posterior_([(phi, y)], tol=TOL)
     np.testing.assert_allclose(
         head.weight_loc.detach().cpu(), ref.weight_loc.detach().float(), rtol=1e-4, atol=1e-5
     )
