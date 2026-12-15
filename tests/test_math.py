@@ -368,6 +368,54 @@ def test_betainc_whole_interval(dtype) -> None:
             assert np.all(np.isfinite(got)) and err.max() <= (1e-4 if dtype == F32 else 4e-6)
 
 
+def _betainc_errors(a, b, x, dtype) -> np.ndarray:
+    """Errors against scipy of a random sample, ``y = 1 - x`` rounded once in the dtype."""
+    xt = _t(x, dtype)
+    yt = 1 - xt if dtype == F64 else _t(1 - x, dtype)
+    got = _math.betainc(_t(a, dtype), _t(b, dtype), xt, yt).double().numpy()
+    ad, bd, xd, yd = (_t(v, dtype).double().numpy() for v in (a, b, x, 1 - x))
+    ref = np.where(xd > 0.5, 1 - special.betainc(bd, ad, yd), special.betainc(ad, bd, xd))
+    return np.abs(got - ref)
+
+
+@pytest.mark.parametrize(("dtype", "atol"), [(F64, 6e-6), (F32, 1e-4)])
+def test_betainc_series_runs_out_near_the_switch(dtype, atol) -> None:
+    # Near h = 1000 the terms still matter after 512: the old guard returned 1 there, so
+    # I = 0 instead of 1.6e-4 at (2048.4, 1767.6, 0.507735), 3.6 standard deviations out.
+    rng = np.random.default_rng(0)
+    a, b = rng.uniform(5, 2100, 40000), rng.uniform(5, 2100, 40000)
+    keep = a * b / (a + b) <= 1000
+    a, b = a[keep], b[keep]
+    sd = np.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
+    x = np.clip(a / (a + b) + rng.uniform(-9, 9, a.size) * sd, 1e-12, 1 - 1e-12)
+    assert _betainc_errors(a, b, x, dtype).max() <= atol
+    point = _betainc_errors(np.array([2048.4]), np.array([1767.6]), np.array([0.507735]), F64)
+    assert point[0] <= 1e-6
+
+
+@pytest.mark.parametrize(("dtype", "atol"), [(F64, 6e-6), (F32, 1e-4)])
+def test_betainc_paulson_just_above_the_switch(dtype, atol) -> None:
+    rng = np.random.default_rng(1)
+    a = np.exp(rng.uniform(np.log(1000), np.log(1e5), 40000))
+    b = np.exp(rng.uniform(np.log(1000), np.log(3e6), 40000))
+    keep = a * b / (a + b) > 1000
+    a, b = a[keep], b[keep]
+    sd = np.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
+    x = np.clip(a / (a + b) + rng.uniform(-9, 9, a.size) * sd, 1e-300, 1 - 1e-16)
+    assert _betainc_errors(a, b, x, dtype).max() <= atol
+
+
+@pytest.mark.parametrize(("dtype", "atol"), [(F64, 1e-10), (F32, 3.1e-5)])
+def test_gammainc_series_far_in_the_upper_tail(dtype, atol) -> None:
+    # The 256 terms run out about 10 standard deviations up: the old guard left 3.6e-7
+    # at (221, 376.5), where only the last term was compared with 1e-7.
+    a = np.repeat(np.geomspace(0.05, 299.9, 60), 80)
+    x = np.maximum(a + np.tile(np.linspace(-6, 60, 80), 60) * np.sqrt(a), 1e-30)
+    got = _math.gammainc(_t(a, dtype), _t(x, dtype)).double().numpy()
+    ref = special.gammainc(_t(a, dtype).double().numpy(), _t(x, dtype).double().numpy())
+    assert np.abs(got - ref).max() <= atol
+
+
 def test_log_beta_prefactor_is_centred() -> None:
     a, b = torch.tensor([3e4], dtype=F32), torch.tensor([2e4], dtype=F32)
     x = torch.tensor([0.6], dtype=F32)

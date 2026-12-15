@@ -1220,10 +1220,15 @@ def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
     def evaluate(x: Tensor) -> Tensor:
         log_pref = -ac * phi_ratio(x, ac) + log_norm
         log_sum, last = _gammainc_log_sum(ac, x)
+        # The terms left out: geometric from the ratio r of the next one, an upper bound
+        # since the ratios fall. Where they still grow the peak lies beyond: the result is 1.
+        r = x / (ac + GAMMAINC_TERMS)
+        growing = r >= 1
+        rc = torch.where(growing, torch.full_like(r, 0.5), r)
+        log_tail = last + torch.log(rc) - log1p(-rc)
+        log_sum = log_sum + log1p(torch.exp(log_tail - log_sum))
         series = torch.exp(log_pref + log_sum).clamp(max=1.0)
-        # Peak of the terms beyond the series: more than 10 standard deviations above.
-        truncated = (last - log_sum) > math.log(1e-7)
-        series = torch.where(truncated, torch.ones_like(series), series)
+        series = torch.where(growing, torch.ones_like(series), series)
         # Below a = 300 the expansion runs at x = a, where it is smooth (see _TemmeAt.parts).
         large = temme.lower(torch.where(use_series, temme.a, x))
         return torch.where(use_series, series, large)
@@ -1236,12 +1241,13 @@ def gammainc(a: Tensor, x: Tensor) -> Tensor:
 
     For ``a < 300``: centred prefactor ``-a phi(x/a) - log(2 pi a)/2 - r(a)`` times the power
     series ``sum_n x^n / ((a + 1) ... (a + n))``, 256 terms with one ``log`` per term ratio,
-    summed in log space (:func:`log_sum_exp_series_blocks`). When the last
-    term is still significant the peak of the terms lies beyond the series, which happens
-    only more than 10 standard deviations above the mean, so the result is 1. From
-    ``a = 300``, Temme's uniform expansion (:class:`_TemmeAt`, design 0021). Absolute error
-    below 1e-5 in float32; in float64 1e-7 for ``a < 300`` (where the 256 terms run out,
-    far in the upper tail) and 2e-15 from ``a = 300``.
+    summed in log space (:func:`log_sum_exp_series_blocks`), plus the terms left out as a
+    geometric series in the ratio of the next one, which bounds them since the ratios
+    fall. Where the terms still grow at the end, the peak lies beyond the series, far above
+    the mean, and the result is 1. From ``a = 300``, Temme's uniform expansion
+    (:class:`_TemmeAt`, design 0021). Absolute error in float64 below 1e-10 for
+    ``a < 300`` and 2e-15 from ``a = 300``; in float32 below 3.1e-5, reached far in the
+    upper tail, where the prefactor and the log of the sum cancel in the exponent.
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
     return gammainc_at(a)(x)
@@ -1394,10 +1400,17 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
             return torch.log(xx[..., None] * ((s[..., None] + n) / (aa[..., None] + 1 + n)))
 
         log_sum, last = log_sum_exp_series_blocks(xx, log_step, BETAINC_TERMS - 1, BETAINC_BLOCK)
+        # The terms left out, as a geometric series in the ratio r of the next one: the
+        # ratios change slowly that far out. Where the terms still grow (r >= 1) the peak
+        # lies beyond the series and the result is 1.
+        nxt = float(BETAINC_TERMS - 1)
+        r = xx * ((s + nxt) / (aa + 1 + nxt))
+        growing = r >= 1
+        rc = torch.where(growing, torch.full_like(r, 0.5), r)
+        log_tail = last + torch.log(rc) - log1p(-rc)
+        log_sum = log_sum + log1p(torch.exp(log_tail - log_sum))
         v = torch.exp(log_pref + log_sum).clamp(max=1.0)
-        # Peak beyond the series: only more than 5 standard deviations above the mean.
-        truncated = (last - log_sum) > math.log(1e-7)
-        v = torch.where(truncated, torch.ones_like(v), v)
+        v = torch.where(growing, torch.ones_like(v), v)
         series = torch.where(swap, 1 - v, v)
         # I_x(a, b) = P(F(2a, 2b) <= b x / (a y)), with the cube-root normal approximation.
         lf3 = ((log_ba + torch.log(x) - torch.log(y)) / 3).clamp(-30.0, 30.0)
@@ -1432,9 +1445,12 @@ def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
     Passing ``1 - x`` separately keeps it exact when the caller knows it. For
     ``h = ab / (a + b) <= 1000``: the positive series ``2F1(a + b, 1; a + 1; x)`` after the
     symmetry ``I_x(a, b) = 1 - I_{1-x}(b, a)`` at ``x > 1/2``, 512 terms summed in blocks of
-    128, with the truncation guard of :func:`gammainc`. Above: Paulson's normal
-    approximation, centred with ``expm1``. Absolute error <= 2.5e-5 in float32 for
-    ``min(a, b) < 1e5`` and <= 2e-6 in float64.
+    128, plus the terms left out as a geometric series in the ratio of the next one, as in
+    :func:`gammainc`. Above: Paulson's normal approximation, centred with ``expm1``.
+    Absolute error in float64 <= 6e-6 on either side of ``h = 1000``, worst near it, where
+    the series runs out and Paulson's approximation is at its coarsest. In float32 <= 1e-4
+    for ``min(a, b) < 1e5``: the prefactor and the log of the sum, each up to a few
+    hundred, cancel in the exponent.
     """
     a, b, x, y = torch.broadcast_tensors(a, b, x, y)  # type: ignore[no-untyped-call]
     return betainc_at(a, b)(x, y)
