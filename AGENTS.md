@@ -207,6 +207,13 @@ One change contains all of:
 Docs follow scikit-learn and SciPy: every docstring is informative enough to use the object
 without reading its code.
 
+**Descriptions follow the code.** A change to a function, a class, a constant, a branch or a
+switch point searches for its name in the docstrings of `src/`, `docs/user_guide/`,
+`CATALOG.md`, `SPEC.md`, `README.md`, `TECHNIQUES.md` and `skills/kleros`, and fixes in the
+same commit every sentence that describes the old code: its formula, method, switch points,
+number of terms or steps, and accuracy. A sentence copied from a similar function is checked
+against the code it now describes.
+
 **Tooling**
 
 - Sphinx with `numpydoc`, `autodoc`, `autosummary`, `intersphinx` (Python, PyTorch, NumPy),
@@ -428,3 +435,29 @@ BREAKING CHANGE: weights of proj saved before this change load into the
 wrong distribution parameters. Retrain, or swap the two output blocks
 of proj's weight and bias.
 ```
+
+## Releases
+
+A release is the commit `build: release X.Y.Z` (`__version__` and a `## [X.Y.Z] - <date>`
+heading under `## [Unreleased]` in `CHANGELOG.md`, nothing else), an annotated tag `vX.Y.Z`
+with the message `torch-kleros X.Y.Z`, and the push of `main`, then of the tag. The tag push
+runs `.github/workflows/release.yml`, which publishes to PyPI and cannot be undone. A GitHub
+release follows, its notes condensed from the `CHANGELOG.md` section.
+
+**Review before the release commit.** The tests check structure and the bounds of
+`tests/test_accuracy_claims.py`; they do not read prose. Read `git log vPREV..HEAD` and
+`git diff vPREV..HEAD`, and for each change check that:
+
+1. Every description of a changed name still matches the code ("Descriptions follow the
+   code" in "Documentation").
+2. Every new or changed number (an error bound, a domain, a count of terms) was measured, and
+   the measurement is a test. A bound of `_math.py` is in the "Special functions" table of
+   `CATALOG.md`.
+3. Every new mathematical statement (an inequality, "exact", "unbiased", "at most",
+   "equivalent") has a test or a derivation in its design record; otherwise it is weakened
+   to what is shown.
+4. Every change a user notices has its line under `[Unreleased]` in `CHANGELOG.md`.
+5. The tests of everything the diff touches pass, their `onnx`, `pt2` and `aoti` tests
+   included, with ruff, mypy and the docs build.
+
+What the review finds is fixed in commits of its own, before the release commit.
