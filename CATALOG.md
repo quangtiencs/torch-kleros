@@ -497,7 +497,9 @@ divides by `σ̂`. `coeff` is a finite float `> 0`, required. The power iteratio
 (default 1) and 15 when the layer is built or reset; `σ̂ = uᵀ A v` carries the gradient. In
 `eval` mode the stored vectors are used as they are, so the layer is deterministic and exports
 to ONNX and `.pt2` like the plain layer. `σ̂` is computed in at least float32 with autocast
-off (SPEC §8). The vectors are buffers, saved in the `state_dict`.
+off (SPEC §8). The vectors are buffers, saved in the `state_dict`. Power iteration
+approaches `σ` from below, so the bound is approximate: one step per training step lags the
+changing weights and can leave the norm a few percent above `coeff`.
 
 | Layer | Replaces | Buffers | `σ̂` |
 |---|---|---|---|

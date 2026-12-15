@@ -211,7 +211,7 @@ class _SpectralConv(nn.Module):
 
 
 class SpectralConv1d(_SpectralConv):
-    r"""1-D convolution whose operator norm is at most ``coeff`` on its input size.
+    r"""1-D convolution with a soft bound ``coeff`` on its operator norm.
 
     A drop-in replacement for :class:`torch.nn.Conv1d`, as
     :class:`~kleros.layers.SpectralLinear` is for :class:`torch.nn.Linear`. The bound is
@@ -301,7 +301,7 @@ class SpectralConv1d(_SpectralConv):
 
 
 class SpectralConv2d(_SpectralConv):
-    r"""2-D convolution whose operator norm is at most ``coeff`` on its input size.
+    r"""2-D convolution with a soft bound ``coeff`` on its operator norm.
 
     A drop-in replacement for :class:`torch.nn.Conv2d`, as
     :class:`~kleros.layers.SpectralLinear` is for :class:`torch.nn.Linear`. The bound is

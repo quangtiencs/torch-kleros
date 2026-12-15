@@ -19,7 +19,7 @@ __all__ = ["SpectralLinear"]
 
 
 class SpectralLinear(nn.Module):
-    r"""Linear layer whose Lipschitz constant is at most ``coeff``.
+    r"""Linear layer with a soft bound ``coeff`` on its Lipschitz constant.
 
     A drop-in replacement for :class:`torch.nn.Linear` that divides its weight by
     :math:`\max(1, \sigma / c)`, where :math:`\sigma` is the spectral norm (largest
@@ -85,8 +85,10 @@ class SpectralLinear(nn.Module):
     ``matmul``, ``clamp`` and a division. Unlike :func:`torch.nn.utils.spectral_norm`,
     which always divides by :math:`\hat\sigma`, the division is soft [2]_: weights whose
     norm is already below :math:`c` are left unchanged, as in DUE [3]_. Power iteration
-    approaches :math:`\sigma` from below, so the bound holds once the estimate has
-    converged; the layer runs 15 steps when it is built.
+    approaches :math:`\sigma` from below, :math:`\hat\sigma \le \sigma`, so the bound is
+    approximate: it holds once the estimate has converged, and with one step per training
+    step the estimate lags the changing weights, which can leave the norm a few percent
+    above :math:`c`. The layer runs 15 steps when it is built.
 
     References
     ----------

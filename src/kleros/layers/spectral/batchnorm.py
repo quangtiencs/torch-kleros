@@ -143,7 +143,7 @@ class _SpectralBatchNorm(nn.Module):
 
 
 class SpectralBatchNorm1d(_SpectralBatchNorm):
-    r"""Batch normalisation of vectors whose Lipschitz constant is at most ``coeff``.
+    r"""Batch normalisation of vectors whose ``eval``-mode slope is at most ``coeff``.
 
     A drop-in replacement for :class:`torch.nn.BatchNorm1d` with running statistics. In
     ``eval`` mode batch normalisation is the per-channel affine map
@@ -220,7 +220,7 @@ class SpectralBatchNorm1d(_SpectralBatchNorm):
 
 
 class SpectralBatchNorm2d(_SpectralBatchNorm):
-    r"""Batch normalisation of images whose Lipschitz constant is at most ``coeff``.
+    r"""Batch normalisation of images whose ``eval``-mode slope is at most ``coeff``.
 
     A drop-in replacement for :class:`torch.nn.BatchNorm2d` with running statistics, as
     :class:`~kleros.layers.SpectralBatchNorm1d` is for :class:`torch.nn.BatchNorm1d`:
