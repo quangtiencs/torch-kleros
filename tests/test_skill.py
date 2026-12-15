@@ -501,10 +501,10 @@ TRIGGERS = {
         "CRPSLoss needs a head with a closed-form CRPS (head.has_crps), and ... has none; "
         "train it with kleros.losses.NLLLoss(head)"
     ): lambda t: kleros.losses.CRPSLoss(kleros.layers.IndependentWeibull(event_shape=1)),
-    "... has no closed-form CRPS. Estimate it from samples": lambda t: (
-        kleros.layers.IndependentWeibull(event_shape=1).crps(
-            kleros.layers.IndependentWeibull(event_shape=1)(torch.zeros(3, 2)), _y
-        )
+    (
+        "... has no closed-form CRPS in kleros (head.has_crps is False). Estimate it from samples"
+    ): lambda t: kleros.layers.IndependentWeibull(event_shape=1).crps(
+        kleros.layers.IndependentWeibull(event_shape=1)(torch.zeros(3, 2)), _y
     ),
     (
         "the CRPS of IndependentStudentT is infinite for df <= 1/2, got df=...; use df > 1/2, "

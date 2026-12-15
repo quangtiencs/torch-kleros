@@ -475,8 +475,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
     where its two terms cancel; the gradients in the distribution parameters do not.
   - **No closed form here**: `IndependentTruncatedNormal`, `IndependentWeibull`,
     `IndependentBeta` and the count heads have published forms, not yet implemented
-    (design 0011 says what each needs); `IndependentJohnsonSU` and the mixtures of other
-    families have none. The CRPS is a score of one real variable: joint, directional and
+    (design 0011 says what each needs), as do the mixtures of Laplace and log-normal
+    components; no closed form is known for `IndependentJohnsonSU` and the mixtures of
+    logistic or Student's t components. The CRPS is a score of one real variable: joint, directional and
     nominal heads have none by definition.
 - **9.6 KL divergence** (`has_kl`): closed forms within a family, for the encoder of a variational
   autoencoder against its prior. `p` and `q` must have the same batch shape (no broadcasting,
