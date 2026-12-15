@@ -714,4 +714,6 @@ The torch ops that `SPEC.md` §8 forbids on the serving path have ONNX-safe repl
 | `erf_small(x)` (training path) | the Maclaurin series of `erf` (13 terms) for `abs(x) <= ½`; `torch.erf` is accurate in absolute terms only, 1e-4 of `erf(0.003)` in float32 | relative 5e-16 (float64), 2e-7 (float32) |
 
 Truncated series return 1 when their terms peak beyond the series length, which happens only
-far above the mean. `tests/test_math.py` checks every bound against scipy.
+far above the mean. `tests/test_accuracy_claims.py` reads every number of the last column
+and measures it against mpmath or scipy: the error must stay below the number and above a
+tenth of it, so a change of the code that moves an error also changes this table.

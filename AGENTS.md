@@ -324,6 +324,9 @@ class IndependentStudentT(DistributionHead):
 ## Tests
 
 - Every change lands with its tests. The suite and the examples stay green.
+- Every number of the error column of the "Special functions" table of `CATALOG.md` has its
+  measurement in `tests/test_accuracy_claims.py`, which reads the number from the table. A
+  change to `_math.py` that moves an error, or a new number in that column, updates both.
 - Reference comparisons (`torch.distributions`, scipy): float64, fixed seeds, `rtol=1e-6`.
 - float32, ONNX and `init_bias_` round-trips: `rtol=1e-4` plus `atol=1e-5 * max(1, |target_scale|)`.
 - Bisection quantiles: test only `q ∈ [1e-4, 1 − 1e-4]`.
