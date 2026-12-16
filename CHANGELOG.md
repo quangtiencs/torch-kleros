@@ -13,6 +13,23 @@ affected heads.
 
 ### Added
 
+- `IndependentLevy`, the Lévy distribution on `y > 0` with one distribution parameter,
+  `scale`: the first-passage time of a Brownian motion, and the stable distribution with
+  `α = ½`, whose mean does not exist. Quantiles, sampling (`rsample` too), the KL
+  divergence, the entropy and `lower_cvar` are in closed form; `mean`, `stddev`,
+  `expected_excess` and `upper_cvar` raise `ValueError`, and the CRPS is infinite.
+  `estimate_target_stats_` sets its `target_scale` to the harmonic mean of `y`, the
+  maximum-likelihood scale (`SPEC.md` §7.2).
+- `IndependentStable`, the α-stable distribution in Nolan's S0 parameterisation, for real
+  targets with power tails that may be skewed and need no mean or variance. The network
+  predicts `loc` and `scale`; the tail index `alpha` in `(1/4, 2)` and the skewness `beta`
+  in `(-1, 1)` are weights of the head, learned with it (design 0028).
+  `estimate_alpha_beta_(y)` starts them at McCulloch's quantile estimates, and
+  `estimate_target_stats_` takes the median and half the interquartile range. `log_prob`
+  and `cdf` integrate numerically, in float64 to 3e-11 (log density, absolute) and 4e-11
+  (smaller tail of the cdf, relative) against mpmath; quantiles come from a float64
+  bisection, frozen by the exporters; `rsample` has gradients in all four distribution
+  parameters. No mean, standard deviation, entropy, CRPS or tail risk.
 - Temperature scaling (Guo et al., 2017) for `IndependentBernoulli` and
   `IndependentCategorical` (design 0029): `temperature=1.0` divides `logits` (after the
   link of the Bernoulli head), and `head.fit_temperature_(raw, y, mask=None)` fits it on
@@ -21,22 +38,6 @@ affected heads.
   their metadata records it. It never changes the most probable class; it has no intercept,
   so it cannot recalibrate rare events (the gallery example `plot_binary_calibration` shows
   both cases).
-- `IndependentStable`, the α-stable distribution in Nolan's S0 parameterisation, for real
-  targets with power tails that may be skewed and need no mean or variance. The network
-  predicts `loc` and `scale`; the tail index `alpha` in `(1/4, 2)` and the skewness `beta`
-  in `(-1, 1)` are weights of the head, learned with it (design 0028).
-  `estimate_alpha_beta_(y)` starts them at McCulloch's quantile estimates, and
-  `estimate_target_stats_` takes the median and half the interquartile range. `log_prob`
-  and `cdf` integrate numerically, to 3e-11 in float64 against mpmath; quantiles come from
-  a float64 bisection, frozen by the exporters; `rsample` has gradients in all four
-  distribution parameters. No mean, standard deviation, entropy, CRPS or tail risk.
-- `IndependentLevy`, the Lévy distribution on `y > 0` with one distribution parameter,
-  `scale`: the first-passage time of a Brownian motion, and the stable distribution with
-  `α = ½`, whose mean does not exist. Quantiles, sampling (`rsample` too), the KL
-  divergence, the entropy and `lower_cvar` are in closed form; `mean`, `stddev`,
-  `expected_excess` and `upper_cvar` raise `ValueError`, and the CRPS is infinite.
-  `estimate_target_stats_` sets its `target_scale` to the harmonic mean of `y`, the
-  maximum-likelihood scale (`SPEC.md` §7.2).
 - `DistributionHead.entropy(p)`, the entropy in nats (differential, in original units, for
   continuous heads), in closed form for 14 heads: the normal, Laplace, logistic, Gumbel,
   Cauchy, Student's t, asymmetric Laplace, log-normal, Weibull, gamma, Lévy, Bernoulli and
@@ -49,11 +50,11 @@ affected heads.
   `upper_cvar(p, level)` and `lower_cvar(p, level)`, the conditional value at risk (expected
   shortfall) of the tail beyond or below `quantile(p, level)`, and
   `expected_excess(p, threshold)`, `E[(Y - k)+]`. `export_onnx` and `export_pt2` serve the
-  first two with `upper_cvar=(0.95,)` and `lower_cvar=(0.05,)`, as outputs
-  `"upper_cvar95"` and `"lower_cvar5"`; on a tail that is infinite (`IndependentStudentT`
-  with `df <= 1`, the upper tail of `IndependentLevy`) they raise the head's `ValueError`
-  before tracing (`SPEC.md` §8.7). `SPEC.md` §9.17 lists the heads whose closed form is
-  still to be written.
+  first two at the levels passed as `upper_cvar=` and `lower_cvar=` (none by default):
+  `upper_cvar=(0.95,)` gives the output `"upper_cvar95"`; on a tail that is infinite
+  (`IndependentStudentT` with `df <= 1`, the upper tail of `IndependentLevy`) they raise
+  the head's `ValueError` before tracing (`SPEC.md` §8.7). `SPEC.md` §9.17 lists the heads
+  whose closed form is still to be written.
 - The classifier comparison example (`plot_classifier_comparison.py`) recalibrates the
   plain MLP with `fit_temperature_`, once trained with early stopping and once without it,
   and prints its test NLL and calibration error before and after.

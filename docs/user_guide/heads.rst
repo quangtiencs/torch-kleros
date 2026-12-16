@@ -220,9 +220,9 @@ Costs and limits. The density has no closed form: ``log_prob`` and ``cdf`` integ
 numerically, with 160 nodes in float32 and 320 in float64 per element (about 30 and
 90 µs on one CPU thread), and replace the integral by an expansion near the Cauchy
 distribution. The backward pass keeps about 40 KB per element in float32: a batch of
-50 000 elements needs 2 GB. The log density is accurate to :math:`3 \cdot 10^{-11}` in float64 against
-mpmath, and to :math:`2 \cdot 10^{-7}` in float32 (median; :math:`6 \cdot 10^{-5}` at
-worst, near ``alpha = 1``). ``mean`` and ``stddev`` are not served, as for the Cauchy
+50 000 elements needs 2 GB. The log density is accurate to :math:`3 \cdot 10^{-11}` in
+float64 against mpmath, and to :math:`2 \cdot 10^{-7}` in float32 (median;
+:math:`6 \cdot 10^{-5}` at worst, near ``alpha = 1``). ``mean`` and ``stddev`` are not served, as for the Cauchy
 head: the default summaries are ``p50`` and ``p90``. Quantiles come from a float64
 bisection in Python for the current ``alpha`` and ``beta``, cached (0.4 s for a new
 pair, all new pairs in one batch), and have no gradient in them; the exporters freeze
@@ -451,8 +451,9 @@ instead:
 
 :func:`kleros.metrics.reliability` checks that the predicted probabilities match the
 observed frequencies, and ``fit_temperature_`` recalibrates an overconfident network on
-held-out rows without changing ``mode`` (:ref:`temperature-scaling`). When the classes have an order, the ordinal head below needs one
-output where this head needs one per class; on few labels the difference is large
+held-out rows without changing ``mode`` (:ref:`temperature-scaling`). When the classes
+have an order, the ordinal head below needs one output where this head needs one per
+class; on few labels the difference is large
 (:ref:`sphx_glr_auto_examples_plot_ordered_classes.py`).
 
 

@@ -682,7 +682,8 @@ inside compiled or exported code, call the head methods directly.
   its Notes. A closed form that exists but is not written yet is listed here, so that it is
   never mistaken for one that does not exist:
   - **Entropy, closed form, not yet**: `IndependentBeta`, `Dirichlet`,
-    `IndependentTruncatedNormal`, `IndependentSkewStudentT`, `IndependentHistogram`,
+    `IndependentTruncatedNormal`, `IndependentSkewStudentT`, `IndependentStudentTLearnedDf`
+    (`H(ν)` of §9.15 in torch, for a learned `df`), `IndependentHistogram`,
     `IndependentOrdinalLogistic`, `IndependentDiscreteLaplace`, `IndependentBetaBinomial` and
     `IndependentBinomial` (finite sums), `IndependentVonMises`, `VonMisesFisher`,
     `PowerSpherical`, `MultivariateNormalTriL`, `MultivariateNormalLowRank`,
