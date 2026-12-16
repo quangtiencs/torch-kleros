@@ -455,14 +455,13 @@ class IndependentStable(_LocationScaleHead):
                 f"{name}.estimate_alpha_beta_ found an element whose interquartile range is "
                 "0 (half its values or more are equal); it cannot measure alpha there"
             )
-        nu_a = ((q95 - q05) / iqr).flatten().tolist()
-        nu_b = ((q95 + q05 - 2 * q50) / (q95 - q05)).flatten().tolist()
-        pairs = [_stable.mcculloch(a, b, ALPHA_MIN) for a, b in zip(nu_a, nu_b, strict=True)]
-        lo, hi = ALPHA_MIN + _INSIDE, 2 - _INSIDE
-        alpha = torch.tensor([min(max(a, lo), hi) for a, _ in pairs], dtype=torch.float64)
-        beta = torch.tensor([max(-1 + _INSIDE, min(1 - _INSIDE, b)) for _, b in pairs])
+        nu_a = ((q95 - q05) / iqr).flatten().cpu()
+        nu_b = ((q95 + q05 - 2 * q50) / (q95 - q05)).flatten().cpu()
+        alpha, beta = _stable.mcculloch(nu_a, nu_b, ALPHA_MIN)
+        alpha = alpha.clamp(ALPHA_MIN + _INSIDE, 2 - _INSIDE)
+        beta = beta.clamp(-1 + _INSIDE, 1 - _INSIDE)
         self.alpha_raw.copy_(raw_from_alpha(alpha).reshape(self.event_shape))
-        self.beta_raw.copy_(torch.atanh(beta.double()).reshape(self.event_shape))
+        self.beta_raw.copy_(torch.atanh(beta).reshape(self.event_shape))
         return self
 
     # ------------------------------------------------------------------ density

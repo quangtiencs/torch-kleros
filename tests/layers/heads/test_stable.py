@@ -1,8 +1,11 @@
 """Formulas specific to IndependentStable (design 0028)."""
 
 import math
+import subprocess
+import sys
 
 import mpmath
+import numpy as np
 import pytest
 import torch
 from scipy import stats
@@ -412,8 +415,64 @@ def test_mcculloch_inverts_its_table() -> None:
         q = _stable.standard_quantiles(alpha, beta, _stable._MC_LEVELS)
         nu_a = (q[4] - q[0]) / (q[3] - q[1])
         nu_b = (q[4] + q[0] - 2 * q[2]) / (q[4] - q[0])
-        got = _stable.mcculloch(nu_a, nu_b, ALPHA_MIN)
-        assert got == pytest.approx((alpha, beta), abs=1e-6)
+        got_a, got_b = _stable.mcculloch(torch.tensor([nu_a]), torch.tensor([nu_b]), ALPHA_MIN)
+        assert (float(got_a), float(got_b)) == pytest.approx((alpha, beta), abs=1e-6)
+
+
+def test_gauss_legendre_constants_match_numpy() -> None:
+    # The constants of _stable are leggauss(n) on [0, 1], to the last bit.
+    for n in (8, 16):
+        x, w = np.polynomial.legendre.leggauss(n)
+        got_x, got_w = _stable._gauss_legendre(n)
+        assert got_x == tuple(float(v) for v in (x + 1) / 2)
+        assert got_w == tuple(float(v) for v in w / 2)
+
+
+def test_interp_matches_numpy() -> None:
+    # Inside, on the knots, outside on both sides, and on ties, which cummax makes.
+    xs = torch.tensor([0.0, 0.0, 0.1, 0.3, 0.3, 0.3, 0.7, 1.0], dtype=torch.float64)
+    ys = torch.tensor([5.0, 4.0, 3.0, 2.5, 2.0, 1.5, 1.0, 0.0], dtype=torch.float64)
+    x = torch.cat([torch.linspace(-0.5, 1.5, 201, dtype=torch.float64), xs])
+    ref = np.interp(x.numpy(), xs.numpy(), ys.numpy())
+    torch.testing.assert_close(
+        _stable._interp(x, xs, ys), torch.from_numpy(ref), rtol=0, atol=1e-15
+    )
+
+
+_NO_NUMPY = """
+import sys
+
+class _NoNumpy:
+    def find_spec(self, name, path=None, target=None):
+        if name == "numpy" or name.startswith("numpy."):
+            raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+sys.meta_path.insert(0, _NoNumpy())
+import warnings
+warnings.simplefilter("ignore")  # torch warns that it cannot initialise numpy
+import torch
+import kleros
+
+head = kleros.layers.IndependentStable(event_shape=1)
+p = head(torch.zeros(1, 2))
+p["alpha"], p["beta"] = torch.tensor([[1.2]]), torch.tensor([[0.5]])
+y = head.sample(p, (2000,), generator=torch.Generator().manual_seed(0)).reshape(2000, 1)
+head.estimate_alpha_beta_(y)
+p = head(torch.zeros(3, 2))
+assert torch.isfinite(head.log_prob(p, torch.zeros(3, 1))).all()
+assert torch.isfinite(head.quantiles(p, (0.1, 0.9))).all()
+print(round(head.alpha.item(), 1), round(head.beta.item(), 1))
+"""
+
+
+def test_kleros_needs_no_numpy() -> None:
+    # torch does not require numpy, and neither does kleros (pyproject.toml, SPEC §16.3):
+    # importing it, and every step of IndependentStable, run with numpy hidden.
+    run = subprocess.run(
+        [sys.executable, "-c", _NO_NUMPY], capture_output=True, text=True, timeout=300
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.split() == ["1.2", "0.5"]
 
 
 def test_estimate_alpha_beta_errors() -> None:

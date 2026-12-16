@@ -30,7 +30,6 @@ import functools
 import math
 from collections.abc import Callable, Sequence
 
-import numpy as np
 import torch
 from torch import Tensor
 
@@ -78,10 +77,36 @@ _CAUCHY_LOG_PROB = {torch.float32: 1e-2, torch.float64: 3e-4}
 _CAUCHY_CDF = 1e-4
 
 
+# The lower half of the nodes of n-point Gauss-Legendre on [0, 1] and their weights, from
+# numpy.polynomial.legendre.leggauss(n) mapped by (x + 1) / 2 and w / 2, written with repr:
+# constants, so that no package beyond torch is needed. The upper half is the mirror
+# 1 - x with the same weights, which leggauss gives to the last bit; a test checks both.
+_GAUSS_LEGENDRE_HALF = {
+    8: (
+        (0.019855071751231912, 0.05061426814518826),
+        (0.10166676129318664, 0.11119051722668723),
+        (0.2372337950418355, 0.15685332293894358),
+        (0.40828267875217505, 0.1813418916891809),
+    ),
+    16: (
+        (0.005299532504175031, 0.013576229705877027),
+        (0.0277124884633837, 0.031126761969323805),
+        (0.06718439880608418, 0.0475792558412465),
+        (0.12229779582249845, 0.06231448562776697),
+        (0.19106187779867811, 0.07479799440828833),
+        (0.2709916111713863, 0.08457825969750131),
+        (0.35919822461037054, 0.0913017075224618),
+        (0.4524937450811813, 0.09472530522753429),
+    ),
+}
+
+
 def _gauss_legendre(n: int) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Return the nodes and weights of ``n``-point Gauss-Legendre on ``[0, 1]``, in Python."""
-    x, w = np.polynomial.legendre.leggauss(n)
-    return tuple(float(v) for v in (x + 1) / 2), tuple(float(v) for v in w / 2)
+    half = _GAUSS_LEGENDRE_HALF[n]
+    x = tuple(v for v, _ in half) + tuple(1 - v for v, _ in reversed(half))
+    w = tuple(v for _, v in half) + tuple(v for _, v in reversed(half))
+    return x, w
 
 
 _GAUSS_LEGENDRE = {dt: _gauss_legendre(n) for dt, n in _NODES.items()}
@@ -548,37 +573,53 @@ def _mc_alphas(alpha_min: float) -> tuple[float, ...]:
 
 
 @functools.lru_cache(maxsize=4)
-def _mcculloch_table(alpha_min: float) -> tuple[tuple[float, ...], np.ndarray, np.ndarray]:
-    """Return the alpha grid and ``nu_alpha``, ``nu_beta`` on it, ``[alphas, betas]``."""
-    alphas = _mc_alphas(alpha_min)
-    a = torch.tensor(alphas, dtype=torch.float64)[:, None, None]
-    b = torch.tensor(_MC_BETAS, dtype=torch.float64)[None, :, None]
-    q = _quantiles64(a, b, torch.tensor(_MC_LEVELS, dtype=torch.float64)).numpy()
-    q05, q25, q50, q75, q95 = (q[..., i] for i in range(5))
+def _mcculloch_table(alpha_min: float) -> tuple[Tensor, Tensor, Tensor]:
+    """Return the alpha grid and ``nu_alpha``, ``nu_beta`` on it, ``[alphas, betas]``, float64."""
+    alphas = torch.tensor(_mc_alphas(alpha_min), dtype=torch.float64)
+    betas = torch.tensor(_MC_BETAS, dtype=torch.float64)
+    q = _quantiles64(
+        alphas[:, None, None], betas[None, :, None], torch.tensor(_MC_LEVELS, dtype=torch.float64)
+    )
+    q05, q25, q50, q75, q95 = q.unbind(-1)
     nu_a = (q95 - q05) / (q75 - q25)
     nu_b = (q95 + q05 - 2 * q50) / (q95 - q05)
     return alphas, nu_a, nu_b
 
 
-def _interp_increasing(x: float, xs: np.ndarray, ys: Sequence[float]) -> float:
-    """Return ``y`` at ``x`` by linear interpolation in increasing ``xs``, clamped."""
-    return float(np.interp(x, xs, ys))
+def _interp(x: Tensor, xs: Tensor, ys: Tensor) -> Tensor:
+    """Return ``y`` at ``x`` by linear interpolation in non-decreasing ``xs``, clamped.
+
+    ``x`` has shape ``[...]`` and ``xs``, ``ys`` shape ``[..., K]``: ``numpy.interp`` along the
+    last dim, equal to rounding, and like it a tie in ``xs`` takes the last of its values.
+    """
+    xs, ys = xs.expand(x.shape + xs.shape[-1:]), ys.expand(x.shape + ys.shape[-1:])
+    k = xs.shape[-1]
+    # The last j with xs[j] <= x: then xs[j + 1] > x, so the interval is never empty.
+    j = torch.searchsorted(xs.contiguous(), x[..., None].contiguous(), right=True) - 1
+    j = j.clamp(0, k - 2)
+    x0, x1 = xs.gather(-1, j)[..., 0], xs.gather(-1, j + 1)[..., 0]
+    y0, y1 = ys.gather(-1, j)[..., 0], ys.gather(-1, j + 1)[..., 0]
+    out = (y1 - y0) / (x1 - x0) * (x - x0) + y0
+    out = torch.where(x < xs[..., 0], ys[..., 0], out)
+    return torch.where(x >= xs[..., -1], ys[..., -1], out)
 
 
-def mcculloch(nu_alpha: float, nu_beta: float, alpha_min: float) -> tuple[float, float]:
-    """Return ``(alpha, beta)`` whose quantile ratios are ``nu_alpha`` and ``nu_beta``."""
+def mcculloch(nu_alpha: Tensor, nu_beta: Tensor, alpha_min: float) -> tuple[Tensor, Tensor]:
+    """Return ``alpha`` and ``beta`` whose quantile ratios are ``nu_alpha`` and ``nu_beta``.
+
+    Both of shape ``[N]``, float64: every element is inverted at once.
+    """
     alphas, table_a, table_b = _mcculloch_table(alpha_min)
-    sign = -1.0 if nu_beta < 0 else 1.0
-    target_b = abs(nu_beta)
-    # On each row of alpha: the beta whose nu_beta matches, and nu_alpha there.
-    rows_beta, rows_nu_a = [], []
-    for i in range(len(alphas)):
-        nb = np.maximum.accumulate(table_b[i])  # monotone, also where it is flat at alpha = 2
-        beta = _interp_increasing(target_b, nb, _MC_BETAS)
-        rows_beta.append(beta)
-        rows_nu_a.append(_interp_increasing(beta, np.asarray(_MC_BETAS), table_a[i]))
+    betas = torch.tensor(_MC_BETAS, dtype=torch.float64)
+    nu_alpha, nu_beta = nu_alpha.double(), nu_beta.double()
+    rows = alphas.shape[0]
+    # On each row of alpha: the beta whose nu_beta matches, and nu_alpha there, [N, rows].
+    nb = torch.cummax(table_b, -1).values  # monotone, also where it is flat at alpha = 2
+    target_b = nu_beta.abs()[:, None].expand(-1, rows)
+    rows_beta = _interp(target_b, nb, betas)
+    rows_nu_a = _interp(rows_beta, betas, table_a)
     # nu_alpha falls with alpha: interpolate alpha in the reversed rows.
-    nu_a = np.minimum.accumulate(np.asarray(rows_nu_a))[::-1]
-    alpha = _interp_increasing(nu_alpha, nu_a, alphas[::-1])
-    beta = _interp_increasing(alpha, np.asarray(alphas), rows_beta)
-    return alpha, sign * beta
+    nu_a = torch.cummin(rows_nu_a, -1).values.flip(-1)
+    alpha = _interp(nu_alpha, nu_a, alphas.flip(-1))
+    beta = _interp(alpha, alphas, rows_beta)
+    return alpha, torch.where(nu_beta < 0, -beta, beta)
