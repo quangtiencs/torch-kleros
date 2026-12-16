@@ -98,7 +98,8 @@ Notes:
   `α = 1.5`, `β = 0`, or at McCulloch's quantile estimates of `estimate_alpha_beta_` (a table of
   the ratios `(q₉₅ − q₀₅)/(q₇₅ − q₂₅)` and `(q₉₅ + q₀₅ − 2q₅₀)/(q₉₅ − q₀₅)` on a grid of 36 `α` and
   11 `β`, built from the head's own quantiles on first use, inverted by linear interpolation).
-  `α ≥ ¼` keeps the served quantiles in the float32 range. `log_prob` and the cdf are Nolan's
+  `α ≥ ¼` keeps float32 draws and quantiles far from overflow (at `α = 0.1`
+  draws overflow). `log_prob` and the cdf are Nolan's
   integral over an angle in the variable `s = log(φ/ψ)`, rewritten without `1/(α − 1)` and with
   the angles from `atan2`, by Gauss–Legendre (8 nodes in float32, 16 in float64) on 20 pieces:
   where its exponent `u` crosses 10 levels (40 steps of bisection without gradient) and at 9

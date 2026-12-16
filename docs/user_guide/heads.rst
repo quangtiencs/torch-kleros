@@ -217,9 +217,10 @@ maximum likelihood then refines them with the network. Near ``alpha = 2`` the da
 almost nothing about ``beta``.
 
 Costs and limits. The density has no closed form: ``log_prob`` and ``cdf`` integrate
-numerically, with 160 nodes in float32 and 320 in float64 per element (about 25 and
-50 µs on one CPU core), and replace the integral by an expansion near the Cauchy
-distribution. The log density is accurate to :math:`3 \cdot 10^{-11}` in float64 against
+numerically, with 160 nodes in float32 and 320 in float64 per element (about 30 and
+90 µs on one CPU thread), and replace the integral by an expansion near the Cauchy
+distribution. The backward pass keeps about 40 KB per element in float32: a batch of
+50 000 elements needs 2 GB. The log density is accurate to :math:`3 \cdot 10^{-11}` in float64 against
 mpmath, and to :math:`2 \cdot 10^{-7}` in float32 (median; :math:`6 \cdot 10^{-5}` at
 worst, near ``alpha = 1``). ``mean`` and ``stddev`` are not served, as for the Cauchy
 head: the default summaries are ``p50`` and ``p90``. Quantiles come from a float64

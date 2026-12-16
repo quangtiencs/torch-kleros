@@ -147,8 +147,9 @@ def test_log_prob_and_cdf_match_mpmath_in_float64(mp_points) -> None:
 
 
 def test_float32_matches_float64() -> None:
-    # The claims of the Notes: the log density within 2e-5, the cdf within 1e-6 and the
-    # smaller tail within 1e-5 relative, for |beta| <= 0.99 and |z| <= 1e3.
+    # The Notes give, for |beta| <= 0.99 and |z| <= 1e3, at most 6e-5 on the log density
+    # (on 20 000 points, design 0028), 4e-7 on the cdf and 5e-6 relative on the smaller
+    # tail; these 4000 points stay within the tighter bounds below.
     pts = _random_points(4000, seed=1)
     a, b, x = (torch.tensor(v, dtype=torch.float32) for v in zip(*pts, strict=True))
     lp32 = _stable.standard_log_prob(a, b, x).double()

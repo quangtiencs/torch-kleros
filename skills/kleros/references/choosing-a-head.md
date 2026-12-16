@@ -238,7 +238,8 @@ Notes that change how a head is used:
   quantile ratios; at least 20 values per element), and set the standardisation with
   `estimate_target_stats_`, which takes the median and half the IQR. Its parameterisation
   is Nolan's S0, not the S1 default of `scipy.stats.levy_stable`. `log_prob` integrates
-  numerically (about 25 µs per element in float32 on CPU): train with `NLLLoss`; no mean,
+  numerically (about 30 µs per element in float32 on one CPU thread, 40 KB of memory per
+  element in the backward pass): train with `NLLLoss`; no mean,
   stddev, entropy, CRPS or CVaR. Quantiles default to `p50` and `p90`.
 - `IndependentOrdinalLogistic` owns its cutpoints (shared by all rows);
   `head.estimate_class_cutpoints_(y_train)` starts them at the class shares. It serves

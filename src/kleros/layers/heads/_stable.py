@@ -65,7 +65,7 @@ EULER_GAMMA = 0.5772156649015329
 
 _LEVELS = (-36.0, -20.0, -10.0, -4.0, -1.5, 0.0, 1.0, 2.0, 2.9, 3.7)
 _FIXED = (-16.0, -8.0, -4.0, -2.0, 0.0, 2.0, 4.0, 8.0, 16.0)
-# Gauss-Legendre nodes per piece: in float64, 8 leave 1e-8 and 12 leave 1e-9 near alpha = 2.
+# Gauss-Legendre nodes per piece: in float64, 12 leave 1e-9 near alpha = 2 and 16 leave 1e-12.
 _NODES = {torch.float32: 8, torch.float64: 16}
 _STEPS = 40
 # The ends of s: phi / psi = e^(+-S) still has a representable remainder.

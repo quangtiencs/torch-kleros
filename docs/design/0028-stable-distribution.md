@@ -56,10 +56,12 @@ starting at `α = 1.5`, `β = 0`.
   quantile constants and the noise of `base_noise` depend on the row, and the served
   graph would have to solve for quantiles. `alpha` is `"positive"` and `beta` `"real"`,
   without roles: standardisation leaves them unchanged.
-- **D3 — `α > ¼`.** At `α = ¼` the 0.5 % quantile of the standard distribution is −6e7
-  for `β = 0`, and the 99.5 % quantile 9e8 for `β = 0.99`; they grow as `q^{−1/α}`, so below
-  `¼` the served quantiles at the levels of the contract tests leave the float32 range. Data with such tails are rare; the floor is a
-  constant, not an argument.
+- **D3 — `α > ¼`.** The tails grow as `q^{−1/α}`. At `α = ¼` the 1e-4 quantile of the
+  standard distribution is −3.8e14 (`β = 0`), and a million float32 draws reach 7e21,
+  which leaves a margin of 1e16 below the float32 maximum for `loc`, `scale` and the
+  target statistics. At `α = 0.15` float32 draws reach 7e36 and at `α = 0.1` they
+  overflow (1.4e-4 of them), as does the 1e-4 quantile with a scale of 60. The floor keeps
+  that margin; data with such tails are rare. It is a constant, not an argument.
 - **D4 — The density by Nolan's integral, rewritten.** For `x > ζ` (the other side by
   reflection, `β → −β`, `x → −x`),
   `f(x) = α/(π|α − 1|(x − ζ)) ∫ e^{u(θ) − e^{u(θ)}} dθ` over `(−θ₀, π/2)`, with `u` the
@@ -159,7 +161,7 @@ starting at `α = 1.5`, `β = 0`.
   layout; ONNX and `.pt2` round trips.
 - **Sampling**: the empirical cdf of 40 000 draws against the head's cdf; the reductions of
   D9; the gradient of `rsample`.
-- **McCulloch**: exact quantiles give back `(α, β)`; 4000 draws give `α` within 0.08 and `β`
+- **McCulloch**: exact quantiles give back `(α, β)`; 20 000 draws give `α` within 0.08 and `β`
   within 0.15 for `α < 1.8`.
 - **Evaluation**: `benchmarks/evaluate_heads.py --only IndependentStable`.
 
@@ -168,8 +170,10 @@ starting at `α = 1.5`, `β = 0`.
 `src/kleros/layers/heads/_stable.py` holds the numerics (`standard_log_prob`,
 `standard_tails`, `standard_sample`, `standard_quantiles_many`, `mcculloch`) and
 `src/kleros/layers/heads/stable.py` the head. One evaluation of `log_prob` costs about
-25 µs per element in float32 and 50 µs in float64 on one CPU core (20 000 elements, without
-the gradient); a training step on 4000 rows with the backward pass about 170 ms.
+30 µs per element in float32 and 90 µs in float64 on one CPU thread (17 and 40 µs on four;
+20 000 elements, without the gradient). The backward pass keeps about 40 KB per element in
+float32 (2 GB for 50 000 elements); a training step on 4000 rows with the backward pass
+takes about 170 ms on four threads.
 
 ## Appendix A — Error budget (`0028/final_eval.py`)
 
@@ -215,10 +219,20 @@ S1), `results/scipy_compare.json`:
 | time per log density | 0.58 ms | 0.62 ms | 0.11 ms (batch of 390) |
 
 The points where kleros is off by more than 1e-6 are the light tail of `|β| = 1` with a
-log density below −4e5, and the mpmath point of appendix A. scipy fails near `ζ` and
-near `α = 1`, where its shortcuts interpolate (the default tolerances), in the far tails,
-where its quadrature finds no peak, and on its cdf, which loses the smaller tail to
-cancellation. It is accurate in the bulk, which is where the contract tests use it.
+log density below −4e5, and the mpmath point of appendix A. Where scipy (default) is off
+by more than 1e-6:
+
+| region | points | log density | smaller tail |
+|---|---|---|---|
+| `\|α − 1\| < 0.1` | 86 | 46 | 49 |
+| `\|x\| > 1e3` | 80 | 46 | 68 |
+| `x` within 1 % of `ζ` | 36 | 13 | 17 |
+| `\|β\| = 1` | 21 | 1 | 1 |
+| the rest (bulk) | 167 | 0 | 8 |
+
+Its log density is accurate in the bulk, which is where the contract tests use it; its
+cdf there misses tails of 1e-6 and below (it returns 0 for some of 1e-7 and 1e-8). The
+regions are measured; why scipy fails in each was not investigated.
 
 ## Appendix C — Training (`0028/fit.py`)
 

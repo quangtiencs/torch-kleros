@@ -15,8 +15,8 @@ from kleros.layers.heads._location_scale import _LocationScaleHead
 
 __all__ = ["IndependentStable"]
 
-# alpha = ALPHA_MIN + (2 - ALPHA_MIN) sigmoid(theta): below ALPHA_MIN, the quantiles of the
-# standard distribution leave the float32 range at the levels the tests serve (D3).
+# alpha = ALPHA_MIN + (2 - ALPHA_MIN) sigmoid(theta). At ALPHA_MIN, float32 draws reach 7e21
+# and the 1e-4 quantile 4e14; at alpha = 0.1 float32 draws overflow (D3).
 ALPHA_MIN = 0.25
 ALPHA_START = 1.5
 # estimate_alpha_beta_ keeps alpha and |beta| this far inside their bounds, where the links
@@ -135,8 +135,9 @@ class IndependentStable(_LocationScaleHead):
     most :math:`6 \cdot 10^{-5}` and :math:`5 \cdot 10^{-6}` near :math:`\alpha = 1`
     (design 0028). The light tail of :math:`|\beta| = 1` beyond its mode is less accurate.
     Gradients in ``loc``, ``scale``, :math:`\alpha` and :math:`\beta` come from autograd
-    through the nodes. One evaluation costs about 25 µs per element in float32 and 50 µs
-    in float64 on one CPU core.
+    through the nodes. One evaluation costs about 30 µs per element in float32 and 90 µs
+    in float64 on one CPU thread, and the backward pass keeps about 40 KB per element in
+    float32.
 
     ``mean`` and ``stddev`` are not served: the variance does not exist for
     :math:`\alpha < 2`, nor the mean for :math:`\alpha \le 1`, and the summaries of a head
