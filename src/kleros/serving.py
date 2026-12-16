@@ -83,7 +83,7 @@ def _quantile_name(q: float) -> str:
 
 
 class _Served(nn.Module):
-    """The exported module: the model, then the head's summaries and quantiles."""
+    """The exported module: the model, then summaries, quantiles and tail means."""
 
     def __init__(
         self,
@@ -94,12 +94,16 @@ class _Served(nn.Module):
         include_params: bool,
         noise_names: tuple[str, ...] | None,
         n_inputs: int,
+        upper_levels: list[float],
+        lower_levels: list[float],
     ) -> None:
         super().__init__()
         self.model = model
         object.__setattr__(self, "head", head)
         self.summaries = summaries
         self.levels = levels
+        self.upper_levels = upper_levels
+        self.lower_levels = lower_levels
         self.include_params = include_params
         self.noise_names = noise_names
         self.n_inputs = n_inputs
@@ -114,6 +118,10 @@ class _Served(nn.Module):
         if self.levels:
             qs = head.quantiles(p, self.levels)
             out.extend(qs[..., i] for i in range(len(self.levels)))
+        for tail, upper in ((self.upper_levels, True), (self.lower_levels, False)):
+            if tail:
+                cv = head._cvar_checked(p, tail, upper=upper)
+                out.extend(cv[..., i] for i in range(len(tail)))
         if self.include_params:
             out.extend(p[name] for name, *_ in head._layout)
         if rest:
@@ -169,6 +177,8 @@ def export_onnx(
     *,
     summaries: Sequence[str] | None = None,
     quantiles: Sequence[float] | None = None,
+    upper_cvar: Sequence[float] = (),
+    lower_cvar: Sequence[float] = (),
     include_params: bool = False,
     input_names: Sequence[str] | None = None,
     head: DistributionHead | None = None,
@@ -202,6 +212,12 @@ def export_onnx(
         Distinct levels in ``(0, 1)``, each served as an output named ``"p"`` plus the
         level in percent, with ``_`` as decimal point: 0.5 gives ``"p50"``, 0.025 gives
         ``"p2_5"``. ``None`` means ``head.default_quantiles()``.
+    upper_cvar, lower_cvar : sequence of float, default=()
+        Distinct levels in ``(0, 1)`` of the conditional values at risk of the upper
+        tail (``head.upper_cvar``) and of the lower tail (``head.lower_cvar``), each
+        served as an output named ``"upper_cvar"`` or ``"lower_cvar"`` plus the level
+        in percent as for quantiles: 0.95 gives ``"upper_cvar95"``. Only for heads with
+        ``has_cvar``.
     include_params : bool, default=False
         Also export the distribution parameters as ``"params.<name>"``.
     input_names : sequence of str, default=None
@@ -224,8 +240,9 @@ def export_onnx(
     ImportError
         If the ``[export]`` extra is missing.
     ValueError
-        If a summary is unsupported, a level is invalid, nothing would be exported, the
-        input names or batch sizes are wrong, or the model does not end in the head.
+        If a summary is unsupported, a level is invalid, ``upper_cvar`` or ``lower_cvar``
+        is given for a head without ``has_cvar``, nothing would be exported, the input
+        names or batch sizes are wrong, or the model does not end in the head.
 
     See Also
     --------
@@ -236,8 +253,9 @@ def export_onnx(
     The ONNX metadata key ``"kleros"`` holds JSON with ``kleros_version``,
     ``torch_version``, ``opset_version``, the head's class name and constructor arguments
     (without ``target_loc`` and ``target_scale``, which are baked into the graph), the
-    input names and shapes, and the output names and shapes with each quantile's exact
-    float level. Dynamic dims appear as ``"batch"`` and ``"samples"``.
+    input names and shapes, and the output names and shapes with the exact float level
+    of each quantile and conditional value at risk. Dynamic dims appear as ``"batch"``
+    and ``"samples"``.
 
     Examples
     --------
@@ -260,6 +278,8 @@ def export_onnx(
             example_inputs,
             summaries=summaries,
             quantiles=quantiles,
+            upper_cvar=upper_cvar,
+            lower_cvar=lower_cvar,
             include_params=include_params,
             input_names=input_names,
             head=head,
@@ -349,6 +369,8 @@ def _prepare(
     *,
     summaries: Sequence[str] | None,
     quantiles: Sequence[float] | None,
+    upper_cvar: Sequence[float],
+    lower_cvar: Sequence[float],
     include_params: bool,
     input_names: Sequence[str] | None,
     head: DistributionHead | None,
@@ -402,8 +424,19 @@ def _prepare(
         if quantiles is None
         else (_levels(quantiles) if len(quantiles) else [])
     )
-    if not chosen and not levels and not include_params and not noise_input:
-        raise ValueError("nothing to export: pass summaries, quantiles, include_params or noise")
+    upper_levels = _levels(upper_cvar) if len(upper_cvar) else []
+    lower_levels = _levels(lower_cvar) if len(lower_cvar) else []
+    if (upper_levels or lower_levels) and not head.has_cvar:
+        raise ValueError(
+            f"{head._call_repr()} has no closed-form conditional value at risk "
+            "(head.has_cvar is False); drop upper_cvar= and lower_cvar="
+        )
+    no_tails = not upper_levels and not lower_levels
+    if not chosen and not levels and no_tails and not include_params and not noise_input:
+        raise ValueError(
+            "nothing to export: pass summaries, quantiles, upper_cvar, lower_cvar, "
+            "include_params or noise"
+        )
 
     p = model(*inputs)
     specs = {n: spec for n, spec, *_ in head._layout}
@@ -440,8 +473,20 @@ def _prepare(
                 f"holds {taken}; rename those model inputs"
             )
 
-    served = _Served(model, head, chosen, levels, include_params, noise_names, len(inputs)).eval()
+    served = _Served(
+        model,
+        head,
+        chosen,
+        levels,
+        include_params,
+        noise_names,
+        len(inputs),
+        upper_levels,
+        lower_levels,
+    ).eval()
     output_names = list(chosen) + [_quantile_name(q) for q in levels]
+    output_names += ["upper_cvar" + _quantile_name(q)[1:] for q in upper_levels]
+    output_names += ["lower_cvar" + _quantile_name(q)[1:] for q in lower_levels]
     if include_params:
         output_names += [f"params.{n}" for n in specs]
     if noise_input:
@@ -486,7 +531,9 @@ def _metadata(
 
     in_dims: dict[int, str] = {0: "batch"} if plan.dynamic_batch else {}
     noise_dims: dict[int, str] = {0: "samples", 1: "batch"} if plan.dynamic_batch else {}
-    n_summaries, levels = len(served.summaries), served.levels
+    n_summaries = len(served.summaries)
+    # Quantiles, then upper and lower tail means, each output with its exact float level.
+    levels = served.levels + served.upper_levels + served.lower_levels
     out_meta: list[dict[str, object]] = []
     for i, (oname, t) in enumerate(zip(plan.output_names, outputs, strict=True)):
         dims = noise_dims if oname == "sample" else in_dims
@@ -518,6 +565,8 @@ def export_pt2(
     *,
     summaries: Sequence[str] | None = None,
     quantiles: Sequence[float] | None = None,
+    upper_cvar: Sequence[float] = (),
+    lower_cvar: Sequence[float] = (),
     include_params: bool = False,
     input_names: Sequence[str] | None = None,
     head: DistributionHead | None = None,
@@ -555,6 +604,9 @@ def export_pt2(
     quantiles : sequence of float, default=None
         Distinct levels in ``(0, 1)``, served as ``"p50"``, ``"p2_5"``, ... as in
         :func:`export_onnx`. ``None`` means ``head.default_quantiles()``.
+    upper_cvar, lower_cvar : sequence of float, default=()
+        Levels of the conditional values at risk, served as ``"upper_cvar95"``,
+        ``"lower_cvar5"``, ... as in :func:`export_onnx`.
     include_params : bool, default=False
         Also serve the distribution parameters as ``"params.<name>"``.
     input_names : sequence of str, default=None
@@ -579,8 +631,9 @@ def export_pt2(
     Raises
     ------
     ValueError
-        If a summary is unsupported, a level is invalid, nothing would be exported, the
-        input names or batch sizes are wrong, the model does not end in the head, or
+        If a summary is unsupported, a level is invalid, ``upper_cvar`` or ``lower_cvar``
+        is given for a head without ``has_cvar``, nothing would be exported, the input
+        names or batch sizes are wrong, the model does not end in the head, or
         ``inductor_configs`` is given without ``aoti=True``.
 
     See Also
@@ -622,6 +675,8 @@ def export_pt2(
             example_inputs,
             summaries=summaries,
             quantiles=quantiles,
+            upper_cvar=upper_cvar,
+            lower_cvar=lower_cvar,
             include_params=include_params,
             input_names=input_names,
             head=head,

@@ -798,6 +798,78 @@ def ein_exp(t: Tensor) -> Tensor:
     return torch.where(low, series, upper)
 
 
+# -B_2n / (2n), n = 1..6: digamma(x) ~ log x - 1/(2x) + sum_n c_n x^(-2n). The next
+# term, -1/(12 x^14), is below 1e-15 from x = 10.
+_DIGAMMA_SERIES = (-1 / 12, 1 / 120, -1 / 252, 1 / 240, -1 / 132, 691 / 32760)
+DIGAMMA_SHIFT = 10
+
+
+def digamma(x: Tensor) -> Tensor:
+    """Return ``digamma(x)`` for ``x > 0`` from ONNX-safe operations (serving path).
+
+    From ``x = 10``, the asymptotic series ``log x - 1/(2x) - sum_n B_2n / (2n x^2n)`` to
+    ``n = 6``; below, the recurrence ``digamma(x) = digamma(x + 10) - sum_j 1/(x + j)``,
+    ``j = 0, ..., 9``. Error below 2e-15 (float64) and 8e-7 (float32) times
+    ``max(1, |digamma(x)|)`` (design 0027). ONNX has no digamma.
+    """
+    large = x >= DIGAMMA_SHIFT
+    xs = torch.where(large, x, x + DIGAMMA_SHIFT)
+    inv2 = 1 / (xs * xs)
+    series = torch.zeros_like(xs)
+    for c in reversed(_DIGAMMA_SERIES):
+        series = (series + c) * inv2
+    asymptotic = torch.log(xs) - 0.5 / xs + series
+    shift = torch.zeros_like(x)
+    for j in range(DIGAMMA_SHIFT):
+        shift = shift + 1 / (x + j)
+    return torch.where(large, asymptotic, asymptotic - shift)
+
+
+def _stirling_step_derivative(c: Tensor) -> Tensor:
+    """Return the derivative of :func:`_stirling_step`, ``log1p(1/c) - (c + 1/2)/(c (c + 1))``.
+
+    From ``c = 1`` as ``-sum_n 4n t^(2n+1) / (2n + 1)`` with ``t = 1/(2c + 1)``, terms of
+    one sign; below, directly.
+    """
+    t = 1 / (2 * c + 1)
+    t2 = t * t
+    series = torch.zeros_like(t)
+    for n in range(_ATANH_TERMS, 0, -1):
+        series = t2 * (4 * n / (2 * n + 1) + series)
+    direct = torch.log1p(1 / c) - (c + 0.5) / (c * (c + 1))
+    return torch.where(c < 1, direct, -t * series)
+
+
+def stirling_rem_derivative_safe(a: Tensor) -> Tensor:
+    """Return ``digamma(a) - log(a) + 1/(2a)``, the derivative of :func:`stirling_rem`.
+
+    ONNX-safe (serving path), unlike :func:`_stirling_rem_derivative`. From 10, the
+    asymptotic series. Below 10 in float32, the derivative of the five shifts of
+    :func:`stirling_rem` and the series at ``a + 5``, so that no ``digamma`` of the size
+    of ``log a`` cancels: absolute error 2e-8 from ``a = 1``, 4e-7 relative to
+    ``max(1, |result|)`` below; in float64, :func:`digamma`, 3e-14. The served entropy of
+    the gamma head uses it (design 0027).
+    """
+    large = a >= 10.0  # not clamp, as in stirling_rem
+    switch = torch.full_like(a, 10.0)
+    big = torch.where(large, a, switch)
+    small = torch.where(large, switch, a)
+
+    def series(x: Tensor) -> Tensor:
+        inv2 = 1 / (x * x)
+        return -inv2 * (
+            1 / 12 - inv2 * (1 / 120 - inv2 * (1 / 252 - inv2 * (1 / 240 - inv2 / 132)))
+        )
+
+    if a.dtype == torch.float64:  # a Python choice on the dtype, not on tensor values
+        direct = digamma(small) - torch.log(small) + 0.5 / small
+    else:
+        direct = series(small + _STIRLING_SHIFTS)
+        for j in range(_STIRLING_SHIFTS):
+            direct = direct + _stirling_step_derivative(small + j)
+    return torch.where(large, series(big), direct)
+
+
 def _stirling_rem_derivative(a: Tensor) -> Tensor:
     """Return the derivative of :func:`stirling_rem`, ``digamma(a) - log(a) + 1/(2a)``."""
     large = a >= 10.0  # not clamp, as in stirling_rem
@@ -2055,6 +2127,94 @@ def _stirling_rem_float(a: float) -> float:
         inv2 = 1 / (a * a)
         return (1 / 12 - inv2 * (1 / 360 - inv2 * (1 / 1260 - inv2 / 1680))) / a
     return math.lgamma(a) - ((a - 0.5) * math.log(a) - a + LOG_SQRT_2PI)
+
+
+def _digamma_half_step_float(x: float) -> float:
+    """Return ``digamma(x + 1/2) - digamma(x) > 0`` without cancellation, in Python.
+
+    Upward shifts add the positive terms ``1/(x + j) - 1/(x + j + 1/2)``; from 10, the
+    difference of the asymptotic series, with ``log1p(1/(2x)) + 1/(2x (2x + 1))`` for its
+    leading terms.
+    """
+    shift = 0.0
+    while x < DIGAMMA_SHIFT:
+        shift += 0.5 / (x * (x + 0.5))
+        x += 1
+    out = math.log1p(0.5 / x) + 1 / (2 * x * (2 * x + 1))
+    for n, c in enumerate(_DIGAMMA_SERIES, start=1):
+        out += c * ((x + 0.5) ** (-2 * n) - x ** (-2 * n))
+    return out + shift
+
+
+def _u_minus_log1p_float(u: float) -> float:
+    """Return ``u - log1p(u) >= 0`` for ``0 < u``, from its series below 0.1."""
+    if u >= 0.1:
+        return u - math.log1p(u)
+    out, term = 0.0, -u
+    for n in range(2, 24):
+        term *= -u
+        out += term / n
+    return out
+
+
+def student_t_entropy_float(df: float) -> float:
+    """Return the entropy of the standard Student's t distribution with ``df`` > 0.
+
+    ``(df + 1)/2 (digamma((df + 1)/2) - digamma(df/2)) + log(sqrt(df) B(df/2, 1/2))``.
+    The difference of digammas comes from :func:`_digamma_half_step_float`; from
+    ``df = 40`` the beta term from Stirling's formula,
+    ``log(2 pi)/2 + x (u - log1p(u)) + rem(x) - rem(x + 1/2)`` with ``x = df/2``,
+    ``u = 1/(2x)``, so that nothing cancels as ``df`` grows to the normal's
+    ``log(2 pi e)/2`` (design 0027).
+    """
+    x = df / 2
+    if x < 2 * DIGAMMA_SHIFT:  # rem's series has 4 terms: 1.6e-15 from x = 20
+        beta = 0.5 * math.log(df) + math.lgamma(x) + 0.5 * math.log(math.pi) - math.lgamma(x + 0.5)
+    else:
+        beta = (
+            LOG_SQRT_2PI
+            + x * _u_minus_log1p_float(0.5 / x)
+            + (_stirling_rem_float(x) - _stirling_rem_float(x + 0.5))
+        )
+    return (df + 1) / 2 * _digamma_half_step_float(x) + beta
+
+
+_EIN_FLOAT_SWITCH = 1.0
+_E1_CF_FLOAT_STEPS = 80
+
+
+def _ein_series_float(x: float) -> float:
+    """Return ``Ein(x) = sum_k (-1)^(k+1) x^k / (k k!)`` for ``0 <= x <= 4``."""
+    out, term, k = 0.0, 1.0, 1
+    while True:
+        term *= x / k
+        add = term / k if k % 2 else -term / k
+        out += add
+        if abs(add) < 1e-17 * max(abs(out), 1e-300):
+            return out
+        k += 1
+
+
+def e1_cf_float(x: float) -> float:
+    """Return ``exp(x) E1(x)`` for ``x > 1`` from 80 steps of its continued fraction."""
+    f = x + (2 * _E1_CF_FLOAT_STEPS + 1)
+    for k in range(_E1_CF_FLOAT_STEPS, 0, -1):
+        f = x + (2 * k - 1) - k * k / f
+    return 1 / f
+
+
+def ein_float(x: float) -> float:
+    """Return ``Ein(x) = E1(x) + log x + gamma`` for ``x >= 0`` in Python."""
+    if x <= 4.0:
+        return _ein_series_float(x)
+    return math.log(x) + EULER_GAMMA + math.exp(-x) * e1_cf_float(x)
+
+
+def e1_float(x: float) -> float:
+    """Return the exponential integral ``E1(x)`` for ``x > 0`` in Python."""
+    if x <= _EIN_FLOAT_SWITCH:
+        return _ein_series_float(x) - EULER_GAMMA - math.log(x)
+    return math.exp(-x) * e1_cf_float(x)
 
 
 def _phi_ratio_float(num: float, den: float) -> float:

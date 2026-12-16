@@ -470,6 +470,116 @@ def test_kl_divergence(case: Case) -> None:
         head.kl_divergence(p, random_params(head, batch=(3,)))
 
 
+def test_entropy(case: Case) -> None:
+    head = case.make()
+    assert ("entropy" in head.supported_summaries()) == head.has_entropy
+    p = random_params(head, batch=(16,))
+    if not head.has_entropy:
+        with pytest.raises(NotImplementedError, match="no closed-form entropy"):
+            head.entropy(p)
+        return
+    h = head.entropy(p)
+    y = ref_target(case, p)
+    assert h.shape == head.log_prob(p, y).shape
+    try:
+        ref = case.reference(p).entropy()
+    except (NotImplementedError, AttributeError):
+        pass  # no torch formula (asymmetric Laplace): the Monte Carlo check below
+    else:
+        _close(h, ref, atol=1e-10)
+    # -E[log p(Y)] by Monte Carlo, six standard errors.
+    draws = 20_000
+    z = head.sample(p, (draws,), generator=torch.Generator().manual_seed(0))
+    nll = -head.log_prob({k: v.expand(draws, *v.shape) for k, v in p.items()}, z)
+    tol = 6 * nll.std(0) / math.sqrt(draws) + 1e-3
+    assert torch.all((nll.mean(0) - h).abs() <= tol)
+    # float32: absolute in nats, relative to the size of the entropy.
+    p32 = {k: v.float() for k, v in p.items()}
+    h32 = head.entropy(p32)
+    assert h32.dtype == torch.float32
+    ref64 = head.entropy({k: v.double() for k, v in p32.items()})
+    _close(h32, ref64, rtol=1e-6, atol=1e-6 * float(ref64.abs().max().clamp(min=1)))
+
+
+CVAR_LEVELS = (0.01, 0.3, 0.9, 0.999)
+
+
+def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np.ndarray:
+    """The integral of the survival function of the scipy cdf above ``k``, per element."""
+    from scipy import integrate
+
+    out = np.empty(k.shape)
+    for idx in np.ndindex(k.shape):
+        one = {n: np.asarray(v[idx]) for n, v in p.items()}
+
+        def survival(x: float, one: dict[str, np.ndarray] = one) -> float:
+            return float(1 - case.ref_cdf(one, np.asarray(x)))
+
+        lower = float(k[idx])
+        out[idx] = integrate.quad(survival, lower, np.inf, epsabs=0, epsrel=1e-11, limit=500)[0]
+    return out
+
+
+def test_expected_excess_and_cvar(case: Case) -> None:
+    head = case.make()
+    p = random_params(head, batch=(5,))
+    if not head.has_cvar:
+        with pytest.raises(NotImplementedError, match="has_cvar is False"):
+            head.expected_excess(p, head.safe_value(p))
+        with pytest.raises(NotImplementedError, match="has_cvar is False"):
+            head.upper_cvar(p, 0.9)
+        with pytest.raises(NotImplementedError, match="has_cvar is False"):
+            head.lower_cvar(p, 0.1)
+        return
+    if "mean" not in head.supported_summaries():  # Student's t with df <= 1
+        for call in (
+            lambda: head.expected_excess(p, head.safe_value(p)),
+            lambda: head.upper_cvar(p, 0.9),
+            lambda: head.lower_cvar(p, 0.1),
+        ):
+            with pytest.raises(ValueError, match="no mean"):
+                call()
+        return
+    # The excess against the integral of the reference survival function, at quantiles.
+    qs = head.quantiles(p, (0.05, 0.5, 0.95))
+    pn = numpy_params(p)
+    for i in range(qs.shape[-1]):
+        k = qs[..., i] + (0.25 if case.discrete else 0.0)  # off the atoms too
+        got = head.expected_excess(p, k)
+        assert got.shape == k.shape and torch.all(got >= 0)
+        _close(got, _excess_reference(case, pn, k.numpy()), rtol=1e-6, atol=1e-12)
+    mean = head.mean(p)
+    for level in CVAR_LEVELS:
+        q = head.quantile(p, level)
+        upper, lower = head.upper_cvar(p, level), head.lower_cvar(p, level)
+        assert upper.shape == q.shape == lower.shape
+        assert torch.all(lower <= q + 1e-12) and torch.all(q <= upper + 1e-12)
+        # Rockafellar-Uryasev, and the mean as the mixture of the two tails.
+        _close(upper, q + head.expected_excess(p, q) / (1 - level), rtol=1e-9, atol=1e-12)
+        _close(level * lower + (1 - level) * upper, mean, rtol=1e-9, atol=1e-12)
+        d = head.bind(p)
+        _close(d.upper_cvar(level), upper)
+        _close(d.lower_cvar(level), lower)
+    _close(head.bind(p).expected_excess(mean), head.expected_excess(p, mean))
+    with pytest.raises(ValueError, match="must lie in"):
+        head.upper_cvar(p, 1.0)
+    with pytest.raises(TypeError, match="one level"):
+        head.lower_cvar(p, (0.1, 0.2))  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="expects y of shape"):
+        head.expected_excess(p, mean[:2])
+    # float32 against float64 on the same distribution parameters.
+    p32 = {k: v.float() for k, v in p.items()}
+    p64 = {k: v.double() for k, v in p32.items()}
+    for level in (0.05, 0.95):
+        for fn in (head.upper_cvar, head.lower_cvar):
+            got, want = fn(p32, level), fn(p64, level)
+            assert got.dtype == torch.float32
+            _close(got, want, rtol=1e-4, atol=1e-5 * float(want.abs().max().clamp(min=1)))
+    k32 = head.quantile(p32, 0.5)
+    want = head.expected_excess(p64, k32.double())
+    _close(head.expected_excess(p32, k32), want, rtol=1e-4, atol=1e-6 * float(want.abs().max()))
+
+
 def test_bind(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(4,))
@@ -785,6 +895,24 @@ def test_compile_fullgraph(case: Case) -> None:
     _close(compiled(p, y), head.nll(p, y), rtol=1e-6)
 
 
+def _served_tails(head: kleros.layers.DistributionHead) -> dict[str, tuple[float, ...]]:
+    """The tail means a round trip serves: every head with them whose mean exists."""
+    if not head.has_cvar or "mean" not in head.supported_summaries():
+        return {}
+    return {"upper_cvar": (0.9, 0.99), "lower_cvar": (0.05,)}
+
+
+def _expected_tails(
+    head: kleros.layers.DistributionHead, p: dict[str, torch.Tensor], tails: dict
+) -> dict[str, torch.Tensor]:
+    out = {}
+    for level in tails.get("upper_cvar", ()):
+        out[f"upper_cvar{int(round(level * 100))}"] = head.upper_cvar(p, level)
+    for level in tails.get("lower_cvar", ()):
+        out[f"lower_cvar{int(round(level * 100))}"] = head.lower_cvar(p, level)
+    return out
+
+
 @pytest.mark.onnx
 def test_onnx_round_trip(case: Case, tmp_path) -> None:
     import onnxruntime as ort
@@ -801,12 +929,14 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
     path = tmp_path / "head.onnx"
     summaries = head.supported_summaries()
     levels = () if case.nominal or case.directional or case.matrix else (0.05, 0.5, 0.95)
+    tails = _served_tails(head)
     kleros.serving.export_onnx(
         model,
         torch.randn(8, 4),
         path,
         summaries=summaries,
         quantiles=levels,
+        **tails,
         include_params=True,
         noise_input=True,
     )
@@ -835,6 +965,7 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
         if levels:
             qs = head.quantiles(p_graph, levels)
             expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
+        expected.update(_expected_tails(head, p_graph, tails))
         expected["sample"] = head.transform_noise(p_graph, noise)
     assert sorted(out) == sorted(expected)
     valid = (
@@ -869,12 +1000,14 @@ def test_pt2_round_trip(case: Case, tmp_path) -> None:
     path = tmp_path / "head.pt2"
     levels = () if case.nominal or case.directional or case.matrix else (0.05, 0.5, 0.95)
     summaries = head.supported_summaries()
+    tails = _served_tails(head)
     kleros.serving.export_pt2(
         model,
         torch.randn(8, 4),
         path,
         summaries=summaries,
         quantiles=levels,
+        **tails,
         include_params=True,
         noise_input=True,
     )
@@ -888,6 +1021,7 @@ def test_pt2_round_trip(case: Case, tmp_path) -> None:
         if levels:
             qs = head.quantiles(p, levels)
             expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
+        expected.update(_expected_tails(head, p, tails))
         expected.update({f"params.{k}": v for k, v in p.items()})
         expected["sample"] = head.transform_noise(p, noise)
     feeds = {"x": x}

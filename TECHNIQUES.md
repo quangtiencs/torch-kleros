@@ -114,6 +114,7 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Variogram score | A proper score of the differences between the elements of a target vector, proposed because the energy score discriminates poorly between correlations | Scheuerer and Hamill (2015) | `kleros.metrics.variogram_score` | 0025 |
 | Reliability diagram and expected calibration error | Whether a classifier's probabilities match the frequencies observed, by bins of predicted probability | Guo et al. (2017) | `kleros.metrics.reliability` | 0025 |
 | Consistency resampling | The binned calibration error a perfectly calibrated classifier would show on the same predictions, from labels drawn from the predicted probabilities | Bröcker and Smith (2007) | `ece_reference` of `kleros.metrics.reliability` | 0025 |
+| Conditional value at risk by the formula of Rockafellar and Uryasev | The mean of a tail beyond a quantile (expected shortfall), for counts and labels as for densities: `Q(α) + E[(Y − Q(α))⁺]/(1 − α)` from the closed-form expected excess, with the constants of a location-scale family computed once in Python | Rockafellar and Uryasev (2002) | `kleros.layers.DistributionHead.upper_cvar`, `lower_cvar`, `expected_excess`; `upper_cvar=` and `lower_cvar=` of `kleros.serving.export_onnx` | 0027 |
 
 ## Implemented, no source recorded
 
@@ -309,6 +310,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   *Advances in Neural Information Processing Systems* 20.
 - Rasmussen, C. E. and Williams, C. K. I. (2006). *Gaussian Processes for Machine
   Learning*. MIT Press. doi:10.7551/mitpress/3206.001.0001
+- Rockafellar, R. T. and Uryasev, S. (2002). Conditional value-at-risk for general loss
+  distributions. *Journal of Banking & Finance* 26(7), 1443–1471.
+  doi:10.1016/S0378-4266(02)00271-6
 - Salimbeni, H., Eleftheriadis, S. and Hensman, J. (2018). Natural gradients in practice:
   non-conjugate variational inference in Gaussian process models. *AISTATS*.
   arXiv:1803.09151

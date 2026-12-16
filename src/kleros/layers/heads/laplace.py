@@ -73,6 +73,10 @@ class IndependentLaplace(_LocationScaleHead):
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
     likelihood; the gradient of the score in ``y`` is bounded by 1.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is :math:`1 + \log(2 b)`. The excess
+    over :math:`k` is :math:`\tfrac{b}{2} e^{-|z|} + \max(-z, 0) \, b`; beyond the median
+    the upper tail is exponential, so ``upper_cvar`` is the quantile plus :math:`b`.
+
     References
     ----------
     .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
@@ -92,6 +96,8 @@ class IndependentLaplace(_LocationScaleHead):
 
     has_kl = True
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -137,6 +143,28 @@ class IndependentLaplace(_LocationScaleHead):
         scale = p["scale"]
         d = (y - p["loc"]).abs()
         return d + scale * (torch.expm1(-d / scale) + 0.25)
+
+    def _entropy(self, p: Params) -> Tensor:
+        return torch.log(p["scale"]) + (1 + math.log(2.0))
+
+    def _standard_excess(self, z: Tensor) -> Tensor:
+        # E[(Z - z)+] = exp(-z) / 2 above 0, and -z + exp(z) / 2 below: both terms >= 0.
+        # |z| as a where, not abs: abs has slope 0 at 0, where the slope is -1/2.
+        a = torch.where(z >= 0, z, -z)
+        return torch.relu(-z) + 0.5 * torch.exp(-a)
+
+    def _standard_tail_means(self, levels: list[float], upper: bool) -> list[float]:
+        # Beyond the median the tail is exponential: z_q + 1 (memoryless). Before it, with
+        # the tail mass t = 1 - q: z_q + (-z_q + q) / t = q (1 - z_q) / t, and the mirror.
+        out = []
+        for q in levels:
+            # The quantile from the smaller tail, exact: log(2q) below the median.
+            z = math.log(2 * q) if q < 0.5 else -math.log(2 * (1 - q))
+            if upper:
+                out.append(z + 1 if q >= 0.5 else q * (1 - z) / (1 - q))
+            else:
+                out.append(z - 1 if q <= 0.5 else -(1 - q) * (1 + z) / q)
+        return out
 
     def _draw_noise(
         self,

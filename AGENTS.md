@@ -15,13 +15,13 @@ for. Each rule starts with its ID (`§8.6`); cite rules by ID in commits and rev
 
 | Change | `SPEC.md` | Also |
 |---|---|---|
-| A new head, or a change to one | §4 to §9, §11, §14 | its row in `CATALOG.md`; "Adding a layer" |
+| A new head, or a change to one | §4 to §9 (§9.15 to §9.17: entropy and tail risk), §11, §14 | its row in `CATALOG.md`; "Adding a layer" |
 | A layer that is not a head (spectral, embeddings, random features, ensemble, nested) | §4, §6, §8, §11, §15 | its entry in `CATALOG.md`; "Adding a layer" |
 | A Bayesian module or a last-layer head | §8 to §12 | `CATALOG.md`, "Last-layer heads" and "Bayesian modules" |
 | A loss, or `kleros.infer` | §6, §8, §10, §12 | |
 | A metric (`kleros.metrics`), or `cdf_below` | §2, §6, §9, §17 | `docs/user_guide/metrics.rst` |
 | Export or serving | §8, §14 | |
-| `_math.py` | §8 | `CATALOG.md`, "Special functions"; rerun the heads it affects ("Adding a layer", step 6) |
+| `_math.py` | §8 | `CATALOG.md`, "Special functions"; rerun the heads it affects ("Adding a layer", step 7) |
 | A constraint or the raw layout | §5, §15 | `tests/layers/heads/test_golden_layout.py` first |
 | Docs, examples, the skill | §2 | "Documentation" below |
 
@@ -192,13 +192,20 @@ One change contains all of:
 2. Its entry in `CATALOG.md` (and a new constraint in `SPEC.md` §5, if any).
 3. For heads: an entry in `tests/layers/heads/cases.py` (so the contract and golden layout tests
    cover it), plus `test_<family>.py` for formulas specific to it and its restrictions.
+   The contract tests also cover `entropy`, `expected_excess`, `upper_cvar` and `lower_cvar`.
 4. A full docstring, its entry in `docs/api/`, and a section in `docs/user_guide/`
    ("Documentation" below). If it implements a method from a paper or a book, a row in
    `TECHNIQUES.md`.
 5. For heads: a row in the catalog and in the target table of
    `skills/kleros/references/choosing-a-head.md` (`tests/test_skill.py` checks both), and
    in the head table of `README.md`, with its count (`tests/test_readme.py`).
-6. For heads: its evaluation, from `python benchmarks/evaluate_heads.py --only <Head>`, which
+6. For heads: `entropy` (`has_entropy`, `_entropy`) and the tail risk of `SPEC.md` §9.16
+   (`has_cvar`: `_expected_excess`, and `_tail_means` or `_expected_deficit`) wherever a closed
+   form exists, each formula in the head's Notes and in the tables of §9.15 and §9.16. A closed
+   form not written yet, or none at all, goes in the lists of §9.17, so that the next change
+   knows what is left; a head that gains one leaves them. Both are columns of the skill's
+   catalog (`tests/test_skill.py`).
+7. For heads: its evaluation, from `python benchmarks/evaluate_heads.py --only <Head>`, which
    updates `benchmarks/results/head_evaluation.json` and the table of
    `docs/user_guide/evaluation.rst` (`tests/test_evaluation.py` checks both). A verdict other
    than "stable" is explained in the head's Notes. Rerun the heads that a change to shared code

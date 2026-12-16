@@ -81,6 +81,30 @@ def _stirling(fn: Callable[[torch.Tensor], torch.Tensor], a: np.ndarray, dtype) 
     return float(np.max(np.abs(fn(_t(a, dtype)).double().numpy() - _stirling_reference(a))))
 
 
+# ---------------------------------------------------------------- digamma (design 0027)
+
+
+def _digamma(dtype: torch.dtype) -> float:
+    x = np.concatenate([np.logspace(-6, 8, 1500), np.linspace(0.05, 12, 6000)])
+    x = _rounded(x, dtype)
+    ref = _mp(mpmath.digamma, x)
+    return _relative(_math.digamma(_t(x, dtype)).double().numpy(), ref, floor=1.0)
+
+
+def _rem_derivative(dtype: torch.dtype, below_one: bool) -> float:
+    """Absolute from ``a = 1`` in float32, relative to ``max(1, |r'|)`` otherwise."""
+    if below_one:
+        a = np.logspace(-6, 0, 600)[:-1]
+    else:
+        a = np.concatenate([np.linspace(1, 10, 4000), np.logspace(1, 8, 300)])
+    a = _rounded(a, dtype)
+    ref = _mp(lambda v: mpmath.digamma(v) - mpmath.log(v) + 1 / (2 * v), a)
+    got = _math.stirling_rem_derivative_safe(_t(a, dtype)).double().numpy()
+    if below_one or dtype == F64:
+        return _relative(got, ref, floor=1.0)
+    return float(np.max(np.abs(got - ref)))
+
+
 # ---------------------------------------------------------------- normal distribution
 
 
@@ -480,6 +504,12 @@ CLAIMS: dict[str, list[Callable[[], float]]] = {
             np.concatenate([_STIRLING_BELOW, _STIRLING_ABOVE, np.logspace(1, 6, 200)]),
             F64,
         ),
+    ],
+    "digamma": [lambda: _digamma(F64), lambda: _digamma(F32)],
+    "stirling_rem_derivative_safe": [
+        lambda: _rem_derivative(F32, False),
+        lambda: _rem_derivative(F32, True),
+        lambda: max(_rem_derivative(F64, False), _rem_derivative(F64, True)),
     ],
     "ndtr": [
         lambda: _ndtr_lower_tail(F64),

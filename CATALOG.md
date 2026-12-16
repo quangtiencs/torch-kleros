@@ -17,7 +17,10 @@ the average of the members, nested features) · Special functions
 An entry states: params (shape, constraint, role), the target transform if any, how quantiles and
 `transform_noise` are computed, whether `rsample` exists, overrides of `safe_value` or
 `train_nll`, extra summaries, and restrictions. The closed form of `crps` of every head with
-`has_crps` is in `SPEC.md` §9.5, the limits of each in its Notes.
+`has_crps` is in `SPEC.md` §9.5, the limits of each in its Notes. The closed forms of
+`entropy` (`has_entropy`, also the summary `"entropy"`) and of `expected_excess`,
+`upper_cvar` and `lower_cvar` (`has_cvar`) are in `SPEC.md` §9.15 and §9.16; §9.17 lists the
+heads whose closed form is still to be written and those that have none.
 
 Unless stated otherwise, `loc` is `real` / `location`, `scale` is `positive` / `scale`, and `logits`
 is `logits_softmax` with no role.
@@ -697,6 +700,8 @@ The torch ops that `SPEC.md` §8 forbids on the serving path have ONNX-safe repl
 |---|---|---|
 | `lgamma` | Lanczos (g = 7, n = 9) | 2.4e-6 (float32) and 1e-14 (float64) relative to `max(1, |lgamma|)`, so absolute near the zeros at 1 and 2 |
 | `stirling_rem(a)`, `lgamma(a) − ((a − ½) log a − a + log √(2π))` | its asymptotic series from `a = 10`; below, in float32, five shifts `r(a) = r(a + 1) + atanh(t)/t − 1`, `t = 1/(2a + 1)` (a series of positive terms from `a = 1`), then the series at `a + 5` (design 0024); in float64, and inside the series of `gammainc` and `betainc` and the quantiles built on them, `lgamma` minus the Stirling terms (`_stirling_rem_lanczos`) | 1.4e-8 on `[1, 10)` and 7.5e-7 below 1 (float32; the `lgamma` form 4.2e-6 and 1.1e-6); 1e-12 (float64) |
+| `digamma(x)` (design 0027) | the asymptotic series (6 terms) from `x = 10`; below, the recurrence `ψ(x) = ψ(x + 10) − Σⱼ 1/(x + j)` | 2e-15 (float64) and 8e-7 (float32) relative to `max(1, |ψ|)` |
+| `stirling_rem_derivative_safe(a)`, `ψ(a) − log a + 1/(2a)` (design 0027) | the series from `a = 10`; below, in float32, the derivative of the five shifts of `stirling_rem` (terms of one sign from `a = 1`) and the series at `a + 5`; in float64, `digamma` | absolute 2e-8 from `a = 1` and 4e-7 relative to `max(1, |result|)` below (float32), 3e-14 (float64) |
 | `ndtr`, `ndtri(p, 1 − p)` | `erf` above −1.5, rational `erfc` approximations below (Cephes in float64, Numerical Recipes in float32); `ndtri`: Acklam's approximation and two log-space Newton steps | `ndtr` relative 2e-15 (float64) and 6e-7 (float32) in the lower tail; `ndtri` absolute 3e-14 (float64), 2e-6 (float32) |
 | `gammainc(a, x)` | centred prefactor and a 256-term series, summed in one block, plus the terms left out as a geometric series, for `a < 300`; Temme's uniform expansion above (3 terms in float32, 6 in float64, design 0021) | 3.1e-5 (float32, far in the upper tail); 1e-10 (float64, `a < 300`), 2e-15 (float64, `a ≥ 300`) |
 | `log_gammainc_pair(a, x)` | `log P` from the series of `gammainc` below `a + √a + 1`, `log Q` from Legendre's continued fraction above (16 steps in float32, 48 in float64), a small-`a` form of `Q`, `log1mexp` for the other log; from `a = 300`, Temme's uniform expansion, each log as the normal tail plus a `log1p` correction | either log 1e-11 (float64), 5e-5 (float32), for normal-float `x`; from `a = 300`, 5e-14 and 3e-5 relative to `max(1, |log|)` |

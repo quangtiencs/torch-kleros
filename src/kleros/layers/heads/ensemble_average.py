@@ -360,7 +360,8 @@ class EnsembleAverageDistribution(DistributionHead):
         """Return the member's summaries, plus ``noise_stddev`` and ``epistemic_stddev``.
 
         The two extra summaries exist when the member has a mean and a standard
-        deviation.
+        deviation. The member's ``"entropy"`` is left out: the average of the members is a
+        mixture, whose entropy has no closed form.
 
         Returns
         -------
@@ -379,10 +380,10 @@ class EnsembleAverageDistribution(DistributionHead):
         >>> head.supported_summaries()
         ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev')
         """
-        own = self.member.supported_summaries()
+        own = tuple(s for s in self.member.supported_summaries() if s != "entropy")
         if "mean" in own and "stddev" in own:
-            return (*own, "noise_stddev", "epistemic_stddev")
-        return own
+            own = (*own, "noise_stddev", "epistemic_stddev")
+        return own + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return the member's default summaries.

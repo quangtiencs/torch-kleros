@@ -1,5 +1,6 @@
 """Log-normal distribution head."""
 
+import math
 from collections.abc import Sequence
 from statistics import NormalDist
 
@@ -10,11 +11,32 @@ from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads import _bounds
 from kleros.layers.heads._location_scale import _LocationScaleHead
+from kleros.layers.heads.truncated_normal import _mills_t1
 
 __all__ = ["IndependentLogNormal"]
 
 # Below this scale of log y the CRPS uses its centred form (design 0011, D4).
 _NARROW_CRPS = 1.0
+
+
+def _t1_gap(lo: Tensor, width: Tensor) -> Tensor:
+    """Return ``width + T1(lo + width) - T1(lo)`` for ``lo >= 0``, ``T1 = 1/M - x``.
+
+    It is the integral of ``inv(x) T1(x) = 1 + T1'(x) > 0`` over the interval: by
+    quadrature where the interval is narrow, so that two close values of ``T1`` never
+    cancel; directly above (design 0027).
+    """
+
+    def integrand(x: Tensor) -> Tensor:
+        inv, t1 = _mills_t1(x)
+        return inv * t1
+
+    narrow = width < _bounds.NARROW
+    half = 0.5 * torch.where(narrow, width, torch.zeros_like(width))
+    quadrature = _bounds.integrate_around(integrand, lo + half, half)
+    wide = torch.where(narrow, torch.ones_like(width), width)
+    direct = wide + _mills_t1(lo + wide)[1] - _mills_t1(lo)[1]
+    return torch.where(narrow, quadrature, direct)
 
 
 class IndependentLogNormal(_LocationScaleHead):
@@ -87,6 +109,14 @@ class IndependentLogNormal(_LocationScaleHead):
     plus its distance to 0. :class:`~kleros.losses.CRPSLoss` trains the head with it and
     divides it by ``exp(target_loc) * target_scale``, the unit of ``y``.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\mu + \log \sigma + \tfrac{1}{2} \log(2 \pi e)`. The conditional values at risk
+    are :math:`M \Phi(\sigma - z_\alpha) / (1 - \alpha)` and
+    :math:`M \Phi(z_\alpha - \sigma) / \alpha`, :math:`M = e^{\mu + \sigma^2/2}`, formed in
+    log space. The excess :math:`M \Phi(\sigma - w) - k \Phi(-w)` over :math:`k`,
+    :math:`w = (\log k - \mu) / \sigma`, is written through the Mills ratio in the tails
+    and with the normal mass between them, so that nothing cancels (design 0027).
+
     References
     ----------
     .. [1] Baran, S. and Lerch, S. (2015). Log-normal distribution based ensemble model
@@ -111,6 +141,8 @@ class IndependentLogNormal(_LocationScaleHead):
 
     has_kl = True
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -168,6 +200,74 @@ class IndependentLogNormal(_LocationScaleHead):
             [NormalDist().inv_cdf(q) for q in levels], dtype=loc.dtype, device=loc.device
         )
         return torch.exp(loc[..., None] + p["scale"][..., None] * z)
+
+    def _entropy(self, p: Params) -> Tensor:
+        # The normal entropy of log Y plus E[log Y] = loc.
+        return p["loc"] + torch.log(p["scale"]) + (0.5 + _math.LOG_SQRT_2PI)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # M Phi(s - z_q) / (1 - q) above and M Phi(z_q - s) / q below, M = exp(loc + s^2/2),
+        # in log space so that a small tail never underflows before the division.
+        loc, s = p["loc"][..., None], p["scale"][..., None]
+        nd = NormalDist()
+        z = torch.tensor([nd.inv_cdf(q) for q in levels], dtype=loc.dtype, device=loc.device)
+        if upper:
+            log_tail = _math.log_ndtr_safe(s - z)
+            log_mass = [math.log1p(-q) for q in levels]
+        else:
+            log_tail = _math.log_ndtr_safe(z - s)
+            log_mass = [math.log(q) for q in levels]
+        lm = torch.tensor(log_mass, dtype=loc.dtype, device=loc.device)
+        return torch.exp(loc + 0.5 * s * s + log_tail - lm)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        # With w = (log k - loc) / s, M Phi(s - w) - k Phi(-w), in three centred forms
+        # (design 0027). M pdf(w - s) = k pdf(w), so with the Mills ratio M(x) = 1/inv(x)
+        # and T1 = inv(x) - x the difference of the tails is a product:
+        #   w >= s: k pdf(w) (s + T1(w) - T1(w - s)) / (inv(w) inv(w - s));
+        #   w <= 0: (M - k) + E[(k - Y)+], M - k = k expm1(s (s/2 - w)) and the deficit
+        #           k pdf(w) (s + T1(s - w) - T1(-w)) / (inv(-w) inv(s - w));
+        #   between: k (expm1(s (s/2 - w)) Phi(s - w) + Phi(s - w) - Phi(-w)), the
+        #           normal mass over a width s by quadrature when s is small, and from
+        #           s = 1 the difference itself.
+        # The difference of T1 over a width s is an integral of a positive function
+        # (_t1_gap), by quadrature for a narrow distribution.
+        loc, s = p["loc"], p["scale"]
+        positive = k > 0
+        log_k = torch.log(torch.where(positive, k, torch.ones_like(k)))
+        w = (log_k - loc) / s
+        far = w >= s
+        below = w <= 0
+        wf = torch.where(far, w, s)
+        inv_w, _ = _mills_t1(wf)
+        inv_ws, _ = _mills_t1(wf - s)
+        above_tail = torch.exp(log_k + _math.normal_log_pdf(wf)) * _t1_gap(wf - s, s)
+        above_tail = above_tail / (inv_w * inv_ws)
+        wb = torch.where(below, w, torch.zeros_like(w))
+        inv_a, _ = _mills_t1(-wb)
+        inv_b, _ = _mills_t1(s - wb)
+        deficit = torch.exp(log_k + _math.normal_log_pdf(wb)) * _t1_gap(-wb, s)
+        deficit = deficit / (inv_a * inv_b)
+        # M - k = k expm1(x), x = s (s/2 - w) >= 0, as M (1 - exp(-x)): no overflow of
+        # exp(x) where k is tiny.
+        x = s * (0.5 * s - wb)
+        near = torch.exp(log_k + x) * -_math.expm1(-x) + deficit
+        wm = torch.where(far | below, 0.5 * s, w)
+        mass = torch.where(
+            s < _bounds.NARROW,
+            _bounds.integrate_around(_bounds.pdf, 0.5 * s - wm, 0.5 * s),
+            _bounds.mass(-wm, s - wm),
+        )
+        gap = _math.expm1(s * (0.5 * s - wm)) * _math.ndtr(s - wm)
+        centred = torch.exp(log_k) * (gap + mass)
+        # From s = 1 the plain difference: its second term is at most 0.52 of the first
+        # in the band (the ratio of Mills ratios M(w) / M(w - s)), where gap and mass
+        # above would cancel for a wide distribution near w = s.
+        log_ndtr = _math.log_ndtr
+        plain = torch.exp(loc + 0.5 * s * s + log_ndtr(s - wm)) - torch.exp(log_k + log_ndtr(-wm))
+        middle = torch.where(s < 1, centred, plain)
+        out = torch.where(far, above_tail, torch.where(below, near, middle))
+        return torch.where(positive, out, torch.exp(loc + 0.5 * s * s) - k)
 
     def _crps(self, p: Params, y: Tensor) -> Tensor:
         loc, scale = p["loc"], p["scale"]

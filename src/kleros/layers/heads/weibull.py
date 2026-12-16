@@ -395,6 +395,9 @@ class IndependentWeibull(DistributionHead):
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to
     the likelihood; the gradient of the score in ``y`` is bounded by 1.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\gamma (1 - 1/k) + \log(\lambda / k) + 1`.
+
     References
     ----------
     .. [1] Jordan, A., Krüger, F. and Lerch, S. (2019). Evaluating probabilistic
@@ -416,6 +419,7 @@ class IndependentWeibull(DistributionHead):
     """
 
     has_kl = True
+    has_entropy = True
 
     has_rsample = True
     has_crps = True
@@ -520,6 +524,11 @@ class IndependentWeibull(DistributionHead):
         log_f_far = torch.where(far, log_f, torch.full_like(log_f, -20.0))
         log_m = torch.where(far, log_f_far + 0.5 * torch.exp(log_f_far), torch.log(minus_log_s))
         return _scaled_exp(p["scale"], log_m / p["concentration"])
+
+    def _entropy(self, p: Params) -> Tensor:
+        # gamma (1 - 1/k) + log(scale / k) + 1.
+        k = p["concentration"]
+        return _math.EULER_GAMMA * (1 - 1 / k) + torch.log(p["scale"] / k) + 1
 
     def _mean(self, p: Params) -> Tensor:
         return p["scale"] * _math.weibull_moments(p["concentration"])[0]

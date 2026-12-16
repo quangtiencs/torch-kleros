@@ -1423,6 +1423,7 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
     torch.Size([8])
     """
 
+    has_entropy = True
     _noise_names = ("eps", "u")
     _cat: IndependentCategorical  # labels, support and sampling; not a submodule
 

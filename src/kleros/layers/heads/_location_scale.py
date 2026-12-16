@@ -79,6 +79,33 @@ class _LocationScaleHead(DistributionHead):
         """Return ``F^-1`` of the level given as ``log q`` and ``log(1 - q)``."""
         raise NotImplementedError
 
+    def _standard_excess(self, z: Tensor) -> Tensor:
+        """Return ``E[(Z - z)+]`` of the standard distribution, ONNX-safe."""
+        raise NotImplementedError
+
+    def _standard_deficit(self, z: Tensor) -> Tensor:
+        """Return ``E[(z - Z)+]``; ``_standard_excess(-z)`` for a symmetric family."""
+        return self._standard_excess(-z)
+
+    def _standard_tail_means(self, levels: list[float], upper: bool) -> list[float]:
+        """Return the conditional values at risk of the standard distribution, in Python."""
+        raise NotImplementedError
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        scale = p["scale"]
+        return scale * self._standard_excess((k - p["loc"]) / scale)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        scale = p["scale"]
+        return scale * self._standard_deficit((k - p["loc"]) / scale)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # loc + scale * c, with c the constant of the standard distribution (design 0027).
+        loc = p["loc"]
+        c = self._standard_tail_means(levels, upper)
+        ct = torch.tensor(c, dtype=loc.dtype, device=loc.device)
+        return loc[..., None] + p["scale"][..., None] * ct
+
     def _normal_score(self, p: Params, y: Tensor) -> Tensor:
         log_f, log_s = self._standard_log_cdf_pair((y - p["loc"]) / p["scale"])
         return _math.ndtri_log(log_f, log_s)

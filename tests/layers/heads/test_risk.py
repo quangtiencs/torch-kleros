@@ -1,0 +1,345 @@
+"""Entropy, expected excess and conditional values at risk (SPEC §9.15 to §9.17, design 0027).
+
+``test_contract.py`` checks every head against scipy's cdf and torch's entropy; this file
+measures the closed forms against mpmath where they are hard: far tails, narrow and wide
+log-normal distributions, every ``df`` of the Student's t constant, every concentration of
+the gamma entropy, and float32. It also keeps the lists of ``SPEC.md`` equal to the flags.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import mpmath
+import numpy as np
+import pytest
+import torch
+import torch.nn as nn
+
+import kleros
+from kleros import _math
+
+L = kleros.layers
+SPEC = (Path(__file__).parents[3] / "SPEC.md").read_text()
+F32, F64 = torch.float32, torch.float64
+
+
+def _heads() -> list[str]:
+    return [
+        n
+        for n in dir(L)
+        if isinstance(getattr(L, n), type)
+        and issubclass(getattr(L, n), L.DistributionHead)
+        and n != "DistributionHead"
+    ]
+
+
+def _table_heads(rule: str, end: str) -> set[str]:
+    """The heads named in the first column of the table of a rule of SPEC §9."""
+    section = SPEC[SPEC.index(rule) : SPEC.index(end)]
+    rows = [line for line in section.splitlines() if line.strip().startswith("| `")]
+    return {name for row in rows for name in re.findall(r"`([A-Z]\w+)", row.split("|")[1])}
+
+
+def test_spec_tables_list_exactly_the_heads_with_closed_forms() -> None:
+    entropy = {n for n in _heads() if getattr(L, n).has_entropy}
+    cvar = {n for n in _heads() if getattr(L, n).has_cvar}
+    assert _table_heads("**9.15 Entropy**", "**9.16 Expected") == entropy
+    assert _table_heads("**9.16 Expected", "**9.17 Coverage") == cvar
+
+
+def test_spec_lists_every_head_without_a_closed_form() -> None:
+    """Every head without ``has_entropy`` or ``has_cvar`` is named in §9.17 or §9.16."""
+    section = SPEC[SPEC.index("**9.17 Coverage") : SPEC.index("## 10. Training")]
+    named = set(re.findall(r"`(\w+)`", section))
+    families = ("IndependentMixture", "IndependentHurdle", "IndependentZeroInflated")
+    for name in _heads():
+        head = getattr(L, name)
+        if name.startswith(families):  # named as a family
+            continue
+        if not head.has_entropy:
+            assert name in named, name
+        # Labels have no order, so no tail; the Cauchy head has no mean (§9.16).
+        if not head.has_cvar and "Categorical" not in name and name != "IndependentCauchy":
+            assert name in named, name
+
+
+# ---------------------------------------------------------------- closed forms vs mpmath
+
+
+def _rel(got: torch.Tensor, ref: list[float]) -> float:
+    g = got.double().numpy()
+    r = np.asarray(ref)
+    return float(np.max(np.abs(g - r) / np.abs(r)))
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-13), (F32, 5e-6)])
+def test_normal_excess_far_in_the_tails(dtype: torch.dtype, tol: float) -> None:
+    mpmath.mp.dps = 40
+    z = torch.linspace(-12, 12, 241, dtype=dtype)
+    head = L.IndependentNormal()
+    p = {"loc": torch.zeros_like(z), "scale": torch.ones_like(z)}
+    ref = [float(mpmath.npdf(v) - v * mpmath.ncdf(-v)) for v in z.double().tolist()]
+    assert _rel(head.expected_excess(p, z), ref) < tol
+
+
+@pytest.mark.parametrize(("loc", "scale"), [(0.0, 1e-4), (0.0, 0.49), (0.0, 1.0), (-2.0, 5.0)])
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-12), (F32, 2e-5)])
+def test_lognormal_excess(loc: float, scale: float, dtype: torch.dtype, tol: float) -> None:
+    """Narrow, unit and wide: the three forms of the excess and their switches."""
+    mpmath.mp.dps = 40
+    w = np.concatenate([np.linspace(-9, 9, 37), np.linspace(-0.5 * scale, 1.5 * scale, 21)])
+    k = torch.tensor(np.exp(loc + scale * w), dtype=dtype)
+    mean = mpmath.exp(loc + mpmath.mpf(scale) ** 2 / 2)
+    ref = []
+    for kk in k.double().tolist():
+        ww = (mpmath.log(kk) - loc) / scale
+        ref.append(float(mean * mpmath.ncdf(scale - ww) - kk * mpmath.ncdf(-ww)))
+    p = {"loc": torch.full_like(k, loc), "scale": torch.full_like(k, scale)}
+    got = L.IndependentLogNormal().expected_excess(p, k)
+    keep = np.asarray(ref) > (1e-30 if dtype == F32 else 1e-290)
+    assert _rel(got[torch.from_numpy(keep)], list(np.asarray(ref)[keep])) < tol
+    # k <= 0: the mean minus k.
+    zero = L.IndependentLogNormal().expected_excess(p, torch.zeros_like(k))
+    torch.testing.assert_close(zero, torch.full_like(k, float(mean)), rtol=1e-5, atol=0)
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_lognormal_tail_means_never_underflow(dtype: torch.dtype) -> None:
+    head = L.IndependentLogNormal()
+    p = {"loc": torch.tensor([-30.0], dtype=dtype), "scale": torch.tensor([3.0], dtype=dtype)}
+    for level in (1e-6, 0.5, 1 - 1e-6):
+        mpmath.mp.dps = 40
+        z = mpmath.sqrt(2) * mpmath.erfinv(2 * mpmath.mpf(level) - 1)
+        mean = mpmath.exp(-30 + mpmath.mpf(9) / 2)
+        upper = mean * mpmath.ncdf(3 - z) / (1 - mpmath.mpf(level))
+        lower = mean * mpmath.ncdf(z - 3) / level
+        assert _rel(head.upper_cvar(p, level), [float(upper)]) < 2e-5
+        assert _rel(head.lower_cvar(p, level), [float(lower)]) < 2e-5
+
+
+@pytest.mark.parametrize("df", [0.05, 0.5, 1.0, 2.5, 19.99, 20.0, 39.9, 40.0, 1e3, 1e8])
+def test_student_t_entropy_constant(df: float) -> None:
+    mpmath.mp.dps = 40
+    nu = mpmath.mpf(df)
+    half = mpmath.mpf(1) / 2
+    ref = (nu + 1) / 2 * (mpmath.digamma((nu + 1) / 2) - mpmath.digamma(nu / 2)) + mpmath.log(
+        mpmath.sqrt(nu) * mpmath.beta(nu / 2, half)
+    )
+    assert abs(_math.student_t_entropy_float(df) - float(ref)) < 5e-15 * max(1, abs(float(ref)))
+
+
+@pytest.mark.parametrize("df", [1.5, 4.0, 30.0])
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_student_t_excess(df: float, dtype: torch.dtype) -> None:
+    """The two terms cancel by at most a factor of df: float32 keeps 3e-6 * df."""
+    mpmath.mp.dps = 40
+    nu = mpmath.mpf(df)
+    t = torch.linspace(-10, 10, 41, dtype=dtype)
+    ref = []
+    for v in t.double().tolist():
+        x = mpmath.mpf(v)
+        tail = mpmath.betainc(nu / 2, 0.5, 0, nu / (nu + x * x), regularized=True) / 2
+        survival = tail if x >= 0 else 1 - tail
+        dens = mpmath.gamma((nu + 1) / 2) / (mpmath.sqrt(nu * mpmath.pi) * mpmath.gamma(nu / 2))
+        dens *= (1 + x * x / nu) ** (-(nu + 1) / 2)
+        ref.append(float((nu + x * x) / (nu - 1) * dens - x * survival))
+    head = L.IndependentStudentT(df=df)
+    p = {"loc": torch.zeros_like(t), "scale": torch.ones_like(t)}
+    tol = 1e-12 if dtype == F64 else 3e-6 * df
+    assert _rel(head.expected_excess(p, t), ref) < tol
+
+
+def _quantile_mean(ppf, lo: float, hi: float) -> float:
+    """``(1 / (hi - lo)) int_lo^hi Q(u) du`` by mpmath quadrature, split at the median."""
+    mpmath.mp.dps = 40
+    lo, hi = mpmath.mpf(lo), mpmath.mpf(hi)
+    points = [lo, hi] if not lo < 0.5 < hi else [lo, mpmath.mpf(1) / 2, hi]
+
+    def inner(u: mpmath.mpf) -> mpmath.mpf:
+        # The nodes next to the ends round to Q = +-inf, at a negligible weight.
+        v = ppf(u) if 0 < u < 1 else mpmath.mpf(0)
+        return v if mpmath.isfinite(v) else mpmath.mpf(0)
+
+    return float(mpmath.quad(inner, points) / (hi - lo))
+
+
+@pytest.mark.parametrize(
+    ("name", "ppf"),
+    [
+        ("IndependentNormal", lambda u: mpmath.sqrt(2) * mpmath.erfinv(2 * u - 1)),
+        ("IndependentLaplace", lambda u: -mpmath.sign(u - 0.5) * mpmath.log(1 - 2 * abs(u - 0.5))),
+        ("IndependentLogistic", lambda u: mpmath.log(u / (1 - u))),
+        ("IndependentGumbel", lambda u: -mpmath.log(-mpmath.log(u))),
+    ],
+)
+@pytest.mark.parametrize("level", [1e-6, 0.01, 0.4, 0.5, 0.6, 0.99, 1 - 1e-6])
+def test_location_scale_tail_constants(name: str, ppf, level: float) -> None:
+    head = getattr(L, name)()
+    p = {"loc": torch.tensor([0.0], dtype=F64), "scale": torch.tensor([1.0], dtype=F64)}
+    # In units of the scale: near the median a tail mean of a symmetric family is near 0.
+    upper = _quantile_mean(ppf, level, 1)
+    lower = _quantile_mean(ppf, 0, level)
+    assert abs(float(head.upper_cvar(p, level)) - upper) < 1e-12 * max(1, abs(upper))
+    assert abs(float(head.lower_cvar(p, level)) - lower) < 1e-12 * max(1, abs(lower))
+
+
+@pytest.mark.parametrize("k", [1e-6, 1e-3, 0.7, 3.3, 9.99, 10.0, 47.0, 1e4, 1e8])
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-12), (F32, 2e-7)])
+def test_gamma_entropy(k: float, dtype: torch.dtype, tol: float) -> None:
+    """Absolute in nats, relative to max(1, |h|), at every concentration."""
+    mpmath.mp.dps = 40
+    kk = mpmath.mpf(float(torch.tensor(k, dtype=dtype)))
+    ref = float(kk + mpmath.log(0.5) + mpmath.loggamma(kk) + (1 - kk) * mpmath.digamma(kk))
+    p = {"concentration": torch.tensor([k], dtype=dtype), "scale": torch.tensor([0.5], dtype=dtype)}
+    got = float(L.IndependentGamma().entropy(p))
+    assert abs(got - ref) <= tol * max(1.0, abs(ref))
+
+
+def test_asymmetric_laplace_tails_are_exponential() -> None:
+    """Beyond loc on its side, each tail is exponential: the CVaR is the quantile plus s."""
+    head = L.IndependentAsymmetricLaplace()
+    p = {k: torch.tensor([v], dtype=F64) for k, v in (("loc", 1.0), ("scale", 2.0))}
+    p["asymmetry"] = torch.tensor([3.0], dtype=F64)
+    p0 = 9 / 10  # kappa^2 / (1 + kappa^2): the mass below loc
+    q = head.quantile(p, 0.99)
+    torch.testing.assert_close(head.upper_cvar(p, 0.99), q + 2.0 / 3.0)
+    q = head.quantile(p, 0.05)
+    assert 0.05 < p0
+    torch.testing.assert_close(head.lower_cvar(p, 0.05), q - 2.0 * 3.0)
+
+
+# ---------------------------------------------------------------- errors and summaries
+
+
+def test_errors_name_the_estimate_from_samples() -> None:
+    head = L.IndependentPoisson()
+    p = {"rate": torch.tensor([2.0])}
+    with pytest.raises(NotImplementedError, match=r"has_entropy is False.*log_prob\(p, z\)"):
+        head.entropy(p)
+    with pytest.raises(NotImplementedError, match=r"has_cvar is False.*clamp\(min=0\)"):
+        head.expected_excess(p, torch.tensor([1.0]))
+    with pytest.raises(NotImplementedError, match=r"q \+ \(z - q\)"):
+        head.upper_cvar(p, 0.9)
+    with pytest.raises(NotImplementedError, match=r"q - \(q - z\)"):
+        head.lower_cvar(p, 0.1)
+
+
+def test_no_mean_no_tail_risk() -> None:
+    assert not L.IndependentCauchy.has_cvar
+    head = L.IndependentStudentT(df=1.0)
+    p = {"loc": torch.zeros(1), "scale": torch.ones(1)}
+    with pytest.raises(ValueError, match="no mean for df <= 1"):
+        head.upper_cvar(p, 0.9)
+    assert torch.isfinite(head.entropy(p)).all()  # the entropy exists for every df
+
+
+def test_one_level_only() -> None:
+    head = L.IndependentNormal()
+    p = {"loc": torch.zeros(2), "scale": torch.ones(2)}
+    for bad in ((0.9, 0.95), [0.9], np.array([0.9, 0.95]), torch.tensor([0.9])):
+        with pytest.raises(TypeError, match="takes one level.*got"):
+            head.upper_cvar(p, bad)
+        with pytest.raises(TypeError, match="takes one level.*got"):
+            head.lower_cvar(p, bad)
+    for good in (torch.tensor(0.9), np.float64(0.9), np.array(0.9)):
+        assert head.upper_cvar(p, good).shape == (2,)
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+@pytest.mark.parametrize(
+    "name",
+    ["IndependentStudentT", "IndependentNormal", "IndependentLaplace", "IndependentLogistic"],
+)
+def test_excess_gradients_are_finite(name: str, dtype: torch.dtype) -> None:
+    """At the threshold loc (where abs has slope 0, and betainc no finite gradient) and far.
+
+    The slope in ``k`` is ``-P(Y > k)``; at ``k = loc`` it is -1/2.
+    """
+    head = L.IndependentStudentT(df=3.0) if name == "IndependentStudentT" else getattr(L, name)()
+    # standard_tail, shared with the CRPS, has a nan gradient from |z| = 1e20 in float32.
+    far = 1e15 if name == "IndependentStudentT" and dtype == F32 else 1e30
+    k = torch.tensor([-far, -30.0, -1e-9, 0.0, 1e-9, 1.0, 30.0, 1e6], dtype=dtype)
+    k = k.requires_grad_()
+    loc = torch.zeros(8, dtype=dtype, requires_grad=True)
+    scale = torch.full((8,), 0.5, dtype=dtype, requires_grad=True)
+    out = head.expected_excess({"loc": loc, "scale": scale}, k)
+    assert torch.isfinite(out).all()
+    out.sum().backward()
+    for g in (k.grad, loc.grad, scale.grad):
+        assert torch.isfinite(g).all()
+    survival = 1 - head.cdf({"loc": loc, "scale": scale}, k.detach())
+    torch.testing.assert_close(k.grad, -survival, rtol=1e-4, atol=1e-6)
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_asymmetric_laplace_slopes_at_loc(dtype: torch.dtype) -> None:
+    head = L.IndependentAsymmetricLaplace()
+    p = {"loc": torch.zeros(1, dtype=dtype), "scale": torch.ones(1, dtype=dtype)}
+    p["asymmetry"] = torch.full((1,), 2.0, dtype=dtype)
+    k = torch.zeros(1, dtype=dtype, requires_grad=True)
+    head.expected_excess(p, k).sum().backward()
+    torch.testing.assert_close(k.grad, -(1 - head.cdf(p, k.detach())))
+    k.grad = None
+    head._expected_deficit(p, k).sum().backward()
+    torch.testing.assert_close(k.grad, head.cdf(p, k.detach()))
+
+
+def test_delegating_heads_drop_the_entropy_of_their_parts() -> None:
+    marginal = L.IndependentNormal(event_shape=3)
+    member = L.IndependentNormal(event_shape=3)
+    for head in (
+        L.IndependentMixtureNormal(num_components=2),
+        L.GaussianCopulaLowRank(marginal=marginal, rank=1),
+        L.StudentTCopulaLowRank(marginal=marginal, df=5.0, rank=1),
+        L.EnsembleAverageDistribution(member=member, ensemble_size=2),
+    ):
+        assert not head.has_entropy and "entropy" not in head.supported_summaries()
+
+
+# ---------------------------------------------------------------- serving
+
+
+def test_export_names_and_levels(tmp_path) -> None:
+    pytest.importorskip("onnxscript")
+    ort = pytest.importorskip("onnxruntime")
+    torch.manual_seed(0)
+    head = L.IndependentLogNormal(event_shape=1)
+    model = nn.Sequential(nn.Linear(4, head.input_size), head)
+    path = tmp_path / "m.onnx"
+    kleros.serving.export_onnx(
+        model,
+        torch.randn(8, 4),
+        path,
+        summaries=("mean", "entropy"),
+        quantiles=(0.5,),
+        upper_cvar=(0.95, 0.999),
+        lower_cvar=(0.025,),
+    )
+    import onnx
+
+    model_proto = onnx.load(str(path))
+    names = [o.name for o in model_proto.graph.output]
+    assert names == ["mean", "entropy", "p50", "upper_cvar95", "upper_cvar99_9", "lower_cvar2_5"]
+    meta = json.loads({p.key: p.value for p in model_proto.metadata_props}["kleros"])
+    levels = {o["name"]: o.get("level") for o in meta["outputs"]}
+    assert levels["upper_cvar99_9"] == 0.999 and levels["lower_cvar2_5"] == 0.025
+    assert levels["entropy"] is None
+    x = torch.randn(5, 4)
+    out = dict(zip(names, ort.InferenceSession(str(path)).run(None, {"x": x.numpy()}), strict=True))
+    with torch.no_grad():
+        p = model(x)
+        want = head.upper_cvar(p, 0.999).numpy()
+    np.testing.assert_allclose(out["upper_cvar99_9"], want, rtol=1e-5)
+
+
+def test_export_refuses_tails_without_a_closed_form(tmp_path) -> None:
+    pytest.importorskip("onnxscript")
+    head = L.IndependentPoisson()
+    model = nn.Sequential(nn.Linear(4, head.input_size), head)
+    with pytest.raises(ValueError, match="has_cvar is False"):
+        kleros.serving.export_onnx(model, torch.randn(8, 4), tmp_path / "m.onnx", upper_cvar=(0.9,))
+    with pytest.raises(ValueError, match="does not support the summary 'entropy'"):
+        kleros.serving.export_onnx(
+            model, torch.randn(8, 4), tmp_path / "m.onnx", summaries=("entropy",)
+        )

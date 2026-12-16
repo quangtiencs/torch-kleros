@@ -273,7 +273,8 @@ class StudentTCopulaLowRank(DistributionHead):
         """Return the summaries of the marginal, which the copula leaves unchanged.
 
         The copula changes only the dependence between elements, so the marginal mean and
-        standard deviation of each element are those of the marginal head.
+        standard deviation of each element are those of the marginal head. The marginal's
+        ``"entropy"`` is left out: the entropy of the joint distribution is not theirs.
 
         Returns
         -------
@@ -292,7 +293,8 @@ class StudentTCopulaLowRank(DistributionHead):
         >>> head.supported_summaries()
         ('mean',)
         """
-        return self.marginal.supported_summaries()
+        own = self.marginal.supported_summaries()
+        return tuple(s for s in own if s != "entropy") + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return the default summaries of the marginal.

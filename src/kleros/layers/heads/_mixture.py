@@ -106,7 +106,9 @@ class _MixtureHead(DistributionHead):
         """Return the summaries that exist for the component family.
 
         A mixture has a mean or a standard deviation exactly when its components do: always
-        for most families, for ``df > 1`` and ``df > 2`` with Student's t components.
+        for most families, for ``df > 1`` and ``df > 2`` with Student's t components. The
+        entropy of a mixture has no closed form, so the components' ``"entropy"`` is left
+        out.
 
         Returns
         -------
@@ -123,7 +125,8 @@ class _MixtureHead(DistributionHead):
         >>> kleros.layers.IndependentMixtureNormal(num_components=2).supported_summaries()
         ('mean', 'stddev')
         """
-        return self._moment_comp.supported_summaries()
+        own = self._moment_comp.supported_summaries()
+        return tuple(s for s in own if s != "entropy") + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return the default summaries of the component family.

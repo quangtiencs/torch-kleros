@@ -10,6 +10,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._location_scale import _LocationScaleHead
+from kleros.layers.heads.truncated_normal import _mills_t1
 
 __all__ = ["IndependentNormal"]
 
@@ -81,6 +82,14 @@ class IndependentNormal(_LocationScaleHead):
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
     likelihood; the gradient of the score in ``y`` is bounded by 1.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\log \sigma + \tfrac{1}{2} \log(2 \pi e)`. The conditional values at risk are
+    :math:`\mu + \sigma \varphi(z_\alpha) / (1 - \alpha)` above and
+    :math:`\mu - \sigma \varphi(z_\alpha) / \alpha` below, with :math:`z_\alpha` from Python;
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is
+    :math:`\sigma (\varphi(z) - z \bar\Phi(z))`, written through the Mills ratio so that it
+    keeps its relative accuracy far in the tail.
+
     References
     ----------
     .. [1] Gneiting, T. and Raftery, A. E. (2007). Strictly proper scoring rules,
@@ -102,6 +111,8 @@ class IndependentNormal(_LocationScaleHead):
 
     has_kl = True
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -141,6 +152,24 @@ class IndependentNormal(_LocationScaleHead):
         # z erf(z / sqrt 2) + 2 pdf(z) - 1 / sqrt(pi), at least 0.2337 at z = 0.
         scale = p["scale"]
         return _math.normal_abs_mean(y - p["loc"], scale) - scale / math.sqrt(math.pi)
+
+    def _entropy(self, p: Params) -> Tensor:
+        return torch.log(p["scale"]) + 0.5 * (1 + math.log(2 * math.pi))
+
+    def _standard_excess(self, z: Tensor) -> Tensor:
+        # E[(Z - z)+] = max(-z, 0) + g(|z|), g(a) = pdf(a) - a Q(a) = pdf(a) T1(a) / (a + T1(a))
+        # with T1 = 1/M - a and M the Mills ratio: 1 - a M = T1 M, so nothing cancels.
+        # |z| as a where, not abs: abs has slope 0 at 0, where the slope is -1/2.
+        a = torch.where(z >= 0, z, -z)
+        inv, t1 = _mills_t1(a)
+        return torch.relu(-z) + torch.exp(_math.normal_log_pdf(a)) * t1 / inv
+
+    def _standard_tail_means(self, levels: list[float], upper: bool) -> list[float]:
+        # pdf(z_q) / (1 - q) above and -pdf(z_q) / q below: closed form, in Python.
+        nd = NormalDist()
+        return [
+            nd.pdf(nd.inv_cdf(q)) / (1 - q) if upper else -nd.pdf(nd.inv_cdf(q)) / q for q in levels
+        ]
 
     def _draw_noise(
         self,

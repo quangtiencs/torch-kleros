@@ -1,0 +1,136 @@
+# 0027 — Entropy, expected excess and conditional value at risk
+
+- **Status**: accepted; implemented for a first group of heads (2026-12-16)
+- **Source**: the conditional value at risk of Rockafellar and Uryasev (2002); the
+  differential entropies of the families are textbook forms, centred here
+- **Amends**: `SPEC.md` §9 (the table of methods; new rules §9.15 to §9.17), §14.3, §14.5
+  and §14.10 (serving), `AGENTS.md` ("Adding a layer", step 6)
+
+A quantile says where a tail begins and not how far it reaches; risk management needs the
+mean of the tail, and active learning or the comparison of predictions on targets without
+a standard deviation needs a single measure of spread. This design adds three methods to
+every head, in closed form where the family has one and `NotImplementedError` elsewhere,
+and records which heads still owe a closed form, so that later changes complete them.
+
+## Decisions
+
+- **D1. Names and tails.** `upper_cvar(p, level)` and `lower_cvar(p, level)`, two methods
+  rather than `cvar(p, level, tail=...)`: the tail is written wherever the value is used,
+  and a forgotten argument cannot silently pick one. In both, `level` is the level of the
+  quantile where the tail starts (`upper_cvar(p, 0.95)`, `lower_cvar(p, 0.05)` for the
+  worst 5 % of a loss and of a gain). `expected_excess(p, threshold)` is
+  `E[(Y − k)⁺]`; its mirror `E[(k − Y)⁺]` stays a private hook (`_expected_deficit`),
+  since nothing asked for it.
+- **D2. One flag per group.** `has_entropy`, and `has_cvar` for the three tail methods,
+  which share their hooks. Without the flag each method raises `NotImplementedError` with
+  the estimate from samples, as `crps` does (design 0010).
+- **D3. Definition at atoms.** `upper_cvar = (1/(1 − α)) ∫_α^1 Q(u) du`, computed as
+  `Q(α) + E[(Y − Q(α))⁺]/(1 − α)`; this holds for counts and labels, where
+  `E[Y | Y ≥ Q(α)]` would weigh the atom at the quantile wrongly. The default
+  `_tail_means` is this formula at `_quantiles`, so a head that has a closed-form excess,
+  its mirror and its quantiles has both tails. The mean is
+  `α·lower_cvar + (1 − α)·upper_cvar`, the identity the contract test checks.
+- **D4. Each tail directly.** A tail is never computed as the mean minus the other tail:
+  in float32 that leaves no correct digit of `lower_cvar(p, 1e-4)`. Each head implements
+  the excess and, through `_tail_means` or `_expected_deficit`, the lower tail itself.
+- **D5. Location-scale constants in Python.** For `loc + scale·Z`, both tails are
+  `loc + scale·c(α)` with `c` the tail mean of the standard distribution. `c` is computed
+  once in Python from the closed form (normal: `φ(z)/(1 − α)`; Laplace: `z + 1` beyond the
+  median; logistic: `z − log(α)/(1 − α)`; Gumbel: `Ein` and `E₁` at `−log α`; Student's t:
+  `(ν + z²)/(ν − 1)·f(z)/(1 − α)`), so the served graph is a multiply and an add per level,
+  as for a quantile, and as accurate. The Laplace constant takes its quantile from the
+  smaller tail, `log(2α)`, since the head's quantile formula `−log(1 − 2|α − ½|)` loses
+  2e-12 of it at `α = 1e-6`.
+- **D6. Entropy is a summary.** It takes only `p`, so it is served like `mean`: a head
+  with `has_entropy` lists `"entropy"` in `supported_summaries()`, and only then. Every
+  override appends `_entropy_summary()`; heads that copy the summaries of a member, a
+  component or a marginal (mixtures, copulas, `EnsembleAverageDistribution`) drop theirs,
+  since the entropy of a mixture or of a joint law is not that of its parts. The sparse
+  GP classifier, which already served the entropy of its mean-field probabilities, the
+  distribution of its `log_prob`, gets the flag.
+- **D7. Served, so ONNX-safe.** The entropy of the gamma head needs `ψ(k)`, which ONNX
+  lacks: `_math.digamma` (shifts to 10, then the asymptotic series) and
+  `_math.stirling_rem_derivative_safe` (in float32 the derivative of the five shifts of
+  `stirling_rem`, terms of one sign) replace `torch.digamma`. Both are rows of the
+  "Special functions" table of `CATALOG.md`, measured in `tests/test_accuracy_claims.py`.
+  `export_onnx(upper_cvar=..., lower_cvar=...)` serves the tails at levels the caller
+  chooses, named as quantiles (`upper_cvar95`, `lower_cvar2_5`) with their exact levels
+  in the metadata. `expected_excess` takes a tensor threshold and is not served.
+- **D8. Scope of the first group.** Every head whose forms need only the functions the
+  library has: entropy for 13 heads, the tail methods for 8 (`SPEC.md` §9.15, §9.16). The
+  others are listed in §9.17 in three groups: a closed form not written yet, no closed form,
+  and no meaning (labels without order, directions, matrices). `AGENTS.md` ("Adding a
+  layer", step 6) makes a new head implement them or join the lists, and
+  `tests/layers/heads/test_risk.py` checks that the tables of §9.15 and §9.16 name exactly
+  the heads with the flags and that §9.17 names every other head.
+
+## Numerics
+
+The standard of design 0011, D3: every term of the size of the result.
+
+- **Normal excess.** `φ(z) − z Q(z)` cancels as `1/z²` in the upper tail. With the Mills
+  ratio `M` and `T₁ = 1/M − z` (the helper of the truncated normal head, a continued
+  fraction from 3 or 4 and a Chebyshev series or `erfcx` below), `1 − zM = T₁M`, so
+  `φ(z) − zQ(z) = φ(z)·T₁/(z + T₁)`, a product. Measured against mpmath on `z ∈ [−12, 12]`:
+  5e-15 (float64), 2.8e-6 (float32).
+- **Log-normal excess.** `M_Y Φ(s − w) − k Φ(−w)`, `w = (log k − loc)/s`, `M_Y` the mean.
+  Since `M_Y φ(w − s) = k φ(w)`, for `w ≥ s` it is
+  `k φ(w) (M(w − s) − M(w))`, and `M(w − s) − M(w)` is `(s + T₁(w) − T₁(w − s))` over the
+  product of the inverse Mills ratios. That difference is the integral of
+  `inv(x)·T₁(x) = 1 + T₁′(x) > 0` over `[w − s, w]`, taken by 5-point Gauss–Legendre below
+  `s = ½`, where two close values of `T₁` would cancel (7e-4 at `s = 1e-4` before). For
+  `w ≤ 0` the excess is `(M_Y − k) + E[(k − Y)⁺]` with the deficit in the same form and
+  `M_Y − k = M_Y (1 − e^{−x})`, `x = s(s/2 − w)`, which never overflows. Between, below
+  `s = 1`, `k (expm1(x) Φ(s − w) + Φ(s − w) − Φ(−w))` with the normal mass by quadrature
+  for a narrow distribution; from `s = 1` the plain difference, whose second term is at
+  most 0.52 of the first there (the ratio `M(w)/M(w − s)`), where the centred form above
+  cancels (3e-2 at `s = 5`). Measured over `w ∈ [−9, 9]` and the band, for `s` from 1e-4
+  to 20: 4e-13 (float64), 9e-6 (float32).
+- **Log-normal tails.** `exp(loc + s²/2 + log Φ(s − z_α) − log(1 − α))` and its mirror,
+  in log space with `log_ndtr_safe`, so a tail of mass 1e-6 at `loc = −30` keeps its
+  relative accuracy in float32.
+- **Student's t excess.** `(ν + a²)/(ν − 1)·f(a) − a P(T > a)`: the two terms cancel by a
+  factor of at most `ν` far in the tail. The first is `c ν/(ν − 1)·(1 + a²/ν)^(−(ν − 1)/2)`,
+  so that no `a²` multiplies an underflowed density (nan in float32 from `a = 2e19`), and
+  below `a = 1e-3` the tail is its series `½ − c a (1 − (ν + 1) a²/(6ν))`, as in the CRPS:
+  the incomplete beta function has no finite gradient at 0, where a threshold equal to
+  `loc` sits. Measured in float32: 4.9e-7 at `ν = 1.5`, 3.1e-6 at `ν = 4`, 9.1e-5 at
+  `ν = 30`, 5.9e-4 at `ν = 1000`, below `3e-6·ν`. Not centred
+  further in this design; the tails served by `upper_cvar` and `lower_cvar` come from
+  Python constants and are exact.
+- **Student's t entropy constant.** `H(ν) = (ν + 1)/2·(ψ((ν + 1)/2) − ψ(ν/2)) +
+  log(√ν B(ν/2, ½))`: the difference of digammas as upward shifts of positive terms
+  `½/((x + j)(x + j + ½))` and the difference of the asymptotic series from 10; the beta
+  term from `lgamma` below `ν = 40` and from Stirling's formula above,
+  `log √(2π) + x (u − log1p u) + rem(x) − rem(x + ½)`, `x = ν/2`, `u = 1/(2x)`. Error
+  against mpmath at most 5e-15 for `ν` from 0.05 to 1e10 (it was 3e-13 at `ν = 20` with
+  the switch there, where the four-term series of `rem` is short).
+- **Gamma entropy.** `k + log θ + log Γ(k) + (1 − k)ψ(k)` subtracts terms of size
+  `k log k`. With Stirling's formula for both, it is
+  `log θ + ½(1 + log 2πk) + rem(k) − 1/(2k) + (1 − k) rem′(k)`, every term of the size of
+  the result. Measured against mpmath for `k` from 1e-6 to 1e8: 1.8e-7 of `max(1, |h|)` in
+  float32 (2e-6 near `k = 10` with `ψ(k) − log k` taken directly, before the shift form
+  of D7), 1e-12 in float64.
+
+## Tests
+
+- `tests/layers/heads/test_contract.py`: for every head, `"entropy"` in the summaries if
+  and only if `has_entropy`; `NotImplementedError` without the flags; the entropy against
+  `torch.distributions` where it has one and against `−E[log p(Y)]` from 20 000 samples
+  (six standard errors); the excess against the integral of the survival function of the
+  scipy reference at three quantiles (`rtol = 1e-6`); both tails against
+  Rockafellar–Uryasev and the mean identity; float32 against float64 on the same
+  distribution parameters; the ONNX and `.pt2` round trips serve `upper_cvar` and
+  `lower_cvar` for every head with them.
+- `tests/layers/heads/test_risk.py`: the measurements above against mpmath, the tail
+  constants against the integral of the quantile function, the serving names and levels,
+  the error messages, and the lists of `SPEC.md` against the flags.
+
+## Not done here
+
+The closed forms listed in `SPEC.md` §9.17: the entropies of the beta, Dirichlet,
+multivariate normal and Student's t, Wishart, directional and finite discrete heads; the
+tails of the gamma, Weibull and beta heads (incomplete gamma and beta functions), the
+count heads, the mixtures (a weighted sum of excesses, the quantile by bisection), the
+truncated and censored normal and the last-layer regression heads. A gallery example that
+compares the tail means of two heads with equal quantiles is left for the user guide.

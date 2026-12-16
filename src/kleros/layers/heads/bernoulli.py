@@ -156,6 +156,11 @@ class IndependentBernoulli(DistributionHead):
     closed form between two parameter sets of this head, centred so that it stays
     accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is the binary entropy
+    :math:`-p \log p - (1 - p) \log(1 - p)` from the logits. The excess over :math:`k` is
+    :math:`p \max(1 - k, 0) + (1 - p) \max(-k, 0)`, and the conditional values at risk
+    follow at the integer quantile: ``upper_cvar`` is :math:`\min(1, p / (1 - \alpha))`.
+
     References
     ----------
     .. [1] Brier, G. W. (1950). Verification of forecasts expressed in terms of
@@ -186,6 +191,8 @@ class IndependentBernoulli(DistributionHead):
 
     has_kl = True
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -318,6 +325,21 @@ class IndependentBernoulli(DistributionHead):
 
     def _safe_value(self, p: Params) -> Tensor:
         return torch.zeros_like(p["logits"])
+
+    def _entropy(self, p: Params) -> Tensor:
+        # -p log p - (1 - p) log(1 - p), with -log p = softplus(-logits).
+        logits = p["logits"]
+        return torch.sigmoid(logits) * F.softplus(-logits) + torch.sigmoid(-logits) * F.softplus(
+            logits
+        )
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        logits = p["logits"]
+        return torch.sigmoid(logits) * torch.relu(1 - k) + torch.sigmoid(-logits) * torch.relu(-k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        logits = p["logits"]
+        return torch.sigmoid(logits) * torch.relu(k - 1) + torch.sigmoid(-logits) * torch.relu(k)
 
     def _draw_noise(
         self,

@@ -11,6 +11,31 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `DistributionHead.entropy(p)`, the entropy in nats (differential, in original units, for
+  continuous heads), in closed form for 13 heads: the normal, Laplace, logistic, Gumbel,
+  Cauchy, Student's t, asymmetric Laplace, log-normal, Weibull, gamma, Bernoulli and
+  categorical heads and `SparseGPClassificationCategorical`. Each also serves it as the
+  summary `"entropy"`. The flag `has_entropy` says which heads have it; the others raise
+  `NotImplementedError` with the estimate from samples (design 0027).
+- Tail risk in closed form for 8 heads (normal, Laplace, logistic, Gumbel, Student's t with
+  `df > 1`, asymmetric Laplace, log-normal, Bernoulli), flag `has_cvar`:
+  `upper_cvar(p, level)` and `lower_cvar(p, level)`, the conditional value at risk (expected
+  shortfall) of the tail beyond or below `quantile(p, level)`, and
+  `expected_excess(p, threshold)`, `E[(Y - k)+]`. `export_onnx` and `export_pt2` serve the
+  first two with `upper_cvar=(0.95,)` and `lower_cvar=(0.05,)`, as outputs
+  `"upper_cvar95"` and `"lower_cvar5"`. `SPEC.md` §9.17 lists the heads whose closed form is
+  still to be written.
+- `_math.digamma`, ONNX-safe, and `_math.stirling_rem_derivative_safe`.
+
+### Changed
+
+- `supported_summaries()` of the heads above ends in `"entropy"`; `IndependentCauchy`
+  supports `("entropy",)` instead of nothing. Mixtures, copulas and
+  `EnsembleAverageDistribution` do not take the entropy of their components, marginal or
+  member.
+
 ## [0.19.0] - 2026-12-16
 
 ### Added

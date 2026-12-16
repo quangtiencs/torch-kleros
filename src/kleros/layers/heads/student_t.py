@@ -250,6 +250,15 @@ class IndependentStudentT(_LocationScaleHead):
     it. The score costs one incomplete beta function per element: 10 ms for 4000
     elements on one thread, against 0.13 ms for the likelihood.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is :math:`\log \sigma + H(\nu)`, with
+    :math:`H(\nu) = \frac{\nu + 1}{2} (\psi(\frac{\nu + 1}{2}) - \psi(\frac{\nu}{2}))
+    + \log(\sqrt{\nu} B(\frac{\nu}{2}, \frac{1}{2}))` computed once in Python, accurate to
+    5e-15 for every ``df``. For ``df > 1`` the conditional values at risk are
+    :math:`\mu + \sigma \frac{\nu + z_\alpha^2}{\nu - 1} f(z_\alpha) / (1 - \alpha)` above
+    and the same with :math:`-` and :math:`/ \alpha` below, and the excess over :math:`k` is
+    :math:`\sigma (\frac{\nu + z^2}{\nu - 1} f(z) - z \bar F(z))`, whose terms cancel by a
+    factor of at most ``df``; for ``df <= 1`` they are infinite and raise ``ValueError``.
+
     References
     ----------
     .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
@@ -270,6 +279,8 @@ class IndependentStudentT(_LocationScaleHead):
     """
 
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -289,6 +300,7 @@ class IndependentStudentT(_LocationScaleHead):
             math.lgamma((nu + 1) / 2) - math.lgamma(nu / 2) - 0.5 * math.log(nu * math.pi)
         )
         self._crps_constants = crps_constants(nu) if nu > 0.5 else None
+        self._entropy_constant = _math.student_t_entropy_float(nu)
         super().__init__(
             event_shape=event_shape,
             target_loc=target_loc,
@@ -303,12 +315,12 @@ class IndependentStudentT(_LocationScaleHead):
         """Return the non-quantile summaries that exist for this ``df``.
 
         The mean exists for ``df > 1`` and the standard deviation for ``df > 2``.
-        Quantiles exist for every ``df``.
+        Quantiles and the entropy exist for every ``df``.
 
         Returns
         -------
         tuple of str
-            A subset of ``("mean", "stddev")``.
+            A subset of ``("mean", "stddev")``, then ``"entropy"``.
 
         See Also
         --------
@@ -318,9 +330,10 @@ class IndependentStudentT(_LocationScaleHead):
         --------
         >>> import kleros
         >>> kleros.layers.IndependentStudentT(df=1.5).supported_summaries()
-        ('mean',)
+        ('mean', 'entropy')
         """
-        return tuple(name for name, ok in (("mean", self.df > 1), ("stddev", self.df > 2)) if ok)
+        names = (("mean", self.df > 1), ("stddev", self.df > 2))
+        return tuple(name for name, ok in names if ok) + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return ``("mean",)``, or nothing when the mean does not exist (``df <= 1``).
@@ -396,6 +409,48 @@ class IndependentStudentT(_LocationScaleHead):
         else:
             spread = k1 * torch.expm1(-(nu - 1) / 2 * log_term)
         return d * odd + scale * (spread + k0)
+
+    def _entropy(self, p: Params) -> Tensor:
+        return torch.log(p["scale"]) + self._entropy_constant
+
+    def _check_cvar(self) -> None:
+        if self.df <= 1:
+            raise ValueError(
+                f"IndependentStudentT has no mean for df <= 1, got df={self.df!r}, so its "
+                "expected excess and conditional values at risk are infinite; use df > 1"
+            )
+
+    def _standard_excess(self, z: Tensor) -> Tensor:
+        # E[(T - z)+] = max(-z, 0) + g(|z|), g(a) = (nu + a^2) / (nu - 1) f(a) - a P(T > a).
+        # The two terms of g cancel by a factor of at most nu (design 0027).
+        self._check_cvar()
+        nu = self.df
+        # |z| as a where, not abs: abs has slope 0 at 0, where the slope is -1/2.
+        a = torch.where(z >= 0, z, -z)
+        # (nu + a^2) f(a) = c nu (1 + a^2/nu)^(-(nu - 1)/2): no a^2 times an underflowed
+        # density, which gives nan in float32 from a = 2e19.
+        c = math.exp(self._log_norm)
+        spread = c * nu / (nu - 1) * torch.exp(-(nu - 1) / 2 * torch.log1p(a * a / nu))
+        # P(T > a) from its series 1/2 - c a (1 - (nu + 1) a^2 / (6 nu)) next to 0, where
+        # the incomplete beta function has no finite gradient (as in the CRPS).
+        small = a < _CRPS_SERIES
+        safe = torch.where(small, torch.ones_like(a), a)
+        near = torch.where(small, a, torch.zeros_like(a))  # no inf from a^2 off the branch
+        series = 0.5 - c * near * (1 - (nu + 1) / (6 * nu) * near * near)
+        tail = torch.where(small, series, standard_tail(safe, nu))
+        g = spread - a * tail
+        return torch.relu(-z) + g.clamp(min=0)
+
+    def _standard_tail_means(self, levels: list[float], upper: bool) -> list[float]:
+        # (nu + z^2) / (nu - 1) f(z) / (1 - q) above, its mirror below: in Python.
+        self._check_cvar()
+        nu = self.df
+        out = []
+        for q, z in zip(levels, self._standard_quantiles(levels), strict=True):
+            f = math.exp(self._log_norm - (nu + 1) / 2 * math.log1p(z * z / nu))
+            c = (nu + z * z) / (nu - 1) * f
+            out.append(c / (1 - q) if upper else -c / q)
+        return out
 
     def _draw_noise(
         self,

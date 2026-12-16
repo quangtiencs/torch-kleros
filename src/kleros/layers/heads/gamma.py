@@ -239,6 +239,11 @@ class IndependentGamma(DistributionHead):
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
     likelihood; the gradient of the score in ``y`` is bounded by 1.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`k + \log \theta + \log \Gamma(k) + (1 - k) \psi(k)`, computed with Stirling's
+    series so that the terms of size :math:`k \log k` cancel exactly: float32 keeps
+    2e-7 of :math:`\max(1, |h|)` at every concentration.
+
     References
     ----------
     .. [1] Scheuerer, M. and Moeller, D. (2015). Probabilistic wind speed forecasting on
@@ -261,6 +266,7 @@ class IndependentGamma(DistributionHead):
 
     has_kl = True
     has_crps = True
+    has_entropy = True
 
     has_rsample = True
 
@@ -379,6 +385,19 @@ class IndependentGamma(DistributionHead):
 
         log_x = _math.newton_bisect(fn, log_lo, log_hi, start, SCORE_STEPS)
         return scale * torch.exp(log_x)
+
+    def _entropy(self, p: Params) -> Tensor:
+        # k + log scale + lgamma(k) + (1 - k) digamma(k), with Stirling's formula for both:
+        # log scale + (1 + log(2 pi k)) / 2 + rem(k) - 1/(2k) + (1 - k) rem'(k), where
+        # the terms of size k log k cancel exactly (design 0027).
+        k = p["concentration"]
+        return (
+            torch.log(p["scale"])
+            + 0.5 * (1 + torch.log(2 * math.pi * k))
+            + _math.stirling_rem(k)
+            - 0.5 / k
+            + (1 - k) * _math.stirling_rem_derivative_safe(k)
+        )
 
     def _mean(self, p: Params) -> Tensor:
         return p["concentration"] * p["scale"]

@@ -158,7 +158,7 @@ def _build(name: str) -> kleros.layers.DistributionHead:
 
 @pytest.mark.parametrize("name", sorted(_heads()))
 def test_catalog_row_matches_the_head(name: str) -> None:
-    required, specs, standardisation, summaries, rsample, kl, crps = _catalog()[name]
+    required, specs, standardisation, summaries, rsample, kl, crps, cvar = _catalog()[name]
     head = _build(name)
     cls = type(head)
     # Required arguments: every argument without a default is named, and nothing else is invented.
@@ -178,11 +178,14 @@ def test_catalog_row_matches_the_head(name: str) -> None:
         assert set(head.default_summaries()) == set(head.supported_summaries())
     elif "(default)" in summaries:
         assert head.default_summaries() == (summaries.split()[0],)
-    elif head.supported_summaries():
+    elif "mean" in head.supported_summaries():
         assert head.default_summaries() == ("mean",), name
+    else:  # the Cauchy head: entropy only, quantiles by default
+        assert head.default_summaries() == (), name
     assert rsample == ("yes" if head.has_rsample else "no"), name
     assert kl == ("yes" if head.has_kl else "no"), name
     assert crps.split()[0] == ("yes" if head.has_crps else "no"), name
+    assert cvar.split()[0] == ("yes" if head.has_cvar else "no"), name
 
 
 def test_every_head_has_a_row_in_the_target_table() -> None:

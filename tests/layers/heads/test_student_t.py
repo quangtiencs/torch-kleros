@@ -18,10 +18,10 @@ def test_df_validated() -> None:
 @pytest.mark.parametrize(
     ("df", "supported", "defaults"),
     [
-        (0.5, (), ()),
-        (1.0, (), ()),
-        (1.5, ("mean",), ("mean",)),
-        (3.0, ("mean", "stddev"), ("mean",)),
+        (0.5, ("entropy",), ()),
+        (1.0, ("entropy",), ()),
+        (1.5, ("mean", "entropy"), ("mean",)),
+        (3.0, ("mean", "stddev", "entropy"), ("mean",)),
     ],
 )
 def test_summaries_by_df(df, supported, defaults) -> None:

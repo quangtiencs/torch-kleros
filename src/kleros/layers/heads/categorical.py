@@ -60,6 +60,9 @@ class IndependentCategorical(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`-\sum_k p_k \log p_k`, between 0 and :math:`\log K`.
+
     Examples
     --------
     >>> import torch
@@ -77,6 +80,7 @@ class IndependentCategorical(DistributionHead):
     """
 
     has_kl = True
+    has_entropy = True
 
     def __init__(self, *, num_categories: int, event_shape: int | Sequence[int] = ()) -> None:
         if (
@@ -113,6 +117,10 @@ class IndependentCategorical(DistributionHead):
         """
         return {"logits": ParamSpec(self.event_shape + (self.num_categories,), "logits_softmax")}
 
+    def _entropy(self, p: Params) -> Tensor:
+        log_probs = torch.log_softmax(p["logits"], -1)
+        return -(torch.exp(log_probs) * log_probs).sum(-1)
+
     def _signature_kwargs(self) -> dict[str, object]:
         return {**super()._signature_kwargs(), "num_categories": self.num_categories}
 
@@ -120,9 +128,9 @@ class IndependentCategorical(DistributionHead):
         return {"event_shape": list(self.event_shape), "num_categories": self.num_categories}
 
     def supported_summaries(self) -> tuple[str, ...]:
-        """Return ``("probs", "mode")``: labels have no mean or standard deviation.
+        """Return ``("probs", "mode", "entropy")``: labels have no mean or standard deviation.
 
-        Both are head methods, so ``export_onnx(summaries=("probs", "mode"))`` serves them.
+        Each is a head method, so ``export_onnx(summaries=("probs", "mode"))`` serves them.
 
         Returns
         -------
@@ -137,9 +145,9 @@ class IndependentCategorical(DistributionHead):
         --------
         >>> import kleros
         >>> kleros.layers.IndependentCategorical(num_categories=3).supported_summaries()
-        ('probs', 'mode')
+        ('probs', 'mode', 'entropy')
         """
-        return ("probs", "mode")
+        return ("probs", "mode") + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return ``("probs",)``, the class probabilities.

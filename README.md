@@ -216,6 +216,12 @@ unconstrained raw outputs to valid values, in the units of `y`:
   Johnson S_U head, the learned-df Student's t, the mixtures of logistic and Student's t
   components and the right-censored heads; the ranked probability score for counts and ordered classes, and
   the circular score for the von Mises head;
+- `entropy` in closed form for 13 heads, also served as the summary `"entropy"`; and for
+  risk, `upper_cvar` and `lower_cvar`, the conditional value at risk of each tail, with
+  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 8 heads: the normal, Laplace,
+  logistic, Gumbel, Student's t, asymmetric Laplace, log-normal and Bernoulli heads. The
+  other heads raise `NotImplementedError`; `SPEC.md` §9.17 lists the closed forms still to
+  be written;
 - `to_torch`, to a `torch.distributions` object.
 
 **Epistemic uncertainty.**
@@ -311,7 +317,8 @@ head. Per-row statistics carry a known exposure, a series' history or a group's 
 
 **Serving.** `kleros.serving.export_onnx` writes ONNX. `kleros.serving.export_pt2` writes
 a `torch.export` program, optionally compiled by AOTInductor. Both compute named
-summaries and quantiles, and record the exact quantile levels in their metadata.
+summaries, quantiles and the conditional values at risk of either tail, and record their
+exact levels in their metadata.
 Randomness enters only as an explicit noise input. `load_pt2` returns a `ServedProgram`
 with named inputs and outputs.
 

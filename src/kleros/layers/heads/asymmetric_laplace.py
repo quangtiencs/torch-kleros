@@ -7,10 +7,20 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 
 __all__ = ["IndependentAsymmetricLaplace"]
+
+
+def _exp_minus_one_plus(x: Tensor) -> Tensor:
+    """Return ``exp(-x) - 1 + x >= 0`` for ``x >= 0``, ONNX-safe and without cancellation."""
+    small = x < 0.1
+    t = torch.where(small, x, torch.zeros_like(x))
+    series = 0.5 * t * t * (1 - t / 3 * (1 - t / 4 * (1 - t / 5 * (1 - t / 6 * (1 - t / 7)))))
+    big = torch.where(small, torch.ones_like(x), x)
+    return torch.where(small, series, _math.expm1(-big) + big)
 
 
 class IndependentAsymmetricLaplace(DistributionHead):
@@ -88,6 +98,12 @@ class IndependentAsymmetricLaplace(DistributionHead):
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
     likelihood; the gradient of the score in ``y`` is bounded by 1.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`1 + \log(\sigma (\kappa + 1/\kappa))`. The excess over :math:`k` is exponential
+    above ``loc``, :math:`(1 - p_0) \frac{\sigma}{\kappa} e^{-\kappa d / \sigma}`, and a sum
+    of non-negative terms below it; the conditional values at risk follow from it at the
+    closed-form quantile (Rockafellar and Uryasev).
+
     References
     ----------
     .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
@@ -109,6 +125,8 @@ class IndependentAsymmetricLaplace(DistributionHead):
 
     has_rsample = True
     has_crps = True
+    has_entropy = True
+    has_cvar = True
     _noise_names = ("neg", "pos")
 
     def __init__(
@@ -207,6 +225,36 @@ class IndependentAsymmetricLaplace(DistributionHead):
         a = d.abs()
         at_loc = 0.5 * (left * p0 * p0 + right * q0 * q0)
         return a + 2 * weight * side * torch.expm1(-a / side) + at_loc
+
+    def _entropy(self, p: Params) -> Tensor:
+        # 1 + log(scale (k + 1/k)), with log(k + 1/k) = softplus(2 log k) - log k.
+        log_k = torch.log(p["asymmetry"])
+        return 1 + torch.log(p["scale"]) + F.softplus(2 * log_k) - log_k
+
+    def _sides(self, p: Params) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+        """Return the scales below and above ``loc`` and their probabilities ``p0``, ``1 - p0``."""
+        scale, k = p["scale"], p["asymmetry"]
+        log_k = torch.log(k)
+        return scale * k, scale / k, torch.sigmoid(2 * log_k), torch.sigmoid(-2 * log_k)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        # Above loc the tail is exponential: q0 s2 exp(-d / s2). Below, with a = loc - k:
+        # q0 a + p0 s1 (exp(-a/s1) - 1 + a/s1) + q0 s2, non-negative terms only.
+        left, right, p0, q0 = self._sides(p)
+        d = k - p["loc"]
+        # |d| as a where that picks the branch at d = 0, so the slope there is -P(Y > loc).
+        a = torch.where(d >= 0, d, -d)
+        above = q0 * right * torch.exp(-a / right)
+        below = q0 * a + p0 * left * _exp_minus_one_plus(a / left) + q0 * right
+        return torch.where(d >= 0, above, below)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        left, right, p0, q0 = self._sides(p)
+        d = k - p["loc"]
+        a = torch.where(d <= 0, -d, d)  # slope P(Y < loc) at d = 0
+        below = p0 * left * torch.exp(-a / left)
+        above = p0 * a + q0 * right * _exp_minus_one_plus(a / right) + p0 * left
+        return torch.where(d <= 0, below, above)
 
     def _draw_noise(
         self,

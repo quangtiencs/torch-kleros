@@ -425,6 +425,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 | `to_torch(p)` | a `torch.distributions.Distribution` whose `log_prob(y)` equals `-nll` | research only, never exported |
 | `kl_divergence(p, q)` | `KL(p ‖ q)` between two parameter sets of the head, shape of `log_prob`; heads with `has_kl` only, otherwise `NotImplementedError` | training |
 | `crps(p, y)` | the continuous ranked probability score per element, `[B..., *event_shape]`, in original units; heads with `has_crps` only, otherwise `NotImplementedError` | training |
+| `entropy(p)` | the entropy in nats, `[B..., *event_shape]` (per vector for joint heads), differential in original units for continuous heads; heads with `has_entropy` only, otherwise `NotImplementedError`; also the summary `"entropy"` | serving |
+| `expected_excess(p, threshold)` | `E[(Y − k)⁺]` per element, `[B..., *event_shape]`, in original units; heads with `has_cvar` only, otherwise `NotImplementedError` | research |
+| `upper_cvar(p, level)`, `lower_cvar(p, level)` | the conditional value at risk of the upper tail beyond `quantile(p, level)` and of the lower tail below it, `[B..., *event_shape]`; heads with `has_cvar` only, otherwise `NotImplementedError` | serving |
 
 - **9.1** `pdf = exp(log_prob)`. Every head implements `cdf` (needed for calibration), except nominal
   heads (categorical), whose labels have no order, and directional heads (design 0005), whose
@@ -603,6 +606,96 @@ inside compiled or exported code, call the head methods directly.
   implements the hook `_cdf_below`; the default returns `_cdf`, which is right only without atoms.
   It raises where `cdf` raises (§9.1). The contract test compares it with the reference cdf minus the
   reference mass.
+- **9.15 Entropy** (`has_entropy`, design 0027): `−E[log p(Y)]` in nats, with the density of
+  `log_prob`: differential in original units for continuous heads (it moves by `log c` when `y`
+  is scaled by `c`, so it may be negative), Shannon for discrete heads. It is a summary: a head
+  with `has_entropy` lists `"entropy"` in `supported_summaries()` and the reverse (every
+  override of `supported_summaries` appends `self._entropy_summary()`; a head that delegates its
+  summaries to a member, a component or a marginal drops theirs). It is served, so it is
+  ONNX-safe (§8.8). Its accuracy is absolute, in nats, relative to `max(1, |h|)`: terms of the
+  size of `k log k` never cancel (Stirling's series, `_math.stirling_rem` and
+  `_math.stirling_rem_derivative_safe`); constants of a fixed hyper-parameter are computed in
+  Python.
+
+  | Head | `entropy(p)` |
+  |---|---|
+  | `IndependentNormal` | `log scale + ½ log(2πe)` |
+  | `IndependentLaplace` | `log scale + 1 + log 2` |
+  | `IndependentLogistic` | `log scale + 2` |
+  | `IndependentGumbel` | `log scale + γ + 1` |
+  | `IndependentCauchy` | `log scale + log 4π` |
+  | `IndependentStudentT(df=ν)` | `log scale + H(ν)`, `H(ν) = (ν + 1)/2·(ψ((ν + 1)/2) − ψ(ν/2)) + log(√ν B(ν/2, ½))` in Python (`_math.student_t_entropy_float`): the difference of digammas as positive shifts and series, the beta term from Stirling's formula from `ν = 40`; error 5e-15 |
+  | `IndependentAsymmetricLaplace` | `1 + log scale + softplus(2 log κ) − log κ` |
+  | `IndependentLogNormal` | `loc + log scale + ½ + log √(2π)` |
+  | `IndependentWeibull` | `γ(1 − 1/k) + log(scale/k) + 1` |
+  | `IndependentGamma` | `log scale + ½(1 + log 2πk) + rem(k) − 1/(2k) + (1 − k)·rem′(k)`, the exact `k + log Γ(k) + (1 − k)ψ(k) + log scale` with the terms of size `k log k` cancelled by hand |
+  | `IndependentBernoulli` | `p·softplus(−logits) + (1 − p)·softplus(logits)` |
+  | `IndependentCategorical`, `SparseGPClassificationCategorical` | `−Σ softmax·log_softmax` of the (mean-field) logits |
+
+- **9.16 Expected excess and conditional value at risk** (`has_cvar`, design 0027):
+  `expected_excess(p, k) = E[(Y − k)⁺] = ∫_k^∞ P(Y > x) dx`, and with `Q` the quantile function,
+  `upper_cvar(p, α) = (1/(1 − α)) ∫_α^1 Q(u) du = Q(α) + E[(Y − Q(α))⁺]/(1 − α)` and
+  `lower_cvar(p, α) = (1/α) ∫_0^α Q(u) du = Q(α) − E[(Q(α) − Y)⁺]/α` (Rockafellar and Uryasev,
+  2002), which hold for discrete distributions too. `level` is the level of the quantile in both:
+  `upper_cvar(p, 0.95)` is the mean of the worst 5 % for a loss, `lower_cvar(p, 0.05)` for a gain.
+  Two methods, not a `tail=` argument, so that the tail is never left to a default.
+  - **Hooks.** A head implements `_expected_excess(p, k)` and either `_tail_means(p, levels,
+    upper)` or `_expected_deficit(p, k) = E[(k − Y)⁺]`; the default `_tail_means` is the formula
+    above at `_quantiles`, so both hooks it calls must be ONNX-safe. A location-scale head
+    implements `_standard_excess(z)` and `_standard_tail_means(levels, upper)`, the constants
+    `c` of the standard distribution in Python, and serves `loc + scale·c`. Each tail is computed
+    directly, never as `mean` minus the other, which would lose a small tail.
+  - **Without a mean** the excess and both values are infinite: `has_cvar` heads raise
+    `ValueError` there (`IndependentStudentT` with `df <= 1`); `IndependentCauchy` has no
+    `has_cvar`.
+  - **Served**: `export_onnx(upper_cvar=..., lower_cvar=...)` (§14).
+
+    | Head | `expected_excess(p, k)` | `upper_cvar`, `lower_cvar` |
+    |---|---|---|
+    | `IndependentNormal` | `scale·(max(−z, 0) + φ(a)·T₁(a)/(a + T₁(a)))`, `z = (k − loc)/scale`, `a = |z|`, `T₁ = 1/M − a` from the Mills ratio `M` (no cancellation of `φ − aQ`) | `loc ± scale·φ(z_α)/(1 − α)` and `/α` |
+    | `IndependentLaplace` | `scale·(max(−z, 0) + ½e^{−|z|})` | `z_α + 1` beyond the median, `α(1 − z_α)/(1 − α)` before it; the mirror below |
+    | `IndependentLogistic` | `scale·softplus(−z)` | `z_α − log(α)/(1 − α)` and `z_α + log1p(−α)/α` |
+    | `IndependentGumbel` | `scale·Ein(e^{−z})` (`_math.ein_exp`) | with `x = −log α`: `z_α + Ein(x)/(1 − α)` and `z_α − e^x E₁(x)` (`_math.ein_float`, `e1_cf_float`, `e1_float`) |
+    | `IndependentStudentT(df=ν)`, `ν > 1` | `scale·(max(−z, 0) + (ν + a²)/(ν − 1)·f(a) − a·P(T > a))`, whose two terms cancel by a factor of at most `ν` | `±(ν + z_α²)/(ν − 1)·f(z_α)/(1 − α)` and `/α` |
+    | `IndependentAsymmetricLaplace` | `q₀s₂e^{−d/s₂}` above `loc`; `q₀a + p₀s₁(e^{−a/s₁} − 1 + a/s₁) + q₀s₂` below, `a = loc − k`, `s₁ = scale·κ`, `s₂ = scale/κ`, `p₀ = κ²/(1 + κ²)`; the deficit is the mirror | Rockafellar–Uryasev at the closed-form quantile |
+    | `IndependentLogNormal` | with `w = (log k − loc)/scale`, `M(x)` the Mills ratio and `T₁`: `kφ(w)(s + T₁(w) − T₁(w − s))/(M(w)⁻¹M(w − s)⁻¹)` for `w ≥ s`; `k·expm1(s(s/2 − w))` plus the deficit in the same form for `w ≤ 0`; between, `k(expm1(s(s/2 − w))Φ(s − w) + Φ(s − w) − Φ(−w))`, the mass by quadrature below `s = ½`; `k <= 0`: `mean − k` | `exp(loc + s²/2 + log Φ(s − z_α) − log(1 − α))` and `exp(… + log Φ(z_α − s) − log α)` (`log_ndtr_safe`) |
+    | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
+
+- **9.17 Coverage of §9.15 and §9.16.** A new head, or a head that gains a closed form, implements
+  `_entropy` and the hooks of §9.16 wherever a closed form exists, in the same change, with its
+  row above, its columns in the catalog of the skill (`tests/test_skill.py`) and its formula in
+  its Notes. A closed form that exists but is not written yet is listed here, so that it is
+  never mistaken for one that does not exist:
+  - **Entropy, closed form, not yet**: `IndependentBeta`, `Dirichlet`,
+    `IndependentTruncatedNormal`, `IndependentSkewStudentT`, `IndependentHistogram`,
+    `IndependentOrdinalLogistic`, `IndependentDiscreteLaplace`, `IndependentBetaBinomial` and
+    `IndependentBinomial` (finite sums), `IndependentVonMises`, `VonMisesFisher`,
+    `PowerSpherical`, `MultivariateNormalTriL`, `MultivariateNormalLowRank`,
+    `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `Wishart`, `InverseWishart`,
+    `IndependentRightCensoredWeibull` and `IndependentRightCensoredLogNormal` (their latent
+    distributions), `VariationalDiscriminativeClassificationCategorical`,
+    `VariationalGenerativeClassificationCategorical`, and the predictive normal or Student's
+    t of `VariationalRegressionNormal`, `VariationalRegressionStudentT` and
+    `SparseGPRegressionNormal`.
+  - **Expected excess and CVaR, closed form, not yet**: `IndependentWeibull`, `IndependentGamma`,
+    `IndependentBeta` (incomplete gamma and beta functions), `IndependentTruncatedNormal`,
+    `IndependentCensoredNormal`, `IndependentSkewStudentT`, `IndependentHistogram`,
+    `IndependentSplineQuantile`, `IndependentPoisson`, `IndependentNegativeBinomial`,
+    `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace`,
+    `IndependentOrdinalLogistic`, the hurdle and zero-inflated heads, `IndependentZeroOneInflatedBeta`,
+    the mixtures of normal, Laplace, logistic, Student's t and log-normal components (the
+    excess is the weighted sum; the quantile bisects), the right-censored heads, the
+    regression last-layer heads (`VariationalRegressionNormal`, `VariationalRegressionStudentT`,
+    `SparseGPRegressionNormal`), and the marginals of the joint heads.
+  - **No closed form**: the entropy of mixtures (`IndependentMixture*`,
+    `MixtureMultivariateNormalDiag`, `EnsembleAverageDistribution`), of mixed discrete and
+    continuous distributions (`IndependentCensoredNormal`, the hurdle and zero-inflated heads,
+    `IndependentZeroOneInflatedBeta`), of `IndependentPoisson`, `IndependentNegativeBinomial`
+    and the zero-inflated count heads (infinite series), of `IndependentJohnsonSU` and of the
+    copulas (`GaussianCopulaLowRank`, `StudentTCopulaLowRank`); the CVaR of
+    `IndependentJohnsonSU` and `IndependentStudentTLearnedDf` (a learned `df`, design
+    0013). The copulas' marginal CVaR is their marginal head's, not yet delegated. CVaR has no meaning for nominal
+    (`IndependentCategorical`), directional and matrix heads.
 
 ## 10. Training
 
@@ -830,6 +923,8 @@ kleros.serving.export_onnx(
     model, example_inputs, path, *,
     summaries=None,          # e.g. ("mean", "stddev"); None -> the head's defaults (CATALOG.md)
     quantiles=None,          # e.g. (0.05, 0.5, 0.95); None -> the head's defaults
+    upper_cvar=(),           # e.g. (0.95,): outputs "upper_cvar95" (§9.16), has_cvar heads
+    lower_cvar=(),           # e.g. (0.05,): outputs "lower_cvar5"
     include_params=False,    # also export params as "params.<name>"
     input_names=None,        # required when the model takes more than one input
     head=None,               # found with kleros.serving.find_head(model) when omitted
@@ -849,15 +944,19 @@ kleros.serving.export_onnx(
   `mode` for categorical heads, `mean` and `circular_stddev` for von Mises heads, `mean` (a
   vector inside the ball) and `stddev` per coordinate for directional heads,
   `noise_stddev` and `epistemic_stddev` for the regression last-layer heads, `ood_score` for
-  the sparse GP heads (and `ood_rank` once estimated), `entropy` for the sparse GP
-  classification head, and
+  the sparse GP heads (and `ood_rank` once estimated), `entropy` for every head with
+  `has_entropy` (§9.15), the sparse GP classification head included, and
   `feature_log_density` for the generative and sparse GP classification heads once estimated
   (`head.supported_summaries()` lists them).
 - **14.4 Export warnings**: before tracing, the exporters pass the params of the example inputs to
   the head's eager check, which may warn (W2, W3 of design 0002) or name the missing step for
   an unsupported summary.
-- **14.5 Names**: `"mean"`, `"stddev"`, `"p50"`, `"params.loc"`, ... An unsupported summary raises
-  `ValueError` listing the supported ones. Quantile names use plain decimals, without exponents:
+- **14.5 Names**: `"mean"`, `"stddev"`, `"p50"`, `"upper_cvar95"`, `"lower_cvar5"`, `"params.loc"`,
+  ... An unsupported summary raises `ValueError` listing the supported ones, and so do
+  `upper_cvar` or `lower_cvar` levels for a head without `has_cvar`. Outputs follow the order
+  summaries, quantiles, upper and lower tail means, params, sample. Quantile names use plain
+  decimals, without exponents, and the tail means the same digits after `upper_cvar` or
+  `lower_cvar`:
 
   ```python
   dec = (Decimal(repr(float(q))) * 100).normalize()
@@ -880,7 +979,7 @@ kleros.serving.export_onnx(
 - **14.9 `find_head`** returns the outermost head. Zero or several raise an error asking for `head=`.
 - **14.10 Metadata** (JSON under the ONNX key `"kleros"`): `kleros_version`, `torch_version`,
   `opset_version`, the head's class name and constructor arguments (without `target_loc` / `target_scale`), input names and shapes, and
-  output names and shapes with each quantile's exact float level.
+  output names and shapes with the exact float level of each quantile and tail mean.
 
 **14.11 PyTorch programs**: `kleros.serving.export_pt2(model, example_inputs, path, *, ...,
 aoti=False, inductor_configs=None, **export_kwargs)` takes every argument of `export_onnx`

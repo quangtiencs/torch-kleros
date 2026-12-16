@@ -46,6 +46,13 @@ def test_kl_count_matches_the_code() -> None:
     assert count == sum(getattr(kleros.layers, n).has_kl for n in _public_heads())
 
 
+def test_entropy_and_cvar_counts_match_the_code() -> None:
+    entropy = int(re.search(r"`entropy` in closed form for (\d+) heads", README).group(1))
+    assert entropy == sum(getattr(kleros.layers, n).has_entropy for n in _public_heads())
+    cvar = int(re.search(r"in closed form for (\d+) heads: the normal, Laplace", README).group(1))
+    assert cvar == sum(getattr(kleros.layers, n).has_cvar for n in _public_heads())
+
+
 def test_every_kleros_path_exists() -> None:
     for path in sorted(set(re.findall(r"\bkleros(?:\.\w+)+", README))):
         obj = kleros

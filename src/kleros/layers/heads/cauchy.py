@@ -80,6 +80,10 @@ class IndependentCauchy(_LocationScaleHead):
     the limit of the Student's t score at one degree of freedom, and grows as
     :math:`|y - x_0|`. :class:`~kleros.losses.CRPSLoss` trains the head with it.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is :math:`\log(4 \pi \gamma)`, the only
+    summary. Without a mean, the expected excess and the conditional values at risk are
+    infinite: ``has_cvar`` is ``False``.
+
     References
     ----------
     .. [1] Gneiting, T. and Raftery, A. E. (2007). Strictly proper scoring rules,
@@ -94,13 +98,14 @@ class IndependentCauchy(_LocationScaleHead):
     >>> # raw is unconstrained; the head applies each constraint, e.g. scale > 0
     >>> params = head(torch.zeros(8, head.input_size))
     >>> head.supported_summaries()
-    ()
+    ('entropy',)
     >>> head.quantiles(params, (0.25, 0.5, 0.75)).shape
     torch.Size([8, 1, 3])
     """
 
     has_kl = True
     has_crps = True
+    has_entropy = True
 
     def __init__(
         self,
@@ -118,14 +123,15 @@ class IndependentCauchy(_LocationScaleHead):
         )
 
     def supported_summaries(self) -> tuple[str, ...]:
-        """Return no summaries: the Cauchy distribution has no mean and no variance.
+        """Return ``("entropy",)``: the Cauchy distribution has no mean and no variance.
 
-        Quantiles, including the median ``p50``, exist and are served instead.
+        Quantiles, including the median ``p50``, exist and are served instead, and the
+        entropy ``log(4 pi scale)`` measures the spread.
 
         Returns
         -------
         tuple of str
-            The empty tuple.
+            ``("entropy",)``.
 
         See Also
         --------
@@ -135,9 +141,9 @@ class IndependentCauchy(_LocationScaleHead):
         --------
         >>> import kleros
         >>> kleros.layers.IndependentCauchy().supported_summaries()
-        ()
+        ('entropy',)
         """
-        return ()
+        return self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return no summaries; the default quantiles ``p50`` and ``p90`` are still served.
@@ -206,6 +212,9 @@ class IndependentCauchy(_LocationScaleHead):
         z = d / scale
         spread = (2 * math.log(2.0) - torch.log1p(z * z)) / math.pi
         return (2 / math.pi) * d * torch.atan(z) + scale * spread
+
+    def _entropy(self, p: Params) -> Tensor:
+        return torch.log(p["scale"]) + math.log(4 * math.pi)
 
     def _draw_noise(
         self,

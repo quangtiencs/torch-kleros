@@ -70,6 +70,11 @@ class IndependentLogistic(_LocationScaleHead):
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
     likelihood; the gradient of the score in ``y`` is bounded by 1.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is :math:`\log s + 2`. The excess over
+    :math:`k` is :math:`s \operatorname{softplus}(-z)`, and the conditional values at risk
+    are :math:`\mu + s (z_\alpha - \log(\alpha) / (1 - \alpha))` and
+    :math:`\mu + s (z_\alpha + \log(1 - \alpha) / \alpha)`.
+
     References
     ----------
     .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
@@ -88,6 +93,8 @@ class IndependentLogistic(_LocationScaleHead):
     """
 
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -128,6 +135,22 @@ class IndependentLogistic(_LocationScaleHead):
         scale = p["scale"]
         d = (y - p["loc"]).abs()
         return d + scale * (2 * F.softplus(-d / scale) - 1)
+
+    def _entropy(self, p: Params) -> Tensor:
+        return torch.log(p["scale"]) + 2
+
+    def _standard_excess(self, z: Tensor) -> Tensor:
+        # The integral of the survival function sigmoid(-x) from z: softplus(-z).
+        return F.softplus(-z)
+
+    def _standard_tail_means(self, levels: list[float], upper: bool) -> list[float]:
+        # z_q + softplus(-z_q) / (1 - q) = z_q - log(q) / (1 - q) above,
+        # z_q - softplus(z_q) / q = z_q + log1p(-q) / q below.
+        out = []
+        for q in levels:
+            z = math.log(q) - math.log1p(-q)
+            out.append(z - math.log(q) / (1 - q) if upper else z + math.log1p(-q) / q)
+        return out
 
     def _draw_noise(
         self,

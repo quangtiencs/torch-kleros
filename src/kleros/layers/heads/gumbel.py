@@ -76,6 +76,11 @@ class IndependentGumbel(_LocationScaleHead):
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
     likelihood; the gradient of the score in ``y`` is bounded by 1.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is :math:`\log \beta + \gamma + 1`. The
+    excess over :math:`k` is :math:`\beta \operatorname{Ein}(e^{-z})`; the conditional
+    values at risk use :math:`\operatorname{Ein}` and :math:`E_1` at
+    :math:`x = -\log \alpha`, computed in Python.
+
     References
     ----------
     .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
@@ -95,6 +100,8 @@ class IndependentGumbel(_LocationScaleHead):
 
     has_kl = True
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -149,6 +156,29 @@ class IndependentGumbel(_LocationScaleHead):
         scale = p["scale"]
         z = (y - p["loc"]) / scale
         return scale * (z - (_EULER_GAMMA + math.log(2.0)) + 2 * _math.ein_exp(-z))
+
+    def _entropy(self, p: Params) -> Tensor:
+        return torch.log(p["scale"]) + (_EULER_GAMMA + 1)
+
+    def _standard_excess(self, z: Tensor) -> Tensor:
+        # The integral of 1 - exp(-exp(-x)) from z; with w = exp(-x) it is Ein(exp(-z)).
+        return _math.ein_exp(-z)
+
+    def _standard_tail_means(self, levels: list[float], upper: bool) -> list[float]:
+        # With x = -log q = exp(-z_q): z_q + Ein(x) / (1 - q) above. Below, the deficit is
+        # the integral of the cdf up to z_q, E1(x), and E1(x) / q = exp(x) E1(x) where the
+        # continued fraction gives it, so that it never underflows.
+        out = []
+        for q in levels:
+            x = -math.log(q)
+            z = -math.log(x)
+            if upper:
+                out.append(z + _math.ein_float(x) / (1 - q))
+            elif x > 1:
+                out.append(z - _math.e1_cf_float(x))
+            else:
+                out.append(z - _math.e1_float(x) / q)
+        return out
 
     def _draw_noise(
         self,

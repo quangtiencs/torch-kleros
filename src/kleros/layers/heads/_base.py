@@ -202,6 +202,12 @@ class DistributionHead(nn.Module):
         Whether :meth:`kl_divergence` has a closed form for this head.
     has_crps : bool
         Whether :meth:`crps` has a closed form for this head.
+    has_entropy : bool
+        Whether :meth:`entropy` has a closed form for this head; it is then also the
+        summary ``"entropy"``.
+    has_cvar : bool
+        Whether :meth:`expected_excess`, :meth:`upper_cvar` and :meth:`lower_cvar` have
+        closed forms for this head.
     target_loc, target_scale : Tensor of shape event_shape
         Standardisation buffers, float32 by default. Only on heads with a role; scale-only
         heads have ``target_scale`` only.
@@ -248,6 +254,10 @@ class DistributionHead(nn.Module):
     has_kl: ClassVar[bool] = False
     # Whether crps has a closed form for this head (design 0010).
     has_crps: ClassVar[bool] = False
+    # Whether entropy has a closed form for this head (design 0027).
+    has_entropy: ClassVar[bool] = False
+    # Whether expected_excess, upper_cvar and lower_cvar have closed forms (design 0027).
+    has_cvar: ClassVar[bool] = False
     # Why NLLLoss does not train this head and what does, or None when it does (§10).
     _nll_error: ClassVar[str | None] = None
     # Why no loss of kleros.losses trains this head and what does, or None (design 0018).
@@ -455,7 +465,8 @@ class DistributionHead(nn.Module):
         -------
         tuple of str
             Names of head methods that take ``p``: ``("mean", "stddev")`` for most heads,
-            ``("probs", "mode")`` for categorical heads.
+            ``("probs", "mode")`` for categorical heads, followed by ``"entropy"`` for
+            heads with ``has_entropy``.
 
         See Also
         --------
@@ -465,9 +476,17 @@ class DistributionHead(nn.Module):
         --------
         >>> import kleros
         >>> kleros.layers.IndependentNormal().supported_summaries()
-        ('mean', 'stddev')
+        ('mean', 'stddev', 'entropy')
         """
-        return ("mean", "stddev")
+        return ("mean", "stddev") + self._entropy_summary()
+
+    def _entropy_summary(self) -> tuple[str, ...]:
+        """Return ``("entropy",)`` for a head with ``has_entropy``, else ``()``.
+
+        Every override of :meth:`supported_summaries` appends it, so that the summary
+        and the flag agree (the contract test checks them).
+        """
+        return ("entropy",) if self.has_entropy else ()
 
     def _signature_kwargs(self) -> dict[str, object]:
         """Return the constructor arguments that identify the head in error messages."""
@@ -1839,6 +1858,296 @@ default=None
         y = self._check_y(y, batch, _dtype_of(p), "crps")
         return self._crps(p, y)
 
+    @_no_autocast
+    def entropy(self, p: Params) -> Tensor:
+        r"""Compute the entropy of the distribution per element, in nats.
+
+        The differential entropy :math:`-\mathbb{E}[\log p(Y)]` of a continuous head, in
+        the original units of ``y`` (it changes by :math:`\log c` when ``y`` is scaled by
+        :math:`c`, so it can be negative); the Shannon entropy of a discrete head, at
+        least 0. Heads with ``has_entropy`` compute it in closed form and also serve it
+        as the summary ``"entropy"``.
+
+        Read more in the :ref:`User Guide <heads-risk>`.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            The entropy per element, or per vector for joint heads.
+
+        Raises
+        ------
+        NotImplementedError
+            If the head has no closed-form entropy (``has_entropy`` is ``False``).
+
+        See Also
+        --------
+        log_prob : Its negative mean over samples estimates the entropy.
+        stddev : Another measure of spread, in the units of ``y``.
+
+        Notes
+        -----
+        Each head's Notes give its formula. The formulas are written so that every term
+        is of the size of the result (Stirling's series rather than differences of
+        ``lgamma`` at large concentrations); their accuracy is absolute, in nats.
+
+        Examples
+        --------
+        >>> import math
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> h = head.entropy({"loc": torch.zeros(1), "scale": torch.ones(1)})
+        >>> round(float(h), 4), round(0.5 * math.log(2 * math.pi * math.e), 4)
+        (1.4189, 1.4189)
+        """
+        if not self.has_entropy:
+            raise NotImplementedError(
+                f"{type(self).__name__} has no closed-form entropy in kleros "
+                "(head.has_entropy is False). Estimate it from samples: "
+                "z = head.sample(p, (n,)); -head.log_prob(p, z).mean(0)"
+            )
+        p, _ = self._check_params(p)
+        return self._entropy(p)
+
+    @_no_autocast
+    def expected_excess(self, p: Params, threshold: Tensor) -> Tensor:
+        r"""Compute the expected excess :math:`\mathbb{E}[(Y - k)^+]` over a threshold.
+
+        The mean amount by which ``Y`` exceeds the threshold :math:`k`, counting 0 when it
+        does not: the stop-loss premium of a deductible :math:`k`, or the expected
+        shortage of a stock :math:`k` against a demand ``Y``. It is the integral of the
+        survival function above :math:`k`, so it decreases in :math:`k`, with slope
+        :math:`-P(Y > k)`. Heads with ``has_cvar`` compute it in closed form.
+
+        Read more in the :ref:`User Guide <heads-risk>`.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        threshold : Tensor of shape (*batch_shape, *event_shape)
+            The threshold :math:`k` per element, in original units.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            The expected excess, non-negative, in original units.
+
+        Raises
+        ------
+        NotImplementedError
+            If the head has no closed form (``has_cvar`` is ``False``).
+        ValueError
+            If the shape of ``threshold`` does not match, or the mean of the
+            distribution does not exist (:class:`~kleros.layers.IndependentStudentT`
+            with ``df <= 1``), so that the excess is infinite.
+
+        See Also
+        --------
+        upper_cvar : The mean of the upper tail, built on the excess.
+
+        Notes
+        -----
+        .. math::
+
+            \mathbb{E}[(Y - k)^+] = \int_k^\infty P(Y > x) \, dx
+
+        Each head's Notes give its formula. For a location-scale head it is
+        ``scale * e((k - loc) / scale)`` with :math:`e` the excess of the standard
+        distribution.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> p = {"loc": torch.zeros(3), "scale": torch.ones(3)}
+        >>> head.expected_excess(p, torch.tensor([-1.0, 0.0, 1.0]))
+        tensor([1.0833, 0.3989, 0.0833])
+        """
+        if not self.has_cvar:
+            raise NotImplementedError(
+                f"{type(self).__name__} has no closed-form expected excess in kleros "
+                "(head.has_cvar is False). Estimate it from samples: "
+                "z = head.sample(p, (n,)); (z - threshold).clamp(min=0).mean(0). "
+                "The estimate needs a finite mean"
+            )
+        p, batch = self._check_params(p)
+        k = self._check_y(threshold, batch, _dtype_of(p), "expected_excess")
+        return self._expected_excess(p, k)
+
+    def upper_cvar(self, p: Params, level: float) -> Tensor:
+        r"""Compute the conditional value at risk of the upper tail per element.
+
+        The mean of ``Y`` over its upper tail beyond the quantile at ``level``,
+        :math:`\mathbb{E}[Y \mid Y \ge Q(\alpha)]` for a continuous distribution: with
+        ``Y`` a loss, the mean loss in the worst ``1 - level`` of cases. Also called the
+        expected shortfall or the tail value at risk. It is at least the quantile
+        ``quantile(p, level)`` (the value at risk) and increases with ``level``.
+        Heads with ``has_cvar`` compute it in closed form;
+        ``export_onnx(upper_cvar=...)`` serves it.
+
+        Read more in the :ref:`User Guide <heads-risk>`.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        level : float
+            The level :math:`\alpha` in ``(0, 1)`` of the quantile where the tail
+            begins, for example 0.95 for the worst 5 %.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            The conditional value at risk, in original units.
+
+        Raises
+        ------
+        NotImplementedError
+            If the head has no closed form (``has_cvar`` is ``False``).
+        ValueError
+            If ``level`` is not in ``(0, 1)``, or the mean of the distribution does not
+            exist (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1``).
+
+        See Also
+        --------
+        lower_cvar : The mean of the lower tail, for ``Y`` a gain.
+        quantile : The value at risk, where the tail begins.
+        expected_excess : The excess over a fixed threshold.
+
+        Notes
+        -----
+        With :math:`Q` the quantile function, the definition of Rockafellar and
+        Uryasev [1]_ is
+
+        .. math::
+
+            \mathrm{CVaR}^+_\alpha = \frac{1}{1 - \alpha} \int_\alpha^1 Q(u) \, du
+                = Q(\alpha) + \frac{\mathbb{E}[(Y - Q(\alpha))^+]}{1 - \alpha}
+
+        which also holds for discrete distributions, where :math:`P(Y \ge Q(\alpha))`
+        can exceed :math:`1 - \alpha`. A location-scale head computes it as
+        ``loc + scale * c`` with the constant ``c`` of the standard distribution, in
+        Python, so it is as accurate as ``loc + scale * z``.
+
+        References
+        ----------
+        .. [1] R. T. Rockafellar and S. Uryasev, "Conditional value-at-risk for general
+           loss distributions", Journal of Banking & Finance 26(7), 1443-1471, 2002.
+           :doi:`10.1016/S0378-4266(02)00271-6`
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> p = {"loc": torch.zeros(1), "scale": torch.ones(1)}
+        >>> head.quantile(p, 0.95), head.upper_cvar(p, 0.95)
+        (tensor([1.6449]), tensor([2.0627]))
+        """
+        if isinstance(level, Sequence) or getattr(level, "ndim", 0) > 0:
+            raise TypeError(
+                f"upper_cvar takes one level, e.g. 0.95, got {level!r}; call it once per level"
+            )
+        return self._cvar_checked(p, (level,), upper=True)[..., 0]
+
+    def lower_cvar(self, p: Params, level: float) -> Tensor:
+        r"""Compute the conditional value at risk of the lower tail per element.
+
+        The mean of ``Y`` over its lower tail below the quantile at ``level``,
+        :math:`\mathbb{E}[Y \mid Y \le Q(\alpha)]` for a continuous distribution: with
+        ``Y`` a gain or a return, the mean outcome in the worst ``level`` of cases. It is
+        at most the quantile ``quantile(p, level)`` and increases with ``level``. Heads
+        with ``has_cvar`` compute it in closed form; ``export_onnx(lower_cvar=...)``
+        serves it.
+
+        Read more in the :ref:`User Guide <heads-risk>`.
+
+        Parameters
+        ----------
+        p : dict of str to Tensor
+            Distribution parameters returned by the head.
+        level : float
+            The level :math:`\alpha` in ``(0, 1)`` of the quantile where the tail ends,
+            for example 0.05 for the worst 5 %.
+
+        Returns
+        -------
+        Tensor of shape (*batch_shape, *event_shape)
+            The conditional value at risk, in original units.
+
+        Raises
+        ------
+        NotImplementedError
+            If the head has no closed form (``has_cvar`` is ``False``).
+        ValueError
+            If ``level`` is not in ``(0, 1)``, or the mean of the distribution does not
+            exist (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1``).
+
+        See Also
+        --------
+        upper_cvar : The mean of the upper tail, for ``Y`` a loss.
+        quantile : Where the tail ends.
+
+        Notes
+        -----
+        .. math::
+
+            \mathrm{CVaR}^-_\alpha = \frac{1}{\alpha} \int_0^\alpha Q(u) \, du
+                = Q(\alpha) - \frac{\mathbb{E}[(Q(\alpha) - Y)^+]}{\alpha}
+
+        the mirror of :meth:`upper_cvar`. The mean is the mixture of both tails at the
+        same level, ``alpha * lower_cvar + (1 - alpha) * upper_cvar``, for discrete
+        distributions too, since both are integrals of :math:`Q`. Each head computes the
+        lower tail directly, never as that difference, which would lose the accuracy of
+        a small tail.
+
+        Examples
+        --------
+        >>> import torch
+        >>> import kleros
+        >>> head = kleros.layers.IndependentNormal()
+        >>> p = {"loc": torch.zeros(1), "scale": torch.ones(1)}
+        >>> head.quantile(p, 0.05), head.lower_cvar(p, 0.05)
+        (tensor([-1.6449]), tensor([-2.0627]))
+        """
+        if isinstance(level, Sequence) or getattr(level, "ndim", 0) > 0:
+            raise TypeError(
+                f"lower_cvar takes one level, e.g. 0.05, got {level!r}; call it once per level"
+            )
+        return self._cvar_checked(p, (level,), upper=False)[..., 0]
+
+    @_no_autocast
+    def _cvar_checked(self, p: Params, levels: Sequence[float], *, upper: bool) -> Tensor:
+        """Check and compute the conditional values at risk at ``levels``, ``[..., S]``.
+
+        :meth:`upper_cvar` and :meth:`lower_cvar` pass one level; the exporters pass all
+        served levels, so that one evaluation of the quantiles serves them.
+        """
+        name = "upper_cvar" if upper else "lower_cvar"
+        if not self.has_cvar:
+            raise NotImplementedError(
+                f"{type(self).__name__} has no closed-form {name} in kleros "
+                "(head.has_cvar is False). Estimate it from samples: "
+                "z = head.sample(p, (n,)); q = head.quantile(p, level); "
+                + (
+                    "q + (z - q).clamp(min=0).mean(0) / (1 - level)"
+                    if upper
+                    else "q - (q - z).clamp(min=0).mean(0) / level"
+                )
+                + ". The estimate needs a finite mean"
+            )
+        lv = _levels(levels)
+        p, _ = self._check_params(p)
+        return self._tail_means(p, lv, upper)
+
     def bind(self, p: Params) -> "BoundDistribution":
         """Pair the head with distribution parameters.
 
@@ -2127,6 +2436,34 @@ default=None
         """Return the CRPS per element; heads with ``has_crps`` override it."""
         raise NotImplementedError
 
+    def _entropy(self, p: Params) -> Tensor:
+        """Return the entropy per element; heads with ``has_entropy`` override it."""
+        raise NotImplementedError
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        """Return ``E[(Y - k)+]``; heads with ``has_cvar`` override it."""
+        raise NotImplementedError
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        """Return ``E[(k - Y)+]``, the excess of the mirror; for the default lower tail."""
+        raise NotImplementedError
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        """Return the conditional values at risk at ``levels``, ``[..., S]``.
+
+        The default is the formula of Rockafellar and Uryasev at the quantile ``q``:
+        ``q + E[(Y - q)+] / (1 - level)`` for the upper tail and
+        ``q - E[(q - Y)+] / level`` for the lower one. Both hooks it calls run on the
+        serving path, so they must be ONNX-safe. Location-scale heads override it with
+        the constants of the standard distribution.
+        """
+        q = self._quantiles(p, levels)
+        expand = {k: v[..., None] for k, v in p.items()}
+        lv = torch.tensor(levels, dtype=q.dtype, device=q.device)
+        if upper:
+            return q + self._expected_excess(expand, q) / (1 - lv)
+        return q - self._expected_deficit(expand, q) / lv
+
     def _crps_unit(self, dtype: torch.dtype, device: torch.device) -> Tensor | None:
         """Return the unit of ``y`` that ``CRPSLoss`` divides the score by, or ``None`` for 1.
 
@@ -2264,6 +2601,22 @@ class BoundDistribution:
     def crps(self, y: Tensor) -> Tensor:
         """Compute the CRPS per element; see :meth:`DistributionHead.crps`."""
         return self.head.crps(self.params, y)
+
+    def entropy(self) -> Tensor:
+        """Compute the entropy; see :meth:`DistributionHead.entropy`."""
+        return self.head.entropy(self.params)
+
+    def expected_excess(self, threshold: Tensor) -> Tensor:
+        """Compute ``E[(Y - k)+]``; see :meth:`DistributionHead.expected_excess`."""
+        return self.head.expected_excess(self.params, threshold)
+
+    def upper_cvar(self, level: float) -> Tensor:
+        """Compute the upper-tail CVaR; see :meth:`DistributionHead.upper_cvar`."""
+        return self.head.upper_cvar(self.params, level)
+
+    def lower_cvar(self, level: float) -> Tensor:
+        """Compute the lower-tail CVaR; see :meth:`DistributionHead.lower_cvar`."""
+        return self.head.lower_cvar(self.params, level)
 
     @property
     def mean(self) -> Tensor:
