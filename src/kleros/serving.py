@@ -243,8 +243,10 @@ def export_onnx(
         If ``upper_cvar`` or ``lower_cvar`` is a number rather than a sequence of levels.
     ValueError
         If a summary is unsupported, a level is invalid, ``upper_cvar`` or ``lower_cvar``
-        is given for a head without ``has_cvar``, nothing would be exported, the input
-        names or batch sizes are wrong, or the model does not end in the head.
+        is given for a head without ``has_cvar`` or is infinite (no mean, as
+        ``upper_cvar`` of :class:`~kleros.layers.IndependentLevy`), nothing would be
+        exported, the input names or batch sizes are wrong, or the model does not end in
+        the head.
 
     See Also
     --------
@@ -462,6 +464,11 @@ def _prepare(
         )
     for message in head._export_warnings(p, chosen):
         warnings.warn(message, UserWarning, stacklevel=3)
+    # An infinite tail (no mean) raises its ValueError here, not wrapped by the tracer.
+    with torch.no_grad():
+        for tail_levels, upper in ((upper_levels, True), (lower_levels, False)):
+            if tail_levels:
+                head._cvar_checked(p, tail_levels, upper=upper)
 
     noise_names: tuple[str, ...] | None = head._noise_names
     noise_args: list[Tensor] = []
@@ -642,9 +649,10 @@ def export_pt2(
         If ``upper_cvar`` or ``lower_cvar`` is a number rather than a sequence of levels.
     ValueError
         If a summary is unsupported, a level is invalid, ``upper_cvar`` or ``lower_cvar``
-        is given for a head without ``has_cvar``, nothing would be exported, the input
-        names or batch sizes are wrong, the model does not end in the head, or
-        ``inductor_configs`` is given without ``aoti=True``.
+        is given for a head without ``has_cvar`` or is infinite (no mean, as
+        ``upper_cvar`` of :class:`~kleros.layers.IndependentLevy`), nothing would be
+        exported, the input names or batch sizes are wrong, the model does not end in
+        the head, or ``inductor_configs`` is given without ``aoti=True``.
 
     See Also
     --------

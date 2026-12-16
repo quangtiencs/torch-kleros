@@ -374,3 +374,16 @@ def test_export_refuses_tails_without_a_closed_form(tmp_path) -> None:
         kleros.serving.export_onnx(
             model, torch.randn(8, 4), tmp_path / "m.onnx", summaries=("entropy",)
         )
+
+
+@pytest.mark.parametrize("export", ["export_onnx", "export_pt2"])
+def test_export_raises_an_infinite_tail_before_tracing(tmp_path, export: str) -> None:
+    """The head's own ValueError, not one wrapped by the tracer (SPEC §8.7)."""
+    pytest.importorskip("onnxscript")
+    for head in (L.IndependentLevy(), L.IndependentStudentT(df=1.0)):
+        model = nn.Sequential(nn.Linear(4, head.input_size), head)
+        with pytest.raises(ValueError, match="no mean"):
+            getattr(kleros.serving, export)(
+                model, torch.randn(8, 4), tmp_path / "m", upper_cvar=(0.9,)
+            )
+    assert not (tmp_path / "m").exists()

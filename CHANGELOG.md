@@ -35,6 +35,12 @@ affected heads.
   `"upper_cvar95"` and `"lower_cvar5"`. `SPEC.md` §9.17 lists the heads whose closed form is
   still to be written.
 
+### Fixed
+
+- `export_onnx(upper_cvar=...)` on a head whose tail is infinite (`IndependentStudentT` with
+  `df <= 1`, and the upper tail of `IndependentLevy`) raises the head's `ValueError` before
+  tracing, instead of a `TorchExportError` from the tracer (`SPEC.md` §8.7).
+
 ### Changed
 
 - The CRPS of `IndependentStudentT` and the cdf of `IndependentSkewStudentT` above `loc`
