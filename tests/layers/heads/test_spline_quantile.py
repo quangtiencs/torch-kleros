@@ -285,21 +285,24 @@ def test_crps_of_an_infinite_target_is_infinite_not_nan() -> None:
 
 
 def test_heads_without_a_closed_form_have_no_crps() -> None:
-    head = kleros.layers.IndependentWeibull()
+    # A real-valued head whose CRPS has no closed form in kleros (SPEC §9.5).
+    head = kleros.layers.IndependentJohnsonSU()
     assert not head.has_crps and Spline.has_crps
-    p = head(torch.zeros(2, 2))
+    p = head(torch.zeros(2, head.input_size))
     with pytest.raises(NotImplementedError, match=r"no closed-form CRPS.*sample\(p, \(2, n\)\)"):
         head.crps(p, torch.zeros(2))
     with pytest.raises(NotImplementedError, match="no closed-form CRPS"):
         head.bind(p).crps(torch.zeros(2))
-    # The estimate it names diverges without a mean, which these heads allow (df <= 1).
-    for heavy in (
-        kleros.layers.IndependentSkewStudentT(df=0.8),
-        kleros.layers.IndependentMixtureStudentT(df=0.8, num_components=2),
-    ):
-        q = heavy(torch.zeros(2, heavy.input_size))
-        with pytest.raises(NotImplementedError, match="needs a finite mean.*df <= 1"):
-            heavy.crps(q, torch.zeros(2))
+    # The estimate it names diverges without a mean, which this head allows (df <= 1).
+    heavy = kleros.layers.IndependentMixtureStudentT(df=0.8, num_components=2)
+    q = heavy(torch.zeros(2, heavy.input_size))
+    with pytest.raises(NotImplementedError, match="needs a finite mean.*df <= 1"):
+        heavy.crps(q, torch.zeros(2))
+    # The skew Student's t has a closed form for df > 1 only (design 0026, Q2).
+    skew = kleros.layers.IndependentSkewStudentT(df=0.8)
+    assert skew.has_crps
+    with pytest.raises(ValueError, match="needs df > 1, where the mean exists"):
+        skew.crps(skew(torch.zeros(2, skew.input_size)), torch.zeros(2))
     spline = Spline()
     q = _params(spline, batch=2)
     y = torch.zeros(2, dtype=torch.float64)
