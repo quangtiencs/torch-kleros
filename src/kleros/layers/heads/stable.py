@@ -145,10 +145,13 @@ class IndependentStable(_LocationScaleHead):
     ``p90`` only. Quantiles are ``loc + scale * z_q`` with ``z_q`` from a float64
     bisection of the cdf in Python for the head's current :math:`\alpha` and
     :math:`\beta`, one per level and element, cached; they have no gradient in
-    :math:`\alpha` or :math:`\beta`. The exporters freeze both, so the exported graph holds
-    ``z_q`` as a constant and only arithmetic. ``sample`` and ``rsample`` use the
-    Chambers–Mallows–Stuck method [3]_ [4]_ in a form without the cancellation of S0 near
-    :math:`\alpha = 1`, so samples have a gradient in every distribution parameter;
+    :math:`\alpha` or :math:`\beta`, and ignore ``p["alpha"]`` and ``p["beta"]``, which
+    ``log_prob``, ``cdf`` and ``rsample`` read: a ``p`` whose ``alpha`` or ``beta`` was
+    changed by hand gets the quantiles of the head's values. The exporters freeze both,
+    so the exported graph holds ``z_q`` as a constant and only arithmetic. ``sample``
+    and ``rsample`` use the Chambers–Mallows–Stuck method [3]_ [4]_ in a form without
+    the cancellation of S0 near :math:`\alpha = 1`, so samples have a gradient in every
+    distribution parameter;
     :meth:`~kleros.layers.DistributionHead.base_noise` draws standard S0 noise for the
     head's current :math:`\alpha` and :math:`\beta`. The entropy, the tail risk and the
     CRPS have no closed form, and there is no KL divergence. No extra is needed.
@@ -412,13 +415,11 @@ class IndependentStable(_LocationScaleHead):
         --------
         >>> import torch
         >>> import kleros
-        >>> head = kleros.layers.IndependentStable(event_shape=1)
-        >>> p = head(torch.zeros(1, 2))
-        >>> p["alpha"], p["beta"] = torch.tensor([[1.2]]), torch.tensor([[0.5]])
-        >>> y = head.sample(p, (4000,), generator=torch.Generator().manual_seed(0))
-        >>> head = head.estimate_alpha_beta_(y.reshape(4000, 1))
+        >>> z = torch.randn(20000, 1, generator=torch.Generator().manual_seed(0))
+        >>> y = 1 / z**2  # Levy draws: alpha = 1/2, beta = 1
+        >>> head = kleros.layers.IndependentStable(event_shape=1).estimate_alpha_beta_(y)
         >>> round(head.alpha.item(), 1), round(head.beta.item(), 1)
-        (1.2, 0.5)
+        (0.5, 1.0)
         """
         name = type(self).__name__
         e = len(self.event_shape)
