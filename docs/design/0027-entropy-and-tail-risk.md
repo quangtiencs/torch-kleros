@@ -104,9 +104,11 @@ The standard of design 0011, D3: every term of the size of the result.
   `student_t.standard_tail`, which now takes the Chebyshev form of design 0023 (D2) wherever
   it has coefficients, as `standard_log_tail` already did: 4.5 ms instead of 241 ms for
   65 536 elements and their gradient (about 4 times the likelihood), the same accuracy,
-  and finite gradients beyond `a = 1e20` in float32. The CRPS of the Student's t and skew
-  Student's t heads, which call it too, gains the same (10 ms to 0.65 ms for 4000
-  elements with the gradient). Not centred
+  and finite gradients beyond `a = 1e20` in float32. Its other callers gain the same: the
+  CRPS of the Student's t head (10 ms to 0.65 ms for 4000 elements with the gradient)
+  and the cdf of the skew Student's t head above `loc` (9.6 ms to 0.41 ms), whose
+  docstring already described the Chebyshev form. The CRPS of the skew Student's t head
+  took `standard_log_tail` before, and is unchanged. Not centred
   further in this design; the tails served by `upper_cvar` and `lower_cvar` come from
   Python constants and are exact.
 - **Student's t entropy constant.** `H(ν) = (ν + 1)/2·(ψ((ν + 1)/2) − ψ(ν/2)) +

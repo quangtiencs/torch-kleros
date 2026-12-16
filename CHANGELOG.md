@@ -30,9 +30,10 @@ affected heads.
 
 ### Changed
 
-- The CRPS of `IndependentStudentT` and `IndependentSkewStudentT` takes the tail of the
-  Student's t distribution from its Chebyshev form: 15 times faster for the Student's t
-  head (0.65 ms for 4000 elements with the gradient), with the same accuracy and finite
+- The CRPS of `IndependentStudentT` and the cdf of `IndependentSkewStudentT` above `loc`
+  take the tail of the Student's t distribution from its Chebyshev form, as its log tail
+  already did (design 0023): the CRPS is 15 times faster (0.65 ms for 4000 elements with
+  the gradient), the skew cdf 23 times (0.41 ms), with the same accuracy and finite
   gradients beyond `|z| = 1e20` in float32.
 - `supported_summaries()` of the heads above ends in `"entropy"`; `IndependentCauchy`
   supports `("entropy",)` instead of nothing. Mixtures, copulas and
