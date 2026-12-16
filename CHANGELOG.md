@@ -54,6 +54,9 @@ affected heads.
   with `df <= 1`, the upper tail of `IndependentLevy`) they raise the head's `ValueError`
   before tracing (`SPEC.md` §8.7). `SPEC.md` §9.17 lists the heads whose closed form is
   still to be written.
+- The classifier comparison example (`plot_classifier_comparison.py`) recalibrates the
+  plain MLP with `fit_temperature_`, once trained with early stopping and once without it,
+  and prints its test NLL and calibration error before and after.
 
 ### Changed
 
