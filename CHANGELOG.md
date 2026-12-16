@@ -57,6 +57,11 @@ affected heads.
 - The classifier comparison example (`plot_classifier_comparison.py`) recalibrates the
   plain MLP with `fit_temperature_`, once trained with early stopping and once without it,
   and prints its test NLL and calibration error before and after.
+- A gallery example on real data, `plot_doctor_visits.py`: the doctor visits of 4,406
+  people aged 66 or more (NMES 1988) with `IndependentZeroInflatedPoisson` next to the
+  Poisson, negative binomial and zero-inflated negative binomial heads. With a linear
+  projection, the heads reproduce the published log-likelihoods, expected zeros and
+  coefficients of these regressions (Zeileis, Kleiber and Jackman, 2008).
 
 ### Changed
 

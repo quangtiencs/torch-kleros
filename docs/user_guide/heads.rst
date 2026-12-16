@@ -799,6 +799,12 @@ share of zeros in the training data. The moments use the centred form
    Intermittent demand: the zero-inflated head predicts the share of zero days
    (:ref:`sphx_glr_auto_examples_plot_zero_inflated.py`).
 
+With a linear projection, a zero-inflated head is the zero-inflated regression of
+statistics packages: on the doctor visits of the NMES 1988 survey, the heads reproduce
+the published log-likelihoods and coefficients of the Poisson, negative binomial and
+zero-inflated negative binomial regressions
+(:ref:`sphx_glr_auto_examples_plot_doctor_visits.py`).
+
 
 .. _heads-multivariate:
 
