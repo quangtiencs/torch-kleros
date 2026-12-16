@@ -62,6 +62,10 @@ affected heads.
   Poisson, negative binomial and zero-inflated negative binomial heads. With a linear
   projection, the heads reproduce the published log-likelihoods, expected zeros and
   coefficients of these regressions (Zeileis, Kleiber and Jackman, 2008).
+- A gallery example on real data, `plot_stack_loss.py`: Brownlee's stack loss regression
+  with `IndependentStudentT` and `IndependentSkewStudentT`, whose fixed `df` is chosen
+  from the profile log-likelihood. It also shows the boundary mode of the skew-t
+  likelihood, where the asymmetry goes to 0 or infinity, and how to drop it.
 
 ### Changed
 

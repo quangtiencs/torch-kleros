@@ -1131,7 +1131,12 @@ closed-form quantiles.
     head = kleros.layers.IndependentSkewStudentT(event_shape=1, df=4.0)
     head.estimate_target_stats_(y_train)
 
-``df`` is fixed: ``mean`` exists for ``df > 1`` and ``stddev`` for ``df > 2``. The
+``df`` is fixed: ``mean`` exists for ``df > 1`` and ``stddev`` for ``df > 2``. To choose
+it, fit the head for a grid of ``df`` and keep the largest log-likelihood
+(:ref:`sphx_glr_auto_examples_plot_stack_loss.py`). The likelihood can also have a mode
+on its boundary, :math:`\gamma \to 0` or :math:`\infty`, where ``loc`` lies above or
+below every target and ``scale`` goes to 0; start from several asymmetries and drop
+such fits. The
 quantiles cost more than those of the Student's t: the level of the active half
 depends on :math:`\gamma`, so it cannot be computed once at export. Four safeguarded
 Newton steps invert the tail of the half-t on its Chebyshev form (eight where ``df`` has
