@@ -184,9 +184,9 @@ quantile error in units of the interquartile range, 0.05 to 0.95):
   estimate does not converge for a distribution without a mean.
 - Cost of the loss and its gradient, per 4000 elements on one thread: the same as the NLL
   (0.1 ms) for the normal, Laplace, logistic, Cauchy and asymmetric Laplace heads; 0.5 to
-  2.4 ms for Gumbel, the normal mixture, censored normal and log-normal; 7 ms for gamma
-  and 10 ms for `IndependentStudentT`, which pays one incomplete gamma or beta function
-  per element. Measured against their own NLL: less for the ordinal head; 3 to 4 times
+  2.4 ms for Gumbel, the normal mixture, censored normal and log-normal; 0.65 ms for
+  `IndependentStudentT` (its incomplete beta function has a Chebyshev form); 7 ms for
+  gamma, which pays one incomplete gamma function per element. Measured against their own NLL: less for the ordinal head; 3 to 4 times
   for the discrete Laplace, beta-binomial, Poisson and skew Student's t heads (2.6 for
   the binomial, 2.7 for the truncated normal with two bounds); 7 to 11 times for the
   zero-inflated Poisson, truncated normal with one bound and Laplace mixture heads; 20 to 40 times for the negative binomial, beta, zero-one inflated

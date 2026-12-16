@@ -258,9 +258,7 @@ def test_excess_gradients_are_finite(name: str, dtype: torch.dtype) -> None:
     The slope in ``k`` is ``-P(Y > k)``; at ``k = loc`` it is -1/2.
     """
     head = L.IndependentStudentT(df=3.0) if name == "IndependentStudentT" else getattr(L, name)()
-    # standard_tail, shared with the CRPS, has a nan gradient from |z| = 1e20 in float32.
-    far = 1e15 if name == "IndependentStudentT" and dtype == F32 else 1e30
-    k = torch.tensor([-far, -30.0, -1e-9, 0.0, 1e-9, 1.0, 30.0, 1e6], dtype=dtype)
+    k = torch.tensor([-1e30, -30.0, -1e-9, 0.0, 1e-9, 1.0, 30.0, 1e6], dtype=dtype)
     k = k.requires_grad_()
     loc = torch.zeros(8, dtype=dtype, requires_grad=True)
     scale = torch.full((8,), 0.5, dtype=dtype, requires_grad=True)

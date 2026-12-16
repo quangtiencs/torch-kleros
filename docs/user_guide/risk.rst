@@ -92,9 +92,9 @@ concentration.
 The cost is that of the formulas. The entropy and the served tail means cost about as
 much as the mean (a few graph nodes for a location-scale head; about 120 per tail for the
 log-normal and asymmetric Laplace heads). ``expected_excess`` of the Student's t head
-evaluates the incomplete beta function, about 200 times the likelihood, and that of the
-log-normal head evaluates every centred form, about 60 times: fine for evaluation, costly
-as a training loss on large batches.
+evaluates the incomplete beta function from its Chebyshev form, about 4 times the
+likelihood; that of the log-normal head evaluates every centred form, about 30 times:
+fine for evaluation, costly as a training loss on large batches.
 
 Heads with ``has_entropy`` list ``"entropy"`` among their summaries, and
 :func:`kleros.serving.export_onnx` serves the tail means at levels you choose:

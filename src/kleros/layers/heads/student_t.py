@@ -93,9 +93,11 @@ def _series_tail(t: Tensor, df: float) -> Tensor:
 def standard_tail(t: Tensor, df: float) -> Tensor:
     """Return ``P(T > t)`` for ``t >= 0``, with relative accuracy far in the tail.
 
-    See :func:`standard_log_tail`; below ``HILL_DF`` the series of betainc alone.
+    See :func:`standard_log_tail`: its Chebyshev form wherever it has coefficients, 100
+    times faster than the series (design 0023, D2); elsewhere, below ``HILL_DF``, the
+    series of betainc alone, which does not floor the tail at the smallest normal float.
     """
-    if df < HILL_DF:
+    if df < HILL_DF and _math.student_t_cdf_chebyshev(df, t.dtype) is None:
         return _series_tail(t, df)
     return torch.exp(standard_log_tail(t, df))
 
@@ -247,8 +249,9 @@ class IndependentStudentT(_LocationScaleHead):
     :math:`\nu = 1`. The library writes the last two terms as one ``expm1``, so that
     nothing cancels near 1. For :math:`\nu \le \tfrac12` the score is infinite and
     ``crps`` raises ``ValueError``. :class:`~kleros.losses.CRPSLoss` trains the head with
-    it. The score costs one incomplete beta function per element: 10 ms for 4000
-    elements on one thread, against 0.13 ms for the likelihood.
+    it. The score costs one incomplete beta function per element, from its Chebyshev
+    form: with its gradient, 0.65 ms for 4000 elements on one thread, about 4 times the
+    likelihood.
 
     :meth:`~kleros.layers.DistributionHead.entropy` is :math:`\log \sigma + H(\nu)`, with
     :math:`H(\nu) = \frac{\nu + 1}{2} (\psi(\frac{\nu + 1}{2}) - \psi(\frac{\nu}{2}))

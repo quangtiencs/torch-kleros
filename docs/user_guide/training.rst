@@ -203,8 +203,9 @@ resolves the spread of the target, as their ``log_prob`` does, and overflows whe
 mean does. And the cost differs by head: per 4000 elements on one thread, the loss and
 its gradient take 0.1 ms for the normal, Laplace, logistic, Cauchy, asymmetric Laplace
 and Bernoulli heads, as the likelihood does; 0.5 to 2.4 ms for the Gumbel, mixture,
-censored normal and log-normal heads; 7 ms for the gamma head and 10 ms for the
-Student's t head, which need an incomplete gamma or beta function per element. Against
+censored normal and log-normal heads; 0.65 ms for the Student's t head, whose incomplete
+beta function per element has a Chebyshev form; 7 ms for the gamma head, which needs an
+incomplete gamma function per element. Against
 their own likelihood, the other heads cost less (ordinal), 3 to 4 times (discrete
 Laplace, beta-binomial, Poisson, skew Student's t; the binomial 2.6 times and the
 truncated normal 2.7 times with two bounds), 7 to 11 times (zero-inflated Poisson,
