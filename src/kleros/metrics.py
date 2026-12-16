@@ -482,7 +482,12 @@ def energy_score(
 
     The score is infinite where :math:`\mathbb{E} \|X\|` is, as for
     :class:`~kleros.layers.IndependentLevy`, whose CRPS is infinite too: the estimate
-    from samples is then finite but has nothing to estimate.
+    from samples is then finite but has nothing to estimate. For that head it grows
+    with the number of samples, its median over rows as :math:`(4c/\pi) \log m` with
+    :math:`c` the scale (the largest of :math:`m` draws is of the order of
+    :math:`c m^2`, and :math:`(1 - F(x))^2 \approx 2c / (\pi x)`), while a few rows
+    with extreme draws dominate its mean: it ranks models by ``num_samples`` and by
+    those rows. Compare such models with the NLL, the PIT and coverage instead.
 
     References
     ----------

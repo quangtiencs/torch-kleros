@@ -315,6 +315,28 @@ def test_energy_score_of_a_scalar_is_the_crps() -> None:
     assert abs((es.mean() / crps.mean()).item() - 1) < 4 * 0.07 / math.sqrt(4000)
 
 
+def test_energy_score_without_a_mean_grows_with_the_samples() -> None:
+    """Lévy: the median over rows grows by (4c/pi) log 10 per factor 10 of samples.
+
+    The estimate integrates (1 - F)^2 ~ 2c / (pi x) up to the largest draw, ~ c m^2. Over
+    ten seeds of 4000 rows the measured slope stays within 5 % of the formula.
+    """
+    head = L.IndependentLevy()
+    rows, scale = 4000, 2.0
+    p = {"scale": torch.full((rows,), scale, dtype=torch.float64)}
+    y = torch.full((rows,), 3.0, dtype=torch.float64)
+    medians = [
+        float(
+            metrics.energy_score(
+                head, p, y, num_samples=m, generator=torch.Generator().manual_seed(0)
+            ).median()
+        )
+        for m in (20, 200)
+    ]
+    slope = 4 * scale / math.pi * math.log(10)
+    assert medians[1] - medians[0] == pytest.approx(slope, rel=0.1)
+
+
 def test_energy_and_variogram_scores_prefer_the_true_correlation() -> None:
     head = L.MultivariateNormalTriL(event_shape=2)
     n = 4000

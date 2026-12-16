@@ -160,6 +160,11 @@ Costs and limits
 * The energy and variogram scores measure differences on the real line, so they raise
   for :class:`~kleros.layers.IndependentVonMises`, whose angles wrap around; score
   angles with the NLL, the PIT, coverage and the interval score.
+* Without a mean the energy score is infinite, and its estimate does not converge: for
+  :class:`~kleros.layers.IndependentLevy` its median over rows grows as
+  :math:`(4c/\pi) \log m` with the number of samples :math:`m` (about 2.9 times the
+  scale per factor of 10), and a few rows with extreme draws dominate its mean. Compare
+  such models with the NLL, the PIT and coverage.
 * Calibration is marginal: a model can be calibrated on average and miscalibrated for a
   subgroup. Compute the metrics on subsets of the inputs to see it.
 
