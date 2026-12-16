@@ -77,8 +77,12 @@ def _pieces(u, lo, hi):
     return sorted(pts)
 
 
-def _mp_pdf_cdf(alpha: float, beta: float, x: float) -> tuple[float, float]:
-    """Return ``log f(x)`` and ``F(x)`` of ``S0(alpha, beta, 1, 0)``, alpha != 1, x != zeta."""
+def _mp_pdf_cdf(alpha: float, beta: float, x: float) -> tuple[float, float, float]:
+    """Return ``log f(x)``, ``F(x)`` and ``1 - F(x)`` of ``S0(alpha, beta, 1, 0)``.
+
+    For ``alpha != 1`` and ``x != zeta``. Both tails are rounded from mpmath: ``1 - F`` in
+    float64 would lose up to 1e-16 absolute, which is 1e-9 relative on a tail of 1e-7.
+    """
     a, b, x = mpmath.mpf(alpha), mpmath.mpf(beta), mpmath.mpf(x)
     zeta = -b * mpmath.tan(mpmath.pi * a / 2)
     flip = x < zeta
@@ -92,7 +96,7 @@ def _mp_pdf_cdf(alpha: float, beta: float, x: float) -> tuple[float, float]:
     c1 = (mpmath.pi / 2 - th0) / mpmath.pi if a < 1 else 1
     upper_cdf = c1 + mpmath.sign(1 - a) / mpmath.pi * i0
     cdf = 1 - upper_cdf if flip else upper_cdf
-    return float(log_f), float(cdf)
+    return float(log_f), float(cdf), float(1 - cdf)
 
 
 # Hard points: both sides of alpha = 1 and of zeta, alpha near 2 and near ALPHA_MIN, strong
@@ -127,7 +131,7 @@ def _random_points(n: int, seed: int) -> list[tuple[float, float, float]]:
 
 
 @pytest.fixture(scope="module")
-def mp_points() -> list[tuple[float, float, float, float, float]]:
+def mp_points() -> list[tuple[float, float, float, float, float, float]]:
     pts = HARD + _random_points(40, seed=0)
     return [(a, b, x, *_mp_pdf_cdf(a, b, x)) for a, b, x in pts]
 
@@ -140,13 +144,13 @@ def _standard(a: float, b: float, x: float, dtype=torch.float64):
 
 
 def test_log_prob_and_cdf_match_mpmath_in_float64(mp_points) -> None:
-    # The claims of the Notes: below 1e-10 (log density) and 1e-10 (relative, smaller
-    # tail) for |beta| <= 0.99 and |z| <= 1e3.
-    for a, b, x, lp_ref, cdf_ref in mp_points:
+    # The claims of the Notes, README and CHANGELOG: below 3e-11 (log density, absolute)
+    # and 4e-11 (smaller tail of the cdf, relative) for |beta| <= 0.99 and |z| <= 1e3.
+    for a, b, x, lp_ref, cdf_ref, sf_ref in mp_points:
         lp, lower, upper = _standard(a, b, x)
-        assert abs(lp - lp_ref) < 1e-10, (a, b, x, lp, lp_ref)
-        small, got = (cdf_ref, lower) if cdf_ref < 0.5 else (1 - cdf_ref, upper)
-        assert abs(got - small) <= 1e-10 * small + 1e-15, (a, b, x, got, small)
+        assert abs(lp - lp_ref) < 3e-11, (a, b, x, lp, lp_ref)
+        small, got = (cdf_ref, lower) if cdf_ref < 0.5 else (sf_ref, upper)
+        assert abs(got - small) <= 4e-11 * small, (a, b, x, got, small)
 
 
 def test_float32_matches_float64() -> None:
