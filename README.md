@@ -385,7 +385,9 @@ the repository is in
 
   Log densities are in closed form for every head but the α-stable head, which integrates
   Nolan's formula numerically, accurate to 3·10⁻¹¹ in float64 against mpmath. Quantiles are
-  in closed form for 30 heads, and the two copulas take those of their marginal head. 19 heads find the root of
+  in closed form for 29 heads, and the two copulas take those of their marginal head. The
+  α-stable head bisects its numerical cdf in float64, in Python, for its current `alpha`
+  and `beta`, and the exporters freeze the result. 19 heads find the root of
   their cdf, with an implicit gradient: safeguarded Newton for the gamma family and the
   skew Student's t and the von Mises head, Halley for the beta family, bisection for
   mixtures and the average of an ensemble; the Poisson, binomial and negative binomial heads

@@ -38,28 +38,29 @@ affected heads.
   `estimate_target_stats_` sets its `target_scale` to the harmonic mean of `y`, the
   maximum-likelihood scale (`SPEC.md` §7.2).
 - `DistributionHead.entropy(p)`, the entropy in nats (differential, in original units, for
-  continuous heads), in closed form for 13 heads: the normal, Laplace, logistic, Gumbel,
-  Cauchy, Student's t, asymmetric Laplace, log-normal, Weibull, gamma, Bernoulli and
+  continuous heads), in closed form for 14 heads: the normal, Laplace, logistic, Gumbel,
+  Cauchy, Student's t, asymmetric Laplace, log-normal, Weibull, gamma, Lévy, Bernoulli and
   categorical heads and `SparseGPClassificationCategorical`. Each also serves it as the
   summary `"entropy"`. The flag `has_entropy` says which heads have it; the others raise
   `NotImplementedError` with the estimate from samples (design 0027).
-- Tail risk in closed form for 8 heads (normal, Laplace, logistic, Gumbel, Student's t with
-  `df > 1`, asymmetric Laplace, log-normal, Bernoulli), flag `has_cvar`:
+- Tail risk in closed form for 9 heads (normal, Laplace, logistic, Gumbel, Student's t with
+  `df > 1`, asymmetric Laplace, log-normal, Bernoulli, and Lévy, whose lower tail only is
+  finite), flag `has_cvar`:
   `upper_cvar(p, level)` and `lower_cvar(p, level)`, the conditional value at risk (expected
   shortfall) of the tail beyond or below `quantile(p, level)`, and
   `expected_excess(p, threshold)`, `E[(Y - k)+]`. `export_onnx` and `export_pt2` serve the
   first two with `upper_cvar=(0.95,)` and `lower_cvar=(0.05,)`, as outputs
-  `"upper_cvar95"` and `"lower_cvar5"`. `SPEC.md` §9.17 lists the heads whose closed form is
+  `"upper_cvar95"` and `"lower_cvar5"`; on a tail that is infinite (`IndependentStudentT`
+  with `df <= 1`, the upper tail of `IndependentLevy`) they raise the head's `ValueError`
+  before tracing (`SPEC.md` §8.7). `SPEC.md` §9.17 lists the heads whose closed form is
   still to be written.
-
-### Fixed
-
-- `export_onnx(upper_cvar=...)` on a head whose tail is infinite (`IndependentStudentT` with
-  `df <= 1`, and the upper tail of `IndependentLevy`) raises the head's `ValueError` before
-  tracing, instead of a `TorchExportError` from the tracer (`SPEC.md` §8.7).
 
 ### Changed
 
+- `IndependentBernoulli` and `IndependentCategorical` keep the buffer `temperature` in their
+  `state_dict`, so a `state_dict` saved with 0.19 lacks it and `load_state_dict` raises
+  `Missing key(s) in state_dict: "<prefix>temperature"`. Add the key before loading,
+  `state["<prefix>temperature"] = torch.tensor(1.0)`, the temperature of 0.19.
 - The CRPS of `IndependentStudentT` and the cdf of `IndependentSkewStudentT` above `loc`
   take the tail of the Student's t distribution from its Chebyshev form, as its log tail
   already did (design 0023): the CRPS is 15 times faster (0.65 ms for 4000 elements with
