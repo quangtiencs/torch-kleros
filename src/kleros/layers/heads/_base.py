@@ -207,7 +207,8 @@ class DistributionHead(nn.Module):
         summary ``"entropy"``.
     has_cvar : bool
         Whether :meth:`expected_excess`, :meth:`upper_cvar` and :meth:`lower_cvar` have
-        closed forms for this head.
+        closed forms for this head. Where one is infinite (no mean), it raises
+        ``ValueError`` instead.
     target_loc, target_scale : Tensor of shape event_shape
         Standardisation buffers, float32 by default. Only on heads with a role; scale-only
         heads have ``target_scale`` only.
@@ -262,6 +263,8 @@ class DistributionHead(nn.Module):
     _nll_error: ClassVar[str | None] = None
     # Why no loss of kleros.losses trains this head and what does, or None (design 0018).
     _loss_error: ClassVar[str | None] = None
+    # The statistic estimate_target_stats_ sets target_scale to on a scale-only head (§7.2).
+    _scale_statistic: ClassVar[str] = "the mean of y"
     # Trailing event dims that form one random vector (joint heads: 1). log_prob, nll and
     # train_nll are per vector; cdf, mean, stddev and quantiles stay marginal (design D5).
     joint_ndims: ClassVar[int] = 0
@@ -544,7 +547,8 @@ class DistributionHead(nn.Module):
         Masked entries and NaNs are ignored. The head's own target transform (for example
         ``log y`` for the log-normal head) is applied first. Scale-only heads (a scale role
         but no location, for positive targets and counts) set ``target_scale`` to the mean of
-        ``y`` instead and have no ``target_loc``.
+        ``y`` instead and have no ``target_loc``; :class:`~kleros.layers.IndependentLevy`,
+        whose mean does not exist, to the harmonic mean, its maximum-likelihood scale.
 
         Read more in the :ref:`User Guide <standardisation>`.
 
@@ -559,8 +563,8 @@ class DistributionHead(nn.Module):
             deviation of a normal sample) instead of the mean and standard deviation. A
             few extreme targets then cannot set the scale for the bulk of the data, as
             they do for heavy-tailed or very skewed targets. Affine heads only: scale-only
-            heads divide by a scale and never shift ``y``, and the mean is the scale that
-            keeps their standardised mean at 1.
+            heads divide by a scale and never shift ``y``, and their statistic (the mean,
+            or the harmonic mean of the Lévy head) keeps their standardised scale at 1.
 
         Returns
         -------
@@ -597,9 +601,9 @@ class DistributionHead(nn.Module):
             raise TypeError(f"{name} has no location or scale role, so it has no target stats")
         if robust and self._scale_only:
             raise TypeError(
-                f"{name} is scale-only, so its target_scale is the mean of y, which keeps the "
-                "standardised mean at 1; robust=True applies to heads with a location role. "
-                "Remove robust=True, or pass target_scale= to the constructor"
+                f"{name} is scale-only, so its target_scale is {self._scale_statistic}, "
+                "which keeps the standardised scale at 1; robust=True applies to heads with a "
+                "location role. Remove robust=True, or pass target_scale= to the constructor"
             )
         e = len(self.event_shape)
         if y.ndim <= e or tuple(y.shape[y.ndim - e :]) != self.event_shape:
@@ -624,8 +628,9 @@ class DistributionHead(nn.Module):
             # The mean, not the std: defined with zeros and for constant data (design Q2).
             if bool((n < 1).any()) or not bool((mean > 0).all()):
                 raise ValueError(
-                    f"{name}.estimate_target_stats_ sets target_scale to the mean of y, which must "
-                    f"be > 0 with at least one observed value per element; got a minimum of "
+                    f"{name}.estimate_target_stats_ sets target_scale to {self._scale_statistic}, "
+                    f"which must be > 0 with at least one observed value per element; got a "
+                    f"minimum of "
                     f"{float(mean.min()):g}. Pass target_scale= to the constructor instead"
                 )
             self.target_scale.copy_(mean.to(self.target_scale.dtype))
@@ -680,7 +685,8 @@ class DistributionHead(nn.Module):
         Returns ``(n, centre, spread)`` per element, or ``None`` for heads without
         statistics, with ``n`` the number of observed values used. Affine heads: the
         mean and std of ``(t - target_loc) / target_scale``. Scale-only heads: the mean
-        of ``t / target_scale`` as both centre and spread. Correctly standardised
+        of ``t / target_scale`` (the harmonic mean for the Lévy head) as both centre and
+        spread. Correctly standardised
         targets give a centre near 0 (affine) or 1 (scale-only) and a spread near 1.
         """
         if not self._has_buffers:
@@ -1946,7 +1952,8 @@ default=None
         ValueError
             If the shape of ``threshold`` does not match, or the mean of the
             distribution does not exist (:class:`~kleros.layers.IndependentStudentT`
-            with ``df <= 1``), so that the excess is infinite.
+            with ``df <= 1``, :class:`~kleros.layers.IndependentLevy`), so that the
+            excess is infinite.
 
         See Also
         --------
@@ -2014,7 +2021,8 @@ default=None
             If the head has no closed form (``has_cvar`` is ``False``).
         ValueError
             If ``level`` is not in ``(0, 1)``, or the mean of the distribution does not
-            exist (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1``).
+            exist (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1``,
+            :class:`~kleros.layers.IndependentLevy`).
         TypeError
             If ``level`` is a sequence or a tensor of more than one level.
 
@@ -2090,8 +2098,10 @@ default=None
         NotImplementedError
             If the head has no closed form (``has_cvar`` is ``False``).
         ValueError
-            If ``level`` is not in ``(0, 1)``, or the mean of the distribution does not
-            exist (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1``).
+            If ``level`` is not in ``(0, 1)``, or the lower tail has no mean
+            (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1``; a head whose
+            support is bounded below, such as :class:`~kleros.layers.IndependentLevy`,
+            keeps a finite lower tail without a mean).
         TypeError
             If ``level`` is a sequence or a tensor of more than one level.
 

@@ -193,7 +193,8 @@ quantile error in units of the interquartile range, 0.05 to 0.95):
   beta, hurdle, zero-inflated negative binomial and von Mises heads; about 75 times
   for `IndependentMixtureLogNormal` and 100 times for `IndependentWeibull`.
 - `IndependentStudentT` needs `df > 1/2` and `IndependentSkewStudentT` `df > 1`.
-  `IndependentCauchy` has a finite score although it has no mean.
+  `IndependentCauchy` has a finite score although it has no mean; the score of
+  `IndependentLevy` is infinite, so it has no `crps` and trains with `NLLLoss`.
 - `IndependentBetaBinomial`'s score is NaN where `total_count > max_total_count`, as its
   cdf.
 - There is no ELBO with the CRPS: do not combine it with Bayesian layers.

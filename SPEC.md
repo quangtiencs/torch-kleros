@@ -286,12 +286,14 @@ per element, with the shapes above. Elementwise heads have `joint_ndims = 0`.
 | Kind | When | Buffers | `estimate_target_stats_(y)` |
 |---|---|---|---|
 | affine | some distribution parameter has role `location` | `target_loc`, `target_scale` | population mean and std |
-| scale-only | role `scale` but no `location` (positive supports, counts) | `target_scale` | mean of `y` over observed entries; needs mean `> 0` |
+| scale-only | role `scale` but no `location` (positive supports, counts) | `target_scale` | mean of `y` over observed entries (`IndependentLevy`: the harmonic mean, §7.2); needs mean `> 0` |
 | none | no role | none | `TypeError` |
 
 **7.2** Shifting `y` would leave a positive support, hence scale-only. Its statistic is the mean, not
 the std or the median: it is defined for data with zeros and for constant data (design 0001,
-Q2). Scale-only heads reject `target_loc=` and heads without a role reject both arguments, with
+Q2). `IndependentLevy`, whose mean does not exist (the mean of `n` targets grows with `n`), uses
+the harmonic mean `n / Σ 1/y`, its maximum-likelihood scale, here and in the check of §10.8.
+Scale-only heads reject `target_loc=` and heads without a role reject both arguments, with
 `TypeError`.
 
 **Setting them**
@@ -517,6 +519,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
     bounded by 1 as on the line. With `a = |wrap(y − loc)|` and `κ` the concentration: a
     Fourier series in the Bessel ratios below `κ = 50`, an asymptotic series in `1/κ`
     above (`_math.vonmises_crps`).
+  - **Infinite**: the score of `IndependentLevy`, whose `1 − F(x)` decays as `x^(−½)`, so
+    that the integral of its square diverges; it has no `has_crps`.
   - **No closed form here**: no closed form is known for `IndependentJohnsonSU`, the
     mixtures of logistic or Student's t components and `IndependentStudentTLearnedDf`
     (design 0013), nor for the right-censored heads, whose score would need the
@@ -529,7 +533,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   concentrations: sums of non-negative terms such as `φ(r) = r − 1 − log r`, `e^x − 1 − x`, and the
   Bregman divergence of `lgamma` written with Stirling's formula (`_math.lgamma_bregman`), never
   differences of large `lgamma` terms. Heads: Normal, LogNormal, Laplace, Cauchy, Gumbel, Weibull,
-  Gamma, Beta, Dirichlet, `MultivariateNormalTriL` (with `M = L₂⁻¹L₁`:
+  Gamma, Beta, Dirichlet, Lévy (`½·φ(c_q/c_p)`, the divergence of the gamma distributions of
+  `1/Y`, with `log(c_q/c_p) = log1p((c_q − c_p)/c_p)`), `MultivariateNormalTriL` (with `M = L₂⁻¹L₁`:
   `(Σᵢ φ(Mᵢᵢ²) + Σᵢ>ⱼ Mᵢⱼ² + ‖L₂⁻¹Δ‖²)/2`), `MultivariateNormalLowRank` (Woodbury with the QR
   capacitance factors), Bernoulli, Categorical, Histogram (the categorical KL of the bins,
   whose widths cancel), Poisson, von Mises and von Mises-Fisher (the
@@ -628,6 +633,7 @@ inside compiled or exported code, call the head methods directly.
   | `IndependentAsymmetricLaplace` | `1 + log scale + softplus(2 log κ) − log κ` |
   | `IndependentLogNormal` | `loc + log scale + ½ + log √(2π)` |
   | `IndependentWeibull` | `γ(1 − 1/k) + log(scale/k) + 1` |
+  | `IndependentLevy` | `log scale + ½(1 + 3γ + log 16π)` |
   | `IndependentGamma` | `log scale + ½(1 + log 2πk) + rem(k) − 1/(2k) + (1 − k)·rem′(k)`, the exact `k + log Γ(k) + (1 − k)ψ(k) + log scale` with the terms of size `k log k` cancelled by hand |
   | `IndependentBernoulli` | `p·softplus(−logits) + (1 − p)·softplus(logits)` |
   | `IndependentCategorical`, `SparseGPClassificationCategorical` | `−Σ softmax·log_softmax` of the (mean-field) logits |
@@ -645,9 +651,11 @@ inside compiled or exported code, call the head methods directly.
     implements `_standard_excess(z)` and `_standard_tail_means(levels, upper)`, the constants
     `c` of the standard distribution in Python, and serves `loc + scale·c`. Each tail is computed
     directly, never as `mean` minus the other, which would lose a small tail.
-  - **Without a mean** the excess and both values are infinite: `has_cvar` heads raise
-    `ValueError` there (`IndependentStudentT` with `df <= 1`); `IndependentCauchy` has no
-    `has_cvar`.
+  - **Without a mean** the excess and the upper value are infinite, and so is the lower value
+    where the support is unbounded below: `has_cvar` heads raise `ValueError` for each
+    infinite one (`IndependentStudentT` with `df <= 1`: all three; `IndependentLevy`:
+    `expected_excess` and `upper_cvar`, while its `lower_cvar` is finite, its support being
+    positive); `IndependentCauchy` has no `has_cvar`.
   - **Served**: `export_onnx(upper_cvar=..., lower_cvar=...)` (§14).
 
     | Head | `expected_excess(p, k)` | `upper_cvar`, `lower_cvar` |
@@ -659,6 +667,7 @@ inside compiled or exported code, call the head methods directly.
     | `IndependentStudentT(df=ν)`, `ν > 1` | `scale·(max(−z, 0) + (ν + a²)/(ν − 1)·f(a) − a·P(T > a))`, whose two terms cancel by a factor of at most `ν` | `±(ν + z_α²)/(ν − 1)·f(z_α)/(1 − α)` and `/α` |
     | `IndependentAsymmetricLaplace` | `q₀s₂e^{−d/s₂}` above `loc`; `q₀a + p₀s₁(e^{−a/s₁} − 1 + a/s₁) + q₀s₂` below, `a = loc − k`, `s₁ = scale·κ`, `s₂ = scale/κ`, `p₀ = κ²/(1 + κ²)`; the deficit is the mirror | Rockafellar–Uryasev at the closed-form quantile |
     | `IndependentLogNormal` | with `w = (log k − loc)/scale`, `M(x)` the Mills ratio and `T₁`: `kφ(w)(s + T₁(w) − T₁(w − s))/(M(w)⁻¹M(w − s)⁻¹)` for `w ≥ s`; `mean·(1 − e^{−x})`, `x = s(s/2 − w)`, plus the deficit in the same form for `w ≤ 0`; `s + T₁(·) − T₁(·)` as the integral of `M⁻¹T₁ > 0`, by quadrature below `s = ½`; between, below `s = 1`, `k(expm1(x)Φ(s − w) + Φ(s − w) − Φ(−w))` with the mass by quadrature below `s = ½`, and from `s = 1` the difference `mean·Φ(s − w) − kΦ(−w)` itself (its second term is at most 0.52 of the first there); `k <= 0`: `mean − k` | `exp(loc + s²/2 + log Φ(s − z_α) − log(1 − α))` and `exp(… + log Φ(z_α − s) − log α)` (`log_ndtr_safe`) |
+    | `IndependentLevy` | infinite: `ValueError` | `upper_cvar` infinite (`ValueError`); `lower_cvar` `scale·T₁(a)/a` with `erfc(a/√2) = α`, `T₁(a) = 1/M(a) − a` in Python: the difference below `a = 1`, the continued fraction `1/(a + 2/(a + 3/(a + …)))` above, to depth 400 |
     | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
 
 - **9.17 Coverage of §9.15 and §9.16.** A new head, or a head that gains a closed form, implements
@@ -729,7 +738,8 @@ loss = loss_fn(params, y, weight=None, mask=None)
   target transform and stats mask) and issues a `UserWarning` if, for some element, the
   spread is outside `[1e-3, 1e3]` or an affine head's mean exceeds `1e3` in absolute value.
   The spread is the std for affine heads (judged with at least 8 observed values) and the
-  mean for scale-only heads; zero spreads are not judged. The message names the element and
+  mean for scale-only heads (the harmonic mean for `IndependentLevy`, §7.2); zero spreads are
+  not judged. The message names the element and
   the statistics, and says to call `estimate_target_stats_` or pass the statistics. Heads
   without statistics are not checked. The check uses the head's buffers, not per-row
   statistics passed to `forward`, which the loss never sees.

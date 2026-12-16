@@ -57,9 +57,12 @@ With :math:`Q` the quantile function of ``Y``,
 :math:`\mathbb{E}[Y \mid Y \ge Q(\alpha)]` and :math:`\mathbb{E}[Y \mid Y \le Q(\alpha)]`;
 the integral form also holds for counts and labels, where the tail at the quantile carries
 an atom. The mean is the mixture of the two tails at one level,
-:math:`\alpha \, \mathrm{CVaR}^-_\alpha + (1 - \alpha) \, \mathrm{CVaR}^+_\alpha`, and all
-three are infinite when the distribution has no mean: the Cauchy head has no
-``has_cvar``, and the Student's t head raises ``ValueError`` for ``df <= 1``.
+:math:`\alpha \, \mathrm{CVaR}^-_\alpha + (1 - \alpha) \, \mathrm{CVaR}^+_\alpha`. When
+the distribution has no mean, the expected excess and the upper tail mean are infinite, and
+so is the lower one unless the support is bounded below: the Cauchy head has no
+``has_cvar``, the Student's t head raises ``ValueError`` for all three when ``df <= 1``, and
+the Lévy head (:ref:`heads-levy`) raises it for ``expected_excess`` and ``upper_cvar``
+only, since its targets are positive and its ``lower_cvar`` is finite.
 
 The expected excess is the integral of the survival function,
 :math:`\mathbb{E}[(Y - k)^+] = \int_k^\infty P(Y > x) \, dx`, so it decreases in ``k``

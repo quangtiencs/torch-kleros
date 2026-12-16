@@ -13,6 +13,13 @@ affected heads.
 
 ### Added
 
+- `IndependentLevy`, the Lévy distribution on `y > 0` with one distribution parameter,
+  `scale`: the first-passage time of a Brownian motion, and the stable distribution with
+  `α = ½`, whose mean does not exist. Quantiles, sampling (`rsample` too), the KL
+  divergence, the entropy and `lower_cvar` are in closed form; `mean`, `stddev`,
+  `expected_excess` and `upper_cvar` raise `ValueError`, and the CRPS is infinite.
+  `estimate_target_stats_` sets its `target_scale` to the harmonic mean of `y`, the
+  maximum-likelihood scale (`SPEC.md` §7.2).
 - `DistributionHead.entropy(p)`, the entropy in nats (differential, in original units, for
   continuous heads), in closed form for 13 heads: the normal, Laplace, logistic, Gumbel,
   Cauchy, Student's t, asymmetric Laplace, log-normal, Weibull, gamma, Bernoulli and
@@ -35,6 +42,9 @@ affected heads.
   already did (design 0023): the CRPS is 15 times faster (0.65 ms for 4000 elements with
   the gradient), the skew cdf 23 times (0.41 ms), with the same accuracy and finite
   gradients beyond `|z| = 1e20` in float32.
+- The `TypeError` of `estimate_target_stats_(robust=True)` on a scale-only head says
+  "which keeps the standardised scale at 1" instead of "mean", and names the statistic of
+  the head.
 - `supported_summaries()` of the heads above ends in `"entropy"`; `IndependentCauchy`
   supports `("entropy",)` instead of nothing. Mixtures, copulas and
   `EnsembleAverageDistribution` do not take the entropy of their components, marginal or

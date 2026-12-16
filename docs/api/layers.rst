@@ -44,6 +44,7 @@ Distribution heads
    Dirichlet
    IndependentLogNormal
    IndependentWeibull
+   IndependentLevy
    IndependentVonMises
    VonMisesFisher
    PowerSpherical

@@ -105,6 +105,13 @@ def test_weibull_layout() -> None:
     assert _positions(head) == {"scale": [0, 1], "concentration": [2, 3]}
 
 
+def test_levy_layout() -> None:
+    head = kleros.layers.IndependentLevy(event_shape=2)
+    assert list(head.param_specs()) == ["scale"]
+    assert _positions(head) == {"scale": [0, 1]}
+    assert head.input_size == 2 and not hasattr(head, "target_loc")
+
+
 def test_gamma_layout() -> None:
     head = kleros.layers.IndependentGamma(event_shape=2)
     assert list(head.param_specs()) == ["concentration", "scale"]

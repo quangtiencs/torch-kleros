@@ -480,6 +480,10 @@ def energy_score(
     :math:`m = 50` and 0.07 at 200 (design 0025). Event dims are flattened, so a
     matrix target uses the Frobenius norm. The cost per row is :math:`O(m^2 d)`.
 
+    The score is infinite where :math:`\mathbb{E} \|X\|` is, as for
+    :class:`~kleros.layers.IndependentLevy`, whose CRPS is infinite too: the estimate
+    from samples is then finite but has nothing to estimate.
+
     References
     ----------
     .. [1] Gneiting, T., Stanberry, L. I., Grimit, E. P., Held, L. and Johnson, N. A.

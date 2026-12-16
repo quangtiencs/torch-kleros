@@ -38,6 +38,8 @@ class Case:
     matrix: bool = False  # SPD matrices (Wishart, InverseWishart): no cdf, no quantiles
     bounded: bool = False  # low/high hyper-parameters in original units
     hurdle: bool = False  # an atom at 0 from a gate: no NLL offset
+    # estimate_target_stats_ sets target_scale to the harmonic mean (Lévy: no mean).
+    harmonic_scale: bool = False
     # Owns its last layer (design 0002): raw is the features and there is no raw layout.
     last_layer: bool = False
     # Ordered classes (design 0003): a cdf and quantiles, but no mean or stddev.
@@ -614,6 +616,16 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.weibull_min.ppf(q, p["concentration"], scale=p["scale"]),
                 True,
                 positive_support=True,
+            ),
+            Case(
+                kleros.layers.IndependentLevy,
+                {"event_shape": e},
+                lambda p: td.InverseGamma(torch.full_like(p["scale"], 0.5), p["scale"] / 2),
+                lambda p, y: stats.levy.cdf(y, scale=p["scale"]),
+                lambda p, q: stats.levy.ppf(q, scale=p["scale"]),
+                True,
+                positive_support=True,
+                harmonic_scale=True,
             ),
             Case(
                 kleros.layers.IndependentGamma,

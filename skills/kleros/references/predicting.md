@@ -37,16 +37,18 @@ assert torch.allclose(d.quantile(0.5), median)
 
 ## What exists for which head
 
-- `head.supported_summaries()` lists the summaries; others raise `ValueError`. The Cauchy head has
-  no mean or standard deviation; Student-t has a mean only for `df > 1` and a standard deviation
-  only for `df > 2`.
+- `head.supported_summaries()` lists the summaries; others raise `ValueError`. The Cauchy and
+  Lévy heads have no mean or standard deviation; Student-t has a mean only for `df > 1` and a
+  standard deviation only for `df > 2`.
 - Categorical heads have `head.probs(params)` and `head.mode(params)` instead of moments, and no
   cdf or quantiles (classes have no order).
 - `entropy` exists when `head.has_entropy` is `True`; `expected_excess`, `upper_cvar` and
   `lower_cvar` when `head.has_cvar` is `True` (the catalog's columns). Otherwise they raise
   `NotImplementedError`, whose message gives the estimate from samples. `upper_cvar` and
   `lower_cvar` take one level: the level of the quantile where the tail starts. Student-t
-  with `df <= 1` has no mean, so its tail methods raise `ValueError`.
+  with `df <= 1` has no mean, so its tail methods raise `ValueError`. `IndependentLevy` has
+  no mean either: `expected_excess` and `upper_cvar` raise `ValueError`, while `lower_cvar`
+  is finite, since its targets are positive.
 - `IndependentVonMises` has `mean` (the mean direction) and `head.circular_stddev(params)`.
 - `head.rsample` exists only when `head.has_rsample` is `True` (see the catalog); mixtures,
   counts and gated heads raise `NotImplementedError`. Use `sample` for them.

@@ -45,6 +45,7 @@ real, skewed to the right (maxima)      :class:`~kleros.layers.IndependentGumbel
 real, skewed                            :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
 binary, 0 or 1                          :class:`~kleros.layers.IndependentBernoulli`
 positive, lifetimes and waiting times   :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
+positive, no mean (hitting times)       :class:`~kleros.layers.IndependentLevy`
 proportions in (0, 1)                   :class:`~kleros.layers.IndependentBeta`
 counts                                  :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
 classes 0, ..., K - 1                   :class:`~kleros.layers.IndependentCategorical`
@@ -234,6 +235,41 @@ distribution. It is **scale-only** (see :ref:`standardisation`): ``estimate_targ
 ``target_scale`` to the mean of ``y``, and ``y`` is never shifted, so it stays positive.
 Quantiles are closed form; the mean and standard deviation use ``Gamma(1 + 1/k)`` and a
 series that avoids cancellation for large ``k``.
+
+
+.. _heads-levy:
+
+Lévy
+----
+
+:class:`~kleros.layers.IndependentLevy` models positive targets whose right tail is so
+heavy that the mean does not exist: most values lie near the scale and a few are
+thousands of times larger. It is the distribution of the first time a Brownian motion
+without drift reaches a level (first-passage and hitting times), and of ``scale / Z**2``
+for a standard normal ``Z``. Its one distribution parameter is ``scale``; the location is
+fixed at 0, so the support never depends on the network.
+
+The density decays as ``y ** -1.5``, so no moment of order 1/2 or more exists: ``mean`` and
+``stddev`` raise ``ValueError``, and the head serves quantiles, ``p50`` and ``p90`` by
+default, and the entropy. The quantiles are closed form, ``scale / a**2`` with
+``a = -Phi^-1(q / 2)`` from Python. It is **scale-only** (:ref:`standardisation`), but its
+statistic is the harmonic mean of ``y``, the maximum-likelihood scale: the mean of ``n``
+draws has the distribution of ``n`` times one draw, so it grows with ``n`` instead of
+settling.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentLevy(event_shape=1)
+    head.estimate_target_stats_(y_train)  # target_scale = harmonic mean of y_train
+    params = head(proj(features))
+    head.quantiles(params, (0.5, 0.9, 0.99))
+    head.lower_cvar(params, 0.1)  # mean of the fastest 10 %
+
+Without a mean, the expected excess and the upper conditional value at risk are infinite
+and raise ``ValueError``; the lower one is finite, since the targets are positive
+(:ref:`heads-risk`). The CRPS is infinite too, because ``1 - F(y)`` decays as
+``y ** -0.5``: train with :class:`~kleros.losses.NLLLoss`. The Lévy distribution is the
+:math:`\alpha`-stable distribution with :math:`\alpha = 1/2` and skewness 1 [6]_.
 
 
 .. _heads-gamma:
@@ -1188,3 +1224,5 @@ References
    distributional losses. ICML 2018. :arxiv:`1806.04613`
 .. [5] Farebrother, J. et al. (2024). Stop regressing: training value functions via
    classification for scalable deep RL. ICML 2024. :arxiv:`2403.03950`
+.. [6] Nolan, J. P. (2020). Univariate stable distributions: models for heavy tailed
+   data. Springer. :doi:`10.1007/978-3-030-52915-4`

@@ -42,6 +42,7 @@ is `logits_softmax` with no role.
 | `IndependentHistogram(bounds=, num_bins=64)` | `logits` (E, K) | closed form: the first bin whose cumulative mass reaches `q`, found with a comparison and a sum, then linear within it | `u ~ U(0,1)` kept in the open interval; `Q(u)` | no |
 | `IndependentBernoulli(link="logit")` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
+| `IndependentLevy` | `scale` (E) | closed form, `scale/a_q²`, `a_q = −Φ⁻¹(q/2)` in Python (`statistics.NormalDist`) | `Z ~ N(0,1)`; `scale/Z²` | yes |
 | `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start; above the median, the root of the right-tail asymptote `x^{k−1}e^{−x}(1 + (k − 1)/x + (k − 1)(k − 2)/x²)/Γ(k)` where it lies beyond `2(k + 1)`, or for `k < 1` beyond Wilson–Hilferty), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 | `IndependentBeta` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | safeguarded Halley in `logit y` (7 steps, `invbetai` start), bracket from the dtype's least subnormal to its mirror, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
 | `IndependentPoisson` | `rate` (E, `positive_exp`, `scale`) | the root `x` of `G(x) = Φ⁻¹(q)`, `G(x) = sgn(x − λ)√(2(x log(x/λ) − x + λ))`, by 4 safeguarded Newton steps in `√x` and one in `x − λ`, then 2 steps of integer bisection on `(⌈x − ½⌉ − 2, ⌈x + ½⌉]` (design 0024) | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
@@ -186,6 +187,18 @@ Notes:
 - **`IndependentWeibull`**: `y > 0`, scale-only standardisation. The cdf is
   `−expm1(−(y/scale)^k)` with `_math.expm1`; `mean` and `stddev` come from
   `_math.weibull_moments`. `safe_value` is `scale`.
+- **`IndependentLevy`**: `y > 0`, the Lévy distribution with location 0 (the stable
+  distribution with `α = ½`, `β = 1`; the inverse gamma with shape ½ and scale `scale/2`,
+  which `to_torch` returns). Scale-only standardisation, whose statistic is the harmonic mean
+  `n/Σ(1/y)`, the maximum-likelihood scale, not the mean of `y`, which does not exist
+  (SPEC §7.2). The location is not a distribution parameter: the support would depend on it,
+  and a target below it has an infinite NLL. `log_prob` is `−(r − log r)/2 − log y − log√(2π)`
+  with `r = scale/y`, `log r` from `log scale − log y` where `r` leaves the float range; the
+  cdf is `2·_math.ndtr(−√r)`, relative in the lower tail. `mean` and `stddev` do not exist
+  and raise `ValueError`; the default summaries are `p50` and `p90`. `crps` is infinite
+  (`1 − F` decays as `y^(−½)`), so `has_crps` is `False`. `expected_excess` and `upper_cvar`
+  raise `ValueError` (no mean); `lower_cvar` is `scale·T₁(a)/a` (SPEC §9.16). `safe_value`
+  is `scale`.
 - **`IndependentGamma`**: `y > 0`, scale-only. `log_prob` is centred:
   `−log y − k·φ(z/k) + ½log(k/2π) − r(k)` with `z = y/θ`. The cdf is `_math.gammainc`; quantiles
   meet the special tier. `sample` and `rsample` use `torch.distributions.Gamma.rsample`

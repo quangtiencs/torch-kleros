@@ -327,7 +327,7 @@ TRIGGERS = {
     "estimate_target_stats_ found an element with zero spread": lambda t: (
         _normal().estimate_target_stats_(torch.ones(3, 1))
     ),
-    "... is scale-only, so its target_scale is the mean of y, which keeps the standardised mean "
+    "... is scale-only, so its target_scale is the mean of y, which keeps the standardised scale "
     "at 1; robust=True applies to heads with a location role": lambda t: (
         kleros.layers.IndependentPoisson().estimate_target_stats_(torch.ones(4), robust=True)
     ),
@@ -560,6 +560,10 @@ TRIGGERS = {
     ): lambda t: kleros.layers.IndependentStudentT(df=1.0).upper_cvar(
         {"loc": torch.zeros(2), "scale": torch.ones(2)}, 0.9
     ),
+    (
+        "IndependentLevy has no mean, so its expected excess and its upper conditional value "
+        "at risk are infinite; lower_cvar is finite"
+    ): lambda t: kleros.layers.IndependentLevy().upper_cvar({"scale": torch.ones(2)}, 0.9),
     "upper_cvar takes one level, e.g. 0.95, got ...; call it once per level": lambda t: (
         _normal().upper_cvar({"loc": torch.zeros(2, 1), "scale": torch.ones(2, 1)}, (0.9, 0.95))
     ),

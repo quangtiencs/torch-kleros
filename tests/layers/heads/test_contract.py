@@ -520,6 +520,48 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
     return out
 
 
+def _check_lower_tail_only(
+    case: Case, head: kleros.layers.DistributionHead, p: dict[str, torch.Tensor]
+) -> None:
+    """A positive head without a mean: its lower tail mean against the scipy cdf.
+
+    ``E[Y; Y <= q] = q F(q) - int_0^q F``, so the value is ``q - int_0^q F / level``.
+    """
+    from scipy import integrate
+
+    pn = numpy_params(p)
+    for level in CVAR_LEVELS:
+        q = head.quantile(p, level)
+        lower = head.lower_cvar(p, level)
+        assert lower.shape == q.shape and torch.all((lower > 0) & (lower <= q))
+        ref = np.empty(q.shape)
+        for idx in np.ndindex(q.shape):
+            one = {n: np.asarray(v[idx]) for n, v in pn.items()}
+            upper = float(q[idx])
+            # Pieces a decade wide from the bulk up: the cdf rises steeply near the scale.
+            cuts = [0.0, *(c for c in upper * np.logspace(-8, 0, 33) if c > 0)]
+            area = sum(
+                integrate.quad(
+                    lambda x, one=one: float(case.ref_cdf(one, np.asarray(x))),
+                    a,
+                    b,
+                    epsabs=0,
+                    epsrel=1e-13,
+                    limit=200,
+                )[0]
+                for a, b in zip(cuts[:-1], cuts[1:], strict=True)
+            )
+            ref[idx] = upper - area / level
+        _close(lower, ref, rtol=1e-7)
+        _close(head.bind(p).lower_cvar(level), lower)
+    p32 = {k: v.float() for k, v in p.items()}
+    for level in (0.05, 0.95):
+        got = head.lower_cvar(p32, level)
+        want = head.lower_cvar({k: v.double() for k, v in p32.items()}, level)
+        assert got.dtype == torch.float32
+        _close(got, want, rtol=1e-6)
+
+
 def test_expected_excess_and_cvar(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(5,))
@@ -531,14 +573,18 @@ def test_expected_excess_and_cvar(case: Case) -> None:
         with pytest.raises(NotImplementedError, match="has_cvar is False"):
             head.lower_cvar(p, 0.1)
         return
-    if "mean" not in head.supported_summaries():  # Student's t with df <= 1
-        for call in (
+    if "mean" not in head.supported_summaries():  # Student's t with df <= 1, Lévy
+        infinite = [
             lambda: head.expected_excess(p, head.safe_value(p)),
             lambda: head.upper_cvar(p, 0.9),
-            lambda: head.lower_cvar(p, 0.1),
-        ):
+        ]
+        if not case.positive_support:  # an unbounded lower tail has no mean either
+            infinite.append(lambda: head.lower_cvar(p, 0.1))
+        for call in infinite:
             with pytest.raises(ValueError, match="no mean"):
                 call()
+        if case.positive_support:
+            _check_lower_tail_only(case, head, p)
         return
     # The excess against the integral of the reference survival function, at quantiles.
     qs = head.quantiles(p, (0.05, 0.5, 0.95))
@@ -697,7 +743,9 @@ def test_estimate_target_stats(case: Case) -> None:
     head = case.make().estimate_target_stats_(y, mask=mask)
     t = torch.log(y[2:]) if case.log_target else y[2:]
     if _scale_only(case):
-        _close(head.target_scale, t.mean(0), rtol=1e-6)
+        # The harmonic mean for the Lévy head, whose mean does not exist (SPEC §7.2).
+        want = 1 / (1 / t).mean(0) if case.harmonic_scale else t.mean(0)
+        _close(head.target_scale, want, rtol=1e-6)
         assert not hasattr(head, "target_loc")
         return
     _close(head.target_loc, t.mean(0), rtol=1e-6)
@@ -896,9 +944,15 @@ def test_compile_fullgraph(case: Case) -> None:
 
 
 def _served_tails(head: kleros.layers.DistributionHead) -> dict[str, tuple[float, ...]]:
-    """The tail means a round trip serves: every head with them whose mean exists."""
-    if not head.has_cvar or "mean" not in head.supported_summaries():
+    """The tail means a round trip serves: every head with them whose mean exists.
+
+    Without a mean, a positive head still serves its lower tail (the Lévy head).
+    """
+    if not head.has_cvar:
         return {}
+    if "mean" not in head.supported_summaries():
+        positive = head._in_support(torch.tensor([-1.0, 1.0])).tolist() == [False, True]
+        return {"lower_cvar": (0.05, 0.5)} if positive else {}
     return {"upper_cvar": (0.9, 0.99), "lower_cvar": (0.05,)}
 
 
