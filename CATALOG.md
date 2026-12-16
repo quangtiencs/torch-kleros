@@ -32,6 +32,7 @@ is `logits_softmax` with no role.
 | `IndependentLogNormal` | `loc`, `scale` (E) of `log y` | `exp` of the Normal quantile | `ε ~ N(0,1)`; `exp(loc + scale·ε)` | yes |
 | `IndependentStudentT(df=)` | `loc`, `scale` (E) | closed form, `_math.student_t_ppf` in Python | `ε ~ StudentT(df)`; `loc + scale·ε` | yes |
 | `IndependentStudentTLearnedDf` | `loc`, `scale` (E), `df` (E, `source="head"`: `ν = 2 + 1e-6 + exp(θ_max − softplus(θ_max − θ))`, `θ_max = log(1000 − 2 − 1e-6)`) | closed form, `_math.student_t_ppf` in Python for the head's current `ν`, frozen by the exporters | `ε ~ StudentT(ν)` of the head's current `ν`; `loc + scale·ε`. `sample` and `rsample` draw directly (implicit reparameterisation of the gamma) | yes |
+| `IndependentStable` | `loc`, `scale` (E), `alpha`, `beta` (E, `source="head"`: `α = ¼ + 7/4·sigmoid(θ_α)`, `β = tanh(θ_β)`) | `loc + scale·z_q`, `z_q` from 64 steps of float64 bisection of the cdf in `asinh z` in Python for the head's current `α`, `β`, cached, frozen by the exporters | `U ~ U(−π/2, π/2)`, `W ~ Exp(1)`; standard S0 Chambers–Mallows–Stuck of the head's current `α`, `β`; `loc + scale·X`. `sample` and `rsample` draw directly, with the gradient in `α` and `β` | yes |
 | `IndependentMixtureNormal(num_components=K)` | `logits`, `loc`, `scale` (E, K) | bisection | `{"u": U(0,1), "eps": N(0,1)}`; component `k = min(Σ_j [cumsum(probs)_j < u], K − 1)` via `gather`, then `loc_k + scale_k·ε` | no |
 | `IndependentLogistic` | `loc`, `scale` (E) | closed form, `loc + scale·log(q/(1 − q))` | `ε = log(u) − log1p(−u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
 | `IndependentGumbel` | `loc`, `scale` (E) | closed form, `loc − scale·log(−log q)` | `ε = −log(−log u)`, `u ~ U(0,1)` kept in the open interval; `loc + scale·ε` | yes |
@@ -91,6 +92,25 @@ Notes:
   which freezes `ν` as Python floats. The cdf is that of `IndependentStudentT` with a tensor
   `ν`. No CRPS. `base_noise` depends on the head's `ν`, a weight that is constant in an
   exported graph.
+- **`IndependentStable`** (design 0028): the α-stable distribution in Nolan's S0
+  parameterisation, a location-scale family continuous in `α` and `β`. `α` and `β` are the
+  head's weights `alpha_raw` and `beta_raw`, one per element, shared by every row, starting at
+  `α = 1.5`, `β = 0`, or at McCulloch's quantile estimates of `estimate_alpha_beta_` (a table of
+  the ratios `(q₉₅ − q₀₅)/(q₇₅ − q₂₅)` and `(q₉₅ + q₀₅ − 2q₅₀)/(q₉₅ − q₀₅)` on a grid of 36 `α` and
+  11 `β`, built from the head's own quantiles on first use, inverted by linear interpolation).
+  `α ≥ ¼` keeps the served quantiles in the float32 range. `log_prob` and the cdf are Nolan's
+  integral over an angle in the variable `s = log(φ/ψ)`, rewritten without `1/(α − 1)` and with
+  the angles from `atan2`, by Gauss–Legendre (8 nodes in float32, 16 in float64) on 20 pieces:
+  where its exponent `u` crosses 10 levels (40 steps of bisection without gradient) and at 9
+  fixed points. Each tail of the cdf is integrated directly. Near the Cauchy distribution
+  (`ρ = |α − 1 + 2iβ/π|` below 1e-2 in float32 and 3e-4 in float64 for `log_prob`, 1e-4 for the
+  cdf) a second-order expansion in `α − 1 + 2iβ/π` of the characteristic function replaces
+  it. Error budget against mpmath: design 0028 and the Notes of the class. `mean`, `stddev`, the
+  entropy, the CVaR, the CRPS and the KL divergence are not served, and `to_torch` raises
+  `NotImplementedError`; the default summaries are `p50` and `p90`. Affine standardisation
+  whose statistics are the median and half the interquartile range (SPEC §7.2). `base_noise`
+  depends on the head's `α` and `β`, constant in an exported graph. `safe_value` is `loc`, in
+  the support also at the bound of `|β| = 1`, `α < 1`.
 - **`IndependentMixtureNormal`**: a mixture **per element**, not over the whole vector.
   `safe_value` is `loc[..., 0]`. Quantile bracket per level: with `c_k = loc_k + scale_k·z_q`,
   `lo = min_k c_k`, `hi = max_k c_k`. This is exact: at `lo` every component cdf is ≤ q, at `hi`

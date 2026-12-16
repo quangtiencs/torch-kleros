@@ -1,0 +1,31 @@
+{
+  "scipy_default": {
+    "points": 390,
+    "logpdf_failed": 19,
+    "logpdf_abs_err_median": 2.220446049250313e-15,
+    "logpdf_share_err_above_1e-6": 0.23450134770889489,
+    "tail_points": 383,
+    "tail_share_rel_err_above_1e-6": 0.3733681462140992,
+    "ms_per_logpdf": 0.5808557025701679,
+    "ms_per_cdf": 0.16507267344888304
+  },
+  "scipy_exact": {
+    "points": 390,
+    "logpdf_failed": 50,
+    "logpdf_abs_err_median": 8.881784197001252e-16,
+    "logpdf_share_err_above_1e-6": 0.1676470588235294,
+    "tail_points": 383,
+    "tail_share_rel_err_above_1e-6": 0.35509138381201044,
+    "ms_per_logpdf": 0.619198251343989,
+    "ms_per_cdf": 0.1728416030087287
+  },
+  "kleros_float64": {
+    "points": 390,
+    "logpdf_failed": 0,
+    "logpdf_abs_err_median": 3.3306690738754696e-16,
+    "logpdf_share_err_above_1e-6": 0.023076923076923078,
+    "tail_points": 383,
+    "tail_share_rel_err_above_1e-6": 0.005221932114882507,
+    "ms_per_logpdf": 0.11078162564305015
+  }
+}

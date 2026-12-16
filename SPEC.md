@@ -218,7 +218,8 @@ Heads never override `input_size` or `params_size`. Constructors must stay cheap
   default), is **known** (`"known"`: passed per row as `forward(raw, name=tensor)`, of shape
   `[B..., *spec.shape]`, or given to the constructor for every row; the number of trials of a
   binomial head), or is owned by the **head** as an `nn.Parameter` shared by all rows
-  (`"head"`: the cutpoints of an ordinal head, the `df` of `IndependentStudentTLearnedDf`).
+  (`"head"`: the cutpoints of an ordinal head, the `df` of `IndependentStudentTLearnedDf`,
+  the `alpha` and `beta` of `IndependentStable`).
   Only raw distribution parameters take raw values, a role or `init_bias_`, which raises
   `ValueError` for the others. A known parameter without a value raises `TypeError`, and so
   does an unknown keyword of `forward`.
@@ -285,7 +286,7 @@ per element, with the shapes above. Elementwise heads have `joint_ndims = 0`.
 
 | Kind | When | Buffers | `estimate_target_stats_(y)` |
 |---|---|---|---|
-| affine | some distribution parameter has role `location` | `target_loc`, `target_scale` | population mean and std |
+| affine | some distribution parameter has role `location` | `target_loc`, `target_scale` | population mean and std (`IndependentStable`: the median and half the interquartile range, §7.2) |
 | scale-only | role `scale` but no `location` (positive supports, counts) | `target_scale` | mean of `y` over observed entries (`IndependentLevy`: the harmonic mean, §7.2); needs mean `> 0` |
 | none | no role | none | `TypeError` |
 
@@ -293,6 +294,9 @@ per element, with the shapes above. Elementwise heads have `joint_ndims = 0`.
 the std or the median: it is defined for data with zeros and for constant data (design 0001,
 Q2). `IndependentLevy`, whose mean does not exist (the mean of `n` targets grows with `n`), uses
 the harmonic mean `n / Σ 1/y`, its maximum-likelihood scale, here and in the check of §10.8.
+`IndependentStable` is affine, but neither its variance (`α < 2`) nor its mean (`α ≤ 1`) need
+exist: it uses the median and half the interquartile range, which is the S0 scale for the
+Cauchy distribution and between 0.95 and 2.6 times it for `β = 0` and `¼ ≤ α ≤ 2`, here, with `robust=True` alike, and in the check of §10.8.
 Scale-only heads reject `target_loc=` and heads without a role reject both arguments, with
 `TypeError`.
 
@@ -524,8 +528,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   - **Infinite**: the score of `IndependentLevy`, whose `1 − F(x)` decays as `x^(−½)`, so
     that the integral of its square diverges; it has no `has_crps`.
   - **No closed form here**: no closed form is known for `IndependentJohnsonSU`, the
-    mixtures of logistic or Student's t components and `IndependentStudentTLearnedDf`
-    (design 0013), nor for the right-censored heads, whose score would need the
+    mixtures of logistic or Student's t components, `IndependentStudentTLearnedDf`
+    (design 0013) and `IndependentStable` (design 0028; infinite for `α ≤ 1`), nor for the right-censored heads, whose score would need the
     censoring distribution. The CRPS is a score of one real variable: joint and nominal
     heads have none by definition, and of the directional heads only
     `IndependentVonMises` has one, the circular score above.
@@ -703,10 +707,11 @@ inside compiled or exported code, call the head methods directly.
     `MixtureMultivariateNormalDiag`, `EnsembleAverageDistribution`), of mixed discrete and
     continuous distributions (`IndependentCensoredNormal`, the hurdle and zero-inflated heads,
     `IndependentZeroOneInflatedBeta`), of `IndependentPoisson`, `IndependentNegativeBinomial`
-    and the zero-inflated count heads (infinite series), of `IndependentJohnsonSU` and of the
-    copulas (`GaussianCopulaLowRank`, `StudentTCopulaLowRank`); the CVaR of
-    `IndependentJohnsonSU` and `IndependentStudentTLearnedDf` (a learned `df`, design
-    0013). CVaR has no meaning for nominal (`IndependentCategorical`), directional and
+    and the zero-inflated count heads (infinite series), of `IndependentJohnsonSU`, of the
+    copulas (`GaussianCopulaLowRank`, `StudentTCopulaLowRank`) and of `IndependentStable`
+    (whose density has none); the CVaR of `IndependentJohnsonSU`,
+    `IndependentStudentTLearnedDf` (a learned `df`, design 0013) and `IndependentStable`
+    (learned `α` and `β`, design 0028). CVaR has no meaning for nominal (`IndependentCategorical`), directional and
     matrix heads.
 
 ## 10. Training
@@ -740,7 +745,8 @@ loss = loss_fn(params, y, weight=None, mask=None)
   target transform and stats mask) and issues a `UserWarning` if, for some element, the
   spread is outside `[1e-3, 1e3]` or an affine head's mean exceeds `1e3` in absolute value.
   The spread is the std for affine heads (judged with at least 8 observed values) and the
-  mean for scale-only heads (the harmonic mean for `IndependentLevy`, §7.2); zero spreads are
+  mean for scale-only heads (the harmonic mean for `IndependentLevy`, §7.2; for
+  `IndependentStable` the median and half the interquartile range); zero spreads are
   not judged. The message names the element and
   the statistics, and says to call `estimate_target_stats_` or pass the statistics. Heads
   without statistics are not checked. The check uses the head's buffers, not per-row

@@ -54,6 +54,7 @@ Distribution heads
    IndependentNegativeBinomial
    IndependentStudentT
    IndependentStudentTLearnedDf
+   IndependentStable
    IndependentSkewStudentT
    IndependentDiscreteLaplace
    IndependentRightCensoredWeibull

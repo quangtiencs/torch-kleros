@@ -37,8 +37,9 @@ assert torch.allclose(d.quantile(0.5), median)
 
 ## What exists for which head
 
-- `head.supported_summaries()` lists the summaries; others raise `ValueError`. The Cauchy and
-  Lévy heads have no mean or standard deviation; Student-t has a mean only for `df > 1` and a
+- `head.supported_summaries()` lists the summaries; others raise `ValueError`. The Cauchy,
+  Lévy and stable heads have no mean or standard deviation (the stable head no summary at
+  all; its quantiles are served); Student-t has a mean only for `df > 1` and a
   standard deviation only for `df > 2`.
 - Categorical heads have `head.probs(params)` and `head.mode(params)` instead of moments, and no
   cdf or quantiles (classes have no order).

@@ -117,6 +117,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.IndependentZeroOneInflatedBeta`                      Halley             0 below ``p_0``, 1 above ``p_0 + p_mid``, else the beta quantile; special tier
 :class:`~kleros.layers.StudentTCopulaLowRank`                               of the marginal    those of its ``marginal`` head, unchanged
 :class:`~kleros.layers.IndependentStudentTLearnedDf`                        closed form        ``t_q`` from a float64 bisection in Python for each element's ``df``; frozen in exports
+:class:`~kleros.layers.IndependentStable`                                   closed form        ``loc + scale * z_q``, ``z_q`` from a float64 bisection in Python for ``alpha``, ``beta``; cached, frozen in exports
 ==========================================================================  =================  ========================================================================================
 
 Accuracy

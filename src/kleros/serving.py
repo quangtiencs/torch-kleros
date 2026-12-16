@@ -17,6 +17,7 @@ from torch import Tensor, nn
 from kleros._typing import Noise, Params
 from kleros.layers.bayesian._base import BayesianModule
 from kleros.layers.heads._base import DistributionHead, _levels
+from kleros.layers.heads.stable import IndependentStable
 from kleros.layers.heads.student_t_learned_df import IndependentStudentTLearnedDf
 from kleros.layers.last_layer._gp import _SparseGP
 
@@ -139,8 +140,9 @@ def _eval_mode(model: nn.Module) -> Iterator[None]:
     # Bayesian modules export their posterior mean, also inside kleros.infer.mc_sample, so
     # that exported graphs stay deterministic (SPEC §12). Sparse GP heads compute the
     # inverse Cholesky factor of their inducing points once, as a constant: ONNX has no
-    # Cholesky (design 0006, D5). IndependentStudentTLearnedDf freezes its df, so that its
-    # quantiles are constants of the graph (design 0013, D7).
+    # Cholesky (design 0006, D5). IndependentStudentTLearnedDf freezes its df, and
+    # IndependentStable its alpha and beta, so that their quantiles are constants of the
+    # graph (design 0013, D7; design 0028).
     modes = [(m, m.training) for m in model.modules()]
     samplers = [(m, m._mc_sample) for m in model.modules() if isinstance(m, BayesianModule)]
     try:
@@ -149,7 +151,7 @@ def _eval_mode(model: nn.Module) -> Iterator[None]:
             m._mc_sample = False
         with torch.no_grad(), ExitStack() as constants:
             for sub in model.modules():
-                if isinstance(sub, (_SparseGP, IndependentStudentTLearnedDf)):
+                if isinstance(sub, (_SparseGP, IndependentStudentTLearnedDf, IndependentStable)):
                     constants.enter_context(sub._export_constants())
             yield
     finally:
@@ -469,6 +471,10 @@ def _prepare(
         for tail_levels, upper in ((upper_levels, True), (lower_levels, False)):
             if tail_levels:
                 head._cvar_checked(p, tail_levels, upper=upper)
+        # IndependentStable finds its quantile constants with a solver in torch and caches
+        # them: computed here, eagerly, the tracer sees the cached constants only.
+        if levels:
+            head.quantiles(p, levels)
 
     noise_names: tuple[str, ...] | None = head._noise_names
     noise_args: list[Tensor] = []

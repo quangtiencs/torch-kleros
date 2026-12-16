@@ -564,6 +564,18 @@ TRIGGERS = {
         "IndependentLevy has no mean, so its expected excess and its upper conditional value "
         "at risk are infinite; lower_cvar is finite"
     ): lambda t: kleros.layers.IndependentLevy().upper_cvar({"scale": torch.ones(2)}, 0.9),
+    (
+        "IndependentStable.estimate_alpha_beta_ needs at least 20 observed values per element "
+        "for the 5 % and 95 % quantiles"
+    ): lambda t: kleros.layers.IndependentStable().estimate_alpha_beta_(torch.randn(10)),
+    "IndependentStable.estimate_alpha_beta_ found an element whose interquartile range is 0": (
+        lambda t: kleros.layers.IndependentStable().estimate_alpha_beta_(torch.ones(30))
+    ),
+    "IndependentStable.estimate_alpha_beta_ found infinite observed values": lambda t: (
+        kleros.layers.IndependentStable().estimate_alpha_beta_(
+            torch.cat([torch.randn(30), torch.tensor([torch.inf])])
+        )
+    ),
     "upper_cvar takes one level, e.g. 0.95, got ...; call it once per level": lambda t: (
         _normal().upper_cvar({"loc": torch.zeros(2, 1), "scale": torch.ones(2, 1)}, (0.9, 0.95))
     ),

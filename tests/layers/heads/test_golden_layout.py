@@ -35,6 +35,14 @@ def test_normal_family_layout() -> None:
     assert head.input_size == 6
 
 
+def test_stable_layout() -> None:
+    # alpha and beta are the head's weights: no raw columns.
+    head = kleros.layers.IndependentStable(event_shape=3)
+    assert list(head.param_specs()) == ["loc", "scale", "alpha", "beta"]
+    assert _positions(head) == {"loc": [0, 1, 2], "scale": [3, 4, 5], "alpha": [], "beta": []}
+    assert head.input_size == 6
+
+
 def test_loc_values_follow_the_layout() -> None:
     head = kleros.layers.IndependentNormal(event_shape=(2, 2))
     raw = torch.arange(8, dtype=torch.float64)[None]

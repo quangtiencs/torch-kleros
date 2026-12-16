@@ -1,0 +1,5 @@
+f64 vs mpmath n=1261: log density median 2.7e-15 p99 2.2e-12 max 2.7e-11
+f64 vs mpmath n=1261: smaller tail rel median 1.5e-16 p99 1.3e-13 max 3.9e-11
+f32 vs f64 n=20000: log density median 1.6e-07 p99 1.5e-06 max 5.8e-05  (23.3 us/elem f32)
+f32 vs f64: cdf abs max 4.0e-07; smaller tail rel median 7.9e-08 p99 7.0e-07 max 4.3e-06
+time f64 53.9 us/elem

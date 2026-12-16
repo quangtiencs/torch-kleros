@@ -85,8 +85,8 @@ The continuous ranked probability score is a proper scoring rule on the whole cd
 units of the target. `CRPSLoss(head)` takes every head whose catalog row says CRPS yes
 (`head.has_crps`): every `Independent*` head of a real, positive, bounded, count or
 ordinal target except `IndependentJohnsonSU`, `IndependentStudentTLearnedDf`,
-`IndependentMixtureLogistic`, `IndependentMixtureStudentT` and the right-censored heads.
-On counts and ordered classes it is the ranked probability score, `sum_k (F(k) - 1{y <=
+`IndependentStable`, `IndependentMixtureLogistic`, `IndependentMixtureStudentT` and the
+right-censored heads. On counts and ordered classes it is the ranked probability score, `sum_k (F(k) - 1{y <=
 k})^2`; for `IndependentVonMises` it is the circular score `E d(X, y) - E d(X, X') / 2`
 with `d` the arc distance, whose gradient in `y` is also bounded by 1.
 

@@ -22,6 +22,8 @@ numerical methods. A method that is removed loses its row.
 | Zero-one-inflated beta regression | Proportions on closed `[0, 1]` with point masses at 0 and 1 | Ospina and Ferrari (2010) | `kleros.layers.IndependentZeroOneInflatedBeta` | — |
 | Two-piece skew-Student's t distribution | Heavy tails combined with learned asymmetry | Fernández and Steel (1998) | `kleros.layers.IndependentSkewStudentT` | — |
 | Student's t with estimated degrees of freedom | Tails whose weight is not known in advance: the degrees of freedom are fitted by maximum likelihood with the location and scale | Lange, Little and Taylor (1989) | `kleros.layers.IndependentStudentTLearnedDf` | 0013 |
+| α-stable distribution in the S0 parameterisation | Power tails, possibly skewed, as heavy as the data demand, the variance or the mean need not exist: the limits of sums of independent shocks, with a learned tail index and skewness, in a parameterisation where `loc` and `scale` stay a location and a scale through `α = 1` | Nolan (2020) | `kleros.layers.IndependentStable` | 0028 |
+| McCulloch's quantile estimator | A start for the tail index and skewness from ratios of five sample quantiles, which the location and scale do not change | McCulloch (1986) | `kleros.layers.IndependentStable.estimate_alpha_beta_` | 0028 |
 | Asymmetric discrete Laplace distribution | Signed integer targets as the difference of two geometric variables | Kozubowski and Inusah (2006) | `kleros.layers.IndependentDiscreteLaplace` | — |
 | Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
 | Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
@@ -101,6 +103,8 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Complementary error function for single precision | A normal cdf accurate in the lower tail in float32 | Press et al. (2007), §6.2 (`erfcc`) | `_math.ndtr`, `_math.log_ndtr_safe` in float32 | 0001, D7 |
 | Uniform asymptotic expansion of Bessel functions | `log I_ν(κ)` for large orders and arguments without overflow | Olver (1954) | `_math.log_bessel_iv_scaled`, `_math.bessel_ratio_moments`; `VonMisesFisher` | 0005 |
 | Safeguarded Newton and Halley iterations with an implicit gradient | Quantiles of a cdf that has no closed-form inverse, in a fixed number of steps that an exported graph can unroll | measured in the design; the implicit-function gradient is `SPEC.md` §9 | `_math.newton_root`, `_math.halley_root`, `_math.bisect` (with a Newton polish of the mixture quantiles in float64), `_math.implicit_gradient` | 0009; 0021 |
+| Nolan's integral representation of stable densities | The density and both tails of the cdf of an α-stable distribution without a closed form, from one integral over an angle with an integrand of one sign; rewritten without `1/(α − 1)`, split where its exponent crosses fixed levels, and replaced near the Cauchy distribution by a second-order expansion of the characteristic function | Nolan (1997) | `log_prob` and `cdf` of `kleros.layers.IndependentStable` (`layers/heads/_stable.py`) | 0028 |
+| Chambers–Mallows–Stuck method | Stable draws from one uniform angle and one exponential variable, a smooth function of `α` and `β` so that `rsample` has their gradient; written without the cancellation of S0 near `α = 1` | Chambers, Mallows and Stuck (1976); Weron (1996) | `sample`, `rsample` and `base_noise` of `kleros.layers.IndependentStable` | 0028 |
 | Parseval's identity for the ranked probability score | The score of a count distribution with a wide support in a fixed number of operations: `(1/π)∫₀^π |φ(θ) − e^{imθ}|²/(4 sin²(θ/2)) dθ` from the characteristic function `φ`, by a midpoint rule after a change of variable that follows the width of the distribution | derived in the design | `_math.parseval_rps`; `crps` of `IndependentPoisson`, `IndependentBinomial`, `IndependentNegativeBinomial` from a concentration of 10 | 0026 |
 
 ## Evaluation of predictions
@@ -178,6 +182,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   *Weather and Forecasting* 22(3), 651–661. doi:10.1175/WAF993.1
 - Castro-Camilo, D., Huser, R. and Rue, H. (2022). Practical strategies for generalized
   extreme value-based regression models for extremes. *Environmetrics* 33(6).
+- Chambers, J. M., Mallows, C. L. and Stuck, B. W. (1976). A method for simulating stable
+  random variables. *Journal of the American Statistical Association* 71(354), 340–344.
+  doi:10.1080/01621459.1976.10480344
 - Czado, C., Gneiting, T. and Held, L. (2009). Predictive model assessment for count data.
   *Biometrics* 65(4), 1254–1261. doi:10.1111/j.1541-0420.2009.01191.x
 - Dawid, A. P. (1984). Present position and potential developments: some personal views.
@@ -286,10 +293,18 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   Statistical Society, Series B* 42(2), 109–142.
 - McCullagh, P. and Nelder, J. A. (1989). *Generalized Linear Models*, 2nd edition.
   Chapman and Hall.
+- McCulloch, J. H. (1986). Simple consistent estimators of stable distribution parameters.
+  *Communications in Statistics - Simulation and Computation* 15(4), 1109–1136.
+  doi:10.1080/03610918608812563
 - Miyato, T., Kataoka, T., Koyama, M. and Yoshida, Y. (2018). Spectral normalization for
   generative adversarial networks. *ICLR*. arXiv:1802.05957
 - Mukhoti, J., Kirsch, A., van Amersfoort, J., Torr, P. H. S. and Gal, Y. (2023). Deep
   deterministic uncertainty: a new simple baseline. *CVPR*. arXiv:2102.11582
+- Nolan, J. P. (1997). Numerical calculation of stable densities and distribution
+  functions. *Communications in Statistics. Stochastic Models* 13(4), 759–774.
+  doi:10.1080/15326349708807450
+- Nolan, J. P. (2020). *Univariate Stable Distributions: Models for Heavy Tailed Data*.
+  Springer. doi:10.1007/978-3-030-52915-4
 - Olver, F. W. J. (1954). The asymptotic expansion of Bessel functions of large order.
   *Philosophical Transactions of the Royal Society A* 247(930), 328–368.
   doi:10.1098/rsta.1954.0021
@@ -345,6 +360,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   optimization in high-dimensional spaces. *AISTATS*. arXiv:1706.01445
 - Wen, Y., Tran, D. and Ba, J. (2020). BatchEnsemble: an alternative approach to efficient
   ensemble and lifelong learning. *ICLR*. arXiv:2002.06715
+- Weron, R. (1996). On the Chambers-Mallows-Stuck method for simulating skewed stable
+  random variables. *Statistics & Probability Letters* 28(2), 165–171.
+  doi:10.1016/0167-7152(95)00113-1
 - Wilson, E. B. and Hilferty, M. M. (1931). The distribution of chi-square. *Proceedings of
   the National Academy of Sciences* 17(12), 684–688. doi:10.1073/pnas.17.12.684
 - Wishart, J. (1928). The generalised product moment distribution in samples from a

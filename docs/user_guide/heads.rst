@@ -37,6 +37,7 @@ Target                                  Head
 ======================================  ==================================================================================================================================
 real, light tails                       :class:`~kleros.layers.IndependentNormal`, :class:`~kleros.layers.IndependentLogistic`
 real, with outliers                     :class:`~kleros.layers.IndependentStudentT`, :class:`~kleros.layers.IndependentLaplace`, :class:`~kleros.layers.IndependentCauchy`
+real, skewed power tails (sums)         :class:`~kleros.layers.IndependentStable`
 positive, multiplicative errors         :class:`~kleros.layers.IndependentLogNormal`
 several modes per element               :class:`~kleros.layers.IndependentMixtureNormal`, :class:`~kleros.layers.IndependentMixtureLaplace`
 real, a shape that no family fits       :class:`~kleros.layers.IndependentSplineQuantile`
@@ -177,6 +178,56 @@ Its tails are so heavy that the mean and the variance do not exist, so ``mean`` 
 ``stddev`` raise ``ValueError`` and only quantiles are served. ``loc`` is the median and
 ``scale`` the half interquartile range. Use it when wild errors are common and only robust
 summaries matter.
+
+
+.. _heads-stable:
+
+Stable
+------
+
+:class:`~kleros.layers.IndependentStable` models real targets with power tails that may
+be skewed and so heavy that the variance, or even the mean, does not exist: returns,
+impulsive noise, aggregated shocks. Stable distributions are the only possible limits of
+sums of many independent terms, which is why such data often follow one. Besides ``loc``
+and ``scale`` from the network, the head learns two weights of its own, one of each per
+element of the target and shared by every row, as
+:class:`~kleros.layers.IndependentStudentTLearnedDf` learns ``df``: the tail index
+``alpha`` in ``(1/4, 2)``, where the tails decay as ``|y| ** (-1 - alpha)``, and the
+skewness ``beta`` in ``(-1, 1)``, positive for a heavier right tail. ``alpha = 2`` is
+the normal distribution, ``alpha = 1, beta = 0`` the Cauchy, and ``alpha = 1/2,
+beta = 1`` the Lévy, up to a shift of its location (:ref:`heads-levy`).
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentStable(event_shape=1)
+    head.estimate_target_stats_(y_train)  # median and half the interquartile range
+    head.estimate_alpha_beta_(y_train)    # McCulloch's quantile estimates
+    model = torch.nn.Sequential(backbone, torch.nn.Linear(64, head.input_size), head)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)  # alpha_raw, beta_raw too
+    ...
+    print(head.alpha, head.beta)
+
+The head uses Nolan's S0 parameterisation [6]_, in which ``loc`` and ``scale`` are a
+location and a scale for every ``alpha`` and ``beta``, and the density is continuous
+through ``alpha = 1``. ``scipy.stats.levy_stable`` uses S1 by default, whose location
+differs by ``beta * scale * tan(pi * alpha / 2)``.
+:meth:`~kleros.layers.IndependentStable.estimate_alpha_beta_` reads ``alpha`` and
+``beta`` from ratios of the 5, 25, 50, 75 and 95 % quantiles of the targets [7]_;
+maximum likelihood then refines them with the network. Near ``alpha = 2`` the data say
+almost nothing about ``beta``.
+
+Costs and limits. The density has no closed form: ``log_prob`` and ``cdf`` integrate
+numerically, with 160 nodes in float32 and 320 in float64 per element (about 25 and
+50 µs on one CPU core), and replace the integral by an expansion near the Cauchy
+distribution. The log density is accurate to :math:`3 \cdot 10^{-11}` in float64 against
+mpmath, and to :math:`2 \cdot 10^{-7}` in float32 (median; :math:`6 \cdot 10^{-5}` at
+worst, near ``alpha = 1``). ``mean`` and ``stddev`` are not served, as for the Cauchy
+head: the default summaries are ``p50`` and ``p90``. Quantiles come from a float64
+bisection in Python for the current ``alpha`` and ``beta``, cached (0.4 s for a new
+pair, all new pairs in one batch), and have no gradient in them; the exporters freeze
+both. ``sample`` and ``rsample`` use the Chambers–Mallows–Stuck method, with gradients
+in all four distribution parameters. There is no entropy, tail risk, CRPS or KL
+divergence: train with :class:`~kleros.losses.NLLLoss`.
 
 
 .. _heads-asymmetric-laplace:
@@ -1226,3 +1277,6 @@ References
    classification for scalable deep RL. ICML 2024. :arxiv:`2403.03950`
 .. [6] Nolan, J. P. (2020). Univariate stable distributions: models for heavy tailed
    data. Springer. :doi:`10.1007/978-3-030-52915-4`
+.. [7] McCulloch, J. H. (1986). Simple consistent estimators of stable distribution
+   parameters. Communications in Statistics. Simulation and Computation, 15(4),
+   1109-1136. :doi:`10.1080/03610918608812563`

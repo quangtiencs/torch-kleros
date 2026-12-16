@@ -11,6 +11,7 @@ of one target; `()` means a scalar per sample.
 | real, roughly symmetric | `IndependentNormal` | `IndependentLogistic` |
 | real, with outliers or heavy tails | `IndependentStudentT` | `IndependentStudentTLearnedDf` (tail weight unknown), `IndependentLaplace`, `IndependentCauchy` |
 | real, skewed | `IndependentJohnsonSU` | `IndependentSkewStudentT` (heavy tails + skew), `IndependentAsymmetricLaplace`, `IndependentGumbel` (maxima) |
+| real, power tails of unknown weight and skew, possibly no mean (returns, impulsive noise, sums of shocks) | `IndependentStable` (learns `alpha`, `beta`) | `IndependentStudentTLearnedDf` (symmetric, finite variance; cheaper) |
 | real, a shape that no family fits or that changes with the input | `IndependentSplineQuantile` (trains with `CRPSLoss`) | `IndependentJohnsonSU` (one mode), `IndependentMixtureNormal` (smooth density) |
 | real in a known range, noisy or moving targets, any shape | `IndependentHistogram` (`bounds=(low, high)` or `"auto"`) | `IndependentSplineQuantile` (no fixed range), `IndependentMixtureNormal` (smooth density) |
 | real, several modes per element | `IndependentMixtureNormal` | `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureStudentT` |
@@ -134,6 +135,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentStudentTLearnedDf` | | `loc`, `scale`, `df` | affine | mean, stddev | yes | no | no | no |
 | `IndependentSkewStudentT` | `df` (fixed) | `loc`, `scale`, `asymmetry` | affine | mean (df > 1), stddev (df > 2) | no | no | yes (df > 1) | no |
 | `IndependentCauchy` | | `loc`, `scale` | affine | entropy only; quantiles | yes | yes | yes | no |
+| `IndependentStable` | | `loc`, `scale`, `alpha`, `beta` | affine (median, half the IQR) | none; quantiles | yes | no | no | no |
 | `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes | no | no | no |
 | `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev | yes | no | yes | no |
@@ -230,6 +232,14 @@ Notes that change how a head is used:
 - `IndependentStudentTLearnedDf` owns its `df` (one per element, shared by all rows, in
   `(2, 1000)`, starting at 5); read it as `head.df`. Train it with `NLLLoss` (no CRPS). A
   learned `df` above about 30 means "close to normal", not a measured value.
+- `IndependentStable` owns `alpha` in `(1/4, 2)` and `beta` in `(-1, 1)` (one of each per
+  element, shared by all rows, starting at 1.5 and 0); read them as `head.alpha` and
+  `head.beta`. Start them from data with `head.estimate_alpha_beta_(y_train)` (McCulloch's
+  quantile ratios; at least 20 values per element), and set the standardisation with
+  `estimate_target_stats_`, which takes the median and half the IQR. Its parameterisation
+  is Nolan's S0, not the S1 default of `scipy.stats.levy_stable`. `log_prob` integrates
+  numerically (about 25 µs per element in float32 on CPU): train with `NLLLoss`; no mean,
+  stddev, entropy, CRPS or CVaR. Quantiles default to `p50` and `p90`.
 - `IndependentOrdinalLogistic` owns its cutpoints (shared by all rows);
   `head.estimate_class_cutpoints_(y_train)` starts them at the class shares. It serves
   the median class as `p50`.

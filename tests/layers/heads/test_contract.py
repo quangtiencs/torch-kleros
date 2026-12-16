@@ -748,6 +748,11 @@ def test_estimate_target_stats(case: Case) -> None:
         _close(head.target_scale, want, rtol=1e-6)
         assert not hasattr(head, "target_loc")
         return
+    if case.quartile_stats:  # the stable head: no mean or variance need exist
+        q25, q50, q75 = torch.quantile(t, torch.tensor([0.25, 0.5, 0.75]).double(), dim=0)
+        _close(head.target_loc, q50, rtol=1e-6)
+        _close(head.target_scale, (q75 - q25) / 2, rtol=1e-6)
+        return
     _close(head.target_loc, t.mean(0), rtol=1e-6)
     _close(head.target_scale, t.std(0, correction=0), rtol=1e-6)
     assert head.target_loc.dtype == torch.float32

@@ -72,8 +72,9 @@ weights, reductions and checks:
 **Which heads.** The loss needs a head with a closed-form score, ``head.has_crps``:
 every ``Independent*`` head of a real, positive, bounded, count or ordinal target except
 :class:`~kleros.layers.IndependentJohnsonSU`,
-:class:`~kleros.layers.IndependentStudentTLearnedDf`, the mixtures of logistic or
-Student's t components and the right-censored heads, whose score would need the
+:class:`~kleros.layers.IndependentStudentTLearnedDf`,
+:class:`~kleros.layers.IndependentStable`, the mixtures of logistic or Student's t
+components and the right-censored heads, whose score would need the
 censoring distribution. :class:`~kleros.layers.IndependentStudentT` needs
 ``df > 1/2`` and :class:`~kleros.layers.IndependentSkewStudentT` ``df > 1``; for
 :class:`~kleros.layers.IndependentBernoulli` the score is the Brier score. For any other
@@ -240,8 +241,9 @@ that kleros layers own, it is not:
   term that the ELBO already contains;
 - the inducing points and lengthscales of the sparse GP heads and of
   :class:`~kleros.layers.RandomFourierFeatures`;
-- the cutpoints of the ordinal heads and the learned ``df`` of
-  :class:`~kleros.layers.IndependentStudentTLearnedDf`.
+- the cutpoints of the ordinal heads, the learned ``df`` of
+  :class:`~kleros.layers.IndependentStudentTLearnedDf`, and ``alpha`` and ``beta`` of
+  :class:`~kleros.layers.IndependentStable`.
 
 These parameters often receive weak gradients, so the decay can win against the data.
 How far it moves them grows with ``lr * weight_decay * steps``. On a short run with many

@@ -13,6 +13,15 @@ affected heads.
 
 ### Added
 
+- `IndependentStable`, the α-stable distribution in Nolan's S0 parameterisation, for real
+  targets with power tails that may be skewed and need no mean or variance. The network
+  predicts `loc` and `scale`; the tail index `alpha` in `(1/4, 2)` and the skewness `beta`
+  in `(-1, 1)` are weights of the head, learned with it (design 0028).
+  `estimate_alpha_beta_(y)` starts them at McCulloch's quantile estimates, and
+  `estimate_target_stats_` takes the median and half the interquartile range. `log_prob`
+  and `cdf` integrate numerically, to 3e-11 in float64 against mpmath; quantiles come from
+  a float64 bisection, frozen by the exporters; `rsample` has gradients in all four
+  distribution parameters. No mean, standard deviation, entropy, CRPS or tail risk.
 - `IndependentLevy`, the Lévy distribution on `y > 0` with one distribution parameter,
   `scale`: the first-passage time of a Brownian motion, and the stable distribution with
   `α = ½`, whose mean does not exist. Quantiles, sampling (`rsample` too), the KL

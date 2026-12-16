@@ -62,6 +62,7 @@ from kleros.layers.heads.right_censored_lognormal import IndependentRightCensore
 from kleros.layers.heads.right_censored_weibull import IndependentRightCensoredWeibull
 from kleros.layers.heads.skew_student_t import IndependentSkewStudentT
 from kleros.layers.heads.spline_quantile import IndependentSplineQuantile
+from kleros.layers.heads.stable import IndependentStable
 from kleros.layers.heads.student_t import IndependentStudentT
 from kleros.layers.heads.student_t_copula import StudentTCopulaLowRank
 from kleros.layers.heads.student_t_learned_df import IndependentStudentTLearnedDf
@@ -138,6 +139,7 @@ __all__ = [
     "IndependentRightCensoredWeibull",
     "IndependentSkewStudentT",
     "IndependentSplineQuantile",
+    "IndependentStable",
     "IndependentStudentT",
     "IndependentStudentTLearnedDf",
     "IndependentTruncatedNormal",
