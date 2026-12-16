@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-17
+
 ### Added
 
 - `IndependentLevy`, the Lévy distribution on `y > 0` with one distribution parameter,
