@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 import torch
+import torch.nn as nn
 
 import kleros
 
@@ -549,6 +550,35 @@ TRIGGERS = {
         "Use df > 1, or train with kleros.losses.NLLLoss(head)"
     ): lambda t: kleros.layers.IndependentSkewStudentT(event_shape=1, df=1.0).crps(
         kleros.layers.IndependentSkewStudentT(event_shape=1, df=1.0)(torch.zeros(3, 3)), _y
+    ),
+    "... has no closed-form ... in kleros (... is False). Estimate it from samples": (
+        lambda t: kleros.layers.IndependentPoisson().upper_cvar({"rate": torch.ones(2)}, 0.9)
+    ),
+    (
+        "IndependentStudentT has no mean for df <= 1, got df=..., so its expected excess and "
+        "conditional values at risk are infinite; use df > 1"
+    ): lambda t: kleros.layers.IndependentStudentT(df=1.0).upper_cvar(
+        {"loc": torch.zeros(2), "scale": torch.ones(2)}, 0.9
+    ),
+    "upper_cvar takes one level, e.g. 0.95, got ...; call it once per level": lambda t: (
+        _normal().upper_cvar({"loc": torch.zeros(2, 1), "scale": torch.ones(2, 1)}, (0.9, 0.95))
+    ),
+    "upper_cvar takes a sequence of levels, e.g. upper_cvar=(0.95,), got": lambda t: (
+        kleros.serving.export_onnx(
+            nn.Sequential(nn.Linear(2, 2), _normal()),
+            torch.randn(4, 2),
+            t / "m.onnx",
+            upper_cvar=0.95,
+        )
+    ),
+    (
+        "... has no closed-form conditional value at risk (head.has_cvar is False); drop "
+        "upper_cvar= and lower_cvar="
+    ): lambda t: kleros.serving.export_onnx(
+        nn.Sequential(nn.Linear(2, 1), kleros.layers.IndependentPoisson()),
+        torch.randn(4, 2),
+        t / "m.onnx",
+        upper_cvar=(0.9,),
     ),
     "IndependentSplineQuantile needs an odd int num_knots >= 3, so that the median is a knot": (
         lambda t: kleros.layers.IndependentSplineQuantile(num_knots=4)

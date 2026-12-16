@@ -51,13 +51,18 @@ assert outputs["p50"].shape == (3, 1)
 - One output per quantile level: `"p"` plus the level in percent, `_` as decimal point
   (`0.5` gives `"p50"`, `0.025` gives `"p2_5"`). `quantiles=None` serves
   `head.default_quantiles()`.
+- `upper_cvar=(0.95, 0.99)` and `lower_cvar=(0.05,)` add one output per level, named like
+  quantiles: `"upper_cvar95"`, `"upper_cvar99"`, `"lower_cvar5"`. Only for heads with
+  `head.has_cvar`; pass a sequence, even for one level. `"entropy"` is a summary of every
+  head with `head.has_entropy`.
 - `include_params=True` adds `"params.<name>"` for every distribution parameter.
 - `noise_input=True` adds the input `"noise"` (multi-part noise: `"noise.<part>"`, for example
   `"noise.eps"` and `"noise.u"` for mixtures) and the output `"sample"`. The caller draws the
   noise, shape `(S, batch, *event_shape)`; in Python, `head.base_noise(params, (S,))` draws it
   with the right parts and shapes.
 - The metadata key `"kleros"` holds JSON with the head's class and constructor arguments, the
-  input and output names and shapes, the exact quantile levels and the library versions.
+  input and output names and shapes, the exact levels of the quantiles and tail means, and
+  the library versions.
 
 ## Requirements and pitfalls
 

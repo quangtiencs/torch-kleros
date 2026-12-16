@@ -8,6 +8,10 @@ inference in `model.eval()` and `torch.no_grad()`.
 | `head.mean(params)`, `head.stddev(params)` | moments | `[B..., *E]` |
 | `head.quantile(params, 0.9)` | one quantile | `[B..., *E]` |
 | `head.quantiles(params, (0.05, 0.5, 0.95))` | several, levels last | `[B..., *E, S]` |
+| `head.entropy(params)` | entropy in nats, only if `head.has_entropy` | `[B..., *E]` |
+| `head.upper_cvar(params, 0.95)` | mean of the worst 5 % when `Y` is a loss, only if `head.has_cvar` | `[B..., *E]` |
+| `head.lower_cvar(params, 0.05)` | mean of the worst 5 % when `Y` is a gain, only if `head.has_cvar` | `[B..., *E]` |
+| `head.expected_excess(params, k)` | `E[(Y - k)+]`, `k` shaped like `y`, only if `head.has_cvar` | `[B..., *E]` |
 | `head.cdf(params, y)` | `P(Y <= y)` | `[B..., *E]` |
 | `head.cdf_below(params, y)` | `P(Y < y)`: differs from `cdf` at atoms (counts, labels, censored bounds) | `[B..., *E]` |
 | `head.log_prob(params, y)`, `head.pdf(params, y)` | density or mass | `[B..., *E]` (joint heads: `[B..., *E[:-1]]`) |
@@ -38,6 +42,11 @@ assert torch.allclose(d.quantile(0.5), median)
   only for `df > 2`.
 - Categorical heads have `head.probs(params)` and `head.mode(params)` instead of moments, and no
   cdf or quantiles (classes have no order).
+- `entropy` exists when `head.has_entropy` is `True`; `expected_excess`, `upper_cvar` and
+  `lower_cvar` when `head.has_cvar` is `True` (the catalog's columns). Otherwise they raise
+  `NotImplementedError`, whose message gives the estimate from samples. `upper_cvar` and
+  `lower_cvar` take one level: the level of the quantile where the tail starts. Student-t
+  with `df <= 1` has no mean, so its tail methods raise `ValueError`.
 - `IndependentVonMises` has `mean` (the mean direction) and `head.circular_stddev(params)`.
 - `head.rsample` exists only when `head.has_rsample` is `True` (see the catalog); mixtures,
   counts and gated heads raise `NotImplementedError`. Use `sample` for them.

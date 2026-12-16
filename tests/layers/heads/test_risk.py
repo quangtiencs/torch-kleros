@@ -7,6 +7,7 @@ the gamma entropy, and float32. It also keeps the lists of ``SPEC.md`` equal to 
 """
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -283,6 +284,38 @@ def test_asymmetric_laplace_slopes_at_loc(dtype: torch.dtype) -> None:
     k.grad = None
     head._expected_deficit(p, k).sum().backward()
     torch.testing.assert_close(k.grad, head.cdf(p, k.detach()))
+
+
+@pytest.mark.parametrize("level", [0.999, 0.9999999, 1 - 1e-8])
+def test_float32_tails_near_one_by_the_default_formula(level: float) -> None:
+    """The default (Rockafellar and Uryasev) divides by 1 - level taken in Python."""
+    cases = [
+        (L.IndependentAsymmetricLaplace(), {"loc": 0.0, "scale": 1.0, "asymmetry": 2.0}),
+        (L.IndependentBernoulli(), {"logits": -20.0}),
+    ]
+    for head, values in cases:
+        got = {}
+        for dtype in (F32, F64):
+            p = {k: torch.tensor([v], dtype=dtype) for k, v in values.items()}
+            got[dtype] = float(head.upper_cvar(p, level))
+        assert math.isfinite(got[F32])
+        assert abs(got[F32] / got[F64] - 1) < 2e-5, (type(head).__name__, got)
+
+
+def test_level_errors_name_the_method(tmp_path) -> None:
+    head = L.IndependentNormal()
+    p = {"loc": torch.zeros(1), "scale": torch.ones(1)}
+    with pytest.raises(ValueError, match=r"upper_cvar levels must lie in \(0, 1\), got \[1.0\]"):
+        head.upper_cvar(p, 1.0)
+    with pytest.raises(ValueError, match=r"lower_cvar levels must lie in"):
+        head.lower_cvar(p, 0.0)
+    model = nn.Sequential(nn.Linear(2, 1), L.IndependentNormal())
+    with pytest.raises(TypeError, match=r"upper_cvar takes a sequence of levels.*got 0.95"):
+        kleros.serving.export_onnx(model, torch.randn(4, 2), tmp_path / "m.onnx", upper_cvar=0.95)
+    with pytest.raises(ValueError, match=r"lower_cvar levels must be distinct"):
+        kleros.serving.export_onnx(
+            model, torch.randn(4, 2), tmp_path / "m.onnx", lower_cvar=(0.1, 0.1)
+        )
 
 
 def test_delegating_heads_drop_the_entropy_of_their_parts() -> None:

@@ -2015,6 +2015,8 @@ default=None
         ValueError
             If ``level`` is not in ``(0, 1)``, or the mean of the distribution does not
             exist (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1``).
+        TypeError
+            If ``level`` is a sequence or a tensor of more than one level.
 
         See Also
         --------
@@ -2090,6 +2092,8 @@ default=None
         ValueError
             If ``level`` is not in ``(0, 1)``, or the mean of the distribution does not
             exist (:class:`~kleros.layers.IndependentStudentT` with ``df <= 1``).
+        TypeError
+            If ``level`` is a sequence or a tensor of more than one level.
 
         See Also
         --------
@@ -2144,7 +2148,7 @@ default=None
                 )
                 + ". The estimate needs a finite mean"
             )
-        lv = _levels(levels)
+        lv = _levels(levels, name)
         p, _ = self._check_params(p)
         return self._tail_means(p, lv, upper)
 
@@ -2459,10 +2463,13 @@ default=None
         """
         q = self._quantiles(p, levels)
         expand = {k: v[..., None] for k, v in p.items()}
-        lv = torch.tensor(levels, dtype=q.dtype, device=q.device)
+        # 1 / (1 - level) in Python: 1 - level in float32 loses its digits near 1 (1e-2
+        # at 1 - 1e-7, 0 at 1 - 1e-8).
+        inv = [1 / (1 - lv) if upper else 1 / lv for lv in levels]
+        mass = torch.tensor(inv, dtype=q.dtype, device=q.device)
         if upper:
-            return q + self._expected_excess(expand, q) / (1 - lv)
-        return q - self._expected_deficit(expand, q) / lv
+            return q + self._expected_excess(expand, q) * mass
+        return q - self._expected_deficit(expand, q) * mass
 
     def _crps_unit(self, dtype: torch.dtype, device: torch.device) -> Tensor | None:
         """Return the unit of ``y`` that ``CRPSLoss`` divides the score by, or ``None`` for 1.
@@ -2681,17 +2688,23 @@ def _dtype_of(p: Params) -> torch.dtype:
     return next(iter(p.values())).dtype
 
 
-def _levels(qs: Sequence[float]) -> list[float]:
+def _levels(qs: Sequence[float], name: str = "quantiles") -> list[float]:
+    """Check the levels of ``quantiles`` (default), ``upper_cvar`` or ``lower_cvar``."""
     if isinstance(qs, int | float | Tensor) and not (isinstance(qs, Tensor) and qs.ndim > 0):
-        raise TypeError("quantiles takes a sequence of levels, e.g. (0.1, 0.9); use quantile(p, q)")
+        if name == "quantiles":
+            raise TypeError(
+                "quantiles takes a sequence of levels, e.g. (0.1, 0.9); use quantile(p, q)"
+            )
+        raise TypeError(f"{name} takes a sequence of levels, e.g. {name}=(0.95,), got {qs!r}")
     levels = [float(q) for q in qs]
+    what = "quantile" if name == "quantiles" else name
     if not levels:
-        raise ValueError("quantiles needs at least one level")
+        raise ValueError(f"{name} needs at least one level")
     bad = [q for q in levels if not (0.0 < q < 1.0)]
     if bad:
-        raise ValueError(f"quantile levels must lie in (0, 1), got {bad}")
+        raise ValueError(f"{what} levels must lie in (0, 1), got {bad}")
     if len(set(levels)) != len(levels):
-        raise ValueError(f"quantile levels must be distinct, got {levels}")
+        raise ValueError(f"{what} levels must be distinct, got {levels}")
     return levels
 
 

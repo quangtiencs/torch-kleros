@@ -239,6 +239,8 @@ def export_onnx(
     ------
     ImportError
         If the ``[export]`` extra is missing.
+    TypeError
+        If ``upper_cvar`` or ``lower_cvar`` is a number rather than a sequence of levels.
     ValueError
         If a summary is unsupported, a level is invalid, ``upper_cvar`` or ``lower_cvar``
         is given for a head without ``has_cvar``, nothing would be exported, the input
@@ -363,6 +365,11 @@ class _Plan:
     dynamic_batch: bool
 
 
+def _given(levels: Sequence[float]) -> bool:
+    """Return whether ``levels`` asks for outputs: any non-empty value, or a scalar."""
+    return not isinstance(levels, Sequence) or len(levels) > 0
+
+
 def _prepare(
     model: nn.Module,
     example_inputs: Tensor | tuple[Tensor, ...],
@@ -424,8 +431,9 @@ def _prepare(
         if quantiles is None
         else (_levels(quantiles) if len(quantiles) else [])
     )
-    upper_levels = _levels(upper_cvar) if len(upper_cvar) else []
-    lower_levels = _levels(lower_cvar) if len(lower_cvar) else []
+    # A single float is checked by _levels, which says to pass a sequence.
+    upper_levels = _levels(upper_cvar, "upper_cvar") if _given(upper_cvar) else []
+    lower_levels = _levels(lower_cvar, "lower_cvar") if _given(lower_cvar) else []
     if (upper_levels or lower_levels) and not head.has_cvar:
         raise ValueError(
             f"{head._call_repr()} has no closed-form conditional value at risk "
@@ -630,6 +638,8 @@ def export_pt2(
 
     Raises
     ------
+    TypeError
+        If ``upper_cvar`` or ``lower_cvar`` is a number rather than a sequence of levels.
     ValueError
         If a summary is unsupported, a level is invalid, ``upper_cvar`` or ``lower_cvar``
         is given for a head without ``has_cvar``, nothing would be exported, the input
