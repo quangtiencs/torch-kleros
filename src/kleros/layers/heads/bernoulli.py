@@ -10,7 +10,8 @@ from torch import Tensor
 
 from kleros._math import expm1, log1p, log_ndtr_safe, ndtri_log
 from kleros._typing import Noise, Params
-from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads._base import ParamSpec
+from kleros.layers.heads._temperature import _TemperatureHead
 
 __all__ = ["IndependentBernoulli"]
 
@@ -84,7 +85,7 @@ _LINK_INVERSE: dict[str, Callable[[Tensor], Tensor]] = {
 }
 
 
-class IndependentBernoulli(DistributionHead):
+class IndependentBernoulli(_TemperatureHead):
     r"""Bernoulli distribution head for binary targets.
 
     Maps the network output through a link function (``"logit"`` by default) to the
@@ -104,6 +105,9 @@ class IndependentBernoulli(DistributionHead):
         (:math:`\Phi(\eta)`), ``"cloglog"`` (:math:`1 - \exp(-e^\eta)`) or ``"cauchit"``
         (:math:`\tfrac{1}{2} + \arctan(\eta)/\pi`). The distribution parameter is always
         ``logits`` = :math:`\operatorname{logit}(p)`.
+    temperature : float, default=1.0
+        Temperature :math:`T > 0` that divides ``logits``, after the link. Usually left at
+        1 for training and set afterwards by :meth:`fit_temperature_` on held-out data.
 
     Attributes
     ----------
@@ -111,6 +115,8 @@ class IndependentBernoulli(DistributionHead):
         Number of raw features the head expects, ``prod(event_shape)``.
     link : str
         Link function name.
+    temperature : Tensor of shape ()
+        The temperature, a float32 buffer saved in the ``state_dict``.
 
     Raises
     ------
@@ -118,7 +124,8 @@ class IndependentBernoulli(DistributionHead):
         If ``target_loc`` or ``target_scale`` is passed: binary targets are not
         standardised.
     ValueError
-        If ``event_shape`` is invalid or ``link`` is unknown.
+        If ``event_shape`` is invalid, ``link`` is unknown, or ``temperature`` is not
+        finite and positive.
 
     See Also
     --------
@@ -134,7 +141,9 @@ class IndependentBernoulli(DistributionHead):
         p = \operatorname{sigmoid}(\ell)
 
     with :math:`\ell` = ``logits`` (``"logits_sigmoid"``, no role), mapped from
-    the raw output through ``link`` [3]_ [4]_. Targets may have any real, integer
+    the raw output :math:`\eta` through ``link`` [3]_ [4]_ and divided by the
+    temperature: :math:`\ell = \operatorname{logit}(p_\text{link}(\eta)) / T`.
+    Targets may have any real, integer
     or bool dtype; values other than 0 and 1 have ``log_prob = -inf``.
     ``log_prob`` is ``-binary_cross_entropy_with_logits``, computed with
     ``softplus``. The mean is :math:`p` and the standard deviation
@@ -145,7 +154,13 @@ class IndependentBernoulli(DistributionHead):
     computed by comparing :math:`\ell` with the constant
     :math:`-\operatorname{logit}(q)`. The default summary is ``mean``, without
     quantiles. ``rsample`` does not exist, because the outcome is discrete.
-    ``init_bias_`` accepts ``probs=`` for ``logits``, inverted through ``link``.
+    ``init_bias_`` accepts ``probs=`` for ``logits``, inverted through ``link``
+    at the current temperature.
+
+    Temperature scaling [5]_ maps every predicted probability :math:`p` to
+    :math:`\operatorname{sigmoid}(\operatorname{logit}(p) / T)`, the same map for
+    every link. :meth:`fit_temperature_` fits :math:`T` on held-out data; ``export_onnx``
+    records it among the constructor arguments of its metadata.
 
     :meth:`~kleros.layers.DistributionHead.crps` is the Brier score [1]_, the
     CRPS of a binary outcome [2]_: :math:`(y - p)^2` on :math:`\{0, 1\}`,
@@ -173,6 +188,9 @@ class IndependentBernoulli(DistributionHead):
     .. [4] Koenker, R. and Yoon, J. (2009). Parametric links for binary choice
        models: a Fisherian-Bayesian colloquy. Journal of Econometrics, 152(2),
        120-130.
+    .. [5] Guo, C., Pleiss, G., Sun, Y. and Weinberger, K. Q. (2017). On calibration
+       of modern neural networks. In Proceedings of the 34th International
+       Conference on Machine Learning, 1321-1330. :arxiv:`1706.04599`
 
     Examples
     --------
@@ -199,6 +217,7 @@ class IndependentBernoulli(DistributionHead):
         *,
         event_shape: int | Sequence[int] = (),
         link: Literal["logit", "probit", "cloglog", "cauchit"] = "logit",
+        temperature: float = 1.0,
     ) -> None:
         if link not in _LINKS:
             raise ValueError(
@@ -206,7 +225,7 @@ class IndependentBernoulli(DistributionHead):
                 "pass 'logit', 'probit', 'cloglog' or 'cauchit'"
             )
         self.link = link
-        super().__init__(event_shape=event_shape)
+        super().__init__(event_shape=event_shape, temperature=temperature)
 
     def _signature_kwargs(self) -> dict[str, object]:
         kwargs = super()._signature_kwargs()
@@ -215,7 +234,11 @@ class IndependentBernoulli(DistributionHead):
         return kwargs
 
     def _constructor_kwargs(self) -> dict[str, object]:
-        return {"event_shape": list(self.event_shape), "link": self.link}
+        return {
+            "event_shape": list(self.event_shape),
+            "link": self.link,
+            "temperature": float(self.temperature),
+        }
 
     def param_specs(self) -> dict[str, ParamSpec]:
         """Declare ``logits`` (shape ``event_shape``, constraint ``"logits_sigmoid"``).
@@ -241,11 +264,19 @@ class IndependentBernoulli(DistributionHead):
         """
         return {"logits": ParamSpec(self.event_shape, "logits_sigmoid")}
 
-    def _unit_params(self, raw: Tensor) -> Params:
-        unit = super()._unit_params(raw)
+    def _untempered_logits(self, raw: Tensor) -> Tensor:
+        logits = super()._untempered_logits(raw)
         if self.link != "logit":
-            unit["logits"] = _LINK_FORWARD[self.link](unit["logits"])
-        return unit
+            logits = _LINK_FORWARD[self.link](logits)
+        return logits
+
+    def _nll_derivatives(self, logits: Tensor, y: Tensor) -> Callable[[float], tuple[float, float]]:
+        def derivatives(b: float) -> tuple[float, float]:
+            # NLL = softplus(b l) - y b l: first derivative l (p - y), second l² p (1 - p).
+            p, q = torch.sigmoid(b * logits), torch.sigmoid(-b * logits)
+            return float((logits * (p - y)).mean()), float((logits**2 * p * q).mean())
+
+        return derivatives
 
     def _raw_from_init(
         self, name: str, value: Tensor, spec: ParamSpec, *, is_probs: bool

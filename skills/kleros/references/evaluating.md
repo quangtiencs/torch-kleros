@@ -61,6 +61,34 @@ over = kleros.metrics.reliability(head, {"logits": 3 * logits}, y, n_bins=10, ge
 assert over["ece"] > 3 * over["ece_reference"]  # overconfident
 ```
 
+**Temperature scaling** recalibrates an overconfident `IndependentBernoulli` or
+`IndependentCategorical` without retraining: `head.fit_temperature_(raw_val, y_val)` sets the
+buffer `temperature` (constructor `temperature=1.0`), which divides `logits` in `forward` (after
+the link of the Bernoulli head). It takes the **raw output** of the network on **held-out**
+rows, so keep the network without its head as a named module (`body`, then
+`nn.Sequential(body, head)`). The mode never changes; the `state_dict` and the exports keep the
+temperature. It fits the NLL, has no intercept, and cannot fix rare events (base rate far from
+0.5): check `reliability` after the fit.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+g = torch.Generator().manual_seed(0)
+head = kleros.layers.IndependentCategorical(num_categories=3)
+body = nn.Linear(4, head.input_size)
+model = nn.Sequential(body, head)
+x_val = torch.randn(4000, 4, generator=g)
+with torch.no_grad():
+    body.weight.mul_(4)  # stand-in for an overconfident trained network
+    y_val = torch.multinomial(torch.softmax(body(x_val) / 3, -1), 1, generator=g)[:, 0]
+    head.fit_temperature_(body(x_val), y_val)  # held-out rows, never the training rows
+    assert 2.5 < float(head.temperature) < 3.5
+    params = model(x_val)  # now at the fitted temperature
+```
+
 Rules:
 
 - **Atoms.** `pit` draws uniformly between `head.cdf_below(params, y)` (`P(Y < y)`) and

@@ -880,6 +880,19 @@ constraint's inverse.
 - **11.10** `zero_weight=True` also zeroes the matching rows of `proj.weight`. For `num_components > 1`, at
   least one passed value must differ across components; otherwise `ValueError`, because identical
   components never separate.
+- **11.11 Temperature scaling** (design 0029), optional, after training: `IndependentBernoulli`
+  and `IndependentCategorical` take `temperature=1.0` (finite, `> 0`, otherwise `ValueError`),
+  a float32 buffer of shape `()` that divides `logits` in `forward`, after the link of the
+  Bernoulli head; `init_bias_` multiplies by it, so that the values passed are those of the
+  params. `head.fit_temperature_(raw, y, mask=None)` under `torch.no_grad()` takes the raw
+  output of the network on held-out rows, `[N..., input_size]`, and their targets, and sets
+  the temperature that minimises the mean NLL of the observed entries (NaN targets are
+  unobserved): Newton's method on `1 / T` in float64, safeguarded by bisection. It does not
+  depend on the current temperature, and returns the head. The wrong shapes, observed targets
+  outside the support, no observed entry, non-finite raw values on observed rows, logits that
+  predict no better than equal probabilities (or the opposite of `y`), and logits that
+  separate the targets (the NLL still decreases at `T = 2⁻³⁰`) raise `ValueError`.
+  `_constructor_kwargs` records the temperature, so the export metadata does (§14.10).
 
 ## 12. Bayesian modules
 

@@ -1,17 +1,18 @@
 """Categorical distribution head for class labels."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import torch
 from torch import Tensor
 
 from kleros._typing import Noise, Params
-from kleros.layers.heads._base import DistributionHead, ParamSpec, _no_autocast
+from kleros.layers.heads._base import ParamSpec, _no_autocast
+from kleros.layers.heads._temperature import _TemperatureHead
 
 __all__ = ["IndependentCategorical"]
 
 
-class IndependentCategorical(DistributionHead):
+class IndependentCategorical(_TemperatureHead):
     r"""Categorical distribution head for class labels.
 
     Maps the network output to the logits of ``num_categories`` classes for every element
@@ -26,6 +27,9 @@ class IndependentCategorical(DistributionHead):
         Number of classes ``K >= 2``.
     event_shape : int or tuple of int, default=()
         Shape of one target. ``()`` means one class label per sample.
+    temperature : float, default=1.0
+        Temperature :math:`T > 0` that divides ``logits``. Usually left at 1 for training
+        and set afterwards by :meth:`fit_temperature_` on held-out data.
 
     Attributes
     ----------
@@ -33,11 +37,14 @@ class IndependentCategorical(DistributionHead):
         Number of classes.
     input_size : int
         Number of raw features the head expects, ``K * prod(event_shape)``.
+    temperature : Tensor of shape ()
+        The temperature, a float32 buffer saved in the ``state_dict``.
 
     Raises
     ------
     ValueError
-        If ``num_categories < 2`` or ``event_shape`` is invalid.
+        If ``num_categories < 2``, ``event_shape`` is invalid, or ``temperature`` is not
+        finite and positive.
 
     See Also
     --------
@@ -55,13 +62,25 @@ class IndependentCategorical(DistributionHead):
     and :meth:`mode`, the most probable class as ``int64``; the default is ``probs``.
     Samples are class indices drawn from ``U(0, 1)`` noise through the cumulative
     probabilities, in the compute dtype. ``rsample`` does not exist. ``init_bias_``
-    accepts ``probs=`` for ``logits``, e.g. the class frequencies of the training data.
+    accepts ``probs=`` for ``logits``, e.g. the class frequencies of the training data,
+    at the current temperature.
+
+    ``logits`` is the raw output divided by the temperature :math:`T`. Temperature
+    scaling [1]_ fits :math:`T` on held-out data with :meth:`fit_temperature_`, which
+    softens overconfident probabilities (:math:`T > 1`) without changing :meth:`mode`;
+    ``export_onnx`` records it among the constructor arguments of its metadata.
 
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
     :meth:`~kleros.layers.DistributionHead.entropy` is
     :math:`-\sum_k p_k \log p_k`, between 0 and :math:`\log K`.
+
+    References
+    ----------
+    .. [1] Guo, C., Pleiss, G., Sun, Y. and Weinberger, K. Q. (2017). On calibration
+       of modern neural networks. In Proceedings of the 34th International
+       Conference on Machine Learning, 1321-1330. :arxiv:`1706.04599`
 
     Examples
     --------
@@ -82,7 +101,13 @@ class IndependentCategorical(DistributionHead):
     has_kl = True
     has_entropy = True
 
-    def __init__(self, *, num_categories: int, event_shape: int | Sequence[int] = ()) -> None:
+    def __init__(
+        self,
+        *,
+        num_categories: int,
+        event_shape: int | Sequence[int] = (),
+        temperature: float = 1.0,
+    ) -> None:
         if (
             isinstance(num_categories, bool)
             or not isinstance(num_categories, int)
@@ -92,7 +117,7 @@ class IndependentCategorical(DistributionHead):
                 f"IndependentCategorical needs an int num_categories >= 2, got {num_categories!r}"
             )
         self.num_categories = num_categories
-        super().__init__(event_shape=event_shape)
+        super().__init__(event_shape=event_shape, temperature=temperature)
 
     def param_specs(self) -> dict[str, ParamSpec]:
         """Declare ``logits``, of shape ``(*event_shape, num_categories)``.
@@ -124,8 +149,24 @@ class IndependentCategorical(DistributionHead):
     def _signature_kwargs(self) -> dict[str, object]:
         return {**super()._signature_kwargs(), "num_categories": self.num_categories}
 
+    def _nll_derivatives(self, logits: Tensor, y: Tensor) -> Callable[[float], tuple[float, float]]:
+        target = torch.gather(logits, -1, y.long()[:, None])[:, 0]
+
+        def derivatives(b: float) -> tuple[float, float]:
+            # NLL = logsumexp(b l) - b l_y: first derivative E[l] - l_y, second Var[l].
+            p = torch.softmax(b * logits, -1)
+            m = (p * logits).sum(-1)
+            var = (p * (logits - m[:, None]) ** 2).sum(-1)
+            return float((m - target).mean()), float(var.mean())
+
+        return derivatives
+
     def _constructor_kwargs(self) -> dict[str, object]:
-        return {"event_shape": list(self.event_shape), "num_categories": self.num_categories}
+        return {
+            "event_shape": list(self.event_shape),
+            "num_categories": self.num_categories,
+            "temperature": float(self.temperature),
+        }
 
     def supported_summaries(self) -> tuple[str, ...]:
         """Return ``("probs", "mode", "entropy")``: labels have no mean or standard deviation.

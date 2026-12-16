@@ -154,7 +154,7 @@ def test_crps_linear_inside_unit_interval_and_distance_outside() -> None:
 @pytest.mark.parametrize("link", LINKS)
 def test_constructor_kwargs_and_repr_record_link(link: str) -> None:
     head = kleros.layers.IndependentBernoulli(event_shape=2, link=link)
-    assert head._constructor_kwargs() == {"event_shape": [2], "link": link}
+    assert head._constructor_kwargs() == {"event_shape": [2], "link": link, "temperature": 1.0}
     if link == "logit":
         assert "link=" not in repr(head)
     else:

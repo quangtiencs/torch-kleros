@@ -851,6 +851,31 @@ def _cases() -> list[Case]:
                 discrete=True,
             )
         )
+    # A temperature other than 1 (design 0029): forward, init_bias_ and the exports divide by it.
+    for link in ("logit", "probit"):
+        out.append(
+            Case(
+                kleros.layers.IndependentBernoulli,
+                {"event_shape": (2,), "link": link, "temperature": 2.5},
+                lambda p: td.Bernoulli(logits=p["logits"]),
+                lambda p, y: stats.bernoulli.cdf(y, 1 / (1 + np.exp(-p["logits"]))),
+                lambda p, q: stats.bernoulli.ppf(q, 1 / (1 + np.exp(-p["logits"]))),
+                True,
+                discrete=True,
+            )
+        )
+    out.append(
+        Case(
+            kleros.layers.IndependentCategorical,
+            {"event_shape": (2,), "num_categories": 3, "temperature": 0.4},
+            lambda p: td.Categorical(logits=p["logits"]),
+            None,
+            None,
+            False,
+            discrete=True,
+            nominal=True,
+        )
+    )
     for size in (2, 3):
         out.append(
             Case(

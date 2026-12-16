@@ -73,10 +73,11 @@ def test_named_api_exists() -> None:
         for part in parts[1:]:
             assert hasattr(obj, part), f"{path} does not exist"
             obj = getattr(obj, part)
-    # Classes for methods; instances for buffers such as target_loc and for attributes
-    # set by a constructor, such as the levels of the spline quantile head.
+    # Classes for methods; instances for buffers such as target_loc and temperature and for
+    # attributes set by a constructor, such as the levels of the spline quantile head.
     head_classes: list[object] = [getattr(kleros.layers, n) for n in _heads()]
     head_classes.append(kleros.layers.IndependentNormal())
+    head_classes.append(kleros.layers.IndependentBernoulli())
     head_classes.append(kleros.layers.IndependentSplineQuantile())
     head_classes.append(_ensemble_average())
     for method in sorted(set(re.findall(r"(?<![\w/-])head\.(?!md\b)(\w+)", text))):
@@ -442,6 +443,17 @@ TRIGGERS = {
     ): lambda t: kleros.layers.SparseGPRegressionNormal(
         in_features=2, num_inducing=1
     ).init_inducing_(torch.randn(1, 2)),
+    "... fit_temperature_ found that the NLL only decreases as the temperature grows": lambda t: (
+        kleros.layers.IndependentBernoulli().fit_temperature_(
+            torch.tensor([[2.0], [-2.0]]), torch.tensor([0.0, 1.0])
+        )
+    ),
+    (
+        "... fit_temperature_ found that the NLL still decreases at temperature ...: the logits "
+        "separate these targets perfectly"
+    ): lambda t: kleros.layers.IndependentBernoulli().fit_temperature_(
+        torch.tensor([[2.0], [-2.0]]), torch.tensor([1.0, 0.0])
+    ),
     "... fit_posterior_ takes batches of (features, y) or (features, y, mask)": lambda t: (
         kleros.layers.VariationalRegressionNormal(in_features=2).fit_posterior_(
             (torch.randn(4, 2), torch.randn(4))

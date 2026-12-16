@@ -30,7 +30,7 @@ The library provides:
 - **Tabular embeddings:** periodic and piecewise-linear encodings for continuous numerical features.
 - **Tabular ensembles:** parameter-efficient ensemble backbones pairing per-member distribution heads with a mixture-averaged serving head.
 - **Nested-prefix linear layers:** Matryoshka projections supporting post-training truncation of feature vectors and latent codes.
-- **Evaluation:** calibration diagnostics and proper scores for any head on held-out data: randomised PIT, interval coverage and score, quantile, energy and variogram scores, and reliability diagrams with a reference for the calibration error.
+- **Evaluation and recalibration:** calibration diagnostics and proper scores for any head on held-out data: randomised PIT, interval coverage and score, quantile, energy and variogram scores, and reliability diagrams with a reference for the calibration error; temperature scaling recalibrates the Bernoulli and categorical heads without retraining.
 
 ## Installation
 
@@ -332,7 +332,11 @@ randomised at atoms so that this holds for counts and labels too; `coverage`,
 `reliability` returns the reliability diagram of a classifier and its expected calibration
 error, next to `ece_reference`, the error a perfectly calibrated classifier would show on
 the same predictions. Every function returns values per element or per row, in the units
-of `y`.
+of `y`. When a classifier turns out overconfident, `fit_temperature_` of
+`IndependentBernoulli` and `IndependentCategorical` divides its logits by one temperature
+fitted to the NLL of held-out rows (design 0029, after Guo et al., 2017); the temperature
+is a buffer of the head, so it is saved and exported with the model. It has no
+intercept, so it cannot correct the calibration of rare events.
 
 ## Numerical design
 

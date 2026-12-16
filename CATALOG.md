@@ -41,14 +41,14 @@ is `logits_softmax` with no role.
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
 | `IndependentSplineQuantile(num_knots=19, levels=None)` | `loc` (E), `gaps` (E, K − 1; `positive`, `scale`), `left_scale`, `right_scale` (E; `positive`, `scale`) | closed form: the piece of each level is found in Python, `loc + offset_i + gaps_i·share`, or a tail with the logarithm of a constant | `u ~ U(0,1)` kept in the open interval; `Q(u)`, every piece adding its clamped share | yes |
 | `IndependentHistogram(bounds=, num_bins=64)` | `logits` (E, K) | closed form: the first bin whose cumulative mass reaches `q`, found with a comparison and a sum, then linear within it | `u ~ U(0,1)` kept in the open interval; `Q(u)` | no |
-| `IndependentBernoulli(link="logit")` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
+| `IndependentBernoulli(link="logit", temperature=1.0)` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentLevy` | `scale` (E) | closed form, `scale/a_q²`, `a_q = −Φ⁻¹(q/2)` in Python (`statistics.NormalDist`) | `Z ~ N(0,1)`; `scale/Z²` | yes |
 | `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start; above the median, the root of the right-tail asymptote `x^{k−1}e^{−x}(1 + (k − 1)/x + (k − 1)(k − 2)/x²)/Γ(k)` where it lies beyond `2(k + 1)`, or for `k < 1` beyond Wilson–Hilferty), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 | `IndependentBeta` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | safeguarded Halley in `logit y` (7 steps, `invbetai` start), bracket from the dtype's least subnormal to its mirror, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
 | `IndependentPoisson` | `rate` (E, `positive_exp`, `scale`) | the root `x` of `G(x) = Φ⁻¹(q)`, `G(x) = sgn(x − λ)√(2(x log(x/λ) − x + λ))`, by 4 safeguarded Newton steps in `√x` and one in `x − λ`, then 2 steps of integer bisection on `(⌈x − ½⌉ − 2, ⌈x + ½⌉]` (design 0024) | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
 | `IndependentNegativeBinomial` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | the gamma quantile `x_q` (shape `r`, mean `μ`), then the root `m` of `G(m) = G_Γ(x_q)` for the signed roots of twice the divergences, by 4 safeguarded Newton steps in `√m`, then 2 steps of integer bisection on `(⌈m − ½⌉ − 2, ⌈m + ½⌉]` (design 0024) | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
-| `IndependentCategorical(num_categories=K)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
+| `IndependentCategorical(num_categories=K, temperature=1.0)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
 | `IndependentTruncatedNormal(low=, high=)` | `loc`, `scale` (E) of the parent normal | closed form, `loc + scale·ndtri_log(log(Φ(α) + qZ), log(Φ(−β) + (1 − q)Z))`, levels formed in log space; quadrature on narrow intervals | `u ~ U(0,1)`; quantile, also for `sample` and `rsample` | yes |
 | `IndependentCensoredNormal(low=, high=)` | `loc`, `scale` (E) of the latent normal | closed form, `clamp(loc + scale·z_q, low, high)` | `ε ~ N(0,1)`; `clamp(loc + scale·ε, low, high)` | yes |
 | `IndependentMixtureLaplace(num_components=K)`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
@@ -203,6 +203,8 @@ Notes:
   `p = exp(−softplus(−logits))` and `1 − p` likewise, so rare events keep relative
   accuracy in ONNX. The cdf is a step. `crps` is the Brier score `(y − p)²` on `{0, 1}`
   (`t(1 − p)² + (1 − t)p² + max(−y, 0) + max(y − 1, 0)` with `t = clamp(y, 0, 1)`).
+  `temperature` (a buffer, shape `()`) divides `logits` after the link;
+  `fit_temperature_(raw, y)` fits it on held-out rows (SPEC §11.11, design 0029).
   `safe_value` is 0. `init_bias_(proj, probs=...)` works through the alias, inverted
   through `link`.
 - **`IndependentWeibull`**: `y > 0`, scale-only standardisation. The cdf is
@@ -253,6 +255,8 @@ Notes:
   dtype; other values have `log_prob = −inf`. No standardisation. `cdf`, `cdf_below` and `quantiles`
   raise `NotImplementedError`; `mean` and `stddev` do not exist. Summaries `probs` (`[B..., *E, K]`)
   and `mode` (`argmax`, `int64`), both head methods; the default is `probs`. `safe_value` is 0.
+  `temperature` (a buffer, shape `()`) divides `logits`; `fit_temperature_(raw, y)` fits it
+  on held-out rows (SPEC §11.11, design 0029).
 - **`IndependentTruncatedNormal`**: `low`, `high` are Python floats in original units (at least
   one; `None` for an open side; `low < high`). `α = (low − loc)/scale`, `β = (high − loc)/scale`,
   `Z = Φ(β) − Φ(α)` in one of three forms (both bounds below the median, both above, across),

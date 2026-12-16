@@ -13,6 +13,14 @@ affected heads.
 
 ### Added
 
+- Temperature scaling (Guo et al., 2017) for `IndependentBernoulli` and
+  `IndependentCategorical` (design 0029): `temperature=1.0` divides `logits` (after the
+  link of the Bernoulli head), and `head.fit_temperature_(raw, y, mask=None)` fits it on
+  held-out rows, to the minimum of their NLL, without retraining the network. The
+  temperature is a buffer: the `state_dict` saves it, the exported graphs divide by it and
+  their metadata records it. It never changes the most probable class; it has no intercept,
+  so it cannot recalibrate rare events (the gallery example `plot_binary_calibration` shows
+  both cases).
 - `IndependentStable`, the α-stable distribution in Nolan's S0 parameterisation, for real
   targets with power tails that may be skewed and need no mean or variance. The network
   predicts `loc` and `scale`; the tail index `alpha` in `(1/4, 2)` and the skewness `beta`
