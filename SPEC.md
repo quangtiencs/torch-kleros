@@ -658,7 +658,7 @@ inside compiled or exported code, call the head methods directly.
     | `IndependentGumbel` | `scale·Ein(e^{−z})` (`_math.ein_exp`) | with `x = −log α`: `z_α + Ein(x)/(1 − α)` and `z_α − e^x E₁(x)` (`_math.ein_float`, `e1_cf_float`, `e1_float`) |
     | `IndependentStudentT(df=ν)`, `ν > 1` | `scale·(max(−z, 0) + (ν + a²)/(ν − 1)·f(a) − a·P(T > a))`, whose two terms cancel by a factor of at most `ν` | `±(ν + z_α²)/(ν − 1)·f(z_α)/(1 − α)` and `/α` |
     | `IndependentAsymmetricLaplace` | `q₀s₂e^{−d/s₂}` above `loc`; `q₀a + p₀s₁(e^{−a/s₁} − 1 + a/s₁) + q₀s₂` below, `a = loc − k`, `s₁ = scale·κ`, `s₂ = scale/κ`, `p₀ = κ²/(1 + κ²)`; the deficit is the mirror | Rockafellar–Uryasev at the closed-form quantile |
-    | `IndependentLogNormal` | with `w = (log k − loc)/scale`, `M(x)` the Mills ratio and `T₁`: `kφ(w)(s + T₁(w) − T₁(w − s))/(M(w)⁻¹M(w − s)⁻¹)` for `w ≥ s`; `k·expm1(s(s/2 − w))` plus the deficit in the same form for `w ≤ 0`; between, `k(expm1(s(s/2 − w))Φ(s − w) + Φ(s − w) − Φ(−w))`, the mass by quadrature below `s = ½`; `k <= 0`: `mean − k` | `exp(loc + s²/2 + log Φ(s − z_α) − log(1 − α))` and `exp(… + log Φ(z_α − s) − log α)` (`log_ndtr_safe`) |
+    | `IndependentLogNormal` | with `w = (log k − loc)/scale`, `M(x)` the Mills ratio and `T₁`: `kφ(w)(s + T₁(w) − T₁(w − s))/(M(w)⁻¹M(w − s)⁻¹)` for `w ≥ s`; `mean·(1 − e^{−x})`, `x = s(s/2 − w)`, plus the deficit in the same form for `w ≤ 0`; `s + T₁(·) − T₁(·)` as the integral of `M⁻¹T₁ > 0`, by quadrature below `s = ½`; between, below `s = 1`, `k(expm1(x)Φ(s − w) + Φ(s − w) − Φ(−w))` with the mass by quadrature below `s = ½`, and from `s = 1` the difference `mean·Φ(s − w) − kΦ(−w)` itself (its second term is at most 0.52 of the first there); `k <= 0`: `mean − k` | `exp(loc + s²/2 + log Φ(s − z_α) − log(1 − α))` and `exp(… + log Φ(z_α − s) − log α)` (`log_ndtr_safe`) |
     | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
 
 - **9.17 Coverage of §9.15 and §9.16.** A new head, or a head that gains a closed form, implements
@@ -686,7 +686,8 @@ inside compiled or exported code, call the head methods directly.
     the mixtures of normal, Laplace, logistic, Student's t and log-normal components (the
     excess is the weighted sum; the quantile bisects), the right-censored heads, the
     regression last-layer heads (`VariationalRegressionNormal`, `VariationalRegressionStudentT`,
-    `SparseGPRegressionNormal`), and the marginals of the joint heads.
+    `SparseGPRegressionNormal`), and the marginals of the joint heads and of the copulas
+    (the marginal head's, not yet delegated).
   - **No closed form**: the entropy of mixtures (`IndependentMixture*`,
     `MixtureMultivariateNormalDiag`, `EnsembleAverageDistribution`), of mixed discrete and
     continuous distributions (`IndependentCensoredNormal`, the hurdle and zero-inflated heads,
@@ -694,8 +695,8 @@ inside compiled or exported code, call the head methods directly.
     and the zero-inflated count heads (infinite series), of `IndependentJohnsonSU` and of the
     copulas (`GaussianCopulaLowRank`, `StudentTCopulaLowRank`); the CVaR of
     `IndependentJohnsonSU` and `IndependentStudentTLearnedDf` (a learned `df`, design
-    0013). The copulas' marginal CVaR is their marginal head's, not yet delegated. CVaR has no meaning for nominal
-    (`IndependentCategorical`), directional and matrix heads.
+    0013). CVaR has no meaning for nominal (`IndependentCategorical`), directional and
+    matrix heads.
 
 ## 10. Training
 

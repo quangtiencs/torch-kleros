@@ -27,7 +27,6 @@ affected heads.
   first two with `upper_cvar=(0.95,)` and `lower_cvar=(0.05,)`, as outputs
   `"upper_cvar95"` and `"lower_cvar5"`. `SPEC.md` §9.17 lists the heads whose closed form is
   still to be written.
-- `_math.digamma`, ONNX-safe, and `_math.stirling_rem_derivative_safe`.
 
 ### Changed
 
