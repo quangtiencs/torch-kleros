@@ -142,8 +142,8 @@ the columns are orthogonal, and training keeps the weights close to that: hence
    :target: ../auto_examples/plot_certified_robustness.html
    :align: center
 
-A network of almost-orthogonal layers has a known Lipschitz constant, the product of its
-``coeff``, so the margin of its logits certifies that no change of the input below a
+A network of almost-orthogonal layers has a known bound on its Lipschitz constant, the
+product of its ``coeff``, so the margin of its logits certifies that no change of the input below a
 radius flips the prediction. In :ref:`sphx_glr_auto_examples_plot_certified_robustness.py`,
 such a network on the two moons is certified at a radius of 0.2 on 91.8 % of the test
 points, where a gradient attack still fails on 92.0 %. A network of

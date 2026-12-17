@@ -19,11 +19,11 @@ costs one forward pass, and it is only as good as the bound :math:`L`.
 :class:`~kleros.layers.AOLLinear`, :class:`~kleros.layers.AOLConv1d` and
 :class:`~kleros.layers.AOLConv2d` have a Lipschitz constant of at most ``coeff`` by
 construction [1]_, so a network of them with 1-Lipschitz activations has a known
-:math:`L`, the product of its ``coeff``. Below, such a network classifies the two
-moons next to a network of :class:`torch.nn.Linear` layers of the same shape, whose
-constant can only be bounded by the product of the spectral norms of its weights. A
-convolutional network of :class:`~kleros.layers.AOLConv1d` layers then certifies
-sequences of every length after training on one.
+bound :math:`L` on its Lipschitz constant, the product of its ``coeff``. Below, such a
+network classifies the two moons next to a network of :class:`torch.nn.Linear` layers
+of the same shape, whose constant can only be bounded by the product of the spectral
+norms of its weights. A convolutional network of :class:`~kleros.layers.AOLConv1d`
+layers then certifies sequences of every length after training on one.
 """
 
 # %%
@@ -149,10 +149,11 @@ print(f"nn.Linear network: product of the spectral norms {plain_bound:.0f}")
 # Certified radius over the plane
 # -------------------------------
 # For every point of a grid, the radius within which the predicted class is certified:
-# the margin of the predicted class divided by :math:`\sqrt 2 \, L`. For the AOL network
-# with ``coeff=4``, :math:`L = 4` exactly. For the plain network, :math:`L` is the
-# product of the spectral norms above; its true constant is smaller, but nothing short
-# of a search over the input space says by how much.
+# the margin of the predicted class divided by :math:`\sqrt 2 \, L`, with :math:`L` a
+# bound on the Lipschitz constant. For the AOL network with ``coeff=4``, :math:`L = 4`
+# by construction. For the plain network, :math:`L` is the product of the spectral
+# norms above. Either true constant can be smaller, but nothing short of a search over
+# the input space says by how much.
 axis = torch.linspace(-2, 2, 161)
 grid = torch.stack(torch.meshgrid(axis, axis, indexing="xy"), -1).reshape(-1, 2)
 
@@ -165,7 +166,7 @@ def certified_radius(model: nn.Module, x: torch.Tensor, bound: float) -> torch.T
 
 fig, axes = plt.subplots(1, 2, figsize=(9, 4), sharey=True)
 for ax, model, bound, name in [
-    (axes[0], aol_models[4.0], 4.0, "AOLLinear, coeff=4: L = 4"),
+    (axes[0], aol_models[4.0], 4.0, "AOLLinear, coeff=4: L <= 4"),
     (axes[1], plain, plain_bound, f"nn.Linear: L <= {plain_bound:.0f}"),
 ]:
     radius = certified_radius(model, grid, bound).reshape(161, 161)
@@ -320,24 +321,26 @@ plt.show()
 # that it certifies nothing at 0.2. Its true robust accuracy lies anywhere between 0
 # and 89.6 %.
 #
-# The ``coeff`` of the last layer is the Lipschitz constant of the network. It trades
+# The ``coeff`` of the last layer is the bound :math:`L` of the network, since the
+# hidden layers keep ``coeff=1``. It trades
 # accuracy and confident probabilities against the size of the certificates. With
 # ``coeff=1`` the logits of two close points of different classes cannot differ much:
 # the network reaches 88.2 % accuracy and its probabilities stay near 0.7 on average.
 # With ``coeff=16`` it is always right and its probabilities average 0.99, but its
 # certificates shrink faster with :math:`\varepsilon`, and they leave a wider gap to
 # the attack. ``coeff=4`` gives up 2 points of accuracy and keeps the largest
-# certified accuracy from :math:`\varepsilon = 0.2` on. The hidden layers keep
-# ``coeff=1``: the certificate depends only on the product of all the ``coeff``.
+# certified accuracy from :math:`\varepsilon = 0.2` on. The certificate depends only
+# on the product of all the ``coeff``, not on how it is split between the layers.
 #
 # The convolutional network trained on sequences of 64 steps certifies sequences of
 # every length, with the same constant. The certificate stays below the attacked
 # accuracy at every length, as a lower bound must. It is looser than for the fully
-# connected network: 86 % certified against 97 % attacked at length 256. The layers are
-# not the cause: power iteration on the trained convolutions gives operator norms of
-# 0.995, 0.947 and 0.942 against their bound of 1. The gap comes from composing them,
-# since the product of the constants of the layers bounds that of the network but need
-# not be close to it, or from the attack, which may miss the worst change.
+# connected network: 86 % certified against 97 % attacked at length 256. Part of the
+# gap is the bound of the layers: power iteration on the trained convolutions gives
+# operator norms of 0.995, 0.947 and 0.942, whose product, 0.89, is already 11 % below
+# the bound of 1 that the certificate uses. The rest comes from composing the layers,
+# since the product of their constants bounds that of the network but need not be close
+# to it, or from the attack, which may miss the worst change.
 
 # %%
 # References
