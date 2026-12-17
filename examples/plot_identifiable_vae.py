@@ -21,16 +21,19 @@ with :math:`u`. When they change in enough different ways (at least :math:`2n + 
 values of :math:`u` for means and variances), the code that maximises the likelihood
 is the true one up to a permutation and a transformation of each coordinate: nonlinear
 independent component analysis becomes possible. This holds for the likelihood
-itself, in the limit of infinite data; a VAE trained by the ELBO approaches it.
+itself, in the limit of infinite data. The ELBO gives the same result only when the
+family of the posterior contains the true posterior (Theorem 4 of the paper); a
+Gaussian posterior, as here, approximates it, so the guarantee does not carry over
+exactly.
 
 In Kleros every part is a head. The encoder :math:`q(z \mid x, u)` ends in
 :class:`kleros.layers.MultivariateNormalTriL`, the conditional prior is an
 :class:`kleros.layers.IndependentNormal` head on a learned embedding of :math:`u`, and
 :meth:`~kleros.layers.DistributionHead.kl_divergence` gives the KL term between the
 two in closed form. The same model with the prior :math:`N(0, I)` and an encoder that
-does not see :math:`u` is the plain VAE it is compared with, on three problems: the
-toy data of the paper, a ball in small images, and two voices recorded by two
-microphones.
+does not see :math:`u` is the plain VAE it is compared with, on three problems: toy
+data in the setting of the paper, a ball in small images, and two voices recorded by
+two microphones.
 
 The score is the **mean correlation coefficient** (MCC) of the paper: the absolute
 correlation between each true factor and the coordinate of the code matched to it,
@@ -46,12 +49,13 @@ coordinate follows one factor and nothing else.
 # posterior and the prior are distribution parameters of the same head.
 #
 # Two choices matter. The posterior has a full covariance: with a diagonal one, the
-# ELBO also rewards a decoder whose directions are orthogonal [2]_, which pulls the
-# code away from factors that are mixed at an angle. On the toy data below, a diagonal
-# posterior reaches an MCC of 0.86 to 0.92 over three seeds, a full one 0.98 to 0.99.
-# The decoder's noise is fixed at the noise of the data, as in the paper; the
-# decoder's head is used only for its ``log_prob``. With a learned scale, the MCC of
-# the toy data ranged from 0.49 to 0.99 over the same three seeds.
+# ELBO also rewards a decoder whose directions are orthogonal [2]_, which can pull the
+# code away from factors that are mixed at an angle. In runs not shown here, on the toy
+# data below with the model seeded 0, 1 and 2, a diagonal posterior reached an MCC of
+# about 0.85 to 0.92, depending on how the variant is built, and a full one 0.98 to
+# 0.99. The decoder's noise is fixed at the noise of the data, as in the paper; the
+# decoder's head is used only for its ``log_prob``. With a learned scale, one of the
+# same three seeds scored about 0.5 on the toy data, the other two about 0.99.
 import itertools
 from typing import NamedTuple
 
@@ -160,13 +164,14 @@ def compare(x, u, s, code_size: int, noise: float) -> dict[str, Fit]:
 
 
 # %%
-# 1. The toy data of the paper
-# ----------------------------
+# 1. Toy data in the setting of the paper
+# ---------------------------------------
 # Two sources :math:`s` take, in each of ten segments :math:`u`, a mean drawn from
 # :math:`U(-3, 3)` and a standard deviation from :math:`U(0.3, 1.3)`, with 1000 points
 # per segment. A random two-layer perceptron with a leaky ReLU mixes them into two
-# observed coordinates, plus noise of standard deviation 0.05. This is Figure 1 of the
-# paper, with ten segments instead of five.
+# observed coordinates, plus noise of standard deviation 0.05. Figure 1 of the paper
+# shows this setting, sources whose mean and variance change across segments, with
+# five segments; the ranges and the mixing network here are our own choices.
 gen = torch.Generator().manual_seed(1)
 SEGMENTS, PER_SEGMENT = 10, 1000
 u_toy = torch.arange(SEGMENTS).repeat_interleave(PER_SEGMENT)
@@ -176,7 +181,7 @@ s_toy = seg_mean[u_toy] + seg_std[u_toy] * torch.randn(len(u_toy), 2, generator=
 
 
 def well_conditioned(size: int) -> torch.Tensor:
-    """The best conditioned of 100 random matrices with unit columns, as in the paper."""
+    """The best conditioned of 100 random matrices with unit columns."""
     draws = torch.rand(100, size, size, generator=gen) * 2 - 1
     draws = draws / draws.norm(dim=1, keepdim=True)
     return draws[torch.linalg.cond(draws).argmin()]
@@ -291,7 +296,8 @@ plt.show()
 # forty windows of 250 samples, and :math:`u` is the window. In each window each
 # voice is either quiet or talks at a loudness of its own, so only the variance of
 # the sources changes with :math:`u`: the iVAE then needs :math:`n + 1 = 3` windows
-# that differ, and recovers each voice up to its sign. Each microphone hears a
+# that differ (Theorem 3 of the paper), and recovers the voices up to their order and
+# an invertible transformation of each, not only up to a sign. Each microphone hears a
 # different mixture of the two voices and saturates when it is loud:
 # :math:`x = 2 \tanh(A s / 2)`, plus noise of standard deviation 0.05.
 gen = torch.Generator().manual_seed(0)

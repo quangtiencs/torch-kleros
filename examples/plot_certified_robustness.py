@@ -329,8 +329,9 @@ plt.show()
 # With ``coeff=16`` it is always right and its probabilities average 0.99, but its
 # certificates shrink faster with :math:`\varepsilon`, and they leave a wider gap to
 # the attack. ``coeff=4`` gives up 2 points of accuracy and keeps the largest
-# certified accuracy from :math:`\varepsilon = 0.2` on. The certificate depends only
-# on the product of all the ``coeff``, not on how it is split between the layers.
+# certified accuracy from :math:`\varepsilon = 0.2` on. The bound :math:`L` depends
+# only on the product of all the ``coeff``; how a split of the same product between
+# the layers changes the trained network is not compared here.
 #
 # The convolutional network trained on sequences of 64 steps certifies sequences of
 # every length, with the same constant. The certificate stays below the attacked
