@@ -180,6 +180,41 @@ The layers start orthogonal and with zero bias: the linear layer with orthonorma
 the centre tap and zeros elsewhere, so that a "same" convolution, with an odd kernel size
 and ``out_channels >= in_channels``, starts as ``coeff`` times an isometry.
 
+A layer with fewer outputs than inputs has no isometry, and ``weight_init`` picks its
+start. The default, ``"orthogonal"``, draws orthonormal rows. Their columns overlap, so
+:math:`D` shrinks them: a 64-to-16 layer starts at about 0.6 ``coeff``. ``"repeated"``,
+the start of the code of [4]_, gives each input one direction of an orthogonal matrix,
+drawn with replacement and scaled so that the rows of :math:`|P^\top P|` sum to 1. Then
+:math:`D` is the identity and the layer starts at exactly ``coeff``, but a direction
+that no input draws stays unused. ``"balanced"`` deals the inputs out in groups of
+equal size, so that every direction is used.
+
+Which start to choose depends on where the network narrows. In a stack of narrowing
+layers the shrinking of ``"orthogonal"`` compounds, and no later layer can scale the
+signal up by more than its ``coeff``: there ``"repeated"`` raised the accuracy and the
+certified accuracy of a network of four narrowing layers on FashionMNIST by 2 to 5
+points (design 0030). A network that keeps its width and narrows only at its last layer
+gained nothing from a tight start, and in one such network, on sequences, its certified
+accuracy fell by about 20 points. Keep the default there. ``"balanced"`` gained nothing
+over ``"repeated"``.
+
+.. code-block:: python
+
+    dims = [784, 512, 256, 128, 64, 10]
+    self.layers = nn.ModuleList(
+        kleros.layers.AOLLinear(in_features=a, out_features=b, weight_init="repeated")
+        for a, b in zip(dims[:-1], dims[1:])
+    )
+
+**No normalisation layers.** :class:`torch.nn.LayerNorm` divides by a standard deviation
+that can come close to zero, and :class:`torch.nn.BatchNorm1d` multiplies by
+:math:`\gamma / \sqrt{\mathrm{var} + \epsilon}`: neither has a useful bound, so either
+voids the certificate. The networks of [4]_ and of the gallery have none; orthogonal
+weights and an activation that keeps the norm, such as MaxMin, keep the scale of the
+signal and of the gradients instead. :class:`~kleros.layers.SpectralBatchNorm1d` keeps
+the bound for the ``eval``-mode map, but with ``coeff`` at most 1 it can only shrink, so
+it cannot undo a contracting start.
+
 Costs and limits
 ----------------
 

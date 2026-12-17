@@ -73,6 +73,7 @@ def test_constructors_are_keyword_only_and_validated() -> None:
         ({"coeff": 0.0}, "finite coeff > 0"),
         ({"coeff": float("nan")}, "finite coeff > 0"),
         ({"coeff": True}, "finite coeff > 0"),
+        ({"weight_init": "orthogonal_"}, "weight_init in {'orthogonal', 'repeated', 'balanced'}"),
     ]:
         with pytest.raises(ValueError, match=match):
             kleros.layers.AOLLinear(**{"in_features": 6, "out_features": 4, **kwargs})
@@ -84,12 +85,16 @@ def test_constructors_are_keyword_only_and_validated() -> None:
         ({"kernel_size": (3, 3, 3)}, "tuple of 2 ints"),
         ({"groups": 2}, "divisible by groups"),
         ({"coeff": -1.0}, "finite coeff > 0"),
+        ({"weight_init": None}, "weight_init in {'orthogonal', 'repeated', 'balanced'}"),
     ]:
         with pytest.raises(ValueError, match=match):
             kleros.layers.AOLConv2d(
                 **{"in_channels": 2, "out_channels": 3, "kernel_size": 3, **kwargs}
             )
     assert "coeff=0.5" in repr(kleros.layers.AOLLinear(in_features=2, out_features=2, coeff=0.5))
+    assert "weight_init='orthogonal'" in repr(
+        kleros.layers.AOLLinear(in_features=2, out_features=2)
+    )
     assert "groups=2" in repr(
         kleros.layers.AOLConv1d(in_channels=2, out_channels=4, kernel_size=3, groups=2)
     )
@@ -153,17 +158,74 @@ def test_linear_is_invariant_to_a_scalar_but_not_to_one_column() -> None:
 
 @pytest.mark.parametrize(("out_features", "in_features"), [(8, 8), (8, 5)])
 def test_linear_starts_as_an_isometry(out_features, in_features) -> None:
-    torch.manual_seed(0)
-    layer = kleros.layers.AOLLinear(in_features=in_features, out_features=out_features)
-    w = layer._weight().detach()
-    torch.testing.assert_close(w.T @ w, torch.eye(in_features), rtol=1e-4, atol=1e-5)
-    assert torch.equal(layer.bias.detach(), torch.zeros(out_features))
+    weights = []
+    for weight_init in ("repeated", "balanced", "orthogonal"):
+        torch.manual_seed(0)
+        layer = kleros.layers.AOLLinear(
+            in_features=in_features, out_features=out_features, weight_init=weight_init
+        )
+        w = layer._weight().detach()
+        torch.testing.assert_close(w.T @ w, torch.eye(in_features), rtol=1e-4, atol=1e-5)
+        assert torch.equal(layer.bias.detach(), torch.zeros(out_features))
+        weights.append(layer.weight.detach())
+    # A layer that does not narrow: the three choices are the same draw.
+    assert torch.equal(weights[0], weights[1])
+    assert torch.equal(weights[0], weights[2])
 
 
-def test_linear_with_more_inputs_than_outputs_starts_bounded() -> None:
-    torch.manual_seed(0)
-    layer = kleros.layers.AOLLinear(in_features=8, out_features=3, coeff=0.9)
-    assert _norm(layer._weight().detach()) <= 0.9 * (1 + 1e-6)
+def _check_tight_start(p: torch.Tensor, w: torch.Tensor, coeff: float) -> None:
+    """Rows of |PᵀP| sum to 1, so D = I: the layer is coeff P, every nonzero sv coeff.
+
+    ``p`` is a float32 draw: float32 tolerances (AGENTS.md, "Tests").
+    """
+    p, w = p.double(), w.double()
+    sums = (p.T @ p).abs().sum(dim=1)
+    torch.testing.assert_close(sums, torch.ones_like(sums), rtol=1e-4, atol=1e-5)
+    torch.testing.assert_close(w, coeff * p, rtol=1e-4, atol=1e-5)
+    singular = torch.linalg.svdvals(w)
+    nonzero = singular[singular > 1e-4]
+    torch.testing.assert_close(nonzero, torch.full_like(nonzero, coeff), rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize("weight_init", ["repeated", "balanced"])
+@pytest.mark.parametrize(("out_features", "in_features"), [(3, 8), (16, 32), (4, 9), (1, 5)])
+def test_narrowing_linear_starts_tight(weight_init, out_features, in_features) -> None:
+    ranks = []
+    for seed in range(10):
+        torch.manual_seed(seed)
+        layer = kleros.layers.AOLLinear(
+            in_features=in_features, out_features=out_features, coeff=0.9, weight_init=weight_init
+        )
+        p = layer.weight.detach()
+        _check_tight_start(p, layer._weight().detach(), 0.9)
+        # Each input takes one direction: inputs of one direction share their column.
+        shared = ((p.T @ p).abs() > 1e-4).sum(dim=1)
+        if weight_init == "balanced":
+            assert set(shared.tolist()) <= {
+                in_features // out_features,
+                -(-in_features // out_features),
+            }
+        ranks.append(int(torch.linalg.matrix_rank(p)))
+    if weight_init == "balanced":
+        assert ranks == [out_features] * 10
+    elif out_features == 16:
+        # 32 inputs drawn with replacement over 16 directions leave some unused in most draws.
+        assert min(ranks) < out_features
+
+
+@pytest.mark.parametrize(
+    ("out_features", "in_features", "low", "high"), [(16, 64, 0.55, 0.65), (64, 256, 0.38, 0.48)]
+)
+def test_narrowing_orthogonal_start_is_below_coeff(out_features, in_features, low, high) -> None:
+    # The factors of the Notes of AOLLinear: about 0.6 and 0.43, mean of 20 draws.
+    norms = []
+    for seed in range(20):
+        torch.manual_seed(seed)
+        layer = kleros.layers.AOLLinear(
+            in_features=in_features, out_features=out_features, coeff=0.5, weight_init="orthogonal"
+        )
+        norms.append(_norm(layer._weight().detach()) / 0.5)
+    assert low < sum(norms) / len(norms) < high
 
 
 def test_zero_column_stays_zero_with_a_finite_gradient() -> None:
@@ -356,6 +418,29 @@ def test_conv_starts_as_an_isometry(cls, kwargs) -> None:
     singular = torch.linalg.svdvals(_operator(layer, layer._weight().detach(), size))
     torch.testing.assert_close(singular, torch.full_like(singular, 0.9), rtol=1e-6, atol=0)
     assert torch.equal(layer.bias.detach(), torch.zeros(layer.out_channels))
+
+
+@pytest.mark.parametrize("weight_init", ["repeated", "balanced"])
+def test_narrowing_conv_starts_tight(weight_init) -> None:
+    for seed in range(5):
+        torch.manual_seed(seed)
+        layer = kleros.layers.AOLConv1d(
+            in_channels=12,
+            out_channels=4,
+            kernel_size=3,
+            padding=1,
+            groups=2,
+            coeff=0.9,
+            weight_init=weight_init,
+        )
+        centre = layer.weight.detach()[:, :, 1]
+        assert torch.equal(layer.weight.detach()[:, :, [0, 2]], torch.zeros(4, 6, 2))
+        for g in range(2):
+            p = centre[2 * g : 2 * g + 2]
+            _check_tight_start(p, layer._weight().detach()[2 * g : 2 * g + 2, :, 1], 0.9)
+        singular = torch.linalg.svdvals(_operator(layer, layer._weight().detach(), (5,)))
+        nonzero = singular[singular > 1e-4]
+        torch.testing.assert_close(nonzero, torch.full_like(nonzero, 0.9), rtol=1e-4, atol=1e-5)
 
 
 def test_conv_with_an_even_kernel_does_not_start_as_an_isometry() -> None:

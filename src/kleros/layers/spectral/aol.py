@@ -1,17 +1,27 @@
-"""Almost-orthogonal layers: a closed-form rescaling that bounds the Lipschitz constant."""
+"""Almost-orthogonal layers: a closed-form rescaling that bounds the Lipschitz constant.
+
+The ``"repeated"`` start follows ``RepeatedOrthogonalInitializer`` of the code
+of Prach and Lampert (https://github.com/berndprach/AOL; Copyright 2022 Institute of
+Science and Technology Austria (ISTA), MIT License; see the ``LICENSE`` file of
+torch-kleros).
+"""
 
 from collections.abc import Callable
+from typing import Literal
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
 from kleros.layers.bayesian.conv import _tuple
+from kleros.layers.ensemble._base import check_choice
 from kleros.layers.spectral._base import check_coeff, check_size, compute_dtype
 
 __all__ = ["AOLConv1d", "AOLConv2d", "AOLLinear"]
 
 _Size = int | tuple[int, ...]
+_WeightInit = Literal["orthogonal", "repeated", "balanced"]
+_WEIGHT_INITS = ("orthogonal", "repeated", "balanced")
 
 # Added to the sum before the inverse square root, as in the code of [Prach and Lampert,
 # 2022]: it only lowers the scale, so the bound still holds, and it keeps a zero column at
@@ -22,6 +32,28 @@ EPS = 1e-6
 def _scaled(weight: Tensor, sums: Tensor, coeff: float) -> Tensor:
     """Return ``coeff * weight * (sums + EPS) ** -0.5``, ``sums`` broadcast to ``weight``."""
     return weight * (coeff * torch.rsqrt(sums + EPS))
+
+
+def _start(
+    out: int, inp: int, weight_init: str, dtype: torch.dtype, device: torch.device
+) -> Tensor:
+    """Draw the ``(out, inp)`` start of a weight, or of one group of a kernel.
+
+    With ``inp <= out``, or ``"orthogonal"``, it is :func:`torch.nn.init.orthogonal_`.
+    Otherwise column ``i`` is ``b[:, g(i)] / sqrt(n[g(i)])``, with ``b`` orthogonal,
+    ``g(i)`` the output direction of input ``i`` and ``n[g]`` the number of inputs
+    that share direction ``g``: then ``|PᵀP|`` has rows that sum to 1, so the
+    rescaling is the identity and every nonzero singular value is 1.
+    """
+    if weight_init == "orthogonal" or inp <= out:
+        return nn.init.orthogonal_(torch.empty(out, inp, dtype=dtype, device=device))
+    basis = nn.init.orthogonal_(torch.empty(out, out, dtype=dtype, device=device))
+    if weight_init == "repeated":
+        direction = torch.randint(out, (inp,), device=device)
+    else:  # "balanced": every direction gets inp // out or inp // out + 1 inputs
+        direction = torch.randperm(inp, device=device) % out
+    shared = torch.bincount(direction, minlength=out).to(dtype)
+    return basis[:, direction] * torch.rsqrt(shared[direction])
 
 
 class AOLLinear(nn.Module):
@@ -52,6 +84,11 @@ class AOLLinear(nn.Module):
         below 1 inside residual blocks (for example 0.95).
     bias : bool, default=True
         Whether the layer has a bias. The bias does not change the Lipschitz constant.
+    weight_init : {"orthogonal", "repeated", "balanced"}, default="orthogonal"
+        Start of the weight. The three are the same orthogonal draw when
+        ``out_features >= in_features``; they differ when the layer narrows.
+        ``"repeated"`` suits a stack of narrowing layers, the default a network
+        that narrows only at its last layer. See Notes.
 
     Attributes
     ----------
@@ -64,7 +101,8 @@ class AOLLinear(nn.Module):
     Raises
     ------
     ValueError
-        If a size is not a positive int, or ``coeff`` is not positive and finite.
+        If a size is not a positive int, ``coeff`` is not positive and finite, or
+        ``weight_init`` is not one of the three choices.
 
     See Also
     --------
@@ -100,9 +138,40 @@ class AOLLinear(nn.Module):
     float16 (:math:`2^{-11}`) the Lipschitz constant of the layer can exceed
     ``coeff`` slightly. The layer keeps no state, behaves the same in
     ``train`` and ``eval`` mode, and exports to ONNX and ``.pt2`` with ``matmul``,
-    ``abs``, a sum and ``rsqrt``. The weight starts with orthonormal columns (or rows,
-    when ``out_features < in_features``) as recommended in [1]_, so that the layer
-    starts orthogonal, and the bias starts at zero.
+    ``abs``, a sum and ``rsqrt``.
+
+    The bias starts at zero and the weight as ``weight_init`` says. When
+    ``out_features >= in_features`` every choice draws orthonormal columns with
+    :func:`torch.nn.init.orthogonal_`, so the layer starts as ``coeff`` times an
+    isometry, as recommended in [1]_. A narrowing layer, ``out_features <
+    in_features``, has no isometry, and the choices differ:
+
+    - ``"orthogonal"`` (default) draws orthonormal rows with
+      :func:`torch.nn.init.orthogonal_`. Their columns overlap, so :math:`D` shrinks
+      them, and the layer starts below :math:`c`: about :math:`0.6 c` for 64 inputs
+      and 16 outputs, :math:`0.43 c` for 256 and 64. The norm of a stack of such
+      layers is at most the product.
+    - ``"repeated"``, the start of the code of [1]_, draws an orthogonal :math:`B` of
+      size ``out_features`` and gives each input :math:`i` an output direction
+      :math:`g(i)`, uniformly at random: column :math:`i` of :math:`P` is
+      :math:`b_{g(i)} / \sqrt{n_{g(i)}}`, with :math:`n_g` the number of inputs of
+      direction :math:`g`. Every row of :math:`|P^\top P|` then sums to 1, :math:`D`
+      is the identity up to :math:`\epsilon`, and every nonzero singular value of the
+      layer is :math:`c`: the bound is tight. A direction that no input draws stays
+      unused, so the start can have rank below ``out_features``.
+    - ``"balanced"`` gives the directions to the inputs in a random partition of equal
+      sizes (up to one), so that each is used: the same tight start, with rank
+      ``out_features``.
+
+    Neither start is better everywhere (design 0030). Where several narrowing layers
+    follow each other, the tight starts raise the accuracy and the certified
+    accuracy by 2 to 5 points: there ``"orthogonal"`` contracts the signal at each of
+    them, and no later layer can scale it up by more than its ``coeff``. Where only
+    the last layer narrows, to a few logits, they lowered the certified accuracy of a
+    convolutional network by about 20 points and made it vary across seeds. In a
+    convolutional network that narrows its channels and in a regression, the three
+    starts were within the noise of each other. ``"balanced"`` gained nothing over
+    ``"repeated"`` for its full rank.
 
     References
     ----------
@@ -123,6 +192,16 @@ class AOLLinear(nn.Module):
     ...     applied = layer(torch.eye(8)).T  # the map the layer applies; bias is 0
     >>> bool(torch.linalg.matrix_norm(applied, 2) <= 0.5)
     True
+
+    A narrowing layer in a stack of them starts tight with ``"repeated"``:
+
+    >>> narrow = kleros.layers.AOLLinear(
+    ...     in_features=64, out_features=16, bias=False, weight_init="repeated"
+    ... )
+    >>> with torch.no_grad():
+    ...     start = narrow(torch.eye(64)).T
+    >>> round(float(torch.linalg.matrix_norm(start, 2)), 4)
+    1.0
     """
 
     def __init__(
@@ -132,22 +211,27 @@ class AOLLinear(nn.Module):
         out_features: int,
         coeff: float = 1.0,
         bias: bool = True,
+        weight_init: _WeightInit = "orthogonal",
     ) -> None:
         super().__init__()
         name = "AOLLinear"
         self.in_features = check_size(name, "in_features", in_features)
         self.out_features = check_size(name, "out_features", out_features)
         self.coeff = check_coeff(name, coeff)
+        self.weight_init = check_choice(name, "weight_init", weight_init, _WEIGHT_INITS)
         self.weight = nn.Parameter(torch.empty(out_features, in_features))
         self.bias: nn.Parameter | None = nn.Parameter(torch.empty(out_features)) if bias else None
         self.reset_parameters()
 
     def reset_parameters(self) -> None:
-        """Initialise the weight with orthonormal columns and the bias at zero.
+        """Initialise the weight as ``weight_init`` says, and the bias at zero.
 
-        The weight is drawn by :func:`torch.nn.init.orthogonal_`: its columns are
-        orthonormal when ``out_features >= in_features`` (the layer is then ``coeff``
-        times an isometry), and its rows otherwise. The constructor calls it.
+        When ``out_features >= in_features`` the weight is drawn by
+        :func:`torch.nn.init.orthogonal_`, with orthonormal columns: the layer is then
+        ``coeff`` times an isometry. Otherwise ``"orthogonal"`` draws orthonormal rows,
+        and the two other choices give each input one output direction of an
+        orthogonal matrix, so that every nonzero singular value of the layer is
+        ``coeff`` (class Notes). The constructor calls it.
 
         The draw runs in at least float32, because the QR factorisation behind
         :func:`torch.nn.init.orthogonal_` has no float16 or bfloat16 kernel, and is
@@ -157,7 +241,7 @@ class AOLLinear(nn.Module):
 
         See Also
         --------
-        torch.nn.init.orthogonal_ : The draw of the weight.
+        torch.nn.init.orthogonal_ : The orthogonal draw.
 
         Examples
         --------
@@ -165,10 +249,13 @@ class AOLLinear(nn.Module):
         >>> layer = kleros.layers.AOLLinear(in_features=2, out_features=3)
         >>> layer.reset_parameters()
         """
-        draw = torch.empty(
-            self.weight.shape, dtype=compute_dtype(self.weight), device=self.weight.device
+        draw = _start(
+            self.out_features,
+            self.in_features,
+            self.weight_init,
+            compute_dtype(self.weight),
+            self.weight.device,
         )
-        nn.init.orthogonal_(draw)
         with torch.no_grad():
             self.weight.copy_(draw)
         if self.bias is not None:
@@ -216,7 +303,8 @@ class AOLLinear(nn.Module):
         """Return the sizes and the bound shown by ``repr``."""
         return (
             f"in_features={self.in_features}, out_features={self.out_features}, "
-            f"coeff={self.coeff:g}, bias={self.bias is not None}"
+            f"coeff={self.coeff:g}, bias={self.bias is not None}, "
+            f"weight_init={self.weight_init!r}"
         )
 
 
@@ -246,6 +334,7 @@ class _AOLConv(nn.Module):
         dilation: _Size = 1,
         groups: int = 1,
         bias: bool = True,
+        weight_init: _WeightInit = "orthogonal",
     ) -> None:
         super().__init__()
         name = type(self).__name__
@@ -263,6 +352,7 @@ class _AOLConv(nn.Module):
         self.padding = _kernel_arg(name, "padding", padding, d, 0)
         self.dilation = _kernel_arg(name, "dilation", dilation, d, 1)
         self.coeff = check_coeff(name, coeff)
+        self.weight_init = check_choice(name, "weight_init", weight_init, _WEIGHT_INITS)
         shape = (out_channels, in_channels // groups, *self.kernel_size)
         self.weight = nn.Parameter(torch.empty(shape))
         self.bias: nn.Parameter | None = nn.Parameter(torch.empty(out_channels)) if bias else None
@@ -272,9 +362,12 @@ class _AOLConv(nn.Module):
         """Initialise the kernel to an orthogonal map at one tap; the bias at zero.
 
         Every tap of the kernel is zero except the one at index
-        ``(kernel_size - 1) // 2`` in each dim, which holds, for each group, a matrix
-        drawn by :func:`torch.nn.init.orthogonal_` of shape
-        ``(out_channels / groups, in_channels / groups)``. The constructor calls it.
+        ``(kernel_size - 1) // 2`` in each dim, which holds, for each group, a matrix of
+        shape ``(out_channels / groups, in_channels / groups)`` drawn as the weight of
+        :class:`~kleros.layers.AOLLinear` with the same ``weight_init``: orthonormal
+        columns when the group does not narrow, and otherwise, except for
+        ``"orthogonal"``, one output direction per input channel, which makes every
+        nonzero singular value of the start ``coeff``. The constructor calls it.
 
         With ``out_channels >= in_channels``, an odd ``kernel_size``, stride 1 and
         padding ``dilation * (kernel_size - 1) // 2``, the layer then starts as
@@ -301,8 +394,7 @@ class _AOLConv(nn.Module):
         with torch.no_grad():
             self.weight.zero_()
             for g in range(groups):
-                block = torch.empty(out_g, in_g, dtype=dtype, device=self.weight.device)
-                nn.init.orthogonal_(block)
+                block = _start(out_g, in_g, self.weight_init, dtype, self.weight.device)
                 index: tuple[slice | int, ...] = (slice(g * out_g, (g + 1) * out_g), slice(None))
                 self.weight[index + centre] = block
         if self.bias is not None:
@@ -369,7 +461,8 @@ class _AOLConv(nn.Module):
         return (
             f"{self.in_channels}, {self.out_channels}, kernel_size={self.kernel_size}, "
             f"coeff={self.coeff:g}, stride={self.stride}, padding={self.padding}, "
-            f"dilation={self.dilation}, groups={self.groups}, bias={self.bias is not None}"
+            f"dilation={self.dilation}, groups={self.groups}, bias={self.bias is not None}, "
+            f"weight_init={self.weight_init!r}"
         )
 
 
@@ -400,6 +493,9 @@ class AOLConv1d(_AOLConv):
         Number of blocked connections from input to output channels.
     bias : bool, default=True
         Whether the layer has a bias.
+    weight_init : {"orthogonal", "repeated", "balanced"}, default="orthogonal"
+        Start of the kernel, as for :class:`~kleros.layers.AOLLinear`, applied to the
+        tap at the centre of each group (:meth:`reset_parameters`).
 
     Attributes
     ----------
@@ -414,7 +510,8 @@ class AOLConv1d(_AOLConv):
     ValueError
         If a size is not a positive int, the channels are not divisible by ``groups``, a
         kernel argument has the wrong length or is out of range (``padding < 0``, any
-        other below 1), or ``coeff`` is not positive and finite.
+        other below 1), ``coeff`` is not positive and finite, or ``weight_init`` is not
+        one of the three choices.
 
     See Also
     --------
@@ -475,6 +572,9 @@ class AOLConv2d(_AOLConv):
         Number of blocked connections from input to output channels.
     bias : bool, default=True
         Whether the layer has a bias.
+    weight_init : {"orthogonal", "repeated", "balanced"}, default="orthogonal"
+        Start of the kernel, as for :class:`~kleros.layers.AOLLinear`, applied to the
+        tap at the centre of each group (:meth:`reset_parameters`).
 
     Attributes
     ----------
@@ -489,7 +589,8 @@ class AOLConv2d(_AOLConv):
     ValueError
         If a size is not a positive int, the channels are not divisible by ``groups``, a
         kernel argument has the wrong length or is out of range (``padding < 0``, any
-        other below 1), or ``coeff`` is not positive and finite.
+        other below 1), ``coeff`` is not positive and finite, or ``weight_init`` is not
+        one of the three choices.
 
     See Also
     --------

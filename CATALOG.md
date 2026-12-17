@@ -565,13 +565,17 @@ pass, in at least float32 with autocast off (SPEC §8), then rounded to the dtyp
 weight. The bound is for the exact rescaled weight: rounding an `m × n` weight can raise its
 norm by up to a factor `1 + u √min(m, n)`, `u` the unit roundoff, which is negligible in
 float32 but lets float16 and bfloat16 layers exceed `coeff` slightly. In an ONNX graph the
-rescaling acts on constants that onnxruntime folds into the plain weight. The weight
-starts orthogonal and the bias at zero.
+rescaling acts on constants that onnxruntime folds into the plain weight. The bias starts
+at zero. `weight_init`, one of `"orthogonal"` (default), `"repeated"` and `"balanced"`,
+sets the start of a narrowing weight (fewer outputs than inputs); otherwise the three are
+the same orthogonal draw. Neither start is better everywhere (design 0030): `"repeated"`
+suits a stack of narrowing layers, `"orthogonal"` a network that narrows only at its last
+layer.
 
 | Layer | Replaces | `D` | Start |
 |---|---|---|---|
-| `AOLLinear(in_features=, out_features=, coeff=1.0, bias=True)` | `nn.Linear` | one scale per input feature, from `PᵀP` | `nn.init.orthogonal_`: `coeff` times an isometry when `out_features ≥ in_features` |
-| `AOLConv1d`, `AOLConv2d(in_channels=, out_channels=, kernel_size=, coeff=1.0, stride=1, padding=0, dilation=1, groups=1, bias=True)` | `nn.Conv1d`, `nn.Conv2d` | one scale per input channel, `d_i = (Σ_j Σ_t \|Σ_o (P_oi ⋆ P_oj)(t)\| + ε)^(−1/2)`: the kernel of `AᵀA` (`A` the convolution), from a convolution of the kernel with itself over the `(2k − 1)^d` offsets `t`, within each group | per group an orthogonal matrix at tap `(k − 1) // 2`, zeros elsewhere: `coeff` times an isometry for an odd `kernel_size`, stride 1, padding `dilation · (k − 1) // 2` and `out_channels ≥ in_channels` |
+| `AOLLinear(in_features=, out_features=, coeff=1.0, bias=True, weight_init="orthogonal")` | `nn.Linear` | one scale per input feature, from `PᵀP` | `nn.init.orthogonal_`: `coeff` times an isometry when `out_features ≥ in_features`. Otherwise `"orthogonal"` draws orthonormal rows, which `D` shrinks below `coeff`; `"repeated"` gives each input a direction of an orthogonal matrix drawn with replacement (the authors' code), `"balanced"` in groups of equal size: `D = I` and every nonzero singular value is `coeff` |
+| `AOLConv1d`, `AOLConv2d(in_channels=, out_channels=, kernel_size=, coeff=1.0, stride=1, padding=0, dilation=1, groups=1, bias=True, weight_init="orthogonal")` | `nn.Conv1d`, `nn.Conv2d` | one scale per input channel, `d_i = (Σ_j Σ_t \|Σ_o (P_oi ⋆ P_oj)(t)\| + ε)^(−1/2)`: the kernel of `AᵀA` (`A` the convolution), from a convolution of the kernel with itself over the `(2k − 1)^d` offsets `t`, within each group | per group the matrix that `weight_init` draws for `AOLLinear`, at tap `(k − 1) // 2`, zeros elsewhere: `coeff` times an isometry for an odd `kernel_size`, stride 1, padding `dilation · (k − 1) // 2` and `out_channels ≥ in_channels`; a narrowing group starts tight with `"repeated"` or `"balanced"` |
 
 - **Bound** (design 0030): Theorem 1 of the paper for `AOLLinear`; Lemma 2 for a
   convolution of stride 1 with full zero padding, extended to every stride, zero padding,

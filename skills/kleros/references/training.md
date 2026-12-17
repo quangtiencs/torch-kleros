@@ -587,6 +587,37 @@ assert params["loc"].shape == (8, 1)
   the rounded weight can exceed `coeff` slightly. No buffers, the same in `train` and
   `eval`. The bound is hard, so keep their orthogonal start; there is no
   batch-normalisation counterpart.
+- `weight_init` sets the start of an AOL layer with fewer outputs than inputs; when the
+  layer does not narrow, the three choices are the same draw. Choose by where the network
+  narrows:
+  - several narrowing layers in a row (784 → 512 → 256 → 128 → 64 → 10): pass
+    `weight_init="repeated"` to each of them, the last included. `"orthogonal"`
+    (default) starts each below `coeff` (about `0.6 · coeff` for 64 → 16), the
+    shrinking compounds, and no later layer can scale the signal up by more than its
+    `coeff`; `"repeated"` starts each at exactly `coeff` and gained 2 to 5 points of
+    accuracy and certified accuracy in design 0030.
+  - a backbone that keeps its width and narrows only at the last layer (64 → 2 or
+    16 → 2 logits): keep the default. There the tight starts gained nothing in one
+    network of design 0030 and lost about 20 points of certified accuracy in another.
+  - `"balanced"` is `"repeated"` without unused directions; it gained nothing over it.
+  - Do not add `nn.LayerNorm` or `nn.BatchNorm*` to an AOL network: they break the
+    bound. `kleros.layers.SpectralBatchNorm1d` keeps it for the `eval`-mode map, but
+    with `coeff <= 1` it can only shrink, so it cannot undo a contracting start either.
+
+```python
+import torch
+import torch.nn as nn
+
+import kleros
+
+dims = [784, 512, 256, 128, 64, 10]  # narrows at every layer: start each one tight
+layers = [
+    kleros.layers.AOLLinear(in_features=a, out_features=b, weight_init="repeated")
+    for a, b in zip(dims[:-1], dims[1:])
+]
+net = nn.Sequential(*layers)  # put a 1-Lipschitz activation, such as MaxMin, between them
+assert net(torch.randn(2, 784)).shape == (2, 10)
+```
 
 ```python
 import torch
