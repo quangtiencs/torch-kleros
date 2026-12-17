@@ -580,10 +580,11 @@ assert params["loc"].shape == (8, 1)
 - `kleros.layers.SpectralBatchNorm2d(num_features=, coeff=)` bounds the slope of the
   `eval`-mode map; `momentum=None` is not supported.
 - `kleros.layers.AOLLinear`, `AOLConv1d` and `AOLConv2d` (almost-orthogonal layers) take
-  the arguments of the plain layer plus `coeff=1.0`, and rescale each input column of
-  the weight by a closed form instead: the bound holds for every weight, at every step,
-  and for a convolution on inputs of every size (no `input_size`). No buffers, the same
-  in `train` and `eval`. The bound is hard, so keep their orthogonal start; there is no
+  the arguments of the plain layer, except `padding_mode`, string paddings, `device` and
+  `dtype`, plus `coeff=1.0`. They rescale each input column of the weight by a closed
+  form instead: the bound holds for every weight, at every step, and for a convolution
+  on inputs of every size (no `input_size`). No buffers, the same in `train` and
+  `eval`. The bound is hard, so keep their orthogonal start; there is no
   batch-normalisation counterpart.
 
 ```python

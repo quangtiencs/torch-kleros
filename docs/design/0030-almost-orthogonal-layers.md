@@ -59,12 +59,16 @@ the spectral layers they can replace.
   The rescaling runs in at least float32 with autocast off, as in the spectral layers
   (SPEC §8.1, §8.2).
 - **D5 — Every argument of the plain convolution**: stride, zero padding of any size,
-  dilation and groups. Lemma 2 of [1] is stated for stride 1 and the full padding
-  `k − 1`, with input channel `i` scaled by
-  `d_i = (Σ_j Σ_t |Σ_o (P_oi ⋆ P_oj)(t)|)^(−1/2)`, `t` over the `(2k − 1)^d` offsets. The
-  other arguments reduce to it (derivation below), so the layers take the arguments of
-  `nn.Conv1d` and `nn.Conv2d` except `padding_mode` and string paddings, as the spectral
-  convolutions do. They take no `input_size`: the bound holds for every input size.
+  dilation and groups. Lemma 2 of [1] scales input channel `i` by
+  `d_i = (Σ_j Σ_t |Σ_o (P_oi ⋆ P_oj)(t)|)^(−1/2)`, `t` over the `(2k − 1)^d` offsets. Its
+  proof (appendix A.1 of [1]) assumes stride 1 and the maximal padding `k − 1`, and
+  extends to less padding by cropping the output; the discussion of the lemma adds
+  dilation, a convolution with zeros in its kernel. [1] does not discuss strides or
+  groups. Every argument reduces to the maximally padded convolution (derivation below,
+  which restates the padding and dilation cases of [1]), so the layers take the
+  arguments of `nn.Conv1d` and `nn.Conv2d` except `padding_mode` and string paddings, as
+  the spectral convolutions do. They take no `input_size`: the bound holds for every
+  input size.
 - **D6 — In `layers/spectral/`, under a term of its own.** The package holds the
   drop-in layers with a bounded Lipschitz constant (AGENTS.md), so the checks of
   `_base.py` are shared. *Spectral layer* (SPEC §2) means the division by

@@ -51,7 +51,7 @@ coordinate follows one factor and nothing else.
 # posterior reaches an MCC of 0.86 to 0.92 over three seeds, a full one 0.98 to 0.99.
 # The decoder's noise is fixed at the noise of the data, as in the paper; the
 # decoder's head is used only for its ``log_prob``. With a learned scale, the MCC of
-# the toy data ranged from 0.50 to 0.99 over the same three seeds.
+# the toy data ranged from 0.49 to 0.99 over the same three seeds.
 import itertools
 from typing import NamedTuple
 
@@ -207,12 +207,13 @@ plt.show()
 # %%
 # 2. A ball in small images
 # -------------------------
-# Each image shows a ball, a blob of 16 by 16 pixels, with noise of standard deviation
-# 0.2 on every pixel. The factors are the ball's horizontal and vertical position, and
-# :math:`u` is one of ten rooms, each with its own mean and spread of the position
-# along each axis. The rooms overlap: where they do not, the code of each room could
-# be flipped or swapped on its own without changing the likelihood. A VAE has no
-# reason to choose the image's axes over any other pair of directions.
+# Each image, of 16 by 16 pixels, shows a ball, a Gaussian blob of standard deviation
+# about one pixel, with noise of standard deviation 0.2 on every pixel. The factors are
+# the ball's horizontal and vertical position, and :math:`u` is one of ten rooms, each
+# with its own mean and spread of the position along each axis. The rooms overlap:
+# where they do not, the code of each room could be flipped or swapped on its own
+# without changing the likelihood. A VAE has no reason to choose the image's axes over
+# any other pair of directions.
 gen = torch.Generator().manual_seed(0)
 SIDE, ROOMS, PER_ROOM, PIXEL_NOISE = 16, 10, 1000, 0.2
 grid = torch.linspace(-1.6, 1.6, SIDE)
