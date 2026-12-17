@@ -138,6 +138,20 @@ the columns are orthogonal, and training keeps the weights close to that: hence
         in_features=width, out_features=width, coeff=0.95
     )
 
+.. figure:: ../auto_examples/images/sphx_glr_plot_certified_robustness_002.png
+   :target: ../auto_examples/plot_certified_robustness.html
+   :align: center
+
+A network of almost-orthogonal layers has a known Lipschitz constant, the product of its
+``coeff``, so the margin of its logits certifies that no change of the input below a
+radius flips the prediction. In :ref:`sphx_glr_auto_examples_plot_certified_robustness.py`,
+such a network on the two moons is certified at a radius of 0.2 on 91.8 % of the test
+points, where a gradient attack still fails on 92.0 %. A network of
+:class:`torch.nn.Linear` layers, nearly as robust in practice, certifies none at that
+radius: the product of the spectral norms of its weights, 113, is too loose a bound.
+The example also certifies an :class:`~kleros.layers.AOLConv1d` network on sequences
+of every length after training on one.
+
 **When to use them.** Prefer them over the spectral layers when the bound must hold at
 every step, not only once power iteration has caught up with the weights, and for
 convolutions whose inputs change size: they take no ``input_size``. They have no

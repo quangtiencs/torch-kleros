@@ -111,6 +111,12 @@ double a step of the small linear layer.
 Norm of `PD` for a Gaussian `n × n` weight, mean over 20 draws: 0.864 (`n` = 16), 0.699
 (64), 0.529 (256). The bound is loose for weights far from orthogonal, hence D3.
 
+`examples/plot_certified_robustness.py` measures what the known constant buys: on the
+two moons, a network of `AOLLinear` layers with `L = 4` is certified at radius 0.2 on
+91.8 % of the test points where a gradient attack still fails on 92.0 %, while the
+product of the spectral norms of an `nn.Linear` network (113) certifies none. Trained
+`AOLConv1d` layers reach operator norms of 0.94 to 0.995 against their bound of 1.
+
 ## Out of scope
 
 - Whether the hard bound costs accuracy on tabular data, and whether AOL backbones beat

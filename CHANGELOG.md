@@ -21,6 +21,12 @@ affected heads.
   of every size, so the convolutions take no `input_size`. They keep no buffers, start
   orthogonal, and export to ONNX and `.pt2`, where onnxruntime folds the rescaling into
   the weights.
+- A gallery example, `plot_certified_robustness.py`: the certified radius
+  `margin / (√2 L)` of a network of `AOLLinear` layers on the two moons, close to the
+  accuracy left by a gradient attack, against a network of `nn.Linear` layers whose
+  product of spectral norms certifies nothing; how the `coeff` of the last layer trades
+  accuracy and confident probabilities against the certificates; and an `AOLConv1d`
+  network trained on one length that certifies sequences of every length.
 - A gallery example, `plot_identifiable_vae.py`: the identifiable VAE (iVAE) of
   Khemakhem et al. (2020), whose prior depends on an observed auxiliary variable, next to
   a plain VAE on the toy data of the paper, a ball in small images and two voices
