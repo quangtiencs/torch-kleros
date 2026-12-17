@@ -15,8 +15,8 @@ Prach and Lampert [1] give a bound that is a theorem instead. They rescale each 
 the weight `P` by `D_ii = (Σ_j |PᵀP|_ij)^(−1/2)`, which gives `‖PD‖₂ ≤ 1` for every `P`
 (Theorem 1). For a convolution, the same rescaling of the kernel bounds the operator norm on
 inputs of every size (Lemma 2). There is no state and no iteration, and the rescaling is
-tight, `PD` orthogonal, when the columns of `P` are orthogonal. Training then keeps the
-weights close to orthogonal, hence the name.
+tight, `PD` orthogonal, when the columns of `P` are orthogonal. In the experiments of [1],
+training left the weights close to orthogonal, hence the name.
 
 This design adds `AOLLinear`, `AOLConv1d` and `AOLConv2d` to `layers/spectral/`, next to
 the spectral layers they can replace.
@@ -36,8 +36,8 @@ the spectral layers they can replace.
   `rsqrt(0)` would give an infinite one, and it needs no branch on tensor values (SPEC
   §8.6). Its effect is relative, `ε / Σ_j |PᵀP|_ij`, at most `10⁻⁶` at the start of D3
   when `out ≥ in`, where every column has norm 1. The layer does not change when `P` is
-  multiplied by a scalar, but it does when one column alone is rescaled, through the
-  sums of the other columns. `ε` matters only where the sums come near `10⁻⁶`, which
+  multiplied by a positive scalar (a negative one flips its sign), but it does when one
+  column alone is rescaled, through the sums of the other columns. `ε` matters only where the sums come near `10⁻⁶`, which
   weight decay, by shrinking the whole of `P`, can bring about.
 - **D3 — Orthogonal start, zero bias**, as recommended in [1] (§5) and done in the authors'
   code. `AOLLinear` draws its weight with `torch.nn.init.orthogonal_`, so the layer starts
@@ -52,12 +52,18 @@ the spectral layers they can replace.
 - **D4 — Recomputed at every forward pass, in `train` and `eval` alike.** The rescaled
   weight depends on the weight only. Caching it in `eval` mode would be hidden state
   (SPEC §4.3) that a `load_state_dict` or an optimiser step could leave stale. Its cost does
-  not depend on the batch. In an exported graph it acts on constants: the exporter folds
+  not depend on the batch. In an ONNX graph it acts on constants: the exporter folds
   the autocorrelation of the kernel, and onnxruntime folds the rest (`Abs`, `ReduceSum`,
-  `Sqrt`, `Reciprocal`) when it creates the session. The served graph then holds the same
+  `Sqrt`, `Reciprocal`) when it creates the session. The session then runs the same
   convolutions and matrix product as the plain layers (`tests/layers/spectral/test_aol.py`).
+  A `.pt2` program without AOTInductor keeps the rescaling and runs it at every call.
   The rescaling runs in at least float32 with autocast off, as in the spectral layers
-  (SPEC §8.1, §8.2).
+  (SPEC §8.1, §8.2), and is then rounded to the dtype of the weight. The bound is for the
+  exact rescaled weight: rounding moves each entry by at most `u` times itself (`u` the
+  unit roundoff), so the norm of an `m × n` weight can grow by up to a factor
+  `1 + u √min(m, n)`. That is negligible in float32 (`u = 2⁻²⁴`) but not in bfloat16
+  (`2⁻⁸`) or float16 (`2⁻¹¹`); on orthogonal 16 × 16 weights rounded to bfloat16 the
+  test measures a norm above `coeff`.
 - **D5 — Every argument of the plain convolution**: stride, zero padding of any size,
   dilation and groups. Lemma 2 of [1] scales input channel `i` by
   `d_i = (Σ_j Σ_t |Σ_o (P_oi ⋆ P_oj)(t)|)^(−1/2)`, `t` over the `(2k − 1)^d` offsets. Its

@@ -218,6 +218,22 @@ def test_dtype_follows_the_weight_and_the_scale_is_computed_in_float32() -> None
     assert layer(torch.randn(2, 6, dtype=torch.float64)).dtype == torch.float64
 
 
+@pytest.mark.parametrize(
+    ("dtype", "unit_roundoff"), [(torch.bfloat16, 2**-8), (torch.float16, 2**-11)]
+)
+def test_rounding_to_a_low_precision_dtype_can_exceed_the_bound(dtype, unit_roundoff) -> None:
+    # The bound is for the exact rescaled weight. Rounding it to the weight's dtype moves
+    # each entry by at most u times itself, so the norm stays below 1 + u sqrt(min(m, n)),
+    # but it does go above coeff, as the Notes of AOLLinear say.
+    norms = []
+    for seed in range(20):
+        torch.manual_seed(seed)
+        layer = kleros.layers.AOLLinear(in_features=16, out_features=16).to(dtype)
+        norms.append(_norm(layer._weight().detach().double()))
+    assert max(norms) > 1
+    assert max(norms) <= 1 + unit_roundoff * 16**0.5
+
+
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
 def test_low_precision_weights_start_orthogonal(dtype) -> None:
     # QR has no float16 or bfloat16 kernel: the start is drawn in float32, both when the

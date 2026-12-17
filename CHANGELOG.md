@@ -18,7 +18,8 @@ affected heads.
   `nn.Conv2d` that rescale each input column of their weight so that their Lipschitz
   constant is at most `coeff` (default 1). Unlike the spectral layers the bound is a
   closed form: it holds for every weight, at every step, and for a convolution on inputs
-  of every size, so the convolutions take no `input_size`. They keep no buffers, start
+  of every size, so the convolutions take no `input_size`. It is exact up to rounding:
+  in float16 or bfloat16 the rounded weight can exceed `coeff` slightly. They keep no buffers, start
   orthogonal, and export to ONNX and `.pt2`, where onnxruntime folds the rescaling into
   the weights.
 - A gallery example, `plot_certified_robustness.py`: the certified radius

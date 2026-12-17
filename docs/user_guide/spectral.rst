@@ -129,8 +129,8 @@ route [4]_: they rescale each input column of the weight by a factor computed fr
 weight itself. Their bound is a theorem rather than an estimate. It holds for every
 weight, at every training step, and for a convolution on inputs of every size, with
 nothing to estimate and no state to keep. The rescaling preserves distances exactly when
-the columns are orthogonal, and training keeps the weights close to that: hence
-*almost-orthogonal*.
+the columns are orthogonal, and in the experiments of [4]_ training left the weights
+close to that: hence *almost-orthogonal*.
 
 .. code-block:: python
 
@@ -177,8 +177,8 @@ scale per input channel that bounds the operator norm on inputs of any size (Lem
 
 The layers start orthogonal and with zero bias: the linear layer with orthonormal columns
 (when ``out_features >= in_features``), the convolutions with an orthogonal matrix at
-the centre tap and zeros elsewhere, so that a "same" convolution, with an odd kernel size,
-starts as ``coeff`` times an isometry.
+the centre tap and zeros elsewhere, so that a "same" convolution, with an odd kernel size
+and ``out_channels >= in_channels``, starts as ``coeff`` times an isometry.
 
 Costs and limits
 ----------------
@@ -198,8 +198,14 @@ Costs and limits
   cross-correlation of the kernel with itself, at every forward pass. The cost does not
   depend on the batch: in design 0030 it adds about 10 % to a training step of a
   64-channel :math:`3 \times 3` convolution, and doubles that of a small 256-wide linear
-  layer. Exported, it acts on constants, which onnxruntime folds into the weights when it
-  creates the session, so serving costs what the plain layers cost.
+  layer. In an ONNX graph it acts on constants, which onnxruntime folds into the weights
+  when it creates the session, so the session costs what the plain layers cost. A
+  ``.pt2`` program exported without AOTInductor recomputes it at every call.
+- **The bound holds in exact arithmetic.** The rescaled weight is computed in at least
+  float32 and then rounded to the dtype of the weight. In float32 the rounding is
+  negligible; in float16 or bfloat16 it can raise the norm slightly above ``coeff``
+  (Notes of :class:`~kleros.layers.AOLLinear`), so a certificate that must hold exactly
+  needs float32 weights.
 - **The hard bound contracts weights far from orthogonal.** On a random Gaussian
   :math:`256 \times 256` weight the rescaled norm is about 0.53, not 1. Keep the
   orthogonal start of ``reset_parameters``; a Kaiming start would make a deep stack shrink

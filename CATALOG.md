@@ -561,9 +561,12 @@ only lowers `D`. When the columns of `P` are orthogonal, `P D` is orthogonal and
 is tight. `coeff` is a finite float `> 0`, default 1 (the layer of the paper); unlike the
 spectral layers the bound always applies, also to weights whose norm is below `coeff`.
 No buffers and no mode: the rescaled weight is recomputed from `weight` at every forward
-pass, in at least float32 with autocast off (SPEC §8), and the exported graph acts on
-constants that onnxruntime folds into the plain weight. The weight starts orthogonal and
-the bias at zero.
+pass, in at least float32 with autocast off (SPEC §8), then rounded to the dtype of the
+weight. The bound is for the exact rescaled weight: rounding an `m × n` weight can raise its
+norm by up to a factor `1 + u √min(m, n)`, `u` the unit roundoff, which is negligible in
+float32 but lets float16 and bfloat16 layers exceed `coeff` slightly. In an ONNX graph the
+rescaling acts on constants that onnxruntime folds into the plain weight. The weight
+starts orthogonal and the bias at zero.
 
 | Layer | Replaces | `D` | Start |
 |---|---|---|---|
