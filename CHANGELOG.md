@@ -11,6 +11,15 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- A gallery example, `plot_identifiable_vae.py`: the identifiable VAE (iVAE) of
+  Khemakhem et al. (2020), whose prior depends on an observed auxiliary variable, next to
+  a plain VAE on the toy data of the paper, a ball in small images and two voices
+  recorded by two saturating microphones. The posterior is a `MultivariateNormalTriL`
+  head and the conditional prior an `IndependentNormal` head on an embedding of the
+  auxiliary variable; the score is the mean correlation coefficient of the paper.
+
 ## [0.20.0] - 2026-12-17
 
 ### Added
