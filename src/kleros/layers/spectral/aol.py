@@ -138,6 +138,11 @@ class AOLLinear(nn.Module):
         orthonormal when ``out_features >= in_features`` (the layer is then ``coeff``
         times an isometry), and its rows otherwise. The constructor calls it.
 
+        The draw runs in at least float32, because the QR factorisation behind
+        :func:`torch.nn.init.orthogonal_` has no float16 or bfloat16 kernel, and is
+        then rounded to the dtype of the weight. The rounding leaves the columns
+        orthonormal only to the precision of that dtype; the bound still holds.
+
         See Also
         --------
         torch.nn.init.orthogonal_ : The draw of the weight.
@@ -148,7 +153,12 @@ class AOLLinear(nn.Module):
         >>> layer = kleros.layers.AOLLinear(in_features=2, out_features=3)
         >>> layer.reset_parameters()
         """
-        nn.init.orthogonal_(self.weight)
+        draw = torch.empty(
+            self.weight.shape, dtype=compute_dtype(self.weight), device=self.weight.device
+        )
+        nn.init.orthogonal_(draw)
+        with torch.no_grad():
+            self.weight.copy_(draw)
         if self.bias is not None:
             nn.init.zeros_(self.bias)
 
@@ -258,6 +268,9 @@ class _AOLConv(nn.Module):
         ``dilation * (kernel_size - 1) // 2``, the layer then starts as ``coeff`` times
         an isometry, the initialisation recommended by Prach and Lampert.
 
+        As in :meth:`kleros.layers.AOLLinear.reset_parameters`, each matrix is drawn in
+        at least float32 and then rounded to the dtype of the weight.
+
         See Also
         --------
         kleros.layers.AOLLinear.reset_parameters : The same for the linear layer.
@@ -270,10 +283,11 @@ class _AOLConv(nn.Module):
         """
         groups, out_g, in_g = self.groups, self.out_channels // self.groups, self.weight.shape[1]
         centre = tuple((k - 1) // 2 for k in self.kernel_size)
+        dtype = compute_dtype(self.weight)
         with torch.no_grad():
             self.weight.zero_()
             for g in range(groups):
-                block = torch.empty(out_g, in_g, dtype=self.weight.dtype, device=self.weight.device)
+                block = torch.empty(out_g, in_g, dtype=dtype, device=self.weight.device)
                 nn.init.orthogonal_(block)
                 index: tuple[slice | int, ...] = (slice(g * out_g, (g + 1) * out_g), slice(None))
                 self.weight[index + centre] = block

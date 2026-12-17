@@ -205,6 +205,35 @@ def test_dtype_follows_the_weight_and_the_scale_is_computed_in_float32() -> None
     assert layer(torch.randn(2, 6, dtype=torch.float64)).dtype == torch.float64
 
 
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+def test_low_precision_weights_start_orthogonal(dtype) -> None:
+    # QR has no float16 or bfloat16 kernel: the start is drawn in float32, both when the
+    # layer is built in that dtype and when reset_parameters runs after a cast.
+    torch.manual_seed(0)
+    default = torch.get_default_dtype()
+    torch.set_default_dtype(dtype)
+    try:
+        built = [
+            kleros.layers.AOLLinear(in_features=5, out_features=8),
+            kleros.layers.AOLConv1d(in_channels=4, out_channels=6, kernel_size=3, groups=2),
+        ]
+    finally:
+        torch.set_default_dtype(default)
+    cast = [
+        kleros.layers.AOLLinear(in_features=5, out_features=8).to(dtype),
+        kleros.layers.AOLConv1d(in_channels=4, out_channels=6, kernel_size=3, groups=2).to(dtype),
+    ]
+    for linear, conv in (built, cast):
+        linear.reset_parameters()
+        conv.reset_parameters()
+        assert linear.weight.dtype == conv.weight.dtype == dtype
+        w = linear.weight.detach().float()
+        torch.testing.assert_close(w.T @ w, torch.eye(5), rtol=0, atol=2e-2)
+        for g in range(2):  # the centre tap of each group, (3, 2), has orthonormal columns
+            block = conv.weight.detach().float()[3 * g : 3 * g + 3, :, 1]
+            torch.testing.assert_close(block.T @ block, torch.eye(2), rtol=0, atol=2e-2)
+
+
 # ---------------------------------------------------------------- the convolutions
 
 CONV_CASES = [
