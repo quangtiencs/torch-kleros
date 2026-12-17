@@ -35,14 +35,18 @@ the spectral layers they can replace.
   bound still holds. It keeps a zero column at zero with a finite gradient, where
   `rsqrt(0)` would give an infinite one, and it needs no branch on tensor values (SPEC
   §8.6). Its effect is relative, `ε / Σ_j |PᵀP|_ij`, at most `10⁻⁶` at the start of D3
-  when `out ≥ in`, where every column has norm 1. The layer depends on the direction of
-  each column only, so nothing but weight decay pulls the columns towards zero.
+  when `out ≥ in`, where every column has norm 1. The layer does not change when `P` is
+  multiplied by a scalar, but it does when one column alone is rescaled, through the
+  sums of the other columns. `ε` matters only where the sums come near `10⁻⁶`, which
+  weight decay, by shrinking the whole of `P`, can bring about.
 - **D3 — Orthogonal start, zero bias**, as recommended in [1] (§5) and done in the authors'
   code. `AOLLinear` draws its weight with `torch.nn.init.orthogonal_`, so the layer starts
   as `c` times an isometry when `out_features ≥ in_features`. The convolutions put, per
   group, an orthogonal matrix at the tap `(k − 1) // 2` of every dim and zeros elsewhere.
-  With stride 1 and padding `dilation · (k − 1) // 2` (the "same" convolution) that is again
-  an isometry, the identity Jacobian of [1] when the channels are equal. A Kaiming start, as
+  With an odd `k`, stride 1 and padding `dilation · (k − 1) // 2` (the "same" convolution)
+  that is again an isometry, the identity Jacobian of [1] when the channels are equal. An
+  even `k` has no "same" padding: the output is shorter than the input, and the start is
+  not an isometry. A Kaiming start, as
   `nn.Linear` has, would make the layers contract: on a Gaussian `n × n` weight the norm of
   `PD` averages 0.86, 0.70 and 0.53 for `n` = 16, 64 and 256 (below).
 - **D4 — Recomputed at every forward pass, in `train` and `eval` alike.** The rescaled

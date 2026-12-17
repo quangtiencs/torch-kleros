@@ -24,10 +24,12 @@ class SpectralLinear(nn.Module):
     A drop-in replacement for :class:`torch.nn.Linear` that divides its weight by
     :math:`\max(1, \sigma / c)`, where :math:`\sigma` is the spectral norm (largest
     singular value) of the weight and :math:`c` is ``coeff``. The layer then never
-    stretches distances between inputs by more than :math:`c`. Within residual blocks
-    ``x + f(x)`` with :math:`c < 1`, it also cannot shrink them by more than
-    :math:`1 - c`, so that different inputs keep different features. Distance-aware
-    uncertainty, such as a Gaussian-process last layer, relies on that.
+    stretches distances between inputs by more than :math:`c`. With :math:`c < 1`, a
+    residual block ``x + f(x)`` whose branch ``f`` is built from such layers and
+    1-Lipschitz activations keeps at least a fraction :math:`1 - c` of every distance
+    between inputs, so that different inputs keep different features. The layer alone
+    can shrink distances further. Distance-aware uncertainty, such as a
+    Gaussian-process last layer, relies on that.
 
     Read more in the :ref:`User Guide <spectral>`.
 

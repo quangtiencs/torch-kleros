@@ -33,10 +33,11 @@ class AOLLinear(nn.Module):
     :class:`~kleros.layers.SpectralLinear`, the bound is a theorem rather than an
     estimate. It holds for any weight, at every step, with no power iteration and no
     buffers. Training pushes the weight towards orthogonal columns, where the layer
-    preserves distances. Inside residual blocks ``x + f(x)`` with :math:`c < 1`, the
-    layer also cannot shrink distances by more than :math:`1 - c`, so that different
-    inputs keep different features. Distance-aware uncertainty, such as a
-    Gaussian-process last layer, relies on that.
+    preserves distances. With :math:`c < 1`, a residual block ``x + f(x)`` whose branch
+    ``f`` is built from such layers and 1-Lipschitz activations keeps at least a
+    fraction :math:`1 - c` of every distance between inputs, so that different inputs
+    keep different features. The layer alone can shrink distances further. Distance-aware
+    uncertainty, such as a Gaussian-process last layer, relies on that.
 
     Read more in the :ref:`User Guide <spectral-aol>`.
 
@@ -85,8 +86,9 @@ class AOLLinear(nn.Module):
     the bound is tight. :math:`\epsilon` keeps a zero column at zero with a finite
     gradient, as in the code of [1]_; the paper sets its scale to 0 instead.
 
-    :math:`W` depends only on the direction of each column of :math:`P` (up to
-    :math:`\epsilon`), and is computed from :math:`P` at every forward pass, in at least
+    :math:`W` does not change when :math:`P` is multiplied by a scalar (up to
+    :math:`\epsilon`), but rescaling a single column changes it, through the sums of
+    the other columns. It is computed from :math:`P` at every forward pass, in at least
     float32 with autocast off. The layer keeps no state, behaves the same in
     ``train`` and ``eval`` mode, and exports to ONNX and ``.pt2`` with ``matmul``,
     ``abs``, a sum and ``rsqrt``. The weight starts with orthonormal columns (or rows,
@@ -264,9 +266,11 @@ class _AOLConv(nn.Module):
         drawn by :func:`torch.nn.init.orthogonal_` of shape
         ``(out_channels / groups, in_channels / groups)``. The constructor calls it.
 
-        With ``out_channels >= in_channels``, stride 1 and padding
-        ``dilation * (kernel_size - 1) // 2``, the layer then starts as ``coeff`` times
-        an isometry, the initialisation recommended by Prach and Lampert.
+        With ``out_channels >= in_channels``, an odd ``kernel_size``, stride 1 and
+        padding ``dilation * (kernel_size - 1) // 2``, the layer then starts as
+        ``coeff`` times an isometry, the initialisation recommended by Prach and
+        Lampert. An even ``kernel_size`` has no such padding: the output is shorter
+        than the input, so the start is not an isometry.
 
         As in :meth:`kleros.layers.AOLLinear.reset_parameters`, each matrix is drawn in
         at least float32 and then rounded to the dtype of the weight.

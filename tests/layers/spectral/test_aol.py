@@ -138,6 +138,19 @@ def test_orthogonal_columns_make_the_bound_tight() -> None:
     torch.testing.assert_close(singular, torch.full_like(singular, 0.8), rtol=1e-6, atol=0)
 
 
+def test_linear_is_invariant_to_a_scalar_but_not_to_one_column() -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLLinear(in_features=3, out_features=3).double()
+    with torch.no_grad():
+        layer.weight.normal_()
+        want = layer._weight().detach().clone()
+        layer.weight.mul_(7.0)
+        torch.testing.assert_close(layer._weight(), want, rtol=1e-6, atol=0)
+        layer.weight.div_(7.0)
+        layer.weight[:, 1] *= 10.0  # same directions, another length for one column
+        assert (layer._weight() - want).abs().max() > 0.1
+
+
 @pytest.mark.parametrize(("out_features", "in_features"), [(8, 8), (8, 5)])
 def test_linear_starts_as_an_isometry(out_features, in_features) -> None:
     torch.manual_seed(0)
@@ -327,6 +340,17 @@ def test_conv_starts_as_an_isometry(cls, kwargs) -> None:
     singular = torch.linalg.svdvals(_operator(layer, layer._weight().detach(), size))
     torch.testing.assert_close(singular, torch.full_like(singular, 0.9), rtol=1e-6, atol=0)
     assert torch.equal(layer.bias.detach(), torch.zeros(layer.out_channels))
+
+
+def test_conv_with_an_even_kernel_does_not_start_as_an_isometry() -> None:
+    # padding (k - 1) // 2 is not "same" for an even k: the output is shorter than the
+    # input, so the start drops inputs, as reset_parameters documents.
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLConv1d(in_channels=2, out_channels=2, kernel_size=2, coeff=0.9)
+    matrix = _operator(layer, layer._weight().detach(), (6,))
+    assert matrix.shape == (10, 12)
+    singular = torch.linalg.svdvals(matrix)  # 10 of them: a 2-dim null space remains
+    torch.testing.assert_close(singular, torch.full_like(singular, 0.9), rtol=1e-6, atol=0)
 
 
 def test_conv_is_stateless_and_takes_any_input_size() -> None:

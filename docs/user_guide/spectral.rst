@@ -177,8 +177,8 @@ scale per input channel that bounds the operator norm on inputs of any size (Lem
 
 The layers start orthogonal and with zero bias: the linear layer with orthonormal columns
 (when ``out_features >= in_features``), the convolutions with an orthogonal matrix at
-the centre tap and zeros elsewhere, so that a "same" convolution starts as ``coeff`` times
-an isometry.
+the centre tap and zeros elsewhere, so that a "same" convolution, with an odd kernel size,
+starts as ``coeff`` times an isometry.
 
 Costs and limits
 ----------------

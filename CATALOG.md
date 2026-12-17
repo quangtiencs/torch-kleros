@@ -568,7 +568,7 @@ the bias at zero.
 | Layer | Replaces | `D` | Start |
 |---|---|---|---|
 | `AOLLinear(in_features=, out_features=, coeff=1.0, bias=True)` | `nn.Linear` | one scale per input feature, from `PᵀP` | `nn.init.orthogonal_`: `coeff` times an isometry when `out_features ≥ in_features` |
-| `AOLConv1d`, `AOLConv2d(in_channels=, out_channels=, kernel_size=, coeff=1.0, stride=1, padding=0, dilation=1, groups=1, bias=True)` | `nn.Conv1d`, `nn.Conv2d` | one scale per input channel, `d_i = (Σ_j Σ_t \|Σ_o (P_oi ⋆ P_oj)(t)\| + ε)^(−1/2)`: the kernel of `AᵀA` (`A` the convolution), from a convolution of the kernel with itself over the `(2k − 1)^d` offsets `t`, within each group | per group an orthogonal matrix at tap `(k − 1) // 2`, zeros elsewhere: `coeff` times an isometry for stride 1, padding `dilation · (k − 1) // 2` and `out_channels ≥ in_channels` |
+| `AOLConv1d`, `AOLConv2d(in_channels=, out_channels=, kernel_size=, coeff=1.0, stride=1, padding=0, dilation=1, groups=1, bias=True)` | `nn.Conv1d`, `nn.Conv2d` | one scale per input channel, `d_i = (Σ_j Σ_t \|Σ_o (P_oi ⋆ P_oj)(t)\| + ε)^(−1/2)`: the kernel of `AᵀA` (`A` the convolution), from a convolution of the kernel with itself over the `(2k − 1)^d` offsets `t`, within each group | per group an orthogonal matrix at tap `(k − 1) // 2`, zeros elsewhere: `coeff` times an isometry for an odd `kernel_size`, stride 1, padding `dilation · (k − 1) // 2` and `out_channels ≥ in_channels` |
 
 - **Bound** (design 0030): Theorem 1 of the paper for `AOLLinear`; Lemma 2 for a
   convolution of stride 1 with full zero padding, extended to every stride, zero padding,
