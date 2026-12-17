@@ -88,11 +88,15 @@ from kleros.layers.last_layer.regression import (
 )
 from kleros.layers.matryoshka.linear import MatryoshkaLinear
 from kleros.layers.random_features.fourier import RandomFourierFeatures
+from kleros.layers.spectral.aol import AOLConv1d, AOLConv2d, AOLLinear
 from kleros.layers.spectral.batchnorm import SpectralBatchNorm1d, SpectralBatchNorm2d
 from kleros.layers.spectral.conv import SpectralConv1d, SpectralConv2d
 from kleros.layers.spectral.linear import SpectralLinear
 
 __all__ = [
+    "AOLConv1d",
+    "AOLConv2d",
+    "AOLLinear",
     "BayesianConv1d",
     "BayesianConv2d",
     "BayesianEmbedding",

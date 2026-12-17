@@ -7,8 +7,8 @@ each layer is. Where the code and this file disagree, this file wins. Every publ
 every head are listed.
 
 Contents: Layers (heads, ordinal and binomial heads, directional heads, last-layer heads,
-Bayesian modules, spectral layers, numerical embeddings, random features, ensemble layers,
-the average of the members, nested features) · Special functions
+Bayesian modules, spectral layers, almost-orthogonal layers, numerical embeddings, random
+features, ensemble layers, the average of the members, nested features) · Special functions
 
 ---
 
@@ -551,6 +551,30 @@ changing weights and can leave the norm a few percent above `coeff`.
 | `SpectralLinear(in_features=, out_features=, coeff=, bias=True, n_power_iterations=1)` | `nn.Linear` | `weight_u` `[out]`, `weight_v` `[in]` | spectral norm of `weight` |
 | `SpectralConv1d`, `SpectralConv2d(in_channels=, out_channels=, kernel_size=, input_size=, coeff=, stride=1, padding=0, dilation=1, groups=1, bias=True, n_power_iterations=1)` | `nn.Conv1d`, `nn.Conv2d` | `weight_u` `[1, out, *output_size]`, `weight_v` `[1, in, *input_size]` | operator norm of the convolution on inputs of spatial size `input_size`, by the convolution and its adjoint (`torch.nn.grad.conv*d_input`); another input size raises `ValueError` |
 | `SpectralBatchNorm1d`, `SpectralBatchNorm2d(num_features=, coeff=, eps=1e-5, momentum=0.1, affine=True)` | `nn.BatchNorm1d`, `nn.BatchNorm2d` | `running_mean`, `running_var`, `num_batches_tracked` | `max_j abs(γ_j) / sqrt(running_var_j + eps)`: the slope of the `eval`-mode map; `γ` is divided, the batch statistics still normalise in training; `momentum=None` is not supported |
+
+**Almost-orthogonal layers** (design 0030; `layers/spectral/aol.py`), after Prach and
+Lampert (ECCV 2022). Each rescales the input columns (channels) of its weight `P` so that
+its Lipschitz constant is at most `coeff` by a theorem, not an estimate: for every weight,
+at every step, and for a convolution on inputs of every size. The layer applies
+`coeff · P D` with `D` diagonal, `D_ii = (Σ_j |PᵀP|_ij + ε)^(−1/2)` and `ε = 1e-6`, which
+only lowers `D`. When the columns of `P` are orthogonal, `P D` is orthogonal and the bound
+is tight. `coeff` is a finite float `> 0`, default 1 (the layer of the paper); unlike the
+spectral layers the bound always applies, also to weights whose norm is below `coeff`.
+No buffers and no mode: the rescaled weight is recomputed from `weight` at every forward
+pass, in at least float32 with autocast off (SPEC §8), and the exported graph acts on
+constants that onnxruntime folds into the plain weight. The weight starts orthogonal and
+the bias at zero.
+
+| Layer | Replaces | `D` | Start |
+|---|---|---|---|
+| `AOLLinear(in_features=, out_features=, coeff=1.0, bias=True)` | `nn.Linear` | one scale per input feature, from `PᵀP` | `nn.init.orthogonal_`: `coeff` times an isometry when `out_features ≥ in_features` |
+| `AOLConv1d`, `AOLConv2d(in_channels=, out_channels=, kernel_size=, coeff=1.0, stride=1, padding=0, dilation=1, groups=1, bias=True)` | `nn.Conv1d`, `nn.Conv2d` | one scale per input channel, `d_i = (Σ_j Σ_t \|Σ_o (P_oi ⋆ P_oj)(t)\| + ε)^(−1/2)`: the kernel of `AᵀA` (`A` the convolution), from a convolution of the kernel with itself over the `(2k − 1)^d` offsets `t`, within each group | per group an orthogonal matrix at tap `(k − 1) // 2`, zeros elsewhere: `coeff` times an isometry for stride 1, padding `dilation · (k − 1) // 2` and `out_channels ≥ in_channels` |
+
+- **Bound** (design 0030): Theorem 1 of the paper for `AOLLinear`; Lemma 2 for a
+  convolution of stride 1 with full zero padding, extended to every stride, zero padding,
+  dilation and groups, because each makes the layer that convolution followed by a
+  restriction of its output, or splits it into such convolutions. `padding` takes numbers
+  only (zero padding); no `input_size`.
 
 **Numerical embeddings** (design 0007; `layers/embeddings/`), ported from
 `rtdl_num_embeddings` 0.0.12 (Gorishniy et al., NeurIPS 2022; Apache 2.0, its notice in

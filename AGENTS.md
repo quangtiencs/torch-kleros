@@ -60,9 +60,10 @@ src/kleros/
       _base.py             # whitened Gaussian posterior, its KL, _LastLayerHead
       regression.py        # VariationalRegressionNormal, VariationalRegressionStudentT
       classification.py    # the discriminative and generative classification heads
-    spectral/              # drop-in layers with a bounded Lipschitz constant (design 0006)
+    spectral/              # drop-in layers with a bounded Lipschitz constant (designs 0006, 0030)
       _base.py             # argument checks, soft normalisation max(1, sigma / coeff)
       linear.py · conv.py · batchnorm.py
+      aol.py               # almost-orthogonal layers: a closed-form bound (design 0030)
     embeddings/            # numerical feature embeddings (design 0007, rtdl_num_embeddings)
       _base.py             # argument checks, per-feature linear layer
       linear.py · periodic.py · piecewise_linear.py
@@ -86,7 +87,7 @@ tests/                     # mirrors src/kleros
     test_<family>.py       # only formulas specific to one head
   layers/bayesian/
   layers/last_layer/       # bound, KL, posterior optimum, density, warnings
-  layers/spectral/         # test_spectral_*.py: norm vs the explicit matrix, bound, export
+  layers/spectral/         # test_spectral_*.py, test_aol.py: norm vs the explicit matrix, bound, export
   layers/embeddings/       # formulas vs explicit references, export, rtdl_num_embeddings parity
   layers/random_features/  # the map vs explicit references, kernel error, lengthscale, export
   layers/ensemble/         # members vs explicit MLPs, select_members_, export, tabm parity

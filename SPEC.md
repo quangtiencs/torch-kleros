@@ -26,8 +26,9 @@ Kleros provides probabilistic layers for PyTorch:
   ONNX graphs.
 - **Bayesian modules** have a variational posterior over their own weights and are trained with
   the ELBO.
-- **Spectral layers** bound the Lipschitz constant of a backbone, so that distances between
-  inputs survive into the features that distance-aware heads use (design 0006).
+- **Spectral layers** and **almost-orthogonal layers** bound the Lipschitz constant of a
+  backbone, so that distances between inputs survive into the features that distance-aware
+  heads use (designs 0006 and 0030).
 - **Numerical embeddings** map each scalar feature of a tabular input to a vector before the
   backbone mixes the features, so that an MLP fits targets that vary quickly or irregularly
   with a feature (design 0007, after `rtdl_num_embeddings`).
@@ -70,6 +71,7 @@ These words have one meaning everywhere in the code and docs.
 | **noise** | Standard random draws that do not depend on params; `transform_noise` maps them to samples (§9). |
 | **Bayesian module** | A module with a posterior over its weights. Returns a plain tensor (or params, if it is also a head) and has `kl()` (§12). |
 | **spectral layer** | A drop-in replacement for `nn.Linear`, `nn.Conv*d` or `nn.BatchNorm*d` that divides its weight by `max(1, σ / coeff)`, with `σ` its Lipschitz constant, so that the layer never stretches distances by more than `coeff` (`CATALOG.md`). Not a Bayesian module: it has no posterior. |
+| **almost-orthogonal layer** | A drop-in replacement for `nn.Linear` or `nn.Conv*d` that rescales each input column (channel) of its weight `P` by `(Σ_j \|PᵀP\|_ij + ε)^(−1/2)` and multiplies by `coeff`, so that its Lipschitz constant is at most `coeff` by a closed-form bound, with no estimate and no state (`CATALOG.md`, design 0030). Not a spectral layer, nor a Bayesian module. |
 | **numerical embedding** | A layer that maps numerical features `[B..., num_features]` to one vector per feature, `[B..., num_features, embedding_dim]`, before the backbone (`CATALOG.md`). Deterministic: not a Bayesian module. |
 | **random features** | The output of a layer that applies fixed random projections and a nonlinearity, `[B..., in_features]` to `[B..., out_features]`, so that the inner product of two outputs estimates a kernel of the two inputs (`CATALOG.md`). The projections are buffers, never trained. Deterministic once drawn: not a Bayesian module. |
 | **ensemble member** | One of the `k` networks of an ensemble module (`TabMBackbone`, `LinearEnsemble`). The member dim is dim −2 of their tensors, `[B..., k, features]`; a head on top treats it as one more batch dim, so params are `[B..., k, ...]` (§6, `CATALOG.md`). |
@@ -130,7 +132,7 @@ kleros.serving.export_onnx(model, x[:8], "model.onnx", summaries=("mean",), quan
 
    | Namespace | Contents |
    |---|---|
-   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, numerical embeddings, random features, ensemble layers and `select_members_`, `MatryoshkaLinear`, `DistributionHead`, `BayesianModule`, `ParamSpec` |
+   | `kleros.layers` | heads, Bayesian modules, last-layer heads, spectral layers, almost-orthogonal layers, numerical embeddings, random features, ensemble layers and `select_members_`, `MatryoshkaLinear`, `DistributionHead`, `BayesianModule`, `ParamSpec` |
    | `kleros.losses` | `NLLLoss`, `CRPSLoss`, `ELBOLoss` |
    | `kleros.infer` | `mc_sample`, `mc_predict`, `kl_divergence` |
    | `kleros.serving` | `export_onnx`, `export_pt2`, `load_pt2`, `ServedProgram`, `find_head` |

@@ -59,7 +59,13 @@ Layer                                           Replaces
 :class:`~kleros.layers.SpectralConv2d`          :class:`torch.nn.Conv2d`
 :class:`~kleros.layers.SpectralBatchNorm1d`     :class:`torch.nn.BatchNorm1d`
 :class:`~kleros.layers.SpectralBatchNorm2d`     :class:`torch.nn.BatchNorm2d`
+:class:`~kleros.layers.AOLLinear`               :class:`torch.nn.Linear`
+:class:`~kleros.layers.AOLConv1d`               :class:`torch.nn.Conv1d`
+:class:`~kleros.layers.AOLConv2d`               :class:`torch.nn.Conv2d`
 ==============================================  ==========================================
+
+The last three are almost-orthogonal layers, which bound the same constant with a closed
+form instead of an estimate (:ref:`below <spectral-aol>`).
 
 The math
 --------
@@ -111,6 +117,55 @@ networks. Deep convolutional networks lose accuracy with so tight a bound; DUE u
 ``coeff=3`` there, where the lower bound no longer holds in theory and is only observed in
 practice.
 
+.. _spectral-aol:
+
+Almost-orthogonal layers
+------------------------
+
+The spectral layers estimate the norm of their weight and divide by it, so their bound is
+only as good as the estimate. :class:`~kleros.layers.AOLLinear`,
+:class:`~kleros.layers.AOLConv1d` and :class:`~kleros.layers.AOLConv2d` take another
+route [4]_: they rescale each input column of the weight by a factor computed from the
+weight itself. Their bound is a theorem rather than an estimate. It holds for every
+weight, at every training step, and for a convolution on inputs of every size, with
+nothing to estimate and no state to keep. The rescaling preserves distances exactly when
+the columns are orthogonal, and training keeps the weights close to that: hence
+*almost-orthogonal*.
+
+.. code-block:: python
+
+    self.linear = kleros.layers.AOLLinear(
+        in_features=width, out_features=width, coeff=0.95
+    )
+
+**When to use them.** Prefer them over the spectral layers when the bound must hold at
+every step, not only once power iteration has caught up with the weights, and for
+convolutions whose inputs change size: they take no ``input_size``. They have no
+batch-normalisation counterpart, and they are not a soft bound: a weight whose norm is
+already below ``coeff`` is still rescaled. ``coeff`` defaults to 1, the layer of the
+paper; below 1, as in the residual blocks above, the same recipe applies.
+
+**The math.** With :math:`P` the weight, the layer applies :math:`c \, P D`, where
+:math:`c` = ``coeff`` and :math:`D` is diagonal with
+
+.. math::
+
+    D_{ii} = \Bigl(\sum_j \bigl|(P^\top P)_{ij}\bigr| + \epsilon\Bigr)^{-1/2},
+    \qquad \epsilon = 10^{-6}.
+
+For every :math:`P`, :math:`\lVert P D \rVert_2 \le 1` (Theorem 1 of [4]_), and
+:math:`\epsilon` only lowers :math:`D`. When the columns of :math:`P` are orthogonal,
+:math:`D` normalises them and :math:`P D` is orthogonal, so the bound is tight. For a
+convolution :math:`A`, the same rescaling applies to :math:`A^\top A`. Its kernel, of size
+:math:`2k - 1`, is the cross-correlation of the kernel with itself, and it gives one
+scale per input channel that bounds the operator norm on inputs of any size (Lemma 2 of
+[4]_). Strides, zero padding, dilation and groups keep the bound (design 0030).
+
+The layers start orthogonal and with zero bias: the linear layer with orthonormal columns
+(when ``out_features >= in_features``), the convolutions with an orthogonal matrix at
+the centre tap and zeros elsewhere, so that a "same" convolution starts as ``coeff`` times
+an isometry.
+
 Costs and limits
 ----------------
 
@@ -125,6 +180,18 @@ Costs and limits
 - **Batch normalisation** is bounded for the running statistics, that is for the
   ``eval``-mode map that is served. During training the batch statistics normalise the
   input, so the bound holds only approximately.
+- **Almost-orthogonal layers** compute :math:`P^\top P`, or for a convolution the
+  cross-correlation of the kernel with itself, at every forward pass. The cost does not
+  depend on the batch: in design 0030 it adds about 10 % to a training step of a
+  64-channel :math:`3 \times 3` convolution, and doubles that of a small 256-wide linear
+  layer. Exported, it acts on constants, which onnxruntime folds into the weights when it
+  creates the session, so serving costs what the plain layers cost.
+- **The hard bound contracts weights far from orthogonal.** On a random Gaussian
+  :math:`256 \times 256` weight the rescaled norm is about 0.53, not 1. Keep the
+  orthogonal start of ``reset_parameters``; a Kaiming start would make a deep stack shrink
+  its signal. The evidence of [4]_ is certified robustness on images; whether the hard
+  bound costs accuracy on tabular data, or helps the OOD scores of a distance-aware head
+  more than the soft one, is not measured.
 - **Not every network.** Attention, layer normalisation and unbounded skip connections are
   not covered; a network that contains them has no bound.
 - **Small data.** In design 0006, a spectrally normalised backbone was essential on a few
@@ -140,3 +207,5 @@ References
    deep kernel learning for single forward pass uncertainty", 2021. :arxiv:`2102.11409`
 .. [3] T. Miyato, T. Kataoka, M. Koyama and Y. Yoshida, "Spectral normalization for
    generative adversarial networks", ICLR 2018. :arxiv:`1802.05957`
+.. [4] B. Prach and C. H. Lampert, "Almost-orthogonal layers for efficient general-purpose
+   Lipschitz networks", ECCV 2022. :arxiv:`2208.03160`

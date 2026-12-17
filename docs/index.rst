@@ -29,8 +29,10 @@ The library provides:
   closed-form posterior marginalisation at the last layer—returning aleatoric and
   epistemic uncertainty (plus an OOD score for GP last layers) in a single forward
   pass.
-- **Spectral normalisation:** drop-in linear, convolutional, and batch-normalisation
-  layers with bounded Lipschitz constants for distance-preserving representations.
+- **Lipschitz layers:** drop-in linear, convolutional, and batch-normalisation layers
+  with bounded Lipschitz constants for distance-preserving representations—soft spectral
+  normalisation by power iteration, and almost-orthogonal layers whose bound is a closed
+  form.
 - **Random Fourier features:** orthogonal-frequency approximations to RBF and Matérn
   kernels with a learned lengthscale, turning a variational last layer into an
   approximate Gaussian process.

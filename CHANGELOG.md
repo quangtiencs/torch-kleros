@@ -13,6 +13,14 @@ affected heads.
 
 ### Added
 
+- `AOLLinear`, `AOLConv1d` and `AOLConv2d`, the almost-orthogonal layers of Prach and
+  Lampert (2022) (design 0030): drop-in replacements for `nn.Linear`, `nn.Conv1d` and
+  `nn.Conv2d` that rescale each input column of their weight so that their Lipschitz
+  constant is at most `coeff` (default 1). Unlike the spectral layers the bound is a
+  closed form: it holds for every weight, at every step, and for a convolution on inputs
+  of every size, so the convolutions take no `input_size`. They keep no buffers, start
+  orthogonal, and export to ONNX and `.pt2`, where onnxruntime folds the rescaling into
+  the weights.
 - A gallery example, `plot_identifiable_vae.py`: the identifiable VAE (iVAE) of
   Khemakhem et al. (2020), whose prior depends on an observed auxiliary variable, next to
   a plain VAE on the toy data of the paper, a ball in small images and two voices

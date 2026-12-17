@@ -1,0 +1,380 @@
+"""AOLLinear, AOLConv1d, AOLConv2d: the rescaling vs explicit references, the bound, export."""
+
+import itertools
+
+import numpy as np
+import pytest
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+import kleros
+from kleros.layers.spectral.aol import EPS
+
+
+def _linear_reference(p: torch.Tensor, coeff: float) -> torch.Tensor:
+    """``coeff * P D`` with ``D_ii`` from explicit sums over the columns, float64."""
+    n = p.shape[1]
+    out = torch.empty_like(p)
+    for i in range(n):
+        total = sum(abs(float(p[:, i] @ p[:, j])) for j in range(n))
+        out[:, i] = coeff * p[:, i] / (total + EPS) ** 0.5
+    return out
+
+
+def _conv_reference(p: torch.Tensor, groups: int, coeff: float) -> torch.Tensor:
+    """The rescaled kernel from explicit cross-correlations of the kernel, float64."""
+    out_channels, in_g, *k = p.shape
+    out_g = out_channels // groups
+    offsets = list(itertools.product(*[range(-(s - 1), s) for s in k]))
+    taps = list(itertools.product(*[range(s) for s in k]))
+    result = torch.empty_like(p)
+    for g in range(groups):
+        block = p[g * out_g : (g + 1) * out_g]  # (out_g, in_g, *k)
+        for i in range(in_g):
+            total = 0.0
+            for j in range(in_g):
+                for t in offsets:
+                    corr = 0.0
+                    for u in taps:
+                        v = tuple(a + b for a, b in zip(u, t, strict=True))
+                        if all(0 <= x < s for x, s in zip(v, k, strict=True)):
+                            corr += float(block[(slice(None), i, *u)] @ block[(slice(None), j, *v)])
+                    total += abs(corr)
+            result[g * out_g : (g + 1) * out_g, i] = coeff * block[:, i] / (total + EPS) ** 0.5
+    return result
+
+
+def _operator(layer, weight: torch.Tensor, size: tuple[int, ...]) -> torch.Tensor:
+    """The convolution without bias as a dense matrix on flattened inputs, float64."""
+    n = layer.in_channels * torch.Size(size).numel()
+    basis = torch.eye(n, dtype=torch.float64).reshape(n, layer.in_channels, *size)
+    out = type(layer)._conv(
+        basis, weight.double(), None, layer.stride, layer.padding, layer.dilation, layer.groups
+    )
+    return out.reshape(n, -1).T
+
+
+def _norm(matrix: torch.Tensor) -> float:
+    return float(torch.linalg.matrix_norm(matrix, 2))
+
+
+# ---------------------------------------------------------------- construction
+
+
+def test_constructors_are_keyword_only_and_validated() -> None:
+    with pytest.raises(TypeError):
+        kleros.layers.AOLLinear(6, 4)  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        kleros.layers.AOLConv2d(2, 3, 3)  # type: ignore[misc]
+    for kwargs, match in [
+        ({"in_features": 0}, "in_features >= 1"),
+        ({"out_features": True}, "out_features >= 1"),
+        ({"coeff": 0.0}, "finite coeff > 0"),
+        ({"coeff": float("nan")}, "finite coeff > 0"),
+        ({"coeff": True}, "finite coeff > 0"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            kleros.layers.AOLLinear(**{"in_features": 6, "out_features": 4, **kwargs})
+    for kwargs, match in [
+        ({"kernel_size": 0}, "kernel_size >= 1"),
+        ({"stride": (1, 0)}, "stride >= 1"),
+        ({"padding": -1}, "padding >= 0"),
+        ({"dilation": 0}, "dilation >= 1"),
+        ({"kernel_size": (3, 3, 3)}, "tuple of 2 ints"),
+        ({"groups": 2}, "divisible by groups"),
+        ({"coeff": -1.0}, "finite coeff > 0"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            kleros.layers.AOLConv2d(
+                **{"in_channels": 2, "out_channels": 3, "kernel_size": 3, **kwargs}
+            )
+    assert "coeff=0.5" in repr(kleros.layers.AOLLinear(in_features=2, out_features=2, coeff=0.5))
+    assert "groups=2" in repr(
+        kleros.layers.AOLConv1d(in_channels=2, out_channels=4, kernel_size=3, groups=2)
+    )
+
+
+# ---------------------------------------------------------------- the linear layer
+
+
+@pytest.mark.parametrize(("out_features", "in_features"), [(4, 6), (6, 4), (5, 5), (1, 3)])
+def test_linear_rescaling_matches_the_explicit_sums(out_features, in_features) -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLLinear(
+        in_features=in_features, out_features=out_features, coeff=0.7
+    ).double()
+    with torch.no_grad():
+        layer.weight.normal_()
+    want = _linear_reference(layer.weight.detach(), 0.7)
+    torch.testing.assert_close(layer._weight(), want, rtol=1e-6, atol=0)
+
+
+def test_linear_bound_holds_for_any_weight() -> None:
+    gen = torch.Generator().manual_seed(0)
+    worst = 0.0
+    for out_features, in_features in [(3, 8), (8, 3), (16, 16), (2, 2)]:
+        layer = kleros.layers.AOLLinear(
+            in_features=in_features, out_features=out_features, coeff=0.5
+        ).double()
+        for scale in (1e-3, 1.0, 1e6):
+            for _ in range(20):
+                p = scale * torch.randn(out_features, in_features, generator=gen).double()
+                p[:, 0] = p[:, 1]  # a repeated column: P is rank-deficient
+                with torch.no_grad():
+                    layer.weight.copy_(p)
+                worst = max(worst, _norm(layer._weight().detach()) / 0.5)
+    assert worst <= 1 + 1e-12
+    assert worst > 0.7  # the bound is not loose by orders of magnitude
+
+
+def test_orthogonal_columns_make_the_bound_tight() -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLLinear(in_features=4, out_features=6, coeff=0.8).double()
+    q = torch.linalg.qr(torch.randn(6, 4, dtype=torch.float64)).Q
+    with torch.no_grad():  # orthogonal columns of different lengths
+        layer.weight.copy_(q * torch.tensor([1.0, 1.5, 2.0, 3.0], dtype=torch.float64))
+    singular = torch.linalg.svdvals(layer._weight().detach())
+    torch.testing.assert_close(singular, torch.full_like(singular, 0.8), rtol=1e-6, atol=0)
+
+
+@pytest.mark.parametrize(("out_features", "in_features"), [(8, 8), (8, 5)])
+def test_linear_starts_as_an_isometry(out_features, in_features) -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLLinear(in_features=in_features, out_features=out_features)
+    w = layer._weight().detach()
+    torch.testing.assert_close(w.T @ w, torch.eye(in_features), rtol=1e-4, atol=1e-5)
+    assert torch.equal(layer.bias.detach(), torch.zeros(out_features))
+
+
+def test_linear_with_more_inputs_than_outputs_starts_bounded() -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLLinear(in_features=8, out_features=3, coeff=0.9)
+    assert _norm(layer._weight().detach()) <= 0.9 * (1 + 1e-6)
+
+
+def test_zero_column_stays_zero_with_a_finite_gradient() -> None:
+    layer = kleros.layers.AOLLinear(in_features=3, out_features=2).double()
+    with torch.no_grad():
+        layer.weight[:, 1] = 0.0
+    out = layer(torch.randn(4, 3, dtype=torch.float64)).sum()
+    out.backward()
+    assert torch.equal(layer._weight().detach()[:, 1], torch.zeros(2, dtype=torch.float64))
+    assert torch.isfinite(layer.weight.grad).all()
+
+
+def test_linear_gradient_flows_through_the_rescaling() -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLLinear(in_features=4, out_features=3, coeff=0.9).double()
+    x = torch.randn(3, 4, dtype=torch.float64)
+    weight = torch.randn(3, 4, dtype=torch.float64, requires_grad=True)
+
+    def applied(w: torch.Tensor) -> torch.Tensor:
+        return torch.func.functional_call(layer, {"weight": w, "bias": layer.bias}, (x,))
+
+    assert torch.autograd.gradcheck(applied, (weight,))
+
+
+def test_linear_is_stateless_and_loads() -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLLinear(in_features=6, out_features=4, coeff=0.5)
+    with torch.no_grad():
+        layer.weight.normal_()
+    x = torch.randn(5, 6)
+    assert torch.equal(layer.train()(x), layer.eval()(x))
+    assert set(layer.state_dict()) == {"weight", "bias"}
+    assert not list(layer.buffers())
+    other = kleros.layers.AOLLinear(in_features=6, out_features=4, coeff=0.5)
+    other.load_state_dict(layer.state_dict())
+    assert torch.equal(other(x), layer(x))
+    assert kleros.layers.AOLLinear(in_features=6, out_features=4, bias=False).bias is None
+
+
+def test_dtype_follows_the_weight_and_the_scale_is_computed_in_float32() -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLLinear(in_features=6, out_features=4)
+    with torch.no_grad():
+        layer.weight.normal_()
+    want = layer._weight().detach()
+    low = layer.to(torch.bfloat16)
+    got = low._weight().detach()
+    assert got.dtype == torch.bfloat16
+    torch.testing.assert_close(got.float(), want, rtol=1e-2, atol=1e-2)
+    assert low(torch.randn(2, 6, dtype=torch.bfloat16)).dtype == torch.bfloat16
+    layer = layer.double()
+    assert layer(torch.randn(2, 6, dtype=torch.float64)).dtype == torch.float64
+
+
+# ---------------------------------------------------------------- the convolutions
+
+CONV_CASES = [
+    (kleros.layers.AOLConv2d, {"in_channels": 2, "out_channels": 3, "kernel_size": 3}),
+    (
+        kleros.layers.AOLConv2d,
+        {"in_channels": 2, "out_channels": 3, "kernel_size": (3, 2), "padding": 1, "stride": 2},
+    ),
+    (
+        kleros.layers.AOLConv2d,
+        {"in_channels": 4, "out_channels": 6, "kernel_size": 3, "padding": 2, "groups": 2},
+    ),
+    (
+        kleros.layers.AOLConv1d,
+        {"in_channels": 3, "out_channels": 2, "kernel_size": 3, "dilation": 2, "padding": 4},
+    ),
+    (
+        kleros.layers.AOLConv1d,
+        {"in_channels": 4, "out_channels": 4, "kernel_size": 4, "padding": 3, "groups": 4},
+    ),
+]
+
+
+@pytest.mark.parametrize(("cls", "kwargs"), CONV_CASES)
+def test_conv_rescaling_matches_the_explicit_correlations(cls, kwargs) -> None:
+    torch.manual_seed(0)
+    layer = cls(coeff=0.6, **kwargs).double()
+    with torch.no_grad():
+        layer.weight.normal_()
+    want = _conv_reference(layer.weight.detach(), layer.groups, 0.6)
+    torch.testing.assert_close(layer._weight().detach(), want, rtol=1e-6, atol=0)
+
+
+@pytest.mark.parametrize(("cls", "kwargs"), CONV_CASES)
+def test_conv_operator_norm_is_bounded_on_every_input_size(cls, kwargs) -> None:
+    gen = torch.Generator().manual_seed(0)
+    layer = cls(coeff=0.6, **kwargs).double()
+    worst = 0.0
+    for _ in range(10):
+        with torch.no_grad():
+            layer.weight.copy_(torch.randn(layer.weight.shape, generator=gen))
+        applied = layer._weight().detach()
+        for n in (5, 8):
+            size = (n,) * layer._dims
+            worst = max(worst, _norm(_operator(layer, applied, size)) / 0.6)
+    assert worst <= 1 + 1e-12
+    assert worst > 0.5
+
+
+def test_conv_with_a_one_by_one_kernel_is_the_linear_layer() -> None:
+    torch.manual_seed(0)
+    linear = kleros.layers.AOLLinear(in_features=5, out_features=3, coeff=0.9).double()
+    conv = kleros.layers.AOLConv1d(in_channels=5, out_channels=3, kernel_size=1, coeff=0.9).double()
+    with torch.no_grad():
+        linear.weight.normal_()
+        conv.weight.copy_(linear.weight[..., None])
+    torch.testing.assert_close(conv._weight()[..., 0], linear._weight(), rtol=1e-12, atol=0)
+
+
+def test_grouped_conv_is_the_separate_convolutions() -> None:
+    torch.manual_seed(0)
+    grouped = kleros.layers.AOLConv2d(
+        in_channels=6, out_channels=4, kernel_size=3, groups=2
+    ).double()
+    with torch.no_grad():
+        grouped.weight.normal_()
+    parts = []
+    for g in range(2):
+        single = kleros.layers.AOLConv2d(in_channels=3, out_channels=2, kernel_size=3).double()
+        with torch.no_grad():
+            single.weight.copy_(grouped.weight[2 * g : 2 * g + 2])
+        parts.append(single._weight())
+    torch.testing.assert_close(grouped._weight(), torch.cat(parts), rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize(
+    ("cls", "kwargs"),
+    [
+        (kleros.layers.AOLConv2d, {"in_channels": 3, "out_channels": 5, "kernel_size": 3}),
+        (
+            kleros.layers.AOLConv1d,
+            {"in_channels": 4, "out_channels": 6, "kernel_size": 5, "dilation": 2, "groups": 2},
+        ),
+    ],
+)
+def test_conv_starts_as_an_isometry(cls, kwargs) -> None:
+    torch.manual_seed(0)
+    dilation = kwargs.get("dilation", 1)
+    layer = cls(coeff=0.9, padding=dilation * (kwargs["kernel_size"] - 1) // 2, **kwargs)
+    size = (6,) * layer._dims
+    singular = torch.linalg.svdvals(_operator(layer, layer._weight().detach(), size))
+    torch.testing.assert_close(singular, torch.full_like(singular, 0.9), rtol=1e-6, atol=0)
+    assert torch.equal(layer.bias.detach(), torch.zeros(layer.out_channels))
+
+
+def test_conv_is_stateless_and_takes_any_input_size() -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLConv2d(in_channels=2, out_channels=3, kernel_size=3, padding=1)
+    with torch.no_grad():
+        layer.weight.normal_()
+    assert set(layer.state_dict()) == {"weight", "bias"}
+    for size in (4, 9):
+        x = torch.randn(2, 2, size, size)
+        want = F.conv2d(x, layer._weight(), layer.bias, padding=1)
+        torch.testing.assert_close(layer.train()(x), want)
+        assert torch.equal(layer.eval()(x), layer.train()(x))
+
+
+def test_conv_gradient_flows_through_the_rescaling() -> None:
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLConv1d(in_channels=2, out_channels=4, kernel_size=3, groups=2).double()
+    x = torch.randn(2, 2, 6, dtype=torch.float64)
+    weight = torch.randn(layer.weight.shape, dtype=torch.float64, requires_grad=True)
+
+    def applied(w: torch.Tensor) -> torch.Tensor:
+        return torch.func.functional_call(layer, {"weight": w, "bias": layer.bias}, (x,))
+
+    assert torch.autograd.gradcheck(applied, (weight,))
+
+
+# ---------------------------------------------------------------- export
+
+
+def _model() -> nn.Sequential:
+    torch.manual_seed(0)
+    head = kleros.layers.IndependentNormal(event_shape=1)
+    model = nn.Sequential(
+        kleros.layers.AOLConv2d(in_channels=1, out_channels=4, kernel_size=3, padding=1),
+        nn.ReLU(),
+        kleros.layers.AOLConv2d(
+            in_channels=4, out_channels=4, kernel_size=3, padding=1, groups=2, coeff=0.9
+        ),
+        nn.Flatten(),
+        kleros.layers.AOLLinear(in_features=144, out_features=head.input_size, coeff=0.9),
+        head,
+    )
+    with torch.no_grad():
+        for module in model:
+            if isinstance(module, kleros.layers.AOLLinear | kleros.layers.AOLConv2d):
+                module.weight.add_(0.3 * torch.randn_like(module.weight))
+    return model.eval()
+
+
+@pytest.mark.onnx
+def test_onnx_round_trip_folds_the_rescaling(tmp_path) -> None:
+    ort = pytest.importorskip("onnxruntime")
+    onnx = pytest.importorskip("onnx")
+    model = _model()
+    path = tmp_path / "m.onnx"
+    kleros.serving.export_onnx(model, torch.randn(4, 1, 6, 6), path, summaries=("mean",))
+    x = torch.cat([torch.randn(5, 1, 6, 6), 1e3 * torch.randn(2, 1, 6, 6)])
+    options = ort.SessionOptions()
+    options.optimized_model_filepath = str(tmp_path / "optimized.onnx")
+    got = ort.InferenceSession(str(path), options).run(None, {"x": x.numpy()})[0]
+    with torch.no_grad():
+        want = model[-1].mean(model(x)).numpy()
+    np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-5 * np.abs(want).max())
+    # onnxruntime folds the rescaling, which acts on constants, into the weights: the
+    # session runs the convolutions and the matrix product, as for the plain layers.
+    ops = [n.op_type for n in onnx.load(str(tmp_path / "optimized.onnx")).graph.node]
+    assert sum("Conv" in op for op in ops) == 2  # Conv, or FusedConv with the ReLU
+    assert not {"Abs", "ReduceSum", "Sqrt", "Reciprocal"} & set(ops), ops
+
+
+@pytest.mark.pt2
+def test_pt2_round_trip(tmp_path) -> None:
+    model = _model()
+    path = tmp_path / "m.pt2"
+    kleros.serving.export_pt2(model, torch.randn(4, 1, 6, 6), path, summaries=("mean",))
+    x = torch.randn(7, 1, 6, 6)
+    with torch.no_grad():
+        want = model[-1].mean(model(x))
+    torch.testing.assert_close(kleros.serving.load_pt2(path)(x)["mean"], want)

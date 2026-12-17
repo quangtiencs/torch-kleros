@@ -25,7 +25,7 @@ The library provides:
 - **Numerical stability:** centred, overflow-safe parameterisations accurate in both `float32` and `float64`.
 - **Deterministic serving:** verified export to ONNX and `.pt2` for every head, with optional AOTInductor compilation.
 - **Bayesian & variational last layers:** weight posteriors at any depth, and closed-form posterior marginalisation at the last layer—returning aleatoric and epistemic uncertainty (plus an OOD score for GP last layers) in a single forward pass.
-- **Spectral normalisation:** drop-in linear, convolutional, and batch-normalisation layers with bounded Lipschitz constants for distance-preserving representations.
+- **Lipschitz layers:** drop-in linear, convolutional, and batch-normalisation layers with bounded Lipschitz constants for distance-preserving representations—soft spectral normalisation by power iteration, and almost-orthogonal layers whose bound is a closed form.
 - **Random Fourier features:** orthogonal-frequency approximations to RBF and Matérn kernels with a learned lengthscale, turning a variational last layer into an approximate Gaussian process.
 - **Tabular embeddings:** periodic and piecewise-linear encodings for continuous numerical features.
 - **Tabular ensembles:** parameter-efficient ensemble backbones pairing per-member distribution heads with a mixture-averaged serving head.
@@ -256,12 +256,18 @@ unconstrained raw outputs to valid values, in the units of `y`:
   ensembles: its `log_prob`, quantiles and samples, and `stddev² = noise_stddev² +
   epistemic_stddev²`, the noise the members predict and their disagreement.
 
-**Spectral layers.** `kleros.layers.SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`,
-`SpectralBatchNorm1d` and `SpectralBatchNorm2d` replace the plain layers and divide their
-weight by `max(1, σ / coeff)`, with `σ` their Lipschitz constant, estimated by power
-iteration in training. In residual blocks with `coeff < 1` they keep different inputs
-apart in the features, which a distance-aware head needs to recognise unfamiliar inputs.
-In `eval` mode they are deterministic and export like the plain layers.
+**Spectral and almost-orthogonal layers.** Both replace the plain layers and keep their
+Lipschitz constant at most `coeff`. In residual blocks with `coeff < 1` they keep
+different inputs apart in the features, which a distance-aware head needs to recognise
+unfamiliar inputs. `kleros.layers.SpectralLinear`, `SpectralConv1d`, `SpectralConv2d`,
+`SpectralBatchNorm1d` and `SpectralBatchNorm2d` divide their weight by
+`max(1, σ / coeff)`, with `σ` their Lipschitz constant estimated by power iteration in
+training, so weights already below the bound stay as they are; in `eval` mode they are
+deterministic. `kleros.layers.AOLLinear`, `AOLConv1d` and `AOLConv2d` (design 0030, after
+Prach and Lampert 2022) instead rescale each input column of their weight by a closed
+form. Their bound is a theorem for every weight and, for a convolution, every input size,
+with no estimate and no state; the weights start orthogonal and stay close to it. Both
+kinds export like the plain layers.
 
 **Random features** (design 0012). `kleros.layers.RandomFourierFeatures` maps the
 features of a backbone, or standardised inputs, to the cosines and sines of fixed random
@@ -419,7 +425,7 @@ The documentation has three parts:
   - training, quantiles and sampling;
   - Bayesian layers and last-layer heads;
   - latent variables;
-  - spectral layers and random Fourier features;
+  - spectral and almost-orthogonal layers, and random Fourier features;
   - numerical embeddings;
   - TabM ensembles;
   - nested features;

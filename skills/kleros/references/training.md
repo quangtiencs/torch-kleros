@@ -579,8 +579,26 @@ assert params["loc"].shape == (8, 1)
   on it, and other sizes raise.
 - `kleros.layers.SpectralBatchNorm2d(num_features=, coeff=)` bounds the slope of the
   `eval`-mode map; `momentum=None` is not supported.
-- Spectral layers give no uncertainty on their own: they keep the features informative
-  for a head whose uncertainty grows with the distance from the training features.
+- `kleros.layers.AOLLinear`, `AOLConv1d` and `AOLConv2d` (almost-orthogonal layers) take
+  the arguments of the plain layer plus `coeff=1.0`, and rescale each input column of
+  the weight by a closed form instead: the bound holds for every weight, at every step,
+  and for a convolution on inputs of every size (no `input_size`). No buffers, the same
+  in `train` and `eval`. The bound is hard, so keep their orthogonal start; there is no
+  batch-normalisation counterpart.
+
+```python
+import torch
+
+import kleros
+
+layer = kleros.layers.AOLConv2d(in_channels=3, out_channels=8, kernel_size=3, padding=1, coeff=0.95)
+assert layer(torch.randn(2, 3, 16, 16)).shape == (2, 8, 16, 16)
+assert layer(torch.randn(2, 3, 9, 12)).shape == (2, 8, 9, 12)  # any input size
+```
+
+- Spectral and almost-orthogonal layers give no uncertainty on their own: they keep the
+  features informative for a head whose uncertainty grows with the distance from the
+  training features.
 
 ## Random Fourier features: an approximate Gaussian process
 
