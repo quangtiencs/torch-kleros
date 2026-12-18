@@ -117,10 +117,10 @@ its ``scale`` becomes the diagonal of the prior's ``scale_tril``, so that
     kl = latent.kl_divergence(q, p)
 
 A diagonal posterior also rewards a decoder whose directions are orthogonal [4]_; on
-the gallery's toy data, over three seeds, it scored about 0.85 to 0.92, against 0.98
-to 0.99 for a full posterior. The decoder's noise is fixed at the noise of the data, as
-in the paper: with a learned scale, one of the three seeds scored about 0.5. The ELBO
-has local optima.
+the gallery's toy data, over three seeds, it recovered the factors less well than a
+full posterior. The decoder's noise is fixed at the noise of the data, as in the paper:
+with a learned scale, one of the three seeds failed to recover them. The ELBO has
+local optima.
 Where the distributions of :math:`z` under different values of :math:`u` barely
 overlap, the code of each value can be flipped or swapped on its own at almost no cost
 in likelihood, so the factors are not pinned down there.

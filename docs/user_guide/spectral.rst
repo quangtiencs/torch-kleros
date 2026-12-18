@@ -43,9 +43,9 @@ informative for a head that does.
 
 In :ref:`sphx_glr_auto_examples_plot_spectral_features.py`, two residual networks
 classify the same data. The distance of their features to the nearest training feature
-follows the distance to the training inputs with a correlation of 0.85 for
-:class:`torch.nn.Linear` layers, which leave a band of low scores that runs away from the
-data, and 0.94 for :class:`~kleros.layers.SpectralLinear` layers. Along input directions
+follows the distance to the training inputs more closely with
+:class:`~kleros.layers.SpectralLinear` layers than with :class:`torch.nn.Linear` layers,
+which leave a band of low scores that runs away from the data. Along input directions
 the label ignores, the spectral network flags small shifts more reliably.
 
 The layers
@@ -145,10 +145,10 @@ close to that: hence *almost-orthogonal*.
 A network of almost-orthogonal layers has a known bound on its Lipschitz constant, the
 product of its ``coeff``, so the margin of its logits certifies that no change of the input below a
 radius flips the prediction. In :ref:`sphx_glr_auto_examples_plot_certified_robustness.py`,
-such a network on the two moons is certified at a radius of 0.2 on 91.8 % of the test
-points, where a gradient attack still fails on 92.0 %. A network of
-:class:`torch.nn.Linear` layers, nearly as robust in practice, certifies none at that
-radius: the product of the spectral norms of its weights, 113, is too loose a bound.
+such a network on the two moons is certified on almost every test point that a gradient
+attack fails to flip. A network of :class:`torch.nn.Linear` layers, nearly as robust in
+practice, certifies none at the same radius: the product of the spectral norms of its
+weights, over a hundred, is too loose a bound.
 The example also certifies an :class:`~kleros.layers.AOLConv1d` network on sequences
 of every length after training on one.
 
