@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <em>kleros</em> (κλῆρος) is the lot drawn in the <em>Odyssey</em>.
+</p>
+
+<p align="center">
   <a href="https://pypi.org/project/torch-kleros/"><img src="https://img.shields.io/pypi/v/torch-kleros" alt="PyPI"></a>
   <a href="https://pypi.org/project/torch-kleros/"><img src="https://img.shields.io/pypi/pyversions/torch-kleros" alt="Python"></a>
   <a href="https://github.com/quangtiencs/torch-kleros/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License"></a>
@@ -438,3 +442,5 @@ The documentation has three parts:
 ## License
 
 Apache License 2.0; see `LICENSE`.
+
+<p align="center"><em>Fate is spoken once. Moira is shared out.</em></p>

@@ -3,6 +3,11 @@
    :width: 240px
    :align: center
 
+.. rst-class:: text-center
+
+*kleros* (κλῆρος) is the lot drawn in the *Odyssey*. Fate is spoken once. Moira is
+shared out.
+
 torch-kleros
 ============
 
