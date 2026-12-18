@@ -11,13 +11,13 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 # Shown first, in this order: real data that reproduces published results, features
 # that only this library has, and the broadest comparisons.
 FEATURED = (
-    "plot_classifier_comparison.py",
     "plot_certified_robustness.py",
     "plot_doctor_visits.py",
     "plot_identifiable_vae.py",
     "plot_survival_times.py",
     "plot_sparse_gp_classification.py",
     "plot_ordered_classes.py",
+    "plot_classifier_comparison.py",
     "plot_overdispersed_counts.py",
     "plot_stack_loss.py",
     "plot_embedding_retrieval.py",
