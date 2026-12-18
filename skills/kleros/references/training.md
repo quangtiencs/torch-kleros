@@ -592,7 +592,7 @@ assert params["loc"].shape == (8, 1)
   narrows:
   - several narrowing layers in a row (784 → 512 → 256 → 128 → 64 → 10): pass
     `weight_init="repeated"` to each of them, the last included. `"orthogonal"`
-    (default) starts each below `coeff` (about `0.6 · coeff` for 64 → 16), the
+    (default) starts a random draw below `coeff` (about `0.6 · coeff` for 64 → 16), the
     shrinking compounds, and no later layer can scale the signal up by more than its
     `coeff`; `"repeated"` starts each at exactly `coeff` and gained 2 to 5 points of
     accuracy and certified accuracy in design 0030.

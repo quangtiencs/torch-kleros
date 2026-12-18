@@ -148,8 +148,8 @@ class AOLLinear(nn.Module):
 
     - ``"orthogonal"`` (default) draws orthonormal rows with
       :func:`torch.nn.init.orthogonal_`. Their columns overlap, so :math:`D` shrinks
-      them, and the layer starts below :math:`c`: about :math:`0.6 c` for 64 inputs
-      and 16 outputs, :math:`0.43 c` for 256 and 64. The norm of a stack of such
+      them, and a random draw starts below :math:`c`: on average about :math:`0.6 c`
+      for 64 inputs and 16 outputs, :math:`0.43 c` for 256 and 64. The norm of a stack of such
       layers is at most the product.
     - ``"repeated"``, the start of the code of [1]_, draws an orthogonal :math:`B` of
       size ``out_features`` and gives each input :math:`i` an output direction

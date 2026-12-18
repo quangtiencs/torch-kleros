@@ -182,9 +182,10 @@ and ``out_channels >= in_channels``, starts as ``coeff`` times an isometry.
 
 A layer with fewer outputs than inputs has no isometry, and ``weight_init`` picks its
 start. The default, ``"orthogonal"``, draws orthonormal rows. Their columns overlap, so
-:math:`D` shrinks them: a 64-to-16 layer starts at about 0.6 ``coeff``. ``"repeated"``,
-the start of the code of [4]_, gives each input one direction of an orthogonal matrix,
-drawn with replacement and scaled so that the rows of :math:`|P^\top P|` sum to 1. Then
+:math:`D` shrinks them: a 64-to-16 layer starts on average at about 0.6 ``coeff``.
+``"repeated"``, the start of the code of [4]_, gives each input one direction of an
+orthogonal matrix, drawn with replacement and scaled so that the rows of
+:math:`|P^\top P|` sum to 1. Then
 :math:`D` is the identity and the layer starts at exactly ``coeff``, but a direction
 that no input draws stays unused. ``"balanced"`` deals the inputs out in groups of
 equal size, so that every direction is used.

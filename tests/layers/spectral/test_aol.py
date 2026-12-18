@@ -226,6 +226,7 @@ def test_narrowing_orthogonal_start_is_below_coeff(out_features, in_features, lo
         )
         norms.append(_norm(layer._weight().detach()) / 0.5)
     assert low < sum(norms) / len(norms) < high
+    assert max(norms) < 0.75  # every draw, not only the mean, starts below coeff
 
 
 def test_zero_column_stays_zero_with_a_finite_gradient() -> None:

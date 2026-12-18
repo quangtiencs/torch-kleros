@@ -46,8 +46,8 @@ the spectral layers they can replace.
   `torch.nn.init.orthogonal_`, so the layer starts as `c` times an isometry. A narrowing
   layer, `out_features < in_features`, has no isometry; `weight_init` picks its start:
   - `"orthogonal"` (default): `torch.nn.init.orthogonal_`, orthonormal rows. Their
-    columns overlap, so `D` shrinks them: the layer starts at about `0.6 c` for 64 → 16
-    and `0.43 c` for 256 → 64. Before this amendment it was the only start, and the
+    columns overlap, so `D` shrinks them: a random draw starts at about `0.6 c` for
+    64 → 16 and `0.43 c` for 256 → 64, on average. Before this amendment it was the only start, and the
     claim that D3 follows the authors' code held only when the layer does not narrow.
   - `"repeated"`, the `RepeatedOrthogonalInitializer` of the authors' code: an
     orthogonal `B` of size `out_features`, and for each input `i` a direction `g(i)`
@@ -161,7 +161,8 @@ Norm of `PD` for a Gaussian `n × n` weight, mean over 20 draws: 0.864 (`n` = 16
 
 **The start of a narrowing layer** (D3; Apple M2, torch 2.15.0, float32). Norm of the
 layer at the start with `weight_init="orthogonal"`, mean over 20 draws: 0.603 (64 → 16),
-0.428 (256 → 64); `test_narrowing_orthogonal_start_is_below_coeff` checks both.
+0.428 (256 → 64); `test_narrowing_orthogonal_start_is_below_coeff` checks both, and
+that every draw is below 0.75.
 `"repeated"` and `"balanced"` start at exactly 1. Through 256 → 128 → 64 → 32 → 16, the
 distance between the outputs of two Gaussian inputs is 0.014, 0.183 and 0.247 times
 theirs (mean over 20 draws of the stack) for `"orthogonal"`, `"repeated"` and
