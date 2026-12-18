@@ -152,6 +152,7 @@ pytest -q -m "not onnx and not pt2 and not aoti"   # skip the export round-trips
 ruff check . && ruff format --check .
 mypy src/kleros                         # strict = true in pyproject.toml
 sphinx-build -W --keep-going -b html docs docs/_build/html   # warnings are errors
+python docs/check_gallery_numbers.py    # after sphinx-build: numbers of the prose vs the output
 python examples/plot_<topic>.py
 ```
 
@@ -239,6 +240,30 @@ against the code it now describes.
 | API reference | docstrings → `docs/api/` | What an object does, its arguments, returns, errors and formulas |
 | User guide | `docs/user_guide/` | Intuition first, then when to use it, then the math, then references. One or two short code snippets and a figure from the gallery. States costs and limits (for example bisection graph size, the float32 precision floor) |
 | Gallery | `examples/plot_*.py` | A complete task that shows why the feature is useful and, where possible, compares it with alternatives (for example Normal vs Student-t on heavy-tailed data) |
+
+**Numbers from runs.** A number that a run produces (a test NLL, an AUROC, a width, a
+share, a time) changes with the code, torch and the machine; the prose that quotes it
+does not. So:
+
+- In the prose of a gallery example, a result of its own run is a number the example
+  prints, with the digits printed or fewer, rounded. Print it if it is not printed. A
+  comparison in words ("lower", "the best") holds in the printed output; when the
+  difference is within the noise between seeds, say so instead of naming a winner.
+- The user guide, `README.md`, `CATALOG.md` and the skill copy no result of a gallery
+  example: they say in words what it shows ("far below", "tens of times", "almost every
+  test point") and link the example.
+- A result of another run (a design record, a paper, other seeds) names its source in
+  the same sentence, apart from what the example prints.
+- Times are not quoted in prose. Print them, or keep them in a design record, which
+  keeps its measurements as they are, with the machine and the torch version.
+- Parameters and fixed facts of the data (sizes, noise levels, probability levels,
+  shares of the data) are written as they are.
+
+`docs/check_gallery_numbers.py`, run after `sphinx-build`, reports every number with a
+decimal point or a percent sign that breaks the first two rules. Parameters, facts and
+named sources are listed, each with its reason, in `docs/gallery_numbers_allowed.txt`.
+It cannot check integers, comparisons in words, or a number that matches another
+printed number by chance: read those.
 
 **Docstring sections**, in numpydoc order, omitting the empty ones: short summary (one line) ·
 extended summary · `Read more in the :ref:`User Guide <...>`.` · Parameters · Attributes
@@ -469,5 +494,8 @@ release follows, its notes condensed from the `CHANGELOG.md` section.
 4. Every change a user notices has its line under `[Unreleased]` in `CHANGELOG.md`.
 5. The tests of everything the diff touches pass, their `onnx`, `pt2` and `aoti` tests
    included, with ruff, mypy and the docs build.
+6. After the docs build, `python docs/check_gallery_numbers.py` reports nothing, and every
+   comparison in words in the prose of a changed example holds in its printed output
+   ("Numbers from runs" in "Documentation").
 
 What the review finds is fixed in commits of its own, before the release commit.

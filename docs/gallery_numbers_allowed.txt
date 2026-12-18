@@ -1,0 +1,63 @@
+# Numbers of the docs that docs/check_gallery_numbers.py accepts without a printed
+# output: parameters of an example, fixed facts of its data, and results of other runs
+# that the sentence names (AGENTS.md, "Numbers from runs"). One per line:
+#   <file name>: <number>  # reason
+# A result of the example's own run never belongs here: print it instead.
+
+# Licences
+plot_angles.py: 4.0  # CC BY 4.0
+plot_ordered_classes.py: 4.0  # CC BY 4.0
+plot_overdispersed_counts.py: 4.0  # CC BY 4.0
+
+# Parameters of the examples and probability levels
+plot_classifier_comparison.py: 3.2  # radius of the ring of OOD points
+plot_classifier_comparison.py: 4.2  # radius of the ring of OOD points
+plot_directions.py: 3%  # share of flipped targets
+plot_embedding_retrieval.py: 10%  # quantile level
+plot_heavy_tails.py: 0.8  # level of the central interval
+plot_histogram.py: 0.5%  # quantile level of robust=True
+plot_histogram.py: 99.5%  # quantile level of robust=True
+plot_histogram.py: 90%  # interval level
+plot_identifiable_vae.py: 0.05  # noise of the toy data and of the microphones
+plot_identifiable_vae.py: 0.2  # noise of the ball images
+plot_identifiable_vae.py: 5%  # quantile level of the walk along the code
+plot_identifiable_vae.py: 95%  # quantile level of the walk along the code
+plot_information_bottleneck.py: 0.5  # chance level of an AUROC
+plot_random_fourier_features.py: 90%  # interval level
+plot_skewed_noise.py: 90%  # interval level
+plot_sparse_gp_regression.py: 90%  # interval level
+plot_spectral_features.py: 0.1  # noise of the extra dims
+plot_spectral_features.py: 0.5  # chance level of an AUROC, and a shift
+plot_spectral_features.py: 0.05  # 1 - coeff, the lower bound of a residual block
+plot_spectral_features.py: 1.95  # 1 + coeff, the upper bound of a residual block
+plot_spline_quantile.py: 30%  # mass of the lower mode of the data
+plot_spline_quantile.py: 5%  # quantile level
+plot_spline_quantile.py: 25%  # quantile level
+plot_spline_quantile.py: 75%  # quantile level
+plot_spline_quantile.py: 95%  # quantile level
+plot_survival_times.py: 0.5  # years, start of the compared range
+
+# Facts of the data, the same at every run
+plot_doctor_visits.py: 15.5%  # 683 of 4,406 people with no visit
+plot_survival_times.py: 72%  # residents alive at the end of follow-up (28 % deaths)
+plot_survival_times.py: 17%  # residents without a creatinine value
+plot_survival_times.py: 70%  # Kaplan-Meier of the data at 13 years
+
+# Results of other runs, named in the sentence
+plot_identifiable_vae.py: 0.5  # runs not shown, seeds 0, 1, 2, stated as such
+plot_information_bottleneck.py: 0.14  # over four seeds, runs not shown, stated as such
+plot_information_bottleneck.py: 0.35  # over four seeds, runs not shown, stated as such
+plot_information_bottleneck.py: 0.39  # over four seeds, runs not shown, stated as such
+plot_information_bottleneck.py: 0.74  # over four seeds, runs not shown, stated as such
+plot_sparse_gp_classification.py: 0.993  # design 0006, G3
+plot_sparse_gp_classification.py: 0.984  # design 0006, G3
+plot_sparse_gp_classification.py: 0.94  # design 0006, G3
+plot_stack_loss.py: 1.14  # reported by Azzalini and Capitanio (2003)
+plot_variational_classification.py: 0.005  # design 0002, P6f
+
+# The user guide: parameters and facts next to a gallery example
+heads.rst: 5%  # share of outliers in training
+heads.rst: 90%  # interval level
+heads.rst: 3%  # share of flipped targets
+heads.rst: 72%  # share of censored times in the data
+latent.rst: 90%  # interval level
