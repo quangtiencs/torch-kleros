@@ -2,28 +2,38 @@
 Certified robustness with almost-orthogonal layers
 ==================================================
 
-An attack searches for a small change of an input that flips the prediction of a
-classifier. When it finds none, that proves nothing: a stronger attack might. A network
-whose Lipschitz constant :math:`L` is known gives a guarantee instead. If the logit of
-the predicted class exceeds every other logit by a margin :math:`m`, no change of the
-input of Euclidean norm below
+A change of an input too small for a person to notice can flip the prediction of a
+classifier. Such changes are found by an *attack*, a search for the change that hurts
+the prediction most. When an attack finds none, that is reassuring, but it proves
+nothing: a stronger attack might succeed. This example shows how to get a
+**guarantee** instead: for each input, a radius within which no change at all, found
+or not, can flip the prediction.
+
+The idea is a speed limit. The **Lipschitz constant** :math:`L` of a network bounds how
+fast its outputs can change: moving the input by a distance :math:`d` moves the outputs
+by at most :math:`L d`. The network predicts the class of its largest logit, and the
+**margin** :math:`m` is how far that logit is ahead of the next one. To flip the
+prediction, a change of the input must close that gap, and the gap between two logits
+moves by at most :math:`\\sqrt 2 \\, L` times the size of the change [2]_. So no change
+of Euclidean norm below
 
 .. math::
 
     r = \\frac{m}{\\sqrt 2 \\, L}
 
-can flip the prediction, because each logit difference moves by at most
-:math:`\\sqrt 2 \\, L` times the size of the change [2]_. This **certified radius**
-costs one forward pass, and it is only as good as the bound :math:`L`.
+can flip the prediction. This **certified radius** costs one forward pass. It is only
+as good as the bound :math:`L`: a bound far above the true constant certifies almost
+nothing.
 
-:class:`~kleros.layers.AOLLinear`, :class:`~kleros.layers.AOLConv1d` and
+For an ordinary network, a valid bound is the product of how much each layer can
+stretch its input at most (the spectral norms of its weights), and it is usually far
+too large. :class:`~kleros.layers.AOLLinear`, :class:`~kleros.layers.AOLConv1d` and
 :class:`~kleros.layers.AOLConv2d` have a Lipschitz constant of at most ``coeff`` by
 construction [1]_, so a network of them with 1-Lipschitz activations has a known
-bound :math:`L` on its Lipschitz constant, the product of its ``coeff``. Below, such a
-network classifies the two moons next to a network of :class:`torch.nn.Linear` layers
-of the same shape, whose constant can only be bounded by the product of the spectral
-norms of its weights. A convolutional network of :class:`~kleros.layers.AOLConv1d`
-layers then certifies sequences of every length after training on one.
+bound :math:`L`, the product of its ``coeff``. Below, such a network classifies the two
+moons next to a network of :class:`torch.nn.Linear` layers of the same shape. A
+convolutional network of :class:`~kleros.layers.AOLConv1d` layers then certifies
+sequences of every length after training on one.
 """
 
 # %%
