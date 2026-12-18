@@ -565,9 +565,11 @@ is tight. `coeff` is a finite float `> 0`, default 1 (the layer of the paper); u
 spectral layers the bound always applies, also to weights whose norm is below `coeff`.
 No buffers and no mode: the rescaled weight is recomputed from `weight` at every forward
 pass, in at least float32 with autocast off (SPEC §8), then rounded to the dtype of the
-weight. The bound is for the exact rescaled weight: rounding an `m × n` weight can raise its
-norm by up to a factor `1 + u √min(m, n)`, `u` the unit roundoff, which is negligible in
-float32 but lets float16 and bfloat16 layers exceed `coeff` slightly. In an ONNX graph the
+weight, and under `torch.autocast` to the autocast dtype by the product or convolution that
+follows. The bound is for the exact rescaled weight: rounding an `m × n` weight can raise
+its norm by up to about a factor `1 + u √min(m, n)`, `u` the unit roundoff, which is
+negligible in float32 but lets float16 and bfloat16 layers, and float32 layers under
+autocast to either, exceed `coeff` slightly. In an ONNX graph the
 rescaling acts on constants that onnxruntime folds into the plain weight. The bias starts
 at zero. `weight_init`, one of `"orthogonal"` (default), `"repeated"` and `"balanced"`,
 sets the start of a narrowing weight (fewer outputs than inputs); otherwise the three are

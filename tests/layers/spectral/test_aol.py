@@ -297,6 +297,24 @@ def test_rounding_to_a_low_precision_dtype_can_exceed_the_bound(dtype, unit_roun
     assert max(norms) <= 1 + unit_roundoff * 16**0.5
 
 
+def test_autocast_rounds_a_float32_weight_and_can_exceed_the_bound() -> None:
+    # The rescaling runs with autocast off, but the product after it does not: under
+    # autocast to bfloat16 a float32 layer applies its weight rounded to bfloat16, as the
+    # Notes of AOLLinear say. On the identity the product is exact, so the output is
+    # that rounded weight.
+    norms = []
+    for seed in range(20):
+        torch.manual_seed(seed)
+        layer = kleros.layers.AOLLinear(in_features=16, out_features=16, bias=False)
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            applied = layer(torch.eye(16)).T
+        assert applied.dtype == torch.bfloat16
+        assert torch.equal(applied, layer._weight().detach().to(torch.bfloat16))
+        norms.append(_norm(applied.double()))
+    assert max(norms) > 1
+    assert max(norms) <= 1 + 2**-8 * 16**0.5
+
+
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
 def test_low_precision_weights_start_orthogonal(dtype) -> None:
     # QR has no float16 or bfloat16 kernel: the start is drawn in float32, both when the

@@ -583,8 +583,10 @@ assert params["loc"].shape == (8, 1)
   the arguments of the plain layer, except `padding_mode`, string paddings, `device` and
   `dtype`, plus `coeff=1.0`. They rescale each input column of the weight by a closed
   form instead: the bound holds for every weight, at every step, and for a convolution
-  on inputs of every size (no `input_size`), in exact arithmetic: in float16 or bfloat16
-  the rounded weight can exceed `coeff` slightly. No buffers, the same in `train` and
+  on inputs of every size (no `input_size`), in exact arithmetic: in float16 or bfloat16,
+  and under `torch.autocast` to either even with float32 weights, the rounded weight can
+  exceed `coeff` slightly, so certify with float32 weights and autocast off. No buffers,
+  the same in `train` and
   `eval`. The bound is hard, so keep their orthogonal start; there is no
   batch-normalisation counterpart.
 - `weight_init` sets the start of an AOL layer with fewer outputs than inputs; when the

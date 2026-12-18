@@ -64,9 +64,9 @@ class AOLLinear(nn.Module):
     more than :math:`c` = ``coeff``: an almost-orthogonal layer (AOL) [1]_. Unlike
     :class:`~kleros.layers.SpectralLinear`, the bound is a theorem rather than an
     estimate. It holds for any weight, at every step, with no power iteration and no
-    buffers (in exact arithmetic; see Notes for float16 and bfloat16). The bound is
-    tight for orthogonal columns, where the layer preserves distances, and in the
-    experiments of [1]_ training left the weights close to orthogonal. With
+    buffers (in exact arithmetic; see Notes for float16, bfloat16 and autocast). The
+    bound is tight for orthogonal columns, where the layer preserves distances, and in
+    the experiments of [1]_ training left the weights close to orthogonal. With
     :math:`c < 1`, a residual block ``x + f(x)`` whose branch ``f`` is built from such
     layers and 1-Lipschitz activations keeps at least a fraction :math:`1 - c` of every
     distance between inputs, so that different inputs keep different features. The
@@ -130,13 +130,17 @@ class AOLLinear(nn.Module):
     to :math:`\epsilon`); a negative one flips its sign. Rescaling a single column
     changes it, through the sums of the other columns. It is computed from :math:`P`
     at every forward pass, in at least float32 with autocast off, and then rounded to
-    the dtype of the weight. The bound holds for the exact :math:`W`, not for its
-    rounding: rounding moves each entry by at most :math:`u` times itself, with
-    :math:`u` the unit roundoff of the dtype, so the norm can grow by up to a factor
-    :math:`1 + u \sqrt{\min(m, n)}` for a weight of shape :math:`(m, n)`. That is
-    negligible in float32 (:math:`u = 2^{-24}`), but in bfloat16 (:math:`2^{-8}`) and
-    float16 (:math:`2^{-11}`) the Lipschitz constant of the layer can exceed
-    ``coeff`` slightly. The layer keeps no state, behaves the same in
+    the dtype of the weight. Under :func:`torch.autocast` to float16 or bfloat16, the
+    matrix product that follows rounds it to that dtype as well, even for a float32
+    weight. The bound holds for the exact :math:`W`, not for its rounding: rounding
+    moves each entry by at most :math:`u` times itself, with :math:`u` the unit
+    roundoff of the dtype (a float16 entry below :math:`2^{-14}`, its smallest normal
+    number, moves by at most :math:`2^{-25}` instead), so the norm can grow by up to
+    about a factor :math:`1 + u \sqrt{\min(m, n)}` for a weight of shape
+    :math:`(m, n)`. That is negligible in float32 (:math:`u = 2^{-24}`), but in
+    bfloat16 (:math:`2^{-8}`) and float16 (:math:`2^{-11}`) the Lipschitz constant of
+    the layer can exceed ``coeff`` slightly: a certificate that must hold needs a
+    float32 weight and autocast off. The layer keeps no state, behaves the same in
     ``train`` and ``eval`` mode, and exports to ONNX and ``.pt2`` with ``matmul``,
     ``abs``, a sum and ``rsqrt``.
 
@@ -625,8 +629,9 @@ class AOLConv2d(_AOLConv):
 
     The kernel of :math:`A^\top A` is itself a convolution of the kernel, computed at
     every forward pass in at least float32 with autocast off: its cost does not depend
-    on the batch. The rescaled kernel is then rounded to the dtype of the weight, which
-    in float16 or bfloat16 can raise the operator norm slightly above ``coeff``, as for
+    on the batch. The rescaled kernel is then rounded to the dtype of the weight, and
+    under :func:`torch.autocast` by the convolution to the autocast dtype, which in
+    float16 or bfloat16 can raise the operator norm slightly above ``coeff``, as for
     :class:`~kleros.layers.AOLLinear`. The layer keeps no state, behaves the same in
     ``train`` and ``eval`` mode, and exports to ONNX and ``.pt2``.
 

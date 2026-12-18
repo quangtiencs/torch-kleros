@@ -238,10 +238,11 @@ Costs and limits
   when it creates the session, so the session costs what the plain layers cost. A
   ``.pt2`` program exported without AOTInductor recomputes it at every call.
 - **The bound holds in exact arithmetic.** The rescaled weight is computed in at least
-  float32 and then rounded to the dtype of the weight. In float32 the rounding is
-  negligible; in float16 or bfloat16 it can raise the norm slightly above ``coeff``
-  (Notes of :class:`~kleros.layers.AOLLinear`), so a certificate that must hold exactly
-  needs float32 weights.
+  float32 and then rounded to the dtype of the weight; under :func:`torch.autocast`,
+  the matrix product or convolution rounds it again to the autocast dtype, even for
+  float32 weights. In float32 the rounding is negligible; in float16 or bfloat16 it can
+  raise the norm slightly above ``coeff`` (Notes of :class:`~kleros.layers.AOLLinear`),
+  so a certificate that must hold needs float32 weights and autocast off.
 - **The hard bound contracts weights far from orthogonal.** On a random Gaussian
   :math:`256 \times 256` weight the rescaled norm is about 0.53, not 1. Keep the
   orthogonal start of ``reset_parameters``; a Kaiming start would make a deep stack shrink

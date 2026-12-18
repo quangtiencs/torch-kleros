@@ -19,7 +19,8 @@ affected heads.
   constant is at most `coeff` (default 1). Unlike the spectral layers the bound is a
   closed form: it holds for every weight, at every step, and for a convolution on inputs
   of every size, so the convolutions take no `input_size`. It is exact up to rounding:
-  in float16 or bfloat16 the rounded weight can exceed `coeff` slightly. They keep no buffers, start
+  in float16 or bfloat16, and under `torch.autocast` to either even with float32
+  weights, the rounded weight can exceed `coeff` slightly. They keep no buffers, start
   orthogonal, and export to ONNX and `.pt2`, where onnxruntime folds the rescaling into
   the weights. `weight_init` sets the start of a layer with fewer outputs than inputs:
   `"orthogonal"` (default), orthonormal rows, starts a random draw below `coeff`;

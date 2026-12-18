@@ -92,12 +92,17 @@ the spectral layers they can replace.
   convolutions and matrix product as the plain layers (`tests/layers/spectral/test_aol.py`).
   A `.pt2` program without AOTInductor keeps the rescaling and runs it at every call.
   The rescaling runs in at least float32 with autocast off, as in the spectral layers
-  (SPEC §8.1, §8.2), and is then rounded to the dtype of the weight. The bound is for the
-  exact rescaled weight: rounding moves each entry by at most `u` times itself (`u` the
-  unit roundoff), so the norm of an `m × n` weight can grow by up to a factor
-  `1 + u √min(m, n)`. That is negligible in float32 (`u = 2⁻²⁴`) but not in bfloat16
-  (`2⁻⁸`) or float16 (`2⁻¹¹`); on orthogonal 16 × 16 weights rounded to bfloat16 the
-  test measures a norm above `coeff`.
+  (SPEC §8.1, §8.2), and is then rounded to the dtype of the weight. Under
+  `torch.autocast` the matrix product or convolution that follows, outside the
+  rescaling, rounds it again to the autocast dtype, even for a float32 weight, as it
+  does for the plain layers. The bound is for the exact rescaled weight: rounding moves
+  each entry by at most `u` times itself (`u` the unit roundoff; a float16 entry below
+  its smallest normal number, `2⁻¹⁴`, by at most `2⁻²⁵` instead), so the norm of an
+  `m × n` weight can grow by up to about a factor `1 + u √min(m, n)`. That is negligible
+  in float32 (`u = 2⁻²⁴`) but not in bfloat16 (`2⁻⁸`) or float16 (`2⁻¹¹`); on orthogonal
+  16 × 16 weights rounded to bfloat16, and on float32 ones under autocast to bfloat16,
+  the tests measure a norm above `coeff`. A certificate that must hold needs a float32
+  weight and autocast off.
 - **D5 — Every argument of the plain convolution**: stride, zero padding of any size,
   dilation and groups. Lemma 2 of [1] scales input channel `i` by
   `d_i = (Σ_j Σ_t |Σ_o (P_oi ⋆ P_oj)(t)|)^(−1/2)`, `t` over the `(2k − 1)^d` offsets. Its
