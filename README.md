@@ -266,8 +266,9 @@ training, so weights already below the bound stay as they are; in `eval` mode th
 deterministic. `kleros.layers.AOLLinear`, `AOLConv1d` and `AOLConv2d` (design 0030, after
 Prach and Lampert 2022) instead rescale each input column of their weight by a closed
 form. Their bound is a theorem for every weight and, for a convolution, every input size,
-with no estimate and no state; the weights start orthogonal, and in the paper's
-experiments training left them close to it. Both kinds export like the plain layers.
+with no estimate and no state; the weights start from an orthogonal draw, and in the
+paper's experiments training left them close to orthogonal. Both kinds export like the
+plain layers.
 
 **Random features** (design 0012). `kleros.layers.RandomFourierFeatures` maps the
 features of a backbone, or standardised inputs, to the cosines and sines of fixed random

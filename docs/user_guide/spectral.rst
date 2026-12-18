@@ -176,10 +176,11 @@ itself, and it gives one scale per input channel that bounds the operator norm o
 inputs of any size (Lemma 2 of [4]_). Strides, zero padding, dilation and groups keep
 the bound (design 0030).
 
-The layers start orthogonal and with zero bias: the linear layer with orthonormal columns
-(when ``out_features >= in_features``), the convolutions with an orthogonal matrix at
-the centre tap and zeros elsewhere, so that a "same" convolution, with an odd kernel size
-and ``out_channels >= in_channels``, starts as ``coeff`` times an isometry.
+The layers start with zero bias and, when they do not narrow, orthogonal: the linear
+layer with orthonormal columns (when ``out_features >= in_features``), the convolutions
+with such a matrix at the centre tap and zeros elsewhere, so that a "same"
+convolution, with an odd kernel size and ``out_channels >= in_channels``, starts as
+``coeff`` times an isometry.
 
 A layer with fewer outputs than inputs has no isometry, and ``weight_init`` picks its
 start. The default, ``"orthogonal"``, draws orthonormal rows. Their columns overlap, so

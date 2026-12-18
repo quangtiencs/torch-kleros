@@ -626,7 +626,8 @@ class AOLConv2d(_AOLConv):
     input, where every position of a channel has the same sum, :math:`d_i` is the
     rescaling of :class:`~kleros.layers.AOLLinear` applied to :math:`A`. Lemma 2 of
     [1]_ shows that it bounds the operator norm of :math:`A` by 1, on inputs of any
-    size, for stride 1 and zero padding. The bound extends to the other arguments,
+    size, for stride 1 and the full zero padding :math:`k - 1`, which keeps every
+    output that sees an input. The bound extends to the other arguments,
     since the layer is then that convolution followed by maps of norm at most 1
     (design 0030): a smaller padding or a stride drops outputs, and a larger padding
     adds outputs that see only the padding; a dilation splits the input into

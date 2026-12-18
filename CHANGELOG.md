@@ -21,11 +21,12 @@ affected heads.
   of every size, so the convolutions take no `input_size`. It is exact up to rounding:
   in float16 or bfloat16, and under `torch.autocast` to either even with float32
   weights, the rounded weight can exceed `coeff` slightly. They keep no buffers, start
-  orthogonal, and export to ONNX and `.pt2`, where onnxruntime folds the rescaling into
-  the weights. `weight_init` sets the start of a layer with fewer outputs than inputs:
-  `"orthogonal"` (default), orthonormal rows, starts a random draw below `coeff`;
-  `"repeated"` (the start of the authors' code) and `"balanced"` start at exactly
-  `coeff`, which helps a stack of narrowing layers.
+  from an orthogonal draw, and export to ONNX and `.pt2`, where onnxruntime folds the
+  rescaling into the weights. `weight_init` sets the start of a layer with fewer outputs
+  than inputs: `"orthogonal"` (default) draws orthonormal rows, which the rescaling
+  shrinks, so the layer starts below `coeff`; `"repeated"` (the start of the authors'
+  code) and `"balanced"` start at `coeff` up to `ε = 1e-6`, which helped a classifier
+  made of a stack of narrowing layers.
 - A gallery example, `plot_certified_robustness.py`: the certified radius
   `margin / (√2 L)` of a network of `AOLLinear` layers on the two moons, close to the
   accuracy left by a gradient attack, against a network of `nn.Linear` layers whose
