@@ -297,7 +297,11 @@ def operator_norm(layer: kleros.layers.AOLConv1d, length: int, steps: int = 200)
 
 
 norms = [operator_norm(m, 256) for m in seq_model if isinstance(m, kleros.layers.AOLConv1d)]
-print("operator norms of the trained convolutions:", [round(n, 3) for n in norms])
+print(
+    "operator norms of the trained convolutions:",
+    [round(n, 3) for n in norms],
+    f"product {math.prod(norms):.2f}",
+)
 
 fig, ax = plt.subplots(figsize=(5.5, 3.6))
 for column, label, style in [(0, "clean", ":"), (2, "attacked", "--"), (1, "certified", "-o")]:
@@ -342,8 +346,8 @@ plt.show()
 # accuracy at every length, as a lower bound must. It is looser than for the fully
 # connected network: 86 % certified against 97 % attacked at length 256. Part of the
 # gap is the bound of the layers: power iteration on the trained convolutions gives
-# operator norms of 0.995, 0.947 and 0.942, whose product, 0.89, is already 11 % below
-# the bound of 1 that the certificate uses. The rest comes from composing the layers,
+# operator norms of 0.995, 0.947 and 0.942, whose product, 0.89, is already about a
+# tenth below the bound of 1 that the certificate uses. The rest comes from composing the layers,
 # since the product of their constants bounds that of the network but need not be close
 # to it, or from the attack, which may miss the worst change.
 
