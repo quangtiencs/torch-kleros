@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-18
+
 ### Added
 
 - `AOLLinear`, `AOLConv1d` and `AOLConv2d`, the almost-orthogonal layers of Prach and
