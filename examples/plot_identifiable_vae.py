@@ -37,8 +37,9 @@ two microphones.
 
 The score is the **mean correlation coefficient** (MCC) of the paper: the absolute
 correlation between each true factor and the coordinate of the code matched to it,
-averaged over the factors, after the matching that maximises it. It is 1 when every
-coordinate follows one factor and nothing else.
+averaged over the factors, after the matching that maximises it. It is 1 when each
+coordinate is an affine function of one factor; a coordinate that is a nonlinear
+function of its factor, which the identification above allows, scores below 1.
 """
 
 # %%
@@ -297,9 +298,9 @@ plt.show()
 # voice is either quiet or talks at a loudness of its own, so only the variance of
 # the sources changes with :math:`u`: the iVAE then needs :math:`n + 1 = 3` windows
 # that differ (Theorem 3 of the paper), and recovers the voices up to their order and
-# an invertible transformation of each, not only up to a sign. Each microphone hears a
-# different mixture of the two voices and saturates when it is loud:
-# :math:`x = 2 \tanh(A s / 2)`, plus noise of standard deviation 0.05.
+# an invertible transformation of each, which may be more than a change of sign. Each
+# microphone hears a different mixture of the two voices and saturates when it is
+# loud: :math:`x = 2 \tanh(A s / 2)`, plus noise of standard deviation 0.05.
 gen = torch.Generator().manual_seed(0)
 WINDOWS, PER_WINDOW = 40, 250
 u_voice = torch.arange(WINDOWS).repeat_interleave(PER_WINDOW)

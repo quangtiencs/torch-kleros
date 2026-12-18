@@ -40,7 +40,6 @@ import math
 import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 import kleros
 
@@ -283,12 +282,17 @@ for length in lengths:
 
 
 def operator_norm(layer: kleros.layers.AOLConv1d, length: int, steps: int = 200) -> float:
-    """Largest singular value of the convolution on one length, by power iteration."""
-    weight = layer._weight().detach()
+    """Largest singular value of the convolution on one length, by power iteration.
+
+    The linear part of the layer is ``A x = layer(x) - layer(0)``; autograd gives its
+    adjoint, so each step computes ``Aᵀ A v`` from the layer itself.
+    """
     v = torch.randn(1, layer.in_channels, length)
+    offset = layer(torch.zeros_like(v)).detach()  # the bias
     for _ in range(steps):
-        u = F.conv1d(v / v.norm(), weight, padding=layer.padding)
-        v = torch.nn.grad.conv1d_input(v.shape, weight, u, padding=layer.padding)
+        x = (v / v.norm()).requires_grad_()
+        u = layer(x) - offset
+        (v,) = torch.autograd.grad(u, x, grad_outputs=u.detach())
     return float(v.norm().sqrt())
 
 
