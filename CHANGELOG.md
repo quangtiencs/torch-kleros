@@ -46,6 +46,11 @@ affected heads.
   ill-conditioned (a diagonal at the `min_positive` floor under large off-diagonal
   entries), which broke the contract that the safe value has a finite `log_prob`. The
   loss of a masked matrix was not affected. `InverseWishart` keeps `I`.
+- The docstring of `SpectralLinear` said that within a residual block with `coeff < 1`
+  the layer cannot shrink distances by more than `1 − coeff`. The lower bound belongs to
+  the block `x + f(x)` whose branch `f` is built from such layers and 1-Lipschitz
+  activations: it keeps at least a fraction `1 − coeff` of every distance, while the
+  layer alone can shrink distances further.
 
 ## [0.20.0] - 2026-12-17
 
