@@ -575,8 +575,8 @@ rescaling acts on constants that onnxruntime folds into the plain weight. The bi
 at zero. `weight_init`, one of `"orthogonal"` (default), `"repeated"` and `"balanced"`,
 sets the start of a narrowing weight (fewer outputs than inputs); otherwise the three are
 the same orthogonal draw. Neither start is better everywhere (design 0030): `"repeated"`
-suits a stack of narrowing layers, `"orthogonal"` a network that narrows only at its last
-layer.
+helped a classifier made of a stack of narrowing layers but not a regression, and
+`"orthogonal"` suits a network that narrows only at its last layer.
 
 | Layer | Replaces | `D` | Start |
 |---|---|---|---|

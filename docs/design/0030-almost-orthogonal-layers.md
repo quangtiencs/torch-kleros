@@ -62,8 +62,9 @@ the spectral layers they can replace.
     full rank. Not in [1] or its code.
 
   The three are the same draw when the layer does not narrow. No start wins every task
-  below: the tight starts gain 2 to 5 points where several narrowing hidden layers
-  follow each other, and lose about 20 points of certified accuracy in a network whose
+  below: the tight starts gain 2 to 5 points in the FashionMNIST classifier, whose
+  narrowing hidden layers follow each other (the regression, which narrows three times
+  too, gains nothing), and lose about 20 points of certified accuracy in a network whose
   only narrowing layer is its last, 16 → 2 (another such network shows no difference).
   `"orthogonal"` stays the default: it loses less where it loses, and a backbone that
   keeps its width up to a last layer of a few logits is the more common shape. It is
@@ -189,8 +190,9 @@ differences (mean ± standard error of the difference to `"orthogonal"`):
 | The two networks of `examples/plot_certified_robustness.py`, every `AOLLinear` and `AOLConv1d` with the same start, 8 seeds: MLP on the two moons (64 → 2 last layer, `coeff=4`), certified accuracy at 0.2 | 90.9 % | 91.1 % | 90.9 % |
 | same: `AOLConv1d` network on sequences, 16 → 2 last layer (`coeff=4`), the only narrowing layer; certified accuracy at 0.5 on length 256 (min–max over seeds) | 86.6 % (83.4–88.8) | 67.8 % (46.8–85.8) | 64.9 % (46.6–87.8) |
 
-The tight starts help where several narrowing layers follow each other, as in the MLP,
-where they also vary less across seeds. They hurt where the only narrowing layer is the
+The tight starts help in the MLP on FashionMNIST, whose narrowing layers follow each
+other, where they also vary less across seeds; the regression, which narrows at three
+hidden layers too, does not gain. They hurt where the only narrowing layer is the
 last, as in the sequence network: its clean accuracy stays at 98 %, but the margins, and
 so the certificates, shrink, by a cause not identified (with 2 outputs, 16 inputs leave
 no direction unused). The MLP on the two moons, whose last layer narrows too, shows no

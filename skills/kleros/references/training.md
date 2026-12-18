@@ -591,12 +591,14 @@ assert params["loc"].shape == (8, 1)
 - `weight_init` sets the start of an AOL layer with fewer outputs than inputs; when the
   layer does not narrow, the three choices are the same draw. Choose by where the network
   narrows:
-  - several narrowing layers in a row (784 → 512 → 256 → 128 → 64 → 10): pass
-    `weight_init="repeated"` to each of them, the last included. `"orthogonal"`
-    (default) starts a random draw below `coeff` (about `0.6 · coeff` for 64 → 16), the
-    shrinking compounds, and no later layer can scale the signal up by more than its
-    `coeff`; `"repeated"` starts each at exactly `coeff` and gained 2 to 5 points of
-    accuracy and certified accuracy in design 0030.
+  - several narrowing layers in a row (784 → 512 → 256 → 128 → 64 → 10): try
+    `weight_init="repeated"` on each of them, the last included, and compare it with the
+    default on held-out data. `"orthogonal"` (default) starts a random draw below
+    `coeff` (about `0.6 · coeff` for 64 → 16), the shrinking compounds, and no later
+    layer can scale the signal up by more than its `coeff`; `"repeated"` starts each at
+    `coeff` (up to `ε`). In design 0030 it gained 2 to 5 points of accuracy and
+    certified accuracy in a classifier on FashionMNIST, but in a regression through
+    three narrowing layers it fit faster and reached no better test NLL.
   - a backbone that keeps its width and narrows only at the last layer (64 → 2 or
     16 → 2 logits): keep the default. There the tight starts gained nothing in one
     network of design 0030 and lost about 20 points of certified accuracy in another.

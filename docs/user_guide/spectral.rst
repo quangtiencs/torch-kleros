@@ -195,7 +195,9 @@ Which start to choose depends on where the network narrows. In a stack of narrow
 layers the shrinking of ``"orthogonal"`` compounds, and no later layer can scale the
 signal up by more than its ``coeff``: there ``"repeated"`` raised the accuracy and the
 certified accuracy of a network of five narrowing layers on FashionMNIST by 2 to 5
-points (design 0030). A network that keeps its width and narrows only at its last layer
+points (design 0030). In a regression through three narrowing layers it fit the
+training data faster but reached no better test NLL, so compare the two starts on
+held-out data. A network that keeps its width and narrows only at its last layer
 gained nothing from a tight start, and in one such network, on sequences, its certified
 accuracy fell by about 20 points. Keep the default there. ``"balanced"`` gained nothing
 over ``"repeated"``.

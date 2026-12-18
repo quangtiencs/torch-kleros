@@ -87,8 +87,9 @@ class AOLLinear(nn.Module):
     weight_init : {"orthogonal", "repeated", "balanced"}, default="orthogonal"
         Start of the weight. The three are the same orthogonal draw when
         ``out_features >= in_features``; they differ when the layer narrows.
-        ``"repeated"`` suits a stack of narrowing layers, the default a network
-        that narrows only at its last layer. See Notes.
+        ``"repeated"`` helped a classifier made of a stack of narrowing layers,
+        the default suits a network that narrows only at its last layer. See
+        Notes.
 
     Attributes
     ----------
@@ -168,14 +169,16 @@ class AOLLinear(nn.Module):
       sizes (up to one), so that each is used: the same tight start, with rank
       ``out_features``.
 
-    Neither start is better everywhere (design 0030). Where several narrowing layers
-    follow each other, the tight starts raise the accuracy and the certified
-    accuracy by 2 to 5 points: there ``"orthogonal"`` contracts the signal at each of
-    them, and no later layer can scale it up by more than its ``coeff``. Where only
-    the last layer narrows, to a few logits, they lowered the certified accuracy of a
+    Neither start is better everywhere (design 0030). In a classifier of five
+    narrowing layers on FashionMNIST, the tight starts raised the accuracy and the
+    certified accuracy by 2 to 5 points: there ``"orthogonal"`` contracts the signal
+    at each of them, and no later layer can scale it up by more than its ``coeff``.
+    In a regression through three narrowing layers they fit the training data
+    faster but reached no better test NLL, and then overfit slightly. Where only the
+    last layer narrows, to a few logits, they lowered the certified accuracy of a
     convolutional network by about 20 points and made it vary across seeds. In a
-    convolutional network that narrows its channels and in a regression, the three
-    starts were within the noise of each other. ``"balanced"`` gained nothing over
+    convolutional network that narrows its channels, the three starts were within
+    about one standard error of each other. ``"balanced"`` gained nothing over
     ``"repeated"`` for its full rank.
 
     References
