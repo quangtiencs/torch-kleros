@@ -162,7 +162,8 @@ k^d)`. Neither depends on the batch: they are about 10 % of a step of this convo
 double a step of the small linear layer.
 
 Norm of `PD` for a Gaussian `n × n` weight, mean over 20 draws: 0.864 (`n` = 16), 0.699
-(64), 0.529 (256). The bound is loose for weights far from orthogonal, hence D3.
+(64), 0.529 (256); `test_gaussian_weight_is_contracted` checks them. The bound is loose
+for weights far from orthogonal, hence D3.
 
 **The start of a narrowing layer** (D3; Apple M2, torch 2.15.0, float32). Norm of the
 layer at the start with `weight_init="orthogonal"`, mean over 20 draws: 0.603 (64 → 16),

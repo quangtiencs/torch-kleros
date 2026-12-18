@@ -229,6 +229,20 @@ def test_narrowing_orthogonal_start_is_below_coeff(out_features, in_features, lo
     assert max(norms) < 0.75  # every draw, not only the mean, starts below coeff
 
 
+@pytest.mark.parametrize(("size", "mean"), [(16, 0.86), (64, 0.70), (256, 0.53)])
+def test_gaussian_weight_is_contracted(size, mean) -> None:
+    # Design 0030 and the user guide: the norm of P D for a Gaussian n x n weight
+    # averages 0.86, 0.70 and 0.53 over 20 draws, which is why the start is orthogonal.
+    norms = []
+    for seed in range(20):
+        torch.manual_seed(seed)
+        layer = kleros.layers.AOLLinear(in_features=size, out_features=size, bias=False)
+        with torch.no_grad():
+            layer.weight.normal_()
+        norms.append(_norm(layer._weight().detach()))
+    assert abs(sum(norms) / len(norms) - mean) < 0.02
+
+
 def test_zero_column_stays_zero_with_a_finite_gradient() -> None:
     layer = kleros.layers.AOLLinear(in_features=3, out_features=2).double()
     with torch.no_grad():
