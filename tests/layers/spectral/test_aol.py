@@ -487,6 +487,35 @@ def test_conv_with_an_even_kernel_does_not_start_as_an_isometry() -> None:
     torch.testing.assert_close(singular, torch.full_like(singular, 0.9), rtol=1e-6, atol=0)
 
 
+@pytest.mark.parametrize(("kernel_size", "dilation"), [(2, 2), (4, 2)])
+def test_conv_with_an_even_kernel_and_dilation_keeps_the_length_but_drops_inputs(
+    kernel_size, dilation
+) -> None:
+    # With an even dilation, padding dilation * (k - 1) // 2 keeps the length, but the
+    # tap (k - 1) // 2 is off centre: the output is shifted by dilation / 2 and the
+    # inputs at one end are dropped (reset_parameters).
+    torch.manual_seed(0)
+    layer = kleros.layers.AOLConv1d(
+        in_channels=2,
+        out_channels=2,
+        kernel_size=kernel_size,
+        dilation=dilation,
+        padding=dilation * (kernel_size - 1) // 2,
+        coeff=0.9,
+    )
+    matrix = _operator(layer, layer._weight().detach(), (6,))
+    assert matrix.shape == (12, 12)
+    singular = torch.linalg.svdvals(matrix)
+    dropped = 2 * (dilation // 2)  # dilation / 2 positions of each input channel
+    torch.testing.assert_close(
+        singular[:-dropped],
+        torch.full((12 - dropped,), 0.9, dtype=torch.float64),
+        rtol=1e-6,
+        atol=0,
+    )
+    assert float(singular[-dropped:].max()) < 1e-12
+
+
 def test_conv_is_stateless_and_takes_any_input_size() -> None:
     torch.manual_seed(0)
     layer = kleros.layers.AOLConv2d(in_channels=2, out_channels=3, kernel_size=3, padding=1)

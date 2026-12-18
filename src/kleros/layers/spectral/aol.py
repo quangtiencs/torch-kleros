@@ -377,8 +377,10 @@ class _AOLConv(nn.Module):
         With ``out_channels >= in_channels``, an odd ``kernel_size``, stride 1 and
         padding ``dilation * (kernel_size - 1) // 2``, the layer then starts as
         ``coeff`` times an isometry, the initialisation recommended by Prach and
-        Lampert. An even ``kernel_size`` has no such padding: the output is shorter
-        than the input, so the start is not an isometry.
+        Lampert. An even ``kernel_size`` has no centre tap, and the start is not an
+        isometry: with an odd ``dilation`` that padding leaves the output shorter
+        than the input, and with an even one it keeps the length but shifts the
+        output by ``dilation / 2``, so that inputs at one end are dropped.
 
         As in :meth:`kleros.layers.AOLLinear.reset_parameters`, each matrix is drawn in
         at least float32 and then rounded to the dtype of the weight.

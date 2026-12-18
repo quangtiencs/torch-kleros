@@ -75,8 +75,11 @@ the spectral layers they can replace.
   `(out_channels / groups, in_channels / groups)` at the tap `(k − 1) // 2` of every dim
   and zeros elsewhere. With an odd `k`, stride 1, padding `dilation · (k − 1) // 2` (the
   "same" convolution) and groups that do not narrow, that is again an isometry, the
-  identity Jacobian of [1] when the channels are equal. An even `k` has no "same"
-  padding: the output is shorter than the input, and the start is not an isometry. A
+  identity Jacobian of [1] when the channels are equal. An even `k` has no centre tap,
+  and the start is not an isometry: with an odd dilation the padding
+  `dilation · (k − 1) // 2` leaves the output shorter than the input, and with an even
+  one it keeps the length but shifts the output by `dilation / 2`, which drops inputs
+  at one end. A
   kernel of one nonzero tap has an autocorrelation at offset 0 only, so the rescaling of
   a narrowing group is that of `AOLLinear` on the tap, and `"repeated"` and `"balanced"`
   start tight for every `k`; the authors' code uses `RepeatedOrthogonalInitializer` for
