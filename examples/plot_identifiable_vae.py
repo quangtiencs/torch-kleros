@@ -21,10 +21,10 @@ with :math:`u`. When they change in enough different ways (at least :math:`2n + 
 values of :math:`u` for means and variances), the code that maximises the likelihood
 is the true one up to a permutation and a transformation of each coordinate: nonlinear
 independent component analysis becomes possible. This holds for the likelihood
-itself, in the limit of infinite data. The ELBO gives the same result only when the
-family of the posterior contains the true posterior (Theorem 4 of the paper); a
-Gaussian posterior, as here, approximates it, so the guarantee does not carry over
-exactly.
+itself, in the limit of infinite data. The ELBO is guaranteed to give the same result
+when the family of the posterior contains the true posterior (Theorem 4 of the paper,
+a sufficient condition); a Gaussian posterior, as here, only approximates it, so the
+guarantee does not carry over exactly.
 
 In Kleros every part is a head. The encoder :math:`q(z \mid x, u)` ends in
 :class:`kleros.layers.MultivariateNormalTriL`, the conditional prior is an
