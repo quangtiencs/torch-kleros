@@ -1,9 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/torch_kleros.png" alt="torch-kleros" width="260">
-</p>
-
-<p align="center">
-  <em>kleros</em> (κλῆρος) is the lot drawn in the <em>Odyssey</em>.
+  <img src="https://raw.githubusercontent.com/quangtiencs/torch-kleros/main/docs/_static/torch_kleros_motto.png" alt="torch-kleros, probabilistic deep learning. kleros (κλῆρος) is the lot drawn in the Odyssey. Fate is spoken once. Moira is shared out." width="260">
 </p>
 
 <p align="center">
@@ -442,5 +438,3 @@ The documentation has three parts:
 ## License
 
 Apache License 2.0; see `LICENSE`.
-
-<p align="center"><em>Fate is spoken once. Moira is shared out.</em></p>

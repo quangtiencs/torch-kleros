@@ -1,12 +1,8 @@
-.. image:: _static/torch_kleros.png
-   :alt: torch-kleros, probabilistic deep learning
+.. image:: _static/torch_kleros_motto.png
+   :alt: torch-kleros, probabilistic deep learning. kleros (κλῆρος) is the lot
+      drawn in the Odyssey. Fate is spoken once. Moira is shared out.
    :width: 240px
    :align: center
-
-.. rst-class:: text-center
-
-*kleros* (κλῆρος) is the lot drawn in the *Odyssey*. Fate is spoken once. Moira is
-shared out.
 
 torch-kleros
 ============
