@@ -232,6 +232,9 @@ against the code it now describes.
 - `numpydoc_validation_checks = {"all", "GL01"}` (every check except GL01, because the template
   below puts the summary on the opening line), and ruff's `D` rules with `convention = "numpy"`.
 - Doctests run under `pytest`, not `sphinx.ext.doctest`.
+- The gallery shows the examples of `FEATURED` in `docs/_gallery_order.py` first, in that
+  order, then the others by file name. A new example joins the others unless it is
+  added to `FEATURED`.
 
 **Three kinds of pages**, as in scikit-learn
 

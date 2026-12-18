@@ -1,6 +1,11 @@
 """Sphinx configuration of the torch-kleros documentation."""
 
+import sys
+from pathlib import Path
+
 import kleros
+
+sys.path.insert(0, str(Path(__file__).parent))  # for _gallery_order
 
 project = "torch-kleros"
 author = "torch-kleros developers"
@@ -71,7 +76,7 @@ sphinx_gallery_conf = {
     "filename_pattern": r"/plot_",
     "download_all_examples": False,
     "remove_config_comments": True,
-    "within_subsection_order": "FileNameSortKey",
+    "within_subsection_order": "_gallery_order.FeaturedFirst",  # featured first
 }
 
 
