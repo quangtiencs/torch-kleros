@@ -38,6 +38,14 @@ affected heads.
   head and the conditional prior an `IndependentNormal` head on an embedding of the
   auxiliary variable; the score is the mean correlation coefficient of the paper.
 
+### Fixed
+
+- `Wishart.safe_value` is `t·I`, `t = tiny / eps` of the dtype (about `1e-31` in float32),
+  instead of `I`. The `log_prob` of `I` overflowed to `−inf` when `scale_tril` was
+  ill-conditioned (a diagonal at the `min_positive` floor under large off-diagonal
+  entries), which broke the contract that the safe value has a finite `log_prob`. The
+  loss of a masked matrix was not affected. `InverseWishart` keeps `I`.
+
 ## [0.20.0] - 2026-12-17
 
 ### Added

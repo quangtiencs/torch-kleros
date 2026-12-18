@@ -642,7 +642,9 @@ def test_bind(case: Case) -> None:
 
 def test_safe_value_in_support_and_detached(case: Case) -> None:
     head = case.make()
-    raw = torch.randn(4, head.input_size, requires_grad=True) * 30
+    # A fixed draw: the test runs in any order under xdist (AGENTS.md, "Tests").
+    g = torch.Generator().manual_seed(0)
+    raw = torch.randn(4, head.input_size, generator=g, requires_grad=True) * 30
     p = head(raw)
     v = head.safe_value(p)
     assert v.shape == (4,) + head.event_shape and not v.requires_grad

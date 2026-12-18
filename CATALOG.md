@@ -362,7 +362,10 @@ Notes:
   `InverseWishart` `mean` exists for `df > p + 1` and `stddev` for `df > p + 3`. Both have
   closed-form centred KL divergences and `rsample` via Bartlett factors; every sample is
   symmetrised and gets `100·eps·max(diag)` added to its diagonal, a shift of every sample, not
-  only of those that rounding left singular (an exception to SPEC §9.3). `safe_value` is `I_p`.
+  only of those that rounding left singular (an exception to SPEC §9.3). `safe_value` is `I_p`
+  for `InverseWishart` and `t·I_p` for `Wishart`, `t = tiny / eps` of the dtype (about
+  `1e-31` in float32): its `log_prob` has the trace term `t·‖L⁻¹‖_F²`, which with `I_p`
+  overflows when `scale_tril` is ill-conditioned.
   No standardisation role: `min_positive` is an absolute floor on the diagonal of
   `scale_tril`, and `init_bias_(proj, scale_tril=...)` starts the head at the data's scale.
 - **`IndependentRightCensoredWeibull` and `IndependentRightCensoredLogNormal`**: survival

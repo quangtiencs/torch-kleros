@@ -77,3 +77,29 @@ def test_partial_mask_is_out_of_support() -> None:
     loss_fn = kleros.losses.NLLLoss(head, validate=True)
     with pytest.raises(ValueError, match="outside the support"):
         loss_fn(p, y, mask=partial_mask)
+
+
+@pytest.mark.parametrize(("p", "df"), [(3, 6.0), (4, 8.0)])
+def test_safe_value_is_finite_for_ill_conditioned_scales(p, df) -> None:
+    # Large raw values put the diagonal of scale_tril at the min_positive floor under
+    # large off-diagonal entries: tr(Sigma^-1) then overflows float32, and with it the
+    # log_prob of I. The safe value t I keeps the trace term t tr(Sigma^-1) finite.
+    head = kleros.layers.Wishart(event_shape=(p, p), df=df)
+    g = torch.Generator().manual_seed(0)
+    params = head(torch.randn(2000, head.input_size, generator=g) * 30)
+    safe = head.safe_value(params)
+    assert head._in_support(safe).all()
+    assert torch.isfinite(head.log_prob(params, safe)).all()
+    identity = torch.eye(p).expand_as(safe)
+    assert not torch.isfinite(head.log_prob(params, identity)).all()  # the old safe value
+
+
+def test_safe_value_is_a_small_multiple_of_the_identity() -> None:
+    head = kleros.layers.Wishart(event_shape=(3, 3), df=6.0)
+    for dtype in (torch.float32, torch.float64):
+        params = head(torch.zeros(4, head.input_size, dtype=dtype))
+        safe = head.safe_value(params)
+        info = torch.finfo(dtype)
+        want = (info.tiny / info.eps) * torch.eye(3, dtype=dtype).expand(4, 3, 3)
+        assert torch.equal(safe, want) and not safe.requires_grad
+        assert torch.isfinite(head.log_prob(params, safe)).all()

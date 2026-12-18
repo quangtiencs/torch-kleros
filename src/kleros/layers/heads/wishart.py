@@ -143,6 +143,18 @@ class Wishart(_WishartHead):
         lower = p["scale_tril"]
         return self.df * (lower @ lower.mT)
 
+    def _safe_value(self, p: Params) -> Tensor:
+        # t I with t = tiny / eps, not I: log_prob of t I has the trace term t ||L^-1||_F^2,
+        # which with I overflows for an ill-conditioned scale_tril (a diagonal at the
+        # min_positive floor under large off-diagonal entries). Among matrices whose
+        # smallest eigenvalue is at least t, t I has the smallest trace term, since
+        # tr(Sigma^-1 Y) >= lambda_min(Y) tr(Sigma^-1). t keeps the matrix and its Cholesky
+        # factor normal floats with a margin of 1 / eps.
+        lower = p["scale_tril"]
+        info = torch.finfo(lower.dtype)
+        eye = torch.eye(self._dim, dtype=lower.dtype, device=lower.device)
+        return ((info.tiny / info.eps) * eye).expand_as(lower)
+
     def _stddev(self, p: Params) -> Tensor:
         lower = p["scale_tril"]
         v = lower @ lower.mT
