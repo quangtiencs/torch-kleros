@@ -122,9 +122,10 @@ class AOLLinear(nn.Module):
     Theorem 1 of [1]_ shows that :math:`\lVert P D \rVert_2 \le 1` for every
     :math:`P` when :math:`\epsilon = 0`; :math:`\epsilon > 0` only lowers :math:`D`, so
     the Lipschitz constant of the layer is at most :math:`c`. If the columns of
-    :math:`P` are orthogonal, :math:`D` normalises them and :math:`W / c` is orthogonal:
-    the bound is tight. :math:`\epsilon` keeps a zero column at zero with a finite
-    gradient, as in the code of [1]_; the paper sets its scale to 0 instead.
+    :math:`P` are orthogonal, :math:`D` normalises them and :math:`W / c` has
+    orthonormal columns, an isometry: the bound is tight. :math:`\epsilon` keeps a
+    zero column at zero with a finite gradient, as in the code of [1]_; the paper sets
+    its scale to 0 instead.
 
     :math:`W` does not change when :math:`P` is multiplied by a positive scalar (up
     to :math:`\epsilon`); a negative one flips its sign. Rescaling a single column
@@ -153,8 +154,8 @@ class AOLLinear(nn.Module):
     - ``"orthogonal"`` (default) draws orthonormal rows with
       :func:`torch.nn.init.orthogonal_`. Their columns overlap, so :math:`D` shrinks
       them, and a random draw starts below :math:`c`: on average about :math:`0.6 c`
-      for 64 inputs and 16 outputs, :math:`0.43 c` for 256 and 64. The norm of a stack of such
-      layers is at most the product.
+      for 64 inputs and 16 outputs, :math:`0.43 c` for 256 and 64. The norm of a
+      stack of such layers is at most the product.
     - ``"repeated"``, the start of the code of [1]_, draws an orthogonal :math:`B` of
       size ``out_features`` and gives each input :math:`i` an output direction
       :math:`g(i)`, uniformly at random: column :math:`i` of :math:`P` is
@@ -616,16 +617,17 @@ class AOLConv2d(_AOLConv):
     :math:`\star` is the cross-correlation, :math:`t` runs over the
     :math:`(2k - 1)^2` offsets of a :math:`k \times k` kernel, and :math:`j, o` over
     the channels of the group of :math:`i`. :math:`\sum_o P_{oi} \star P_{oj}` is the
-    kernel of :math:`A^\top A`, with :math:`A` the convolution, so on an unbounded input,
-    where every position of a channel has the same sum, :math:`d_i` is the rescaling of
-    :class:`~kleros.layers.AOLLinear` applied to :math:`A`. Lemma 2 of [1]_ shows that
-    it bounds the operator norm of :math:`A` by 1, on inputs of any size, for stride 1
-    and zero padding. The bound extends to the other arguments, since the layer is then
-    that convolution followed by maps of norm at most 1 (design 0030): another padding
-    or a stride drops outputs; a dilation splits the input into interleaved grids, each
-    convolved with the dense kernel; groups make the map block diagonal, one block per
-    group. For a :math:`1 \times 1` kernel :math:`d_i` is the :math:`D_{ii}` of
-    :class:`~kleros.layers.AOLLinear`.
+    kernel of :math:`A^\top A`, with :math:`A` the convolution, so on an unbounded
+    input, where every position of a channel has the same sum, :math:`d_i` is the
+    rescaling of :class:`~kleros.layers.AOLLinear` applied to :math:`A`. Lemma 2 of
+    [1]_ shows that it bounds the operator norm of :math:`A` by 1, on inputs of any
+    size, for stride 1 and zero padding. The bound extends to the other arguments,
+    since the layer is then that convolution followed by maps of norm at most 1
+    (design 0030): a smaller padding or a stride drops outputs, and a larger padding
+    adds outputs that see only the padding; a dilation splits the input into
+    interleaved grids, each convolved with the dense kernel; groups make the map block
+    diagonal, one block per group. For a :math:`1 \times 1` kernel :math:`d_i` is the
+    :math:`D_{ii}` of :class:`~kleros.layers.AOLLinear`.
 
     The kernel of :math:`A^\top A` is itself a convolution of the kernel, computed at
     every forward pass in at least float32 with autocast off: its cost does not depend

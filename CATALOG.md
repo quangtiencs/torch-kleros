@@ -560,9 +560,10 @@ Lampert (ECCV 2022). Each rescales the input columns (channels) of its weight `P
 its Lipschitz constant is at most `coeff` by a theorem, not an estimate: for every weight,
 at every step, and for a convolution on inputs of every size. The layer applies
 `coeff · P D` with `D` diagonal, `D_ii = (Σ_j |PᵀP|_ij + ε)^(−1/2)` and `ε = 1e-6`, which
-only lowers `D`. When the columns of `P` are orthogonal, `P D` is orthogonal and the bound
-is tight. `coeff` is a finite float `> 0`, default 1 (the layer of the paper); unlike the
-spectral layers the bound always applies, also to weights whose norm is below `coeff`.
+only lowers `D`. When the columns of `P` are orthogonal, `P D` has orthonormal columns
+and the bound is tight. `coeff` is a finite float `> 0`, default 1 (the layer of the
+paper); unlike the spectral layers the bound always applies, also to weights whose
+norm is below `coeff`.
 No buffers and no mode: the rescaled weight is recomputed from `weight` at every forward
 pass, in at least float32 with autocast off (SPEC §8), then rounded to the dtype of the
 weight, and under `torch.autocast` to the autocast dtype by the product or convolution that

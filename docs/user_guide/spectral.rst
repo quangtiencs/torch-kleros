@@ -169,11 +169,12 @@ paper; below 1, as in the residual blocks above, the same recipe applies.
 
 For every :math:`P`, :math:`\lVert P D \rVert_2 \le 1` (Theorem 1 of [4]_), and
 :math:`\epsilon` only lowers :math:`D`. When the columns of :math:`P` are orthogonal,
-:math:`D` normalises them and :math:`P D` is orthogonal, so the bound is tight. For a
-convolution :math:`A`, the same rescaling applies to :math:`A^\top A`. Its kernel, of size
-:math:`2k - 1`, is the cross-correlation of the kernel with itself, and it gives one
-scale per input channel that bounds the operator norm on inputs of any size (Lemma 2 of
-[4]_). Strides, zero padding, dilation and groups keep the bound (design 0030).
+:math:`D` normalises them and :math:`P D` has orthonormal columns, so the bound is
+tight. For a convolution :math:`A`, the same rescaling applies to :math:`A^\top A`.
+Its kernel, of size :math:`2k - 1`, is the cross-correlation of the kernel with
+itself, and it gives one scale per input channel that bounds the operator norm on
+inputs of any size (Lemma 2 of [4]_). Strides, zero padding, dilation and groups keep
+the bound (design 0030).
 
 The layers start orthogonal and with zero bias: the linear layer with orthonormal columns
 (when ``out_features >= in_features``), the convolutions with an orthogonal matrix at
@@ -193,7 +194,7 @@ equal size, so that every direction is used.
 Which start to choose depends on where the network narrows. In a stack of narrowing
 layers the shrinking of ``"orthogonal"`` compounds, and no later layer can scale the
 signal up by more than its ``coeff``: there ``"repeated"`` raised the accuracy and the
-certified accuracy of a network of four narrowing layers on FashionMNIST by 2 to 5
+certified accuracy of a network of five narrowing layers on FashionMNIST by 2 to 5
 points (design 0030). A network that keeps its width and narrows only at its last layer
 gained nothing from a tight start, and in one such network, on sequences, its certified
 accuracy fell by about 20 points. Keep the default there. ``"balanced"`` gained nothing

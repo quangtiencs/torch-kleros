@@ -17,8 +17,8 @@ Prach and Lampert [1] give a bound that is a theorem instead. They rescale each 
 the weight `P` by `D_ii = (Σ_j |PᵀP|_ij)^(−1/2)`, which gives `‖PD‖₂ ≤ 1` for every `P`
 (Theorem 1). For a convolution, the same rescaling of the kernel bounds the operator norm on
 inputs of every size (Lemma 2). There is no state and no iteration, and the rescaling is
-tight, `PD` orthogonal, when the columns of `P` are orthogonal. In the experiments of [1],
-training left the weights close to orthogonal, hence the name.
+tight, `PD` with orthonormal columns, when the columns of `P` are orthogonal. In the
+experiments of [1], training left the weights close to orthogonal, hence the name.
 
 This design adds `AOLLinear`, `AOLConv1d` and `AOLConv2d` to `layers/spectral/`, next to
 the spectral layers they can replace.
