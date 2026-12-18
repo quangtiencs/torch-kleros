@@ -35,10 +35,11 @@ affected heads.
   network trained on one length that certifies sequences of every length.
 - A gallery example, `plot_identifiable_vae.py`: the identifiable VAE (iVAE) of
   Khemakhem et al. (2020), whose prior depends on an observed auxiliary variable, next to
-  a plain VAE on the toy data of the paper, a ball in small images and two voices
-  recorded by two saturating microphones. The posterior is a `MultivariateNormalTriL`
-  head and the conditional prior an `IndependentNormal` head on an embedding of the
-  auxiliary variable; the score is the mean correlation coefficient of the paper.
+  a plain VAE on toy data in the setting of the paper, a ball in small images and two
+  voices recorded by two saturating microphones. The posterior is a
+  `MultivariateNormalTriL` head and the conditional prior an `IndependentNormal` head on
+  an embedding of the auxiliary variable; the score is the mean correlation coefficient
+  of the paper.
 
 ### Fixed
 
@@ -52,6 +53,12 @@ affected heads.
   the block `x + f(x)` whose branch `f` is built from such layers and 1-Lipschitz
   activations: it keeps at least a fraction `1 − coeff` of every distance, while the
   layer alone can shrink distances further.
+- The sparse GP regression example and its user guide page said that the GP head has the
+  lower test NLL; the variational head has it. The user guide and several gallery
+  examples quoted results that no longer matched the output of the examples (the
+  Bayesian and variational last layers, the numerical embeddings, the ordered classes,
+  the spectral features). Gallery prose now quotes only what its example prints, and the
+  user guide describes gallery results in words.
 
 ## [0.20.0] - 2026-12-17
 
