@@ -208,7 +208,7 @@ def _dirichlet_entropy_mp(alpha: list[float]) -> float:
 _SHAPES = [1e-6, 1e-3, 0.1, 1.0, 3.0, 50.0, 1e3, 1e6, 1e9]
 
 
-@pytest.mark.parametrize(("dtype", "tol"), [(F64, 2e-12), (F32, 1e-6)])
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-12), (F32, 4e-7)])
 def test_beta_and_dirichlet_entropy(dtype: torch.dtype, tol: float) -> None:
     """Shapes from 1e-6 to 1e9, absolute in nats relative to max(1, |h|), against mpmath."""
     mpmath.mp.dps = 40
@@ -270,12 +270,12 @@ def test_multivariate_student_t_entropy_constant(df: float, n: int) -> None:
         - mpmath.loggamma((nu + e) / 2)
     )
     got = _math.multivariate_student_t_entropy_float(df, n)
-    assert abs(got - ref) < 5e-15 * max(1, abs(ref))
+    assert abs(got - ref) < 2e-15 * max(1, abs(ref))
     if n == 1:
         assert got == pytest.approx(_math.student_t_entropy_float(df), rel=1e-14, abs=1e-14)
 
 
-@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-12), (F32, 3e-7)])
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 5e-13), (F32, 1.5e-7)])
 def test_learned_df_entropy(dtype: torch.dtype, tol: float) -> None:
     """Over the range of the learned ``df``, ``(2, 1000)``, against mpmath."""
     mpmath.mp.dps = 40
@@ -301,7 +301,7 @@ def _floor(dtype: torch.dtype) -> float:
 
 
 @pytest.mark.parametrize("c", [0.05, 0.3, 1.0, 2.5, 100.0, 1e4, 1e6])
-@pytest.mark.parametrize(("dtype", "tol"), [(F64, 5e-12), (F32, 2e-5)])
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 2e-12), (F32, 2e-5)])
 def test_weibull_excess_and_tails(c: float, dtype: torch.dtype, tol: float) -> None:
     """``scale Gamma(1 + a) Q(a, u)`` and the tails at Python levels, against mpmath."""
     mpmath.mp.dps = 50
@@ -340,7 +340,7 @@ def test_gamma_excess(a: float, dtype: torch.dtype) -> None:
     (Temme's expansion, 3e-5 of ``|log Q|``); below ``a = 300``, 5e-5.
     """
     mpmath.mp.dps = 50
-    tol = 1e-11 if dtype == F64 else (5e-5 if a < 300 else 2e-4)
+    tol = 3e-12 if dtype == F64 else (5e-5 if a < 300 else 2e-4)
     sa = max(math.sqrt(a), 0.3)
     z = (-8, -2, -0.3, 0, 0.9, 1.1, 1.99, 2.01, 2.49, 2.51, 3, 6, 30, 1000)
     x = torch.tensor([v for v in (a + t * sa for t in z) if v > 0] + [a * 1e-6], dtype=dtype)
@@ -358,7 +358,7 @@ def test_gamma_excess(a: float, dtype: torch.dtype) -> None:
 
 
 @pytest.mark.parametrize("a", [1e-3, 0.5, 3.0, 299.0, 300.0, 1e5])
-@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-13), (F32, 1e-4)])
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 3e-14), (F32, 8e-5)])
 def test_gamma_tail_means(a: float, dtype: torch.dtype, tol: float) -> None:
     """Both tails at levels far out, where the float32 quantile alone misses the tail mass.
 
