@@ -337,7 +337,8 @@ def _partial_excess(
     _, d_a, _, _ = _piece(aa, torch.where(above, width, one))
     (inv_aa, _), (inv_c, _) = _mills_many(aa, aa + va)
     share = _ratio(aa, va, inv_aa, inv_c) / d_a
-    share = torch.where(above, share, torch.exp(log_ndtr(-torch.where(up, c, zero)) - log_z))
+    log_share = log_ndtr(-torch.where(up, c, zero)) - log_z
+    share = torch.where(above, share, torch.exp(torch.where(up, log_share, zero)))
     cu = torch.where(up, c, zero)
     upper = _upper_partial(cu, torch.where(up, to_hi, one)) * share
     # The interval below the median: the mirror piece from -beta.
@@ -350,7 +351,10 @@ def _partial_excess(
     bm = torch.where(mid, beta, one)
     half_mass = 0.5 * torch.where(torch.isinf(bm), one, torch.erf(bm / _SQRT2))
     across = 0.5 * (_lower_partial(zero, vm) + _upper_partial(zero, bm)) + vm * half_mass
-    return torch.where(up, upper, torch.where(below, lower, across * torch.exp(-log_z)))
+    # 1/Z only where the interval crosses the median: far in a tail it overflows, and
+    # inf * 0 would reach the gradient of the branches taken.
+    inv_z = torch.exp(-torch.where(mid, log_z, zero))
+    return torch.where(up, upper, torch.where(below, lower, across * inv_z))
 
 
 class IndependentTruncatedNormal(_LocationScaleHead):
@@ -661,10 +665,12 @@ class IndependentTruncatedNormal(_LocationScaleHead):
         am = torch.where(up | low, -one, alpha)
         bm = torch.where(up | low, one, beta)
         log_z = _bounds.log_mass_safe(am, bm)
-        ra = torch.exp(_bounds.log_pdf(am) - log_z)
-        rb = torch.exp(_bounds.log_pdf(bm) - log_z)
-        ara = torch.where(torch.isfinite(am), am * ra, zero)
-        brb = torch.where(torch.isfinite(bm), bm * rb, zero)
+        # An infinite bound contributes 0; a finite stand-in keeps inf * 0 out of the
+        # gradient.
+        fa, fb = torch.isfinite(am), torch.isfinite(bm)
+        af, bf = torch.where(fa, am, zero), torch.where(fb, bm, zero)
+        ara = torch.where(fa, af * torch.exp(_bounds.log_pdf(af) - log_z), zero)
+        brb = torch.where(fb, bf * torch.exp(_bounds.log_pdf(bf) - log_z), zero)
         across = _math.LOG_SQRT_2PI + 0.5 + log_z + 0.5 * (ara - brb)
         std = torch.where(up | low, tail, across)
         # A narrow interval: E[(t - c)(t + c)] / 2 + log int f, with f the density scaled
@@ -694,13 +700,15 @@ class IndependentTruncatedNormal(_LocationScaleHead):
         # bounds' difference in Python: alpha and beta are rounded to a sizeable share of
         # a narrow interval far from loc, and so is a bound itself next to k.
         span = self._hi - self._lo
-        from_lo = ((k - self._lo) / scale).clamp(min=0.0)
+        # An infinite distance is a constant, not inf / scale, whose gradient is nan.
+        inf = torch.full_like(k, math.inf)
+        from_lo = ((k - self._lo) / scale).clamp(min=0.0) if math.isfinite(self._lo) else inf
         if math.isfinite(span):
             width = span / scale
             to_hi = (width - from_lo).clamp(min=0.0)
         else:
             width = beta - alpha
-            to_hi = ((self._hi - k) / scale).clamp(min=0.0)
+            to_hi = ((self._hi - k) / scale).clamp(min=0.0) if math.isfinite(self._hi) else inf
         if not upper:  # the deficit of Y is the excess of -Y over -k
             alpha, beta, z, from_lo, to_hi = -beta, -alpha, -z, to_hi, from_lo
         c = torch.minimum(torch.maximum(z, alpha), beta)

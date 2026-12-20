@@ -635,6 +635,46 @@ def test_bounded_normal_excess_gradients_are_finite(name: str, dtype: torch.dtyp
     torch.testing.assert_close(k.grad[inside], -survival[inside], rtol=1e-4, atol=1e-6)
 
 
+# One-sided, far in a tail and narrow: an infinite bound or a mass that underflows sits in
+# a branch not taken, where inf * 0 would make the gradient nan.
+_BOUNDS = [
+    {"low": 0.0},
+    {"high": 1.0},
+    {"low": 5.0},
+    {"high": -30.0},
+    {"low": -1.0, "high": 2.0},
+    {"low": 3.0, "high": 3.001},
+]
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+@pytest.mark.parametrize("bounds", _BOUNDS, ids=str)
+@pytest.mark.parametrize("name", ["IndependentTruncatedNormal", "IndependentCensoredNormal"])
+def test_bounded_normal_tail_and_entropy_gradients_are_finite(
+    name: str, bounds: dict[str, float], dtype: torch.dtype
+) -> None:
+    """Excess, deficit, both tails and the entropy, at the bulk, far off and narrow scales."""
+    head = getattr(L, name)(**bounds)
+    loc = torch.tensor([0.3, -8.0, 40.0, 3.0], dtype=dtype, requires_grad=True)
+    scale = torch.tensor([0.7, 1.0, 2.0, 1e-3], dtype=dtype, requires_grad=True)
+    p = {"loc": loc, "scale": scale}
+    k = head.quantile({"loc": loc.detach(), "scale": scale.detach()}, 0.3)
+    calls = [
+        lambda: head.expected_excess(p, k),
+        lambda: head.expected_excess(p, k - 50),
+        lambda: head.upper_cvar(p, 0.9),
+        lambda: head.lower_cvar(p, 0.1),
+    ]
+    if head.has_entropy:
+        calls.append(lambda: head.entropy(p))
+    for call in calls:
+        loc.grad = scale.grad = None
+        out = call()
+        out.sum().backward()
+        assert torch.isfinite(out).all()
+        assert torch.isfinite(loc.grad).all() and torch.isfinite(scale.grad).all()
+
+
 # ------------------------------------------------------------------------ counts
 
 

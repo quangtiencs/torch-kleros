@@ -303,7 +303,10 @@ class IndependentCensoredNormal(_LocationScaleHead):
         kk, mu = (k, loc) if upper else (-k, -loc)
         beta = _bounds.standardised(mu, scale, hi)
         c = torch.minimum((torch.maximum(kk, torch.full_like(kk, lo)) - mu) / scale, beta)
-        length = ((hi - torch.maximum(kk, torch.full_like(kk, lo))) / scale).clamp(min=0.0)
+        if math.isfinite(hi):
+            length = ((hi - torch.maximum(kk, torch.full_like(kk, lo))) / scale).clamp(min=0.0)
+        else:  # a constant, not inf / scale, whose gradient in scale is nan
+            length = torch.full_like(kk, math.inf)
         inside = scale * _survival_integral(c, beta, length)
         if math.isfinite(lo):
             inside = inside + torch.relu(lo - kk)
