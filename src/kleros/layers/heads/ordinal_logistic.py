@@ -102,6 +102,11 @@ class IndependentOrdinalLogistic(DistributionHead):
     costs less than the NLL. :class:`~kleros.losses.CRPSLoss` trains the head with it
     in units of one class.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`-\sum_k \pi_k \log \pi_k` of the class log-probabilities, which needs no
+    metric. ``expected_excess`` and the conditional values at risk would average class
+    labels, which have no metric either, and raise ``NotImplementedError``.
+
     References
     ----------
     .. [1] McCullagh, P. (1980). Regression models for ordinal data. *Journal of the Royal
@@ -126,6 +131,7 @@ class IndependentOrdinalLogistic(DistributionHead):
     """
 
     has_crps = True
+    has_entropy = True
 
     def __init__(self, *, num_categories: int, event_shape: int | Sequence[int] = ()) -> None:
         if (
@@ -180,10 +186,10 @@ class IndependentOrdinalLogistic(DistributionHead):
         }
 
     def supported_summaries(self) -> tuple[str, ...]:
-        """Return ``("probs", "mode")``.
+        """Return ``("probs", "mode", "entropy")``.
 
         Ordered classes have no metric, so ``mean`` and ``stddev`` are not served; the
-        median class is the quantile ``p50``.
+        median class is the quantile ``p50``. The entropy needs no metric.
 
         Returns
         -------
@@ -198,9 +204,9 @@ class IndependentOrdinalLogistic(DistributionHead):
         --------
         >>> import kleros
         >>> kleros.layers.IndependentOrdinalLogistic(num_categories=3).supported_summaries()
-        ('probs', 'mode')
+        ('probs', 'mode', 'entropy')
         """
-        return ("probs", "mode")
+        return ("probs", "mode") + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return ``("probs",)``, the class probabilities.
@@ -345,6 +351,10 @@ class IndependentOrdinalLogistic(DistributionHead):
         last = -F.softplus(z[..., -1:])
         middle = _log_interval(z[..., 1:], z[..., :-1])
         return torch.cat([first, middle, last], -1)
+
+    def _entropy(self, p: Params) -> Tensor:
+        log_probs = self._class_log_probs(p)
+        return -(torch.exp(log_probs) * log_probs).sum(-1)
 
     def _in_support(self, y: Tensor) -> Tensor:
         return (y >= 0) & (y <= self.num_categories - 1) & (y == torch.floor(y))

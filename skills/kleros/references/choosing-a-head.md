@@ -138,7 +138,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentStable` | | `loc`, `scale`, `alpha`, `beta` | affine (median, half the IQR) | none; quantiles | yes | no | no | no |
 | `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes | no | no | no |
-| `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev | yes | no | yes | no |
+| `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentLevy` | | `scale` | scale-only (harmonic mean) | entropy only; quantiles | yes | yes | no | yes (lower only) |
@@ -147,14 +147,14 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentZeroOneInflatedBeta` | | `gate_logits` (E, 3), `proportion`, `concentration` | none | mean, stddev | no | no | yes | yes |
-| `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev | no | no | yes | no |
-| `IndependentHistogram` | `bounds` | `logits` (E, K) | none | mean, stddev | no | yes | yes | no |
+| `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev, entropy | no | no | yes | yes |
+| `IndependentHistogram` | `bounds` | `logits` (E, K) | none | mean, stddev, entropy | no | yes | yes | yes |
 | `IndependentBernoulli` | | `logits` | none | mean, stddev, entropy | no | yes | yes | yes |
 | `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode, entropy | no | yes | no | no |
-| `IndependentOrdinalLogistic` | `num_categories` | `loc`, `cutpoints` (E, K - 1) | none | probs (default), mode | no | no | yes | no |
+| `IndependentOrdinalLogistic` | `num_categories` | `loc`, `cutpoints` (E, K - 1) | none | probs (default), mode, entropy | no | no | yes | no |
 | `IndependentBinomial` | | `logits`, `total_count` | none | mean, stddev | no | no | yes | no |
 | `IndependentBetaBinomial` | | `proportion`, `concentration`, `total_count` | none | mean, stddev | no | no | yes | no |
-| `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no | yes | yes | no |
+| `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no | yes | yes | yes |
 | `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no | no | yes | no |
 | `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentCensoredNormal` | `low` and/or `high` | `loc`, `scale` (latent normal) | affine | mean, stddev | yes | no | yes | yes |

@@ -9,6 +9,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.gamma import gamma_deficit, gamma_excess
 
 __all__ = ["IndependentPoisson"]
 
@@ -122,6 +123,20 @@ class IndependentPoisson(DistributionHead):
     :math:`e^{-20}` (:math:`e^{-37}` in float64) scores the window's edge plus its
     distance.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` uses the gamma dual of the
+    Poisson cdf, :math:`P(Y \ge n + 1) = P(G \le \lambda)` for
+    :math:`G \sim \mathrm{Gamma}(n + 1, 1)`: with :math:`n = \lfloor k \rfloor`, it is
+    :math:`E[(\lambda - G)_+] + (n + 1 - k) P(Y \ge n + 1)`, and the deficit
+    :math:`E[(G' - \lambda)_+] + (k - m) P(Y \le m)` with
+    :math:`G' \sim \mathrm{Gamma}(m, 1)`, :math:`m = \lfloor k \rfloor`: non-negative
+    terms. :math:`E[(\lambda - G)_+]` below the mean of :math:`G` is the positive
+    series :math:`\sum_i i\,P(Y = n + 1 + i)` where it converges within 80 terms
+    (150 in float64); within a few standard deviations of the mean of a large ``rate`` it
+    is a difference whose terms are about :math:`z^2` times the result, so in float32 the
+    excess at a threshold 4 standard deviations above a ``rate`` of 1e5 is within 2e-3,
+    the cdf's error amplified. ``upper_cvar`` and ``lower_cvar`` are the integer quantile
+    plus the excess over the tail mass (Rockafellar and Uryasev).
+
     References
     ----------
     .. [1] Harremoës, P. (2016). Bounds on tail probabilities for negative binomial
@@ -145,6 +160,7 @@ class IndependentPoisson(DistributionHead):
     has_kl = True
 
     has_crps = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -209,6 +225,29 @@ class IndependentPoisson(DistributionHead):
 
     def _crps(self, p: Params, y: Tensor) -> Tensor:
         return poisson_crps(p["rate"], y)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        # With n = floor(k) and the dual G ~ Gamma(n + 1, 1), P(G <= rate) = P(Y >= n + 1):
+        # E[(Y - n)+] = E[(rate - G)+] + P(Y >= n + 1), and between counts the excess is
+        # linear, so E[(Y - k)+] = E[(rate - G)+] + (n + 1 - k) P(n + 1, rate): positive.
+        rate = p["rate"].expand_as(k)
+        inside = k >= 0
+        n = torch.floor(torch.where(inside, k, torch.zeros_like(k)))
+        a = n + 1
+        above = torch.exp(_math.log_gammainc_pair(a, rate)[0])  # P(Y >= n + 1)
+        excess = gamma_deficit(a, rate) + (a - torch.where(inside, k, n)) * above
+        return torch.where(inside, excess, rate - k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        # With m = floor(k) >= 1: E[(m - Y)+] = E[(G - rate)+], G ~ Gamma(m, 1), and
+        # between counts E[(k - Y)+] adds (k - m) P(Y <= m) = (k - m) Q(m + 1, rate).
+        rate = p["rate"].expand_as(k)
+        m = torch.floor(k.clamp(min=0.0))
+        a = m.clamp(min=1.0)
+        at_or_below = torch.exp(_math.log_gammainc_pair(m + 1, rate)[1])  # P(Y <= m)
+        whole = torch.where(m >= 1, gamma_excess(a, rate), torch.zeros_like(k))
+        deficit = whole + (k - m) * at_or_below
+        return torch.where(k >= 0, deficit, torch.zeros_like(k))
 
     def _mean(self, p: Params) -> Tensor:
         return p["rate"]

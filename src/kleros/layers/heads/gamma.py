@@ -201,6 +201,35 @@ def gamma_excess(k: Tensor, x: Tensor, log_q: Tensor | None = None) -> Tensor:
     return torch.where(x <= split, near, far)
 
 
+# Terms of the series of the gamma deficit below the mean, by dtype: it is used where its
+# last term falls below the dtype's epsilon of the sum.
+_DEFICIT_TERMS = {torch.float32: 80, torch.float64: 150}
+
+
+def gamma_deficit(k: Tensor, x: Tensor) -> Tensor:
+    """Return ``E[(x - X)+]`` of ``X ~ Gamma(k, 1)``, every term of the size of the result.
+
+    ``(x - k) P(k, x) + x f(x)``, two positive terms, at or above the mean. Below it, the
+    positive series ``sum_{i >= 1} i s_i`` with ``s_i = x^(k + i) e^-x / Gamma(k + i + 1)``
+    (``s_0 = x f(x) / k``, ratios ``x / (k + i)``), where it converges within the terms
+    of ``_DEFICIT_TERMS``; elsewhere, within a few standard deviations below the mean for a
+    large ``k``, the two-term form, whose terms there are within a factor of about
+    ``z^2`` of the result.
+    """
+    log_xf = _log_density_ratio(k, x)
+    log_p = _math.log_gammainc_pair(k, x)[0]
+    bulk = (x - k) * torch.exp(log_p) + torch.exp(log_xf)
+    t = torch.ones_like(x)
+    total = torch.zeros_like(x)
+    terms = _DEFICIT_TERMS.get(x.dtype, 150)
+    for i in range(1, terms + 1):
+        t = t * x / (k + i)
+        total = total + i * t
+    converged = (terms * t) <= torch.finfo(x.dtype).eps * total
+    series = torch.exp(log_xf) / k * total
+    return torch.where((x < k) & converged, series, bulk.clamp(min=0.0))
+
+
 class IndependentGamma(DistributionHead):
     r"""Gamma distribution head for positive targets.
 

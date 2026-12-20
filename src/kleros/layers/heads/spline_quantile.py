@@ -9,6 +9,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.discrete_laplace import expm1_plus
 
 __all__ = ["IndependentSplineQuantile"]
 
@@ -144,6 +145,18 @@ class IndependentSplineQuantile(DistributionHead):
     jump of the quantile function is spread over one piece; beyond the outer levels the
     tails are exponential, so a power law is underestimated far out.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\sum_i w_i \log(g_i / w_i) + a (1 + \log(s_l / a)) + b (1 + \log(s_r / b))`
+    with :math:`w_i` the level width and :math:`g_i` the gap of a piece and :math:`a`,
+    :math:`b` the masses of the tails. :meth:`~kleros.layers.DistributionHead.expected_excess`
+    sums the pieces: a uniform piece of mass :math:`w` over :math:`[o, o + g]` adds
+    :math:`w ((o - r)_+ + g (1 - t)^2 / 2)`, :math:`t` the share below
+    :math:`r = k - \mathrm{loc}`, the right tail
+    :math:`b ((o_K - r)_+ + s_r e^{-(r - o_K)_+ / s_r})` and the left one
+    :math:`a s_l (e^{-x} - 1 + x)` with :math:`x = (o_1 - r)_+ / s_l`; the deficit is the
+    mirror. ``upper_cvar`` and ``lower_cvar`` are the closed-form quantile plus the
+    excess over the tail mass (Rockafellar and Uryasev).
+
     References
     ----------
     .. [1] J. Gasthaus, K. Benidis, Y. Wang, S. S. Rangapuram, D. Salinas, V. Flunkert and
@@ -176,6 +189,8 @@ class IndependentSplineQuantile(DistributionHead):
 
     has_rsample = True
     has_crps = True
+    has_cvar = True
+    has_entropy = True
     _nll_error = (
         "has a piecewise-constant density, which maximum likelihood does not train (the "
         "gradient only narrows the piece that holds y); train it with "
@@ -386,6 +401,59 @@ class IndependentSplineQuantile(DistributionHead):
         left = a1 * a1 * s_l / 2 + d_l + 2 * a1 * s_l * _math.expm1(-d_l / s_l)
         right = bk * bk * s_r / 2 + d_r + 2 * bk * s_r * _math.expm1(-d_r / s_r)
         return left + mid + right
+
+    def _entropy(self, p: Params) -> Tensor:
+        # Uniform pieces of mass w over g, exponential tails of mass a and b over scales s:
+        # sum w log(g / w) + a (1 + log(s_l / a)) + b (1 + log(s_r / b)).
+        _, widths = self._widths(p["gaps"])
+        a1, bk = self.levels[0], 1 - self.levels[-1]
+        mid = (widths * (torch.log(p["gaps"]) - torch.log(widths))).sum(-1)
+        left = a1 * (1 + torch.log(p["left_scale"]) - math.log(a1))
+        right = bk * (1 + torch.log(p["right_scale"]) - math.log(bk))
+        return left + mid + right
+
+    def _piece_excess(self, p: Params, k: Tensor, upper: bool) -> Tensor:
+        """Return ``E[(Y - k)+]`` (``upper``) or ``E[(k - Y)+]`` piece by piece.
+
+        A piece of mass ``w`` over ``[o_i, o_i + g_i]`` adds ``w ((o_i - r)+ +
+        g_i (1 - t)^2 / 2)`` above ``r = k - loc``, ``t`` the share of the piece below
+        ``r``; the right tail adds ``b ((o_K - r)+ + s_r e^(-(r - o_K)+ / s_r))`` and the
+        left one ``a s_l E((o_1 - r)+ / s_l)`` with ``E(x) = e^-x - 1 + x``. The deficit is
+        the mirror. Every term is non-negative.
+        """
+        gaps, s_l, s_r = p["gaps"], p["left_scale"], p["right_scale"]
+        offsets = self._offsets(gaps)
+        _, widths = self._widths(gaps)
+        a1, bk = self.levels[0], 1 - self.levels[-1]
+        r = k - p["loc"]
+        t = ((r[..., None] - offsets[..., :-1]) / gaps).clamp(0, 1)
+        lo, hi = offsets[..., 0], offsets[..., -1]
+        if upper:
+            mid = (offsets[..., :-1] - r[..., None]).clamp(min=0) + gaps * (1 - t) ** 2 / 2
+            right = bk * ((hi - r).clamp(min=0) + s_r * torch.exp(-(r - hi).clamp(min=0) / s_r))
+            left = a1 * s_l * expm1_plus((lo - r).clamp(min=0) / s_l)
+        else:
+            mid = (r[..., None] - offsets[..., 1:]).clamp(min=0) + gaps * t * t / 2
+            left = a1 * ((r - lo).clamp(min=0) + s_l * torch.exp(-(lo - r).clamp(min=0) / s_l))
+            right = bk * s_r * expm1_plus((r - hi).clamp(min=0) / s_r)
+        return left + (widths * mid).sum(-1) + right
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return self._piece_excess(p, k, upper=True)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        return self._piece_excess(p, k, upper=False)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # Rockafellar and Uryasev at the closed-form quantile, the gaps on the last axis.
+        q = self._quantiles(p, levels)
+        expand = {n: v[..., None] for n, v in p.items() if n != "gaps"}
+        expand["gaps"] = p["gaps"][..., None, :]
+        inv = [1 / (1 - lv) if upper else 1 / lv for lv in levels]
+        mass = torch.tensor(inv, dtype=q.dtype, device=q.device)
+        if upper:
+            return q + self._piece_excess(expand, q, upper=True) * mass
+        return q - self._piece_excess(expand, q, upper=False) * mass
 
     def _draw_noise(
         self,

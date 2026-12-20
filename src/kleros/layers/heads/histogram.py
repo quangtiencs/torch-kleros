@@ -128,6 +128,15 @@ class IndependentHistogram(DistributionHead):
     cannot be narrower than one bin, so with noise far below the bin width the head is
     less accurate than a family; ``proj`` has ``K`` outputs per element.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`-\sum_k \pi_k \log \pi_k + \log w` from ``log_softmax``.
+    :meth:`~kleros.layers.DistributionHead.expected_excess` sums the bins, each a uniform
+    piece: in bin units :math:`u`, bin :math:`i` adds
+    :math:`w \pi_i ((i - u)_+ + (1 - t_i)^2 / 2)`, :math:`t_i` the share of the bin below
+    the threshold, non-negative terms; the deficit is the mirror. ``upper_cvar`` and
+    ``lower_cvar`` are the quantile plus the excess over the tail mass (Rockafellar and
+    Uryasev).
+
     References
     ----------
     .. [1] J. Farebrother et al., "Stop regressing: training value functions via
@@ -160,6 +169,8 @@ class IndependentHistogram(DistributionHead):
 
     has_kl = True
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     low: Tensor
     high: Tensor
@@ -573,6 +584,48 @@ class IndependentHistogram(DistributionHead):
         inner = (left + right).sum(-1) / 3
         outside = (-u).clamp(min=0) + (u - k).clamp(min=0)
         return w * (inner + outside)
+
+    def _entropy(self, p: Params) -> Tensor:
+        _, w = self._grid(p["logits"])
+        log_probs = torch.log_softmax(p["logits"], -1)
+        return -(torch.exp(log_probs) * log_probs).sum(-1) + torch.log(w)
+
+    def _bin_excess(self, logits: Tensor, k: Tensor, upper: bool, levels: bool = False) -> Tensor:
+        """Return ``E[(Y - k)+]`` (``upper``) or ``E[(k - Y)+]``; ``logits`` end with the bins.
+
+        In bin units ``u``, bin ``i`` adds ``pi_i ((i - u)+ + (1 - t)^2 / 2)`` above ``u``
+        and ``pi_i ((u - i - 1)+ + t^2 / 2)`` below it, ``t = clamp(u - i, 0, 1)``: positive
+        terms, no difference of the mean and a tail. ``levels``: ``k`` ends with an axis
+        of levels, which the bounds lack.
+        """
+        low, w = self._grid(logits)
+        if levels:
+            low, w = low[..., None], w[..., None]
+        probs = torch.softmax(logits, -1)
+        u = ((k - low) / w)[..., None]
+        start = torch.arange(self.num_bins, dtype=probs.dtype, device=probs.device)
+        t = (u - start).clamp(0.0, 1.0)
+        if upper:
+            part = (start - u).clamp(min=0.0) + 0.5 * (1 - t) ** 2
+        else:
+            part = (u - start - 1).clamp(min=0.0) + 0.5 * t * t
+        return w * (probs * part).sum(-1)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return self._bin_excess(p["logits"], k, upper=True)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        return self._bin_excess(p["logits"], k, upper=False)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # Rockafellar and Uryasev at the quantile, with the bins kept on the last axis.
+        q = self._quantiles(p, levels)
+        logits = p["logits"][..., None, :]
+        inv = [1 / (1 - lv) if upper else 1 / lv for lv in levels]
+        mass = torch.tensor(inv, dtype=q.dtype, device=q.device)
+        if upper:
+            return q + self._bin_excess(logits, q, upper=True, levels=True) * mass
+        return q - self._bin_excess(logits, q, upper=False, levels=True) * mass
 
     def _safe_value(self, p: Params) -> Tensor:
         low, w = self._grid(p["logits"])

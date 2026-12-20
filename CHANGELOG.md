@@ -42,6 +42,10 @@ affected heads.
   accuracy in float32 for intervals far in a tail and for asymmetries far from 1.
 - `expected_excess`, `upper_cvar` and `lower_cvar` for `IndependentBeta`, `Dirichlet`
   (each element's beta marginal) and `IndependentZeroOneInflatedBeta`.
+- `expected_excess`, `upper_cvar` and `lower_cvar` for `IndependentPoisson`,
+  `IndependentDiscreteLaplace`, `IndependentHistogram` and `IndependentSplineQuantile`, and
+  `entropy` for `IndependentDiscreteLaplace`, `IndependentHistogram`,
+  `IndependentSplineQuantile` and `IndependentOrdinalLogistic`.
 
 ### Fixed
 

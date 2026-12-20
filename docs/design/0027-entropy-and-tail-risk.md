@@ -217,6 +217,31 @@ The standard of design 0011, D3: every term of the size of the result.
   floor; it is shared by the Student's t, binomial and negative binomial heads, so it is left
   for a change of its own. The Dirichlet head serves the tails of each beta marginal, the
   zero-one-inflated head adds the distances of its atoms.
+- **Histogram, spline quantile and ordinal heads** (2026-12-20). Their pieces are
+  uniform, so the excess of a piece is `w((o − r)⁺ + g(1 − t)²/2)`, non-negative terms in
+  bin or knot units; the spline's exponential tails add `b s_r e^{−x}` above and
+  `a s_l E(x)` below, `E(x) = e^{−x} − 1 + x` from its series below ½. The histogram and
+  spline entropies are sums over the pieces. The ordinal head gets its entropy but no
+  tails: its classes have no metric, and it serves no mean. It stays in the list of
+  §9.17 until a decision moves it next to the nominal heads of §9.16.
+- **Poisson tails** (2026-12-20). The cdf is the gamma function of the dual,
+  `P(Y ≥ n + 1) = P(n + 1, λ)`, and so is the excess: with `n = ⌊k⌋`,
+  `E[(Y − n)⁺] = E[(λ − G)⁺] + P(Y ≥ n + 1)` for `G ~ Gamma(n + 1, 1)`, linear between
+  counts. `E[(λ − G)⁺]`, the gamma deficit, is `Σ_{i≥1} i·sᵢ` below the mean of `G` (its
+  terms decay at least as fast as `λ/(n + 1 + i)`), within 80 terms in float32 and 150
+  in float64; elsewhere `(λ − a)P + λf`, two positive terms at or above the mean of `G`,
+  and within a few standard deviations below it a difference whose terms are about `z²`
+  times the result. Against mpmath for rates from 1e-3 to 1e3, thresholds from 8
+  standard deviations below to 15 above: 6.4e-11 in float64, below 1e-4 in float32; at
+  a rate of 1e5, 4 standard deviations above, 1.3e-3 in float32, the cdf's error times
+  `z²`. The deficit is the gamma head's excess of `Gamma(m, 1)` plus `(k − m)·P(Y ≤ m)`.
+- **Discrete Laplace** (2026-12-20). Above `−1` the excess is one geometric tail.
+  Below, the outcomes between `k` and 0 add `B = Σ_{m=1}^{M}(d − m)p₋ᵐ`, whose plain
+  closed form is a difference of terms of size `s₋²` when `d ≪ s₋`; written as
+  `−Mf − (M + 1)δ(f + s₋) + (1 + s₋)(f + s₋)E(x)`, with `δ` and `E` from their series, it
+  is not: the terms of size `s₋²` cancel by hand. Below 32 terms the sum is direct.
+  Against mpmath for rates from 1e-3 to 1e4 on both sides and thresholds from −3e4 to
+  3e4: 7.1e-15 in float64, 3.6e-6 in float32.
 - **Weibull tails** (2026-12-20). With `a = 1/c`, `u = (k/λ)^c`, the excess is the
   integral of `exp(−(x/λ)^c)` above `k`, which the substitution `w = (x/λ)^c` turns into
   `λ Γ(1 + a) Q(a, u)`: one positive term, no subtraction in either tail. Below
@@ -290,7 +315,7 @@ The standard of design 0011, D3: every term of the size of the result.
 ## Not done here
 
 The closed forms listed in `SPEC.md` §9.17: the entropies of the Wishart, directional and
-finite discrete heads; the tails of the beta and Dirichlet heads (incomplete beta
-the count heads and the mixtures (a weighted sum of excesses, the quantile by
-bisection). A gallery example that
+finite discrete heads; the tails of the binomial, beta-binomial and negative binomial
+heads (positive forms of the incomplete beta function, with `total_count` varying by
+element), and of the mixtures (a weighted sum of excesses, the quantile by bisection). A gallery example that
 compares the tail means of two heads with equal quantiles is left for the user guide.

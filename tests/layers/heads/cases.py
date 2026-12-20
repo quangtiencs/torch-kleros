@@ -525,7 +525,17 @@ def _histogram_case(e: tuple[int, ...], low, high, k: int) -> Case:
         lambda p, q: _HistogramReference(p, low, high, k).ppf(q),
         True,
         torch_equivalent=False,
+        # The excess reference integrates one element at a time, up to its own high.
+        extra={"marginal": lambda p: _histogram_marginal(p, low, high)},
+        ref_sf=lambda m, y: 1 - _HistogramReference(m, m["low"], m["high"], k).cdf(y),
     )
+
+
+def _histogram_marginal(p, low, high) -> dict[str, np.ndarray]:
+    shape = p["logits"].shape[:-1]
+    as_np = [np.asarray(v, dtype=np.float64) for v in (low, high)]
+    low_b, high_b = (np.broadcast_to(v, shape) for v in as_np)
+    return {"logits": p["logits"], "low": low_b, "high": high_b}
 
 
 def _cases() -> list[Case]:

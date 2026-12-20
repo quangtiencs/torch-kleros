@@ -564,7 +564,9 @@ TRIGGERS = {
         kleros.layers.IndependentSkewStudentT(event_shape=1, df=1.0)(torch.zeros(3, 3)), _y
     ),
     "... has no closed-form ... in kleros (... is False). Estimate it from samples": (
-        lambda t: kleros.layers.IndependentPoisson().upper_cvar({"rate": torch.ones(2)}, 0.9)
+        lambda t: kleros.layers.IndependentNegativeBinomial().upper_cvar(
+            {"rate": torch.ones(2), "concentration": torch.ones(2)}, 0.9
+        )
     ),
     (
         "IndependentStudentT has no mean for df <= 1, got df=..., so its expected excess and "
@@ -603,7 +605,7 @@ TRIGGERS = {
         "... has no closed-form conditional value at risk (head.has_cvar is False); drop "
         "upper_cvar= and lower_cvar="
     ): lambda t: kleros.serving.export_onnx(
-        nn.Sequential(nn.Linear(2, 1), kleros.layers.IndependentPoisson()),
+        nn.Sequential(nn.Linear(2, 2), kleros.layers.IndependentNegativeBinomial()),
         torch.randn(4, 2),
         t / "m.onnx",
         upper_cvar=(0.9,),

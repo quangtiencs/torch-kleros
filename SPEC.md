@@ -653,6 +653,10 @@ inside compiled or exported code, call the head methods directly.
   | `VariationalRegressionNormal`, `SparseGPRegressionNormal` | `log s + ½ log(2πe)` of the predictive normal, `s = √(noise_scale² + epistemic_scale²)` |
   | `VariationalRegressionStudentT` | `log s + H(ν)` of the predictive Student's t |
   | `IndependentBernoulli` | `p·softplus(−logits) + (1 − p)·softplus(logits)` |
+  | `IndependentDiscreteLaplace` | `log(1 + s₊ + s₋) + Σ± s±·((1 + s±)/Z)·log(1 + 1/s±)`, `Z = 1 + s₊ + s₋`: positive terms, `(1 + s)/Z ≤ 1` first so that `s(1 + s)` never overflows |
+  | `IndependentHistogram` | `−Σ softmax·log_softmax + log w` of the logits, `w` the bin width |
+  | `IndependentSplineQuantile` | `Σ wᵢ log(gᵢ/wᵢ) + a(1 + log(s_l/a)) + b(1 + log(s_r/b))`, `wᵢ` the level width and `gᵢ` the gap of a piece, `a` and `b` the masses of the tails |
+  | `IndependentOrdinalLogistic` | `−Σ πₖ log πₖ` of the class log-probabilities, each from `softplus` without a difference of sigmoids |
   | `IndependentCategorical`, `SparseGPClassificationCategorical` | `−Σ softmax·log_softmax` of the (mean-field) logits |
 
 - **9.16 Expected excess and conditional value at risk** (`has_cvar`, design 0027):
@@ -693,6 +697,10 @@ inside compiled or exported code, call the head methods directly.
     | `IndependentZeroOneInflatedBeta` | `p₁(1 − k)⁺ + p₀(−k)⁺ + p_mid·E[(X − k)⁺]`, the beta's; the deficit the mirror | Rockafellar–Uryasev at the quantile |
     | `IndependentLevy` | infinite: `ValueError` | `upper_cvar` infinite (`ValueError`); `lower_cvar` `scale·T₁(a)/a` with `erfc(a/√2) = α`, `T₁(a) = 1/M(a) − a` in Python: the difference below `a = 1`, the continued fraction `1/(a + 2/(a + 3/(a + …)))` above, to depth 400 |
     | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
+    | `IndependentPoisson` | with `n = ⌊k⌋` and the dual `G ~ Gamma(n + 1, 1)`: `E[(λ − G)⁺] + (n + 1 − k)·P(n + 1, λ)`, positive terms; `E[(λ − G)⁺] = (λ − a)P(a, λ) + λf(λ)` from the mean of `G` down, and below it the positive series `Σ i·sᵢ`, `sᵢ = λ^{a+i}e^{−λ}/Γ(a + i + 1)`, where it converges within 80 (float32) or 150 terms; `λ − k` below 0. The deficit: `E[(G − λ)⁺]` of `G ~ Gamma(m, 1)`, `m = ⌊k⌋ ≥ 1` (the gamma head's excess), plus `(k − m)·Q(m + 1, λ)` | Rockafellar–Uryasev at the integer quantile |
+    | `IndependentDiscreteLaplace` | from `k ≥ −1`, `p₊ʲ(1 + s₊)(j − k + s₊)/Z`, `j = ⌊k⌋ + 1`; below, `((1 + s₊)(s₊ + d) + B)/Z`, `d = −k`, `B = Σ_{m=1}^{M}(d − m)p₋ᵐ` summed directly up to `M < 32`, from there `−Mf − (M + 1)δ(f + s₋) + (1 + s₋)(f + s₋)E(x)` with `f = M + 1 − d`, `x = (M + 1)log(1 + 1/s₋)`, `δ = (1 + s₋)log(1 + 1/s₋) − 1` and `E(x) = e^{−x} − 1 + x` from their series: the terms of size `s₋²` cancelled by hand; the deficit swaps the rates | Rockafellar–Uryasev at the integer quantile |
+    | `IndependentHistogram` | in bin units `u`, `w·Σᵢ πᵢ((i − u)⁺ + (1 − tᵢ)²/2)`, `tᵢ = clamp(u − i, 0, 1)`; the deficit `w·Σᵢ πᵢ((u − i − 1)⁺ + tᵢ²/2)` | Rockafellar–Uryasev at the quantile |
+    | `IndependentSplineQuantile` | per piece `wᵢ((oᵢ − r)⁺ + gᵢ(1 − t)²/2)`, `r = k − loc`; the right tail `b((o_K − r)⁺ + s_r e^{−(r − o_K)⁺/s_r})`, the left `a·s_l·E((o₁ − r)⁺/s_l)`; the deficit the mirror | Rockafellar–Uryasev at the closed-form quantile |
     | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `VariationalRegressionNormal`, `SparseGPRegressionNormal` | the normal's, per element, of the marginal or predictive `N(loc, σ)` (`σ` the norm of a row of the scale factor, or `s`) | the normal's: `loc ± σ·φ(z_α)/(1 − α)` and `/α` |
     | `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `VariationalRegressionStudentT`, `ν > 1` | the Student's t's, per element, of the marginal or predictive `loc + σ·T` | the Student's t's |
 
@@ -701,18 +709,16 @@ inside compiled or exported code, call the head methods directly.
   row above, its columns in the catalog of the skill (`tests/test_skill.py`) and its formula in
   its Notes. A closed form that exists but is not written yet is listed here, so that it is
   never mistaken for one that does not exist:
-  - **Entropy, closed form, not yet**: `IndependentHistogram`, `IndependentOrdinalLogistic`,
-    `IndependentDiscreteLaplace`, `IndependentBetaBinomial` and `IndependentBinomial`
-    (finite sums), `IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`, `Wishart`,
+  - **Entropy, closed form, not yet**: `IndependentBetaBinomial` and `IndependentBinomial`
+    (finite sums over `total_count + 1` values, which varies by element), `IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`, `Wishart`,
     `InverseWishart`, `IndependentRightCensoredWeibull` and
     `IndependentRightCensoredLogNormal` (their latent distributions),
     `VariationalDiscriminativeClassificationCategorical` and
     `VariationalGenerativeClassificationCategorical`.
-  - **Expected excess and CVaR, closed form, not yet**: `IndependentHistogram`,
-    `IndependentSplineQuantile`, `IndependentPoisson`, `IndependentNegativeBinomial`,
-    `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace`,
-    `IndependentOrdinalLogistic`, the hurdle and zero-inflated heads, the mixtures of normal, Laplace, logistic, Student's t
-    and log-normal components (the excess is the weighted sum; the quantile bisects), the
+  - **Expected excess and CVaR, closed form, not yet**: `IndependentNegativeBinomial`,
+    `IndependentBinomial` and `IndependentBetaBinomial` (the incomplete beta function),
+    `IndependentOrdinalLogistic`, the hurdle and zero-inflated heads, the mixtures of
+    normal, Laplace, logistic, Student's t and log-normal components (the excess is the weighted sum; the quantile bisects), the
     right-censored heads, and the marginals of the copulas (the marginal head's, not yet
     delegated).
   - **No closed form**: the entropy of mixtures (`IndependentMixture*`,

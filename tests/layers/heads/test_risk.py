@@ -635,6 +635,99 @@ def test_bounded_normal_excess_gradients_are_finite(name: str, dtype: torch.dtyp
     torch.testing.assert_close(k.grad[inside], -survival[inside], rtol=1e-4, atol=1e-6)
 
 
+# ------------------------------------------------------------------------ counts
+
+
+def _discrete_laplace_excess(s1, s2, k):
+    """``sum_{y > k} (y - k) P(Y = y)`` in mpmath, the negative part term by term."""
+    s1, s2, k = (mpmath.mpf(v) for v in (s1, s2, k))
+    z = 1 + s1 + s2
+    p1, p2 = s1 / (1 + s1), s2 / (1 + s2)
+    if k >= -1:
+        j = mpmath.floor(k) + 1
+        return p1**j * (1 + s1) * (j - k + s1) / z
+    m_top = int(mpmath.ceil(-k)) - 1
+    neg = mpmath.nsum(lambda m: (-k - m) * p2**m, [1, m_top])
+    return ((1 + s1) * (s1 - k) + neg) / z
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-13), (F32, 1e-5)])
+def test_discrete_laplace_excess_and_entropy(dtype, tol) -> None:
+    """Rates from 1e-3 to 1e4 on both sides; thresholds from -3e4 to 3e4."""
+    mpmath.mp.dps = 50
+    head = L.IndependentDiscreteLaplace()
+    ks = [-3e4, -500.5, -40.0, -33.5, -31.2, -5.5, -1.0, -0.5, 0.0, 0.3, 4.0, 30.7, 3e4]
+    rates = (1e-3, 0.3, 2.0, 50.0, 1e4)
+    for s1, s2 in [(a, b) for a in rates for b in rates]:
+        p = {
+            "rate_pos": torch.full((len(ks),), s1, dtype=dtype),
+            "rate_neg": torch.full((len(ks),), s2, dtype=dtype),
+        }
+        k = torch.tensor(ks, dtype=dtype)
+        ex, de = head.expected_excess(p, k).tolist(), head._expected_deficit(p, k).tolist()
+        pairs = zip(ks, ex, de, strict=True)
+        for kk, e, d in pairs:
+            for got, ref in (
+                (e, _discrete_laplace_excess(s1, s2, kk)),
+                (d, _discrete_laplace_excess(s2, s1, -kk)),
+            ):
+                if ref > 1e-30:
+                    assert abs(got - float(ref)) <= tol * float(ref), (s1, s2, kk)
+        z = 1 + mpmath.mpf(s1) + mpmath.mpf(s2)
+        h = mpmath.log(z) + sum(
+            s * (1 + s) * mpmath.log(1 + 1 / s) / z for s in (mpmath.mpf(s1), mpmath.mpf(s2))
+        )
+        got = float(head.entropy({n: v[:1] for n, v in p.items()}))
+        assert abs(got - float(h)) <= 1e-6 * max(1.0, abs(float(h)))
+
+
+def _poisson_excess(rate, k):
+    rate, k = mpmath.mpf(rate), mpmath.mpf(k)
+    if k < 0:
+        return rate - k
+    j = int(mpmath.floor(k)) + 1
+    pmf = mpmath.exp((j - 1) * mpmath.log(rate) - rate - mpmath.loggamma(j))
+    return (rate - k) * mpmath.gammainc(j, 0, rate, regularized=True) + rate * pmf
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-10), (F32, 1e-4)])
+@pytest.mark.parametrize("rate", [1e-3, 0.7, 5.0, 60.0, 1e3])
+def test_poisson_excess(rate: float, dtype, tol) -> None:
+    """From 8 standard deviations below the rate to 15 above, between and at counts."""
+    mpmath.mp.dps = 50
+    head = L.IndependentPoisson()
+    sd = math.sqrt(rate)
+    ks = sorted(
+        {-2.0, 0.0, 0.5, 1.0, 2.5}
+        | {max(0.0, round(rate + z * sd, 1)) for z in (-8, -4, -1.5, -0.2, 0.3, 1.5, 4, 8, 15)}
+    )
+    p = {"rate": torch.full((len(ks),), rate, dtype=dtype)}
+    k = torch.tensor(ks, dtype=dtype)
+    for kk, e, d in zip(
+        k.tolist(),
+        head.expected_excess(p, k).tolist(),
+        head._expected_deficit(p, k).tolist(),
+        strict=True,
+    ):
+        ref = _poisson_excess(rate, kk)
+        if ref > 1e-30:
+            assert abs(e - float(ref)) <= tol * float(ref), kk
+        # E[(k - Y)+] = k - rate + E[(Y - k)+], in mpmath where nothing cancels.
+        ref_d = kk - mpmath.mpf(rate) + ref
+        if ref_d > 1e-30:
+            assert abs(d - float(ref_d)) <= tol * float(ref_d), kk
+
+
+def test_poisson_excess_large_rate_float32() -> None:
+    """A rate of 1e5: 4 standard deviations above, the cdf's error amplified (Notes)."""
+    mpmath.mp.dps = 50
+    head = L.IndependentPoisson()
+    k = torch.tensor([1e5 + 4 * 316.2], dtype=F32)
+    got = float(head.expected_excess({"rate": torch.tensor([1e5])}, k))
+    ref = float(_poisson_excess(1e5, float(k)))
+    assert abs(got - ref) <= 2e-3 * ref
+
+
 def test_asymmetric_laplace_tails_are_exponential() -> None:
     """Beyond loc on its side, each tail is exponential: the CVaR is the quantile plus s."""
     head = L.IndependentAsymmetricLaplace()
@@ -652,8 +745,8 @@ def test_asymmetric_laplace_tails_are_exponential() -> None:
 
 
 def test_errors_name_the_estimate_from_samples() -> None:
-    head = L.IndependentPoisson()
-    p = {"rate": torch.tensor([2.0])}
+    head = L.IndependentNegativeBinomial()
+    p = {"rate": torch.tensor([2.0]), "concentration": torch.tensor([3.0])}
     with pytest.raises(NotImplementedError, match=r"has_entropy is False.*log_prob\(p, z\)"):
         head.entropy(p)
     with pytest.raises(NotImplementedError, match=r"has_cvar is False.*clamp\(min=0\)"):
@@ -809,7 +902,7 @@ def test_export_names_and_levels(tmp_path) -> None:
 
 def test_export_refuses_tails_without_a_closed_form(tmp_path) -> None:
     pytest.importorskip("onnxscript")
-    head = L.IndependentPoisson()
+    head = L.IndependentNegativeBinomial()
     model = nn.Sequential(nn.Linear(4, head.input_size), head)
     with pytest.raises(ValueError, match="has_cvar is False"):
         kleros.serving.export_onnx(model, torch.randn(8, 4), tmp_path / "m.onnx", upper_cvar=(0.9,))

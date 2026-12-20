@@ -88,7 +88,10 @@ each piece with the Mills ratio, so that an interval far in a tail keeps its rel
 accuracy; the skew Student's t head adds positive terms of the Student's t on each side
 of ``loc``. The beta, Dirichlet and zero-one-inflated beta heads take their lower
 tail mean from the incomplete beta function at ``a + 1`` where the quantile lies below
-one half, so that a tail far below its quantile keeps its digits. The log-normal head
+one half, so that a tail far below its quantile keeps its digits. The Poisson head takes
+its excess from the gamma function of the dual, the gamma deficit, and the discrete
+Laplace head sums its geometric tails in a form whose large terms cancel by hand. The
+histogram and spline quantile heads add one uniform piece at a time. The log-normal head
 forms its tail means in log space, so that a small tail never underflows before the
 division by its mass. Each tail is computed directly, never as the mean minus the other
 tail, which would leave no correct digit in a small tail in float32.

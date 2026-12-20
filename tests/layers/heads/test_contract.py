@@ -525,9 +525,22 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
             return float(1 - case.ref_cdf(one, np.asarray(x)))
 
         lower = float(k[idx])
+        if case.discrete:
+            # The survival function is constant on [n, n + 1): a sum of unit pieces, which
+            # quad over a staircase would miss.
+            first = math.floor(lower)
+            total = (first + 1 - lower) * survival(first)
+            for start in range(first + 1, first + 10**6, 4096):
+                xs = np.arange(start, start + 4096, dtype=np.float64)
+                piece = float(sum(survival(x) for x in xs))
+                total += piece
+                if piece <= 1e-17 * total:
+                    break
+            out[idx] = total
+            continue
         # A bounded support ends the integral at its upper bound, where the survival
         # function drops to 0 with a kink that quad over [k, inf) misses.
-        high = case.kwargs.get("high", case.support_end)
+        high = one["high"] if "high" in one else case.kwargs.get("high", case.support_end)
         if high is not None and math.isfinite(float(high)):  # type: ignore[arg-type]
             end = float(high)  # type: ignore[arg-type]
             out[idx] = (
