@@ -60,6 +60,10 @@ affected heads.
 
 ### Fixed
 
+- The quantiles of `IndependentPoisson`, `IndependentZeroInflatedPoisson` and
+  `IndependentBinomial` carry no gradient, as `SPEC.md` §9.2 says of integer quantiles.
+  Their gradient was nan where the signed root of design 0024 meets 0 (for example a
+  rate of 1 at level 0.5), and so was that of `lower_cvar` built on them.
 - `IndependentOrdinalLogistic.expected_excess`, `upper_cvar` and `lower_cvar` now say why
   they raise: ordered classes have no distance, so a tail mean averages labels. The old
   message suggested estimating them from samples, which averages labels too. It points

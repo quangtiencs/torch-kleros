@@ -615,6 +615,37 @@ def _check_lower_tail_only(
         _close(got, want, rtol=1e-6)
 
 
+def test_quantile_tail_and_entropy_gradients_are_finite(case: Case) -> None:
+    """Every closed form backpropagates without nan, in branches not taken too.
+
+    Integer quantiles carry no gradient (§9.2); the conditional values at risk built on
+    them still do, through the excess.
+    """
+    head = case.make()
+    p = random_params(head, batch=(5,))
+    leaves = {k: v.detach().requires_grad_() for k, v in p.items() if v.is_floating_point()}
+    p = {**p, **leaves}
+    has_mean = "mean" in head.supported_summaries()
+    calls = []
+    if not (case.nominal or case.directional or case.matrix):
+        calls.append(lambda: head.quantiles(p, (0.05, 0.5, 0.95)))
+    if head.has_cvar and has_mean:
+        k = head.quantiles(p, (0.05, 0.5, 0.95)).detach()
+        calls += [lambda i=i: head.expected_excess(p, k[..., i]) for i in range(3)]
+        calls += [lambda: head.upper_cvar(p, 0.9), lambda: head.lower_cvar(p, 0.1)]
+    if head.has_entropy:
+        calls.append(lambda: head.entropy(p))
+    for call in calls:
+        for v in leaves.values():
+            v.grad = None
+        out = call()
+        if not out.requires_grad:  # an integer quantile
+            continue
+        out.sum().backward()
+        for name, v in leaves.items():
+            assert v.grad is None or torch.isfinite(v.grad).all(), name
+
+
 def test_expected_excess_and_cvar(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(5,))

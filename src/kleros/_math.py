@@ -2706,7 +2706,10 @@ def count_quantile_pick(
     :func:`integer_bisect` in :data:`PICK_STEPS` steps on
     ``(ceil(x - 1/2) - 2, ceil(x + 1/2)]``: the margin of 1/2 covers the rounding of a
     signed root ``x`` (design 0024). ``upper`` caps the bracket at the largest count.
+    The result carries no gradient (``SPEC.md`` §9.2): ``x`` is detached, since its
+    gradient is nan where a square root meets 0, and ``ceil`` would only multiply it by 0.
     """
+    x = x.detach()
     lo = (torch.ceil(x - 0.5) - 2).clamp(min=-1.0)
     hi = torch.ceil(x + 0.5).clamp(min=0.0)
     if upper is not None:
