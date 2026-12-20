@@ -176,8 +176,8 @@ def test_catalog_row_matches_the_head(name: str) -> None:
     # Supported and default summaries.
     listed = [s for s in re.findall(r"\b\w+\b", summaries) if s in _SUMMARIES]
     assert set(listed) == set(head.supported_summaries()), (name, summaries)
-    if "both default" in summaries:
-        assert set(head.default_summaries()) == set(head.supported_summaries())
+    if "both default" in summaries:  # "mean, stddev (both default)", then the others
+        assert set(head.default_summaries()) == {"mean", "stddev"}, name
     elif "(default)" in summaries:
         assert head.default_summaries() == (summaries.split()[0],)
     elif "mean" in head.supported_summaries():

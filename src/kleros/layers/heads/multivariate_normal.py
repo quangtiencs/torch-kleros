@@ -1,5 +1,6 @@
 """Multivariate normal head with a full covariance (Cholesky factor)."""
 
+import math
 from collections.abc import Sequence
 from statistics import NormalDist
 
@@ -21,6 +22,10 @@ def _vector_shape(name: str, event_shape: int | Sequence[int]) -> int:
             f"{event_shape!r}"
         )
     return shape[0]
+
+
+# The entropy of the standard normal per dimension, (1 + log 2 pi) / 2.
+HALF_LOG_2PI_E = 0.5 * (1 + math.log(2 * math.pi))
 
 
 def tril_whiten(lower: Tensor, diff: Tensor) -> tuple[Tensor, Tensor]:
@@ -113,6 +118,9 @@ class MultivariateNormalTriL(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is joint,
+    :math:`\sum_i \log L_{ii} + \tfrac{E}{2} \log(2 \pi e)`.
+
     Examples
     --------
     >>> import torch
@@ -129,6 +137,7 @@ class MultivariateNormalTriL(DistributionHead):
     """
 
     has_kl = True
+    has_entropy = True
 
     joint_ndims = 1
     has_rsample = True
@@ -243,6 +252,10 @@ class MultivariateNormalTriL(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.MultivariateNormal(p["loc"], scale_tril=p["scale_tril"])
+
+    def _entropy(self, p: Params) -> Tensor:
+        log_det = torch.log(torch.diagonal(p["scale_tril"], dim1=-2, dim2=-1)).sum(-1)
+        return log_det + self.event_shape[0] * HALF_LOG_2PI_E
 
     def _kl(self, p: Params, q: Params) -> Tensor:
         # With M = L2^-1 L1 (lower triangular, diag M = diag L1 / diag L2):

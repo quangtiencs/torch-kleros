@@ -145,7 +145,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentRightCensoredWeibull` | | `scale`, `concentration`, `uncensored` | scale-only | mean, stddev | yes | yes | no | no |
 | `IndependentRightCensoredLogNormal` | | `loc`, `scale` (of `log y`), `uncensored` | affine on `log y` | mean, stddev | yes | yes | no | no |
 | `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev, entropy | yes | yes | yes | yes |
-| `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes | yes | yes | no |
+| `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev, entropy | yes | yes | yes | no |
 | `IndependentZeroOneInflatedBeta` | | `gate_logits` (E, 3), `proportion`, `concentration` | none | mean, stddev | no | no | yes | no |
 | `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev | no | no | yes | no |
 | `IndependentHistogram` | `bounds` | `logits` (E, K) | none | mean, stddev | no | yes | yes | no |
@@ -168,15 +168,15 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentZeroInflatedPoisson` | | `gate_logits`, `rate` | scale-only | mean, stddev | no | no | yes | no |
 | `IndependentZeroInflatedNegativeBinomial` | | `gate_logits`, `rate`, `concentration` | scale-only | mean, stddev | no | no | yes | no |
 | `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev | no | yes | yes (circular) | no |
-| `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default) | yes | yes | no | no |
-| `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default) | yes | yes | no | no |
+| `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default), entropy | yes | yes | no | no |
+| `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default), entropy | yes | yes | no | no |
 | `MultivariateStudentTTriL` | `event_shape` = E >= 2, `df` (fixed) | `loc` (E), `scale_tril` (E, E) | affine | mean (df > 1), stddev (df > 2) | yes | no | no | no |
 | `MultivariateStudentTLowRank` | `event_shape` = E >= 2, `df` (fixed), `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean (df > 1), stddev (df > 2) | yes | no | no | no |
 | `GaussianCopulaLowRank` | `marginal` (a head, E >= 2), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no | no |
 | `StudentTCopulaLowRank` | `marginal` (a head, E >= 2), `df` (fixed), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no | no |
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no | no |
 | `EnsembleAverageDistribution` | `member` (a head), `ensemble_size` | the member's, `[B, k, ...]` (`loc`, `scale` for a normal member) | none of its own: the member's | the member's, plus noise_stddev, epistemic_stddev (normal: mean, stddev) | no | no | yes (no `CRPSLoss`: train `head.member`) | no |
-| `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev | yes | yes | no | no |
+| `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev, entropy | yes | yes | no | no |
 | `VonMisesFisher` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | no | yes | no | no |
 | `PowerSpherical` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | yes | no | no | no |
 | `Wishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean, stddev | yes | yes | no | no |

@@ -492,7 +492,10 @@ def test_entropy(case: Case) -> None:
     z = head.sample(p, (draws,), generator=torch.Generator().manual_seed(0))
     nll = -head.log_prob({k: v.expand(draws, *v.shape) for k, v in p.items()}, z)
     tol = 6 * nll.std(0) / math.sqrt(draws) + 1e-3
-    assert torch.all((nll.mean(0) - h).abs() <= tol)
+    ok = (nll.mean(0) - h).abs() <= tol
+    if case.mc_valid is not None:
+        ok |= ~torch.as_tensor(case.mc_valid(numpy_params(p)))
+    assert torch.all(ok)
     # float32: absolute in nats, relative to the size of the entropy.
     p32 = {k: v.float() for k, v in p.items()}
     h32 = head.entropy(p32)

@@ -3,7 +3,8 @@
 ``test_contract.py`` checks every head against scipy's cdf and torch's entropy; this file
 measures the closed forms against mpmath where they are hard: far tails, narrow and wide
 log-normal distributions, every ``df`` of the Student's t constant, every concentration of
-the gamma entropy, and float32. It also keeps the lists of ``SPEC.md`` equal to the flags.
+the gamma, beta and Dirichlet entropies, ill-conditioned low-rank covariances, and float32.
+It also keeps the lists of ``SPEC.md`` equal to the flags.
 """
 
 import json
@@ -195,6 +196,65 @@ def test_gamma_entropy(k: float, dtype: torch.dtype, tol: float) -> None:
     p = {"concentration": torch.tensor([k], dtype=dtype), "scale": torch.tensor([0.5], dtype=dtype)}
     got = float(L.IndependentGamma().entropy(p))
     assert abs(got - ref) <= tol * max(1.0, abs(ref))
+
+
+def _dirichlet_entropy_mp(alpha: list[float]) -> float:
+    a = [mpmath.mpf(v) for v in alpha]
+    s, k = sum(a), len(a)
+    log_b = sum(mpmath.loggamma(v) for v in a) - mpmath.loggamma(s)
+    return float(log_b + (s - k) * mpmath.digamma(s) - sum((v - 1) * mpmath.digamma(v) for v in a))
+
+
+_SHAPES = [1e-6, 1e-3, 0.1, 1.0, 3.0, 50.0, 1e3, 1e6, 1e9]
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 2e-12), (F32, 1e-6)])
+def test_beta_and_dirichlet_entropy(dtype: torch.dtype, tol: float) -> None:
+    """Shapes from 1e-6 to 1e9, absolute in nats relative to max(1, |h|), against mpmath."""
+    mpmath.mp.dps = 40
+    pairs = [(a, b) for a in _SHAPES for b in _SHAPES]
+    phi = torch.tensor([a + b for a, b in pairs], dtype=dtype)
+    mu = torch.tensor([a / (a + b) for a, b in pairs], dtype=dtype)
+    head = L.IndependentBeta()
+    p = {"proportion": mu, "concentration": phi}
+    a, b = head._shapes(p)  # the shapes the head sees, rounded to dtype
+    got = head.entropy(p).double()
+    for i in range(len(pairs)):
+        if float(a[i]) == 0 or float(b[i]) == 0:
+            continue  # proportion rounded to 0 or 1: closer than min_positive, never served
+        ref = _dirichlet_entropy_mp([float(a[i]), float(b[i])])
+        assert abs(float(got[i]) - ref) <= tol * max(1.0, abs(ref)), pairs[i]
+    rows = [[0.3, 2.0, 40.0], [1e-3, 1e-3, 1e-3, 1e-3], [1e6, 2e6, 3.0, 0.01], [100.0] * 10]
+    for row in rows:
+        alpha = torch.tensor(row, dtype=dtype)
+        ref = _dirichlet_entropy_mp(alpha.double().tolist())
+        got_d = float(L.Dirichlet(event_shape=len(row)).entropy({"concentration": alpha}))
+        assert abs(got_d - ref) <= tol * max(1.0, abs(ref)), row
+
+
+@pytest.mark.parametrize("d_scale", [1.0, 1e-3, 1e-6])
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 5e-14), (F32, 1e-5)])
+def test_low_rank_normal_entropy_ill_conditioned(
+    d_scale: float, dtype: torch.dtype, tol: float
+) -> None:
+    """A small diagonal and nearly parallel factor columns, against an mpmath determinant.
+
+    torch's own entropy fails in float32 there: its Cholesky factor of the capacitance
+    matrix forms ``W' D^-2 W``, which squares the condition number.
+    """
+    mpmath.mp.dps = 50
+    g = torch.Generator().manual_seed(0)
+    w = torch.randn(8, 6, 3, generator=g, dtype=F64)
+    w[..., 2] = w[..., 1] + 1e-3 * w[..., 2]
+    d = d_scale * torch.exp(torch.randn(8, 6, generator=g, dtype=F64))
+    w, d = w.to(dtype), d.to(dtype)
+    p = {"loc": torch.zeros(8, 6, dtype=dtype), "cov_factor": w, "scale_diag": d}
+    got = L.MultivariateNormalLowRank(event_shape=6, rank=3).entropy(p)
+    for i in range(8):
+        wm = mpmath.matrix(w[i].double().tolist())
+        cov = wm * wm.T + mpmath.diag([mpmath.mpf(v) ** 2 for v in d[i].double().tolist()])
+        ref = float(mpmath.log(mpmath.det(cov)) / 2 + 3 * (1 + mpmath.log(2 * mpmath.pi)))
+        assert abs(float(got[i]) - ref) <= tol * max(1.0, abs(ref))
 
 
 TAIL_LEVELS = (1e-6, 1e-3, 0.05, 0.5, 0.95, 0.999, 1 - 1e-6)

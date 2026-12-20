@@ -90,7 +90,11 @@ log-normal heads through the Mills ratio, so that it keeps its relative accuracy
 the tail, where both terms are almost equal. The Student's t head subtracts two terms
 that agree to a factor of ``df`` at most. The gamma entropy cancels the terms of size
 :math:`k \log k` by hand, with Stirling's series, and stays accurate in float32 at any
-concentration.
+concentration; so do the beta and Dirichlet entropies, where the direct form of
+``torch.distributions`` is off by a nat in float32 once the concentration reaches a few
+million. The low-rank multivariate normal takes its log-determinant from Gram-Schmidt
+on the stacked factor rather than from the capacitance matrix, whose Cholesky factor
+fails in float32 when ``scale_diag`` is small next to ``cov_factor``.
 
 The Weibull head needs no subtraction at all: its excess is
 :math:`\lambda \Gamma(1 + 1/k) \, Q(1/k, (t/\lambda)^k)` with :math:`Q` the
@@ -128,9 +132,9 @@ Limits
 
 The other heads raise ``NotImplementedError``, whose message gives the estimate from
 samples. ``SPEC.md`` §9.17 lists them: some have a closed form that is not written yet (the
-beta, Dirichlet and multivariate normal entropies; the tail risk of the beta, count and
-mixture heads), others have none (the entropy of a mixture, or of a distribution
-with an atom and a density).
+multivariate Student's t, Wishart and directional entropies; the tail risk of the beta,
+count, mixture and multivariate heads), others have none (the entropy of a mixture, or
+of a distribution with an atom and a density).
 
 References
 ----------

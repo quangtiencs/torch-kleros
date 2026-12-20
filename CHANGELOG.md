@@ -22,6 +22,13 @@ affected heads.
   first, since the quantile alone can miss a tail of mass 1e-6 in float32. Both
   serve tails with relative accuracy from levels 1e-6 to `1 - 1e-6` (Notes of each
   head). Serving a gamma tail adds about 5 000 ONNX nodes per tail.
+- `entropy` in closed form for `IndependentBeta`, `Dirichlet`, `MultivariateNormalTriL` and
+  `MultivariateNormalLowRank` (`has_entropy`, design 0027), also served as the summary
+  `"entropy"`. The beta and Dirichlet entropies cancel their large terms with Stirling's
+  formula and stay accurate in float32 at any concentration, where
+  `torch.distributions.Beta` is off by a nat from a concentration of a few million; the
+  low-rank entropy takes its log-determinant from Gram–Schmidt on the stacked factor and
+  stays accurate in float32 when `scale_diag` is small next to `cov_factor`.
 
 ### Fixed
 

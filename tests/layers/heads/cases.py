@@ -56,6 +56,9 @@ class Case:
     # scipy survival function, where 1 - ref_cdf loses a heavy tail that the expected
     # excess still integrates (default: 1 - ref_cdf).
     ref_sf: Callable[[dict[str, np.ndarray], np.ndarray], np.ndarray] | None = None
+    # Elements whose draws the dtype resolves, for the Monte Carlo check of the entropy
+    # (default: all).
+    mc_valid: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -667,6 +670,16 @@ def _cases() -> list[Case]:
                 False,
                 positive_support=True,
                 quantile_tol=1e-4,
+                # A small beta puts mass within 2^-52 of 1, where float64 rounds the draws
+                # and log_prob misses the peak of the density.
+                mc_valid=lambda p: (
+                    stats.beta.cdf(
+                        2.0**-52,
+                        (1 - p["proportion"]) * p["concentration"],
+                        p["proportion"] * p["concentration"],
+                    )
+                    < 1e-4
+                ),
             ),
             Case(
                 kleros.layers.IndependentPoisson,

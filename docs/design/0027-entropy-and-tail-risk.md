@@ -1,7 +1,8 @@
 # 0027 — Entropy, expected excess and conditional value at risk
 
 - **Status**: accepted; implemented for a first group of heads (2026-12-16); the tails of
-  the Weibull and gamma heads added (2026-12-20)
+  the Weibull and gamma heads, and the entropies of the beta, Dirichlet and multivariate
+  normal heads, added (2026-12-20)
 - **Source**: the conditional value at risk of Rockafellar and Uryasev (2002); the
   differential entropies of the families are textbook forms, centred here
 - **Amends**: `SPEC.md` §9 (the table of methods; new rules §9.15 to §9.17), §14.3, §14.5
@@ -126,6 +127,26 @@ The standard of design 0011, D3: every term of the size of the result.
   float32 (2e-6 near `k = 10` with `ψ(k) − log k` taken directly, before the shift form
   of D7), 1e-12 in float64.
 
+- **Beta and Dirichlet entropy** (2026-12-20).
+  `log B(α) + (α₀ − K)ψ(α₀) − Σ(αᵢ − 1)ψ(αᵢ)` subtracts terms of size `α log α`, as the
+  gamma entropy does; `torch.distributions.Beta` in float32 is off by 5.7e-4 nats at
+  `Beta(1e3, 2e3)`, 1.2 at `Beta(1e6, 2e6)` and returns 0 for −9.3 at `Beta(1e8, 3e8)`.
+  Stirling's formula for every `lgamma` and `ψ` cancels them by hand and leaves
+  `½Σ log αᵢ + (½ − K) log α₀ + (K − 1)(½ + log √2π) + K/(2α₀) − Σ 1/(2αᵢ)` plus the
+  remainders `Σ rem(αᵢ) − rem(α₀) + (α₀ − K) rem′(α₀) − Σ(αᵢ − 1) rem′(αᵢ)`; the terms
+  in `1/α` grow as a shape value goes to 0, but with the sign of the result, which goes to
+  −∞ there. One function serves both heads, the beta head with `α₀ = φ`. Against mpmath,
+  for shape values from 1e-6 to 1e9 and `K` from 2 to 10: 3.6e-7 of `max(1, |h|)` in
+  float32, 6.6e-13 in float64.
+- **Low-rank normal entropy** (2026-12-20). `½ log det Σ = Σ log dᵢ + ½ log det C` with
+  `C = I + W̃′W̃`, `W̃ = D⁻¹W`. `log_prob` takes the factor of `C` from `torch.linalg.qr`
+  of `[I; W̃]`, which ONNX lacks; the served entropy takes the diagonal of that factor
+  from classical Gram–Schmidt with one reorthogonalisation, unrolled over the rank, which
+  never forms `C`. With `d` at 1e-6 of `W` and two nearly parallel columns of `W`
+  (`E = 6`, `R = 3`), against an mpmath determinant: 4.9e-6 of `max(1, |h|)` in float32,
+  1.1e-14 in float64, where `torch.distributions.LowRankMultivariateNormal` fails in
+  float32 from `d` at 1e-3 (its Cholesky factor of `C`, which squares the condition
+  number) and loses to 7e-10 in float64.
 - **Weibull tails** (2026-12-20). With `a = 1/c`, `u = (k/λ)^c`, the excess is the
   integral of `exp(−(x/λ)^c)` above `k`, which the substitution `w = (x/λ)^c` turns into
   `λ Γ(1 + a) Q(a, u)`: one positive term, no subtraction in either tail. Below
@@ -189,15 +210,17 @@ The standard of design 0011, D3: every term of the size of the result.
   scipy reference at three quantiles (`rtol = 1e-6`); both tails against
   Rockafellar–Uryasev and the mean identity; float32 against float64 on the same
   distribution parameters; the ONNX and `.pt2` round trips serve `upper_cvar` and
-  `lower_cvar` for every head with them.
+  `lower_cvar` for every head with them. The Monte Carlo check skips the elements that a
+  case marks with `mc_valid`: a beta head with a small `β` puts mass within `2⁻⁵²` of 1,
+  where float64 rounds the draws and `log_prob` misses the peak of the density.
 - `tests/layers/heads/test_risk.py`: the measurements above against mpmath, the tail
   constants against the integral of the quantile function, the serving names and levels,
   the error messages, and the lists of `SPEC.md` against the flags.
 
 ## Not done here
 
-The closed forms listed in `SPEC.md` §9.17: the entropies of the beta, Dirichlet,
-multivariate normal and Student's t, Wishart, directional and finite discrete heads; the
-tails of the beta head (incomplete beta function), the count heads, the mixtures (a weighted sum of excesses, the quantile by bisection), the
+The closed forms listed in `SPEC.md` §9.17: the entropies of the multivariate Student's t,
+Wishart, directional and finite discrete heads; the tails of the beta and Dirichlet heads
+(incomplete beta function), the marginals of the multivariate normal heads, the count heads, the mixtures (a weighted sum of excesses, the quantile by bisection), the
 truncated and censored normal and the last-layer regression heads. A gallery example that
 compares the tail means of two heads with equal quantiles is left for the user guide.

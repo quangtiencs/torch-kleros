@@ -9,7 +9,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
-from kleros.layers.heads.beta import IndependentBeta, beta_quantile
+from kleros.layers.heads.beta import IndependentBeta, beta_quantile, dirichlet_entropy
 
 __all__ = ["Dirichlet"]
 
@@ -88,6 +88,11 @@ class Dirichlet(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is joint,
+    :math:`\log B(\alpha) + (\alpha_0 - E)\psi(\alpha_0)
+    - \sum_i (\alpha_i - 1)\psi(\alpha_i)`, written with Stirling's formula as for
+    :class:`IndependentBeta`, with the same accuracy.
+
     Examples
     --------
     >>> import torch
@@ -105,6 +110,7 @@ class Dirichlet(DistributionHead):
     """
 
     has_kl = True
+    has_entropy = True
 
     joint_ndims = 1
     has_rsample = True
@@ -326,6 +332,10 @@ class Dirichlet(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.Dirichlet(p["concentration"])
+
+    def _entropy(self, p: Params) -> Tensor:
+        alpha = p["concentration"]
+        return dirichlet_entropy(alpha, self._total(alpha)[..., 0])
 
     def _kl(self, p: Params, q: Params) -> Tensor:
         # sum_i B(b_i, a_i) - B(b_0, a_0), with B the centred Bregman divergence of lgamma.

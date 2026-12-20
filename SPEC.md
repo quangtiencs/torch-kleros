@@ -643,6 +643,9 @@ inside compiled or exported code, call the head methods directly.
   | `IndependentWeibull` | `γ(1 − 1/k) + log(scale/k) + 1` |
   | `IndependentLevy` | `log scale + ½(1 + 3γ + log 16π)` |
   | `IndependentGamma` | `log scale + ½(1 + log 2πk) + rem(k) − 1/(2k) + (1 − k)·rem′(k)`, the exact `k + log Γ(k) + (1 − k)ψ(k) + log scale` with the terms of size `k log k` cancelled by hand |
+  | `IndependentBeta`, `Dirichlet` | `log B(α) + (α₀ − K)ψ(α₀) − Σ(αᵢ − 1)ψ(αᵢ)`, `α₀ = Σαᵢ`, `K = 2` for the beta head (`α = μφ`, `β = (1 − μ)φ`, `α₀ = φ`), written with Stirling's formula as `½Σ log αᵢ + (½ − K) log α₀ + (K − 1)(½ + log √2π) + K/(2α₀) − Σ 1/(2αᵢ) + Σ rem(αᵢ) − rem(α₀) + (α₀ − K)·rem′(α₀) − Σ(αᵢ − 1)·rem′(αᵢ)`: the terms of size `α log α` cancelled by hand |
+  | `MultivariateNormalTriL` | `Σ log Lᵢᵢ + E·½ log(2πe)` |
+  | `MultivariateNormalLowRank` | `Σ log dᵢ + log √det(I + W′D⁻²W) + E·½ log(2πe)`, the determinant from the diagonal of the triangular factor of `[I; D⁻¹W]` by Gram–Schmidt with one reorthogonalisation, unrolled over the rank (ONNX has no QR), never from `W′D⁻²W` |
   | `IndependentBernoulli` | `p·softplus(−logits) + (1 − p)·softplus(logits)` |
   | `IndependentCategorical`, `SparseGPClassificationCategorical` | `−Σ softmax·log_softmax` of the (mean-field) logits |
 
@@ -685,20 +688,18 @@ inside compiled or exported code, call the head methods directly.
   row above, its columns in the catalog of the skill (`tests/test_skill.py`) and its formula in
   its Notes. A closed form that exists but is not written yet is listed here, so that it is
   never mistaken for one that does not exist:
-  - **Entropy, closed form, not yet**: `IndependentBeta`, `Dirichlet`,
-    `IndependentTruncatedNormal`, `IndependentSkewStudentT`, `IndependentStudentTLearnedDf`
+  - **Entropy, closed form, not yet**: `IndependentTruncatedNormal`, `IndependentSkewStudentT`, `IndependentStudentTLearnedDf`
     (`H(ν)` of §9.15 in torch, for a learned `df`), `IndependentHistogram`,
     `IndependentOrdinalLogistic`, `IndependentDiscreteLaplace`, `IndependentBetaBinomial` and
     `IndependentBinomial` (finite sums), `IndependentVonMises`, `VonMisesFisher`,
-    `PowerSpherical`, `MultivariateNormalTriL`, `MultivariateNormalLowRank`,
-    `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `Wishart`, `InverseWishart`,
+    `PowerSpherical`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `Wishart`, `InverseWishart`,
     `IndependentRightCensoredWeibull` and `IndependentRightCensoredLogNormal` (their latent
     distributions), `VariationalDiscriminativeClassificationCategorical`,
     `VariationalGenerativeClassificationCategorical`, and the predictive normal or Student's
     t of `VariationalRegressionNormal`, `VariationalRegressionStudentT` and
     `SparseGPRegressionNormal`.
   - **Expected excess and CVaR, closed form, not yet**: `IndependentBeta` (incomplete beta
-    function), `IndependentTruncatedNormal`,
+    function) and `Dirichlet` (its beta marginals), `IndependentTruncatedNormal`,
     `IndependentCensoredNormal`, `IndependentSkewStudentT`, `IndependentHistogram`,
     `IndependentSplineQuantile`, `IndependentPoisson`, `IndependentNegativeBinomial`,
     `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace`,
@@ -706,7 +707,8 @@ inside compiled or exported code, call the head methods directly.
     the mixtures of normal, Laplace, logistic, Student's t and log-normal components (the
     excess is the weighted sum; the quantile bisects), the right-censored heads, the
     regression last-layer heads (`VariationalRegressionNormal`, `VariationalRegressionStudentT`,
-    `SparseGPRegressionNormal`), and the marginals of the joint heads and of the copulas
+    `SparseGPRegressionNormal`), and the marginals of the joint heads (normal for
+    `MultivariateNormalTriL` and `MultivariateNormalLowRank`) and of the copulas
     (the marginal head's, not yet delegated).
   - **No closed form**: the entropy of mixtures (`IndependentMixture*`,
     `MixtureMultivariateNormalDiag`, `EnsembleAverageDistribution`), of mixed discrete and
