@@ -36,6 +36,10 @@ affected heads.
   `SparseGPRegressionNormal`. The multivariate Student's t heads, the three regression
   last layers and `IndependentStudentTLearnedDf` gain `entropy` too, also served as the
   summary `"entropy"`.
+- `expected_excess`, `upper_cvar` and `lower_cvar` for `IndependentTruncatedNormal`,
+  `IndependentCensoredNormal` and `IndependentSkewStudentT` (`df > 1`), and `entropy` for
+  `IndependentTruncatedNormal` and `IndependentSkewStudentT`. They keep their relative
+  accuracy in float32 for intervals far in a tail and for asymmetries far from 1.
 
 ### Fixed
 

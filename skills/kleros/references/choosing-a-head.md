@@ -133,7 +133,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentGumbel` | | `loc`, `scale` | affine | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentStudentT` | `df` (fixed) | `loc`, `scale` | affine | mean (df > 1), stddev (df > 2), entropy | yes | no | yes (df > 1/2) | yes (df > 1) |
 | `IndependentStudentTLearnedDf` | | `loc`, `scale`, `df` | affine | mean, stddev, entropy | yes | no | no | no |
-| `IndependentSkewStudentT` | `df` (fixed) | `loc`, `scale`, `asymmetry` | affine | mean (df > 1), stddev (df > 2) | no | no | yes (df > 1) | no |
+| `IndependentSkewStudentT` | `df` (fixed) | `loc`, `scale`, `asymmetry` | affine | mean (df > 1), stddev (df > 2), entropy | no | no | yes (df > 1) | yes (df > 1) |
 | `IndependentCauchy` | | `loc`, `scale` | affine | entropy only; quantiles | yes | yes | yes | no |
 | `IndependentStable` | | `loc`, `scale`, `alpha`, `beta` | affine (median, half the IQR) | none; quantiles | yes | no | no | no |
 | `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev, entropy | yes | no | yes | yes |
@@ -156,8 +156,8 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentBetaBinomial` | | `proportion`, `concentration`, `total_count` | none | mean, stddev | no | no | yes | no |
 | `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no | yes | yes | no |
 | `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no | no | yes | no |
-| `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev | yes | no | yes | no |
-| `IndependentCensoredNormal` | `low` and/or `high` | `loc`, `scale` (latent normal) | affine | mean, stddev | yes | no | yes | no |
+| `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev, entropy | yes | no | yes | yes |
+| `IndependentCensoredNormal` | `low` and/or `high` | `loc`, `scale` (latent normal) | affine | mean, stddev | yes | no | yes | yes |
 | `IndependentMixtureNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no | yes | no |
 | `IndependentMixtureLaplace` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no | yes | no |
 | `IndependentMixtureLogistic` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no | no |

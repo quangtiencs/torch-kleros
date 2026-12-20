@@ -33,7 +33,7 @@ def test_df_validation_and_moment_existence() -> None:
             kleros.layers.IndependentSkewStudentT(df=bad)
 
     h1 = kleros.layers.IndependentSkewStudentT(df=1.0)
-    assert h1.supported_summaries() == ()
+    assert h1.supported_summaries() == ("entropy",)
     assert h1.default_summaries() == ()
     p = h1(torch.zeros(2, h1.input_size))
     with pytest.raises(ValueError, match="mean"):
@@ -42,7 +42,7 @@ def test_df_validation_and_moment_existence() -> None:
         h1.stddev(p)
 
     h15 = kleros.layers.IndependentSkewStudentT(df=1.5)
-    assert h15.supported_summaries() == ("mean",)
+    assert h15.supported_summaries() == ("mean", "entropy")
     assert h15.default_summaries() == ("mean",)
     p15 = h15(torch.zeros(2, h15.input_size))
     assert torch.isfinite(h15.mean(p15)).all()

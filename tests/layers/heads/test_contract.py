@@ -522,6 +522,17 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
             return float(1 - case.ref_cdf(one, np.asarray(x)))
 
         lower = float(k[idx])
+        # A bounded support ends the integral at its upper bound, where the survival
+        # function drops to 0 with a kink that quad over [k, inf) misses.
+        high = case.kwargs.get("high")
+        if high is not None and math.isfinite(float(high)):  # type: ignore[arg-type]
+            end = float(high)  # type: ignore[arg-type]
+            out[idx] = (
+                0.0
+                if lower >= end
+                else integrate.quad(survival, lower, end, epsabs=0, epsrel=1e-12, limit=500)[0]
+            )
+            continue
         if not (case.positive_support and lower > 0):
             out[idx] = integrate.quad(survival, lower, np.inf, epsabs=0, epsrel=1e-11, limit=500)[0]
             continue

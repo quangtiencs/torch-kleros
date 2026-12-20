@@ -14,6 +14,7 @@ from kleros.layers.heads.student_t import (
     crps_constants,
     standard_from_log_tail,
     standard_log_tail,
+    standard_student_t,
     standard_tail,
 )
 
@@ -22,6 +23,10 @@ __all__ = ["IndependentSkewStudentT"]
 # Below this |x| the CRPS takes 2 T(|x|) - 1 from its series, as IndependentStudentT does:
 # the tail has no finite gradient at x = 0, where a masked target sits.
 _CRPS_SERIES = 1e-3
+# Below this w the expected excess takes A(w) from its power series (30 terms, ratios at
+# most 1/4): w P(0 < T < w) - K (1 - ...) halves, and 1/2 - P(T > w) loses digits.
+_A_SERIES = 0.5
+_A_TERMS = 30
 
 
 class IndependentSkewStudentT(DistributionHead):
@@ -121,6 +126,23 @@ class IndependentSkewStudentT(DistributionHead):
     of the score for ``df`` from 1.5 to 30, :math:`\gamma` from 0.1 to 10 and
     relative spreads down to 1e-6; the score costs about 3.5 times the NLL.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\log \sigma + \log((1 + \gamma^2) / (2\gamma)) + H(\nu)`, :math:`H(\nu)`
+    the entropy of the standard Student's t, for every ``df``. With
+    :math:`c = 2\gamma / (1 + \gamma^2)` and :math:`z = (k - \mu)/\sigma`,
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is
+    :math:`\sigma c \gamma^2 e(z / \gamma)` for :math:`z \ge 0`, :math:`e` the
+    excess of the standard Student's t, and for :math:`z < 0`, with
+    :math:`w = -\gamma z`,
+    :math:`\sigma c (\gamma^2 M_1 / 2 + w / 2 + A(w) / \gamma^2)`, where
+    :math:`A(w) = \int_0^w (w - v) t_\nu(v) dv = w P(0 < T < w) - (M_1/2)
+    (1 - (1 + w^2/\nu)^{-(\nu - 1)/2})`, from its power series below
+    :math:`w = 1/2`: positive terms, so no tail is the mean minus the other, also where
+    :math:`A(w) / \gamma^2` dominates for an asymmetry far from 1. The deficit is the
+    same with :math:`\gamma` replaced by :math:`1/\gamma`. ``upper_cvar`` and
+    ``lower_cvar`` are the quantile plus the excess over the tail mass (Rockafellar and
+    Uryasev). All three need ``df > 1`` and raise ``ValueError`` otherwise.
+
     References
     ----------
     .. [1] Fernandez, C. and Steel, M. F. J. (1998). On Bayesian modeling of fat tails
@@ -145,6 +167,8 @@ class IndependentSkewStudentT(DistributionHead):
     _noise_names = ("u", "t")
 
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -166,6 +190,13 @@ class IndependentSkewStudentT(DistributionHead):
         self._m1 = 2 * nu * math.exp(self._log_norm) / (nu - 1) if nu > 1 else math.nan
         self._m2 = nu / (nu - 2) if nu > 2 else math.nan
         self._crps_constants = crps_constants(nu) if nu > 1 else None
+        # A(w) = int_0^w (w - v) t(v) dv = f(0) w^2 sum_n b_n w^(2n) / ((2n + 1)(2n + 2)),
+        # (1 + v^2/nu)^(-(nu + 1)/2) = sum_n b_n v^(2n): term ratios at most w^2 for nu >= 1.
+        coef, b_n = [], 1.0
+        for n in range(_A_TERMS):
+            coef.append(b_n / ((2 * n + 1) * (2 * n + 2)))
+            b_n *= -((nu + 1) / 2 + n) / ((n + 1) * nu)
+        self._area_series = tuple(coef)
         super().__init__(
             event_shape=event_shape,
             target_loc=target_loc,
@@ -209,12 +240,12 @@ class IndependentSkewStudentT(DistributionHead):
         """Return the non-quantile summaries that exist for this ``df``.
 
         The mean exists for ``df > 1`` and the standard deviation for ``df > 2``.
-        Quantiles exist for every ``df``.
+        Quantiles and the entropy exist for every ``df``.
 
         Returns
         -------
         tuple of str
-            A subset of ``("mean", "stddev")``.
+            A subset of ``("mean", "stddev")``, then ``"entropy"``.
 
         See Also
         --------
@@ -224,9 +255,10 @@ class IndependentSkewStudentT(DistributionHead):
         --------
         >>> import kleros
         >>> kleros.layers.IndependentSkewStudentT(df=1.5).supported_summaries()
-        ('mean',)
+        ('mean', 'entropy')
         """
-        return tuple(name for name, ok in (("mean", self.df > 1), ("stddev", self.df > 2)) if ok)
+        moments = (("mean", self.df > 1), ("stddev", self.df > 2))
+        return tuple(name for name, ok in moments if ok) + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return ``("mean",)``, or nothing when the mean does not exist (``df <= 1``).
@@ -329,6 +361,63 @@ class IndependentSkewStudentT(DistributionHead):
         diff = g - 1 / g
         var = (self._m2 - self._m1 * self._m1) * diff * diff + self._m2
         return p["scale"] * torch.sqrt(var)
+
+    def _entropy(self, p: Params) -> Tensor:
+        # H = log sigma + log((1 + g^2) / (2 g)) + H_t: each half is a Student's t half
+        # stretched by g or 1/g, and the stretches weigh in with p0 and 1 - p0.
+        log_g = torch.log(p["asymmetry"])
+        h_t = standard_student_t(self.df)._entropy_constant
+        return torch.log(p["scale"]) + F.softplus(2 * log_g) - math.log(2.0) - log_g + h_t
+
+    def _standard_excess(self, x: Tensor, log_g: Tensor) -> Tensor:
+        """Return ``E[(Z - x)+]`` of the standard skew-t ``Z`` with asymmetry ``exp(log_g)``.
+
+        With ``c = 2 g / (1 + g^2)``: above 0, ``c g^2 e(x / g)``, ``e`` the excess of the
+        Student's t; below 0, with ``w = -g x``, the sum of positive terms
+        ``c (g^2 M1 / 2 + w / 2 + A(w) / g^2)``, ``A(w) = int_0^w (w - v) t(v) dv``
+        ``= w P(0 < T < w) - K (1 - (1 + w^2 / nu)^(-(nu - 1) / 2))``, ``K = M1 / 2``.
+        """
+        if self.df <= 1:
+            raise ValueError(
+                f"IndependentSkewStudentT has no mean for df <= 1, got df={self.df!r}, so "
+                "its expected excess and conditional values at risk are infinite; use df > 1"
+            )
+        nu = self.df
+        t = standard_student_t(nu)
+        log_c = math.log(2.0) + log_g - F.softplus(2 * log_g)
+        g = torch.exp(log_g)
+        above = x >= 0
+        u = torch.where(above, x / g, torch.zeros_like(x))
+        upper = torch.exp(log_c + 2 * log_g) * t._standard_excess(u)
+        # Below 0, w = -g x >= 0 from a safe argument on the other branch.
+        w = torch.where(above, torch.zeros_like(x), -x * g)
+        density = math.exp(self._log_norm)
+        small = w <= _A_SERIES
+        ws = torch.where(small, torch.ones_like(w), w)
+        near = torch.where(small, w, torch.zeros_like(w))
+        sq = near * near
+        series = torch.zeros_like(w)
+        for c_n in reversed(self._area_series):
+            series = series * sq + c_n
+        inner = 0.5 - standard_tail(ws, nu)  # P(0 < T < w), from w = 1/2 at least 0.18
+        half_m1 = 0.5 * self._m1
+        shortfall = -half_m1 * torch.expm1(-(nu - 1) / 2 * torch.log1p(ws * ws / nu))
+        area = torch.where(small, density * sq * series, ws * inner - shortfall)
+        lower = torch.exp(log_c) * (
+            g * g * half_m1 + 0.5 * w + area.clamp(min=0.0) * torch.exp(-2 * log_g)
+        )
+        return torch.where(above, upper, lower)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        scale = p["scale"]
+        log_g = torch.log(p["asymmetry"])
+        return scale * self._standard_excess((k - p["loc"]) / scale, log_g)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        # -Y is skew-t with -loc and asymmetry 1/g.
+        scale = p["scale"]
+        log_g = torch.log(p["asymmetry"])
+        return scale * self._standard_excess((p["loc"] - k) / scale, -log_g)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         loc, scale, g = (p[n][..., None] for n in ("loc", "scale", "asymmetry"))

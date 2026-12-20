@@ -10,7 +10,9 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads import _bounds
+from kleros.layers.heads._base import DistributionHead
 from kleros.layers.heads._location_scale import _LocationScaleHead
+from kleros.layers.heads.truncated_normal import _mills_many, _ratio, _upper_partial
 
 __all__ = ["IndependentCensoredNormal"]
 
@@ -28,6 +30,40 @@ def _squared_cdf_excess(x: Tensor) -> Tensor:
     cdf = torch.where(positive, 1 - tail, tail)
     square = torch.where(positive, -tail * (2 - tail), tail * tail)  # Phi^2 - [x > 0]
     return x * square + 2 * cdf * _bounds.pdf(x) - _math.ndtr(_math.SQRT_2 * x) / math.sqrt(math.pi)
+
+
+def _survival_integral(c: Tensor, beta: Tensor, length: Tensor) -> Tensor:
+    """Return ``int_c^beta Q(t) dt`` for ``c <= beta``, ``Q`` the normal survival function.
+
+    ``length = beta - c`` from original units; ``beta`` may be infinite. By parts it is
+    ``Q(c) (U + L Q(beta)/Q(c))`` with ``U`` of :func:`_upper_partial`, two positive
+    terms, from ``c >= 0``; at or below the median the mirror ``L - int Phi`` keeps at
+    least half of ``L``, and across it the two pieces from 0 (served).
+    """
+    zero, one = torch.zeros_like(c), torch.ones_like(c)
+
+    def from_point(a: Tensor, w: Tensor) -> Tensor:
+        # int_a^{a+w} Q / Q(a) for a >= 0, w possibly infinite.
+        inf_w = torch.isinf(w)
+        ws = torch.where(inf_w, one, w)
+        (inv_a, _), (inv_b, _) = _mills_many(a, a + ws)
+        r = torch.where(inf_w, zero, _ratio(a, ws, inv_a, inv_b))
+        return _upper_partial(a, w) + torch.where(inf_w, zero, ws * r)
+
+    log_ndtr = _math.log_ndtr_safe
+    up = c >= 0
+    below = (beta <= 0) & ~up
+    across = ~(up | below)
+    cu = torch.where(up, c, zero)
+    upper = torch.exp(log_ndtr(-cu)) * from_point(cu, torch.where(up, length, one))
+    bl = torch.where(below, -beta, zero)
+    ll = torch.where(below, length, zero)
+    lower = ll - torch.exp(log_ndtr(-bl)) * from_point(bl, ll)
+    v = torch.where(across, -c, zero)
+    bm = torch.where(across, beta, one)
+    half = 0.5 * (from_point(zero, bm) - from_point(zero, v))
+    middle = v + half
+    return torch.where(up, upper, torch.where(below, lower, middle))
 
 
 class IndependentCensoredNormal(_LocationScaleHead):
@@ -107,6 +143,17 @@ class IndependentCensoredNormal(_LocationScaleHead):
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
     likelihood; the gradient of the score in ``y`` is bounded by 1.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is
+    :math:`\sigma \int_c^\beta Q(t) dt` with :math:`Q` the latent normal's survival
+    function and :math:`c` the standardised :math:`\max(k, \text{low})`, plus
+    ``low - k`` below ``low``: the atom at ``high`` adds nothing above it, and the one at
+    ``low`` its distance. Above the median the integral is :math:`Q(c)` times two
+    positive terms from the Mills ratio (the pieces of
+    :class:`IndependentTruncatedNormal`), below it its mirror, so a threshold far in a
+    tail keeps its relative accuracy. ``upper_cvar`` and ``lower_cvar`` are the quantile
+    plus the excess over the tail mass (Rockafellar and Uryasev), the atoms included.
+    The entropy does not exist: the distribution mixes atoms and a density.
+
     References
     ----------
     .. [1] Jordan, A., Krueger, F. and Lerch, S. (2019). Evaluating probabilistic
@@ -127,6 +174,7 @@ class IndependentCensoredNormal(_LocationScaleHead):
     """
 
     has_crps = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -243,6 +291,32 @@ class IndependentCensoredNormal(_LocationScaleHead):
 
     def _stddev(self, p: Params) -> Tensor:
         return self._moments(p)[1]
+
+    def _excess_in(self, p: Params, k: Tensor, *, upper: bool) -> Tensor:
+        """Return ``E[(Y - k)+]`` (``upper``) or ``E[(k - Y)+]``, the mirror.
+
+        ``Y = clip(X, low, high)``: ``scale`` times the integral of the latent survival
+        function from ``k`` to ``high``, plus ``low - k`` for a threshold below ``low``.
+        """
+        loc, scale = p["loc"], p["scale"]
+        lo, hi = (self._lo, self._hi) if upper else (-self._hi, -self._lo)
+        kk, mu = (k, loc) if upper else (-k, -loc)
+        beta = _bounds.standardised(mu, scale, hi)
+        c = torch.minimum((torch.maximum(kk, torch.full_like(kk, lo)) - mu) / scale, beta)
+        length = ((hi - torch.maximum(kk, torch.full_like(kk, lo))) / scale).clamp(min=0.0)
+        inside = scale * _survival_integral(c, beta, length)
+        if math.isfinite(lo):
+            inside = inside + torch.relu(lo - kk)
+        return inside
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return self._excess_in(p, k, upper=True)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        return self._excess_in(p, k, upper=False)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        return DistributionHead._tail_means(self, p, levels, upper)
 
     def _standard_quantiles(self, levels: list[float]) -> list[float]:
         return [NormalDist().inv_cdf(q) for q in levels]

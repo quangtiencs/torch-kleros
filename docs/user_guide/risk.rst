@@ -82,7 +82,11 @@ head's Notes its own. A location-scale head serves ``loc + scale * c``, with the
 constant ``c`` of the standard distribution computed once in Python, so the conditional
 value at risk costs a multiply and an add per level, like a quantile. The multivariate
 normal and Student's t heads serve the tails of each element's marginal the same way, and
-the regression last layers those of their predictive distribution. The log-normal head
+the regression last layers those of their predictive distribution. The truncated and
+censored normal heads split the interval at the median of the parent normal and write
+each piece with the Mills ratio, so that an interval far in a tail keeps its relative
+accuracy; the skew Student's t head adds positive terms of the Student's t on each side
+of ``loc``. The log-normal head
 forms its tail means in log space, so that a small tail never underflows before the
 division by its mass. Each tail is computed directly, never as the mean minus the other
 tail, which would leave no correct digit in a small tail in float32.
@@ -134,7 +138,8 @@ Limits
 
 The other heads raise ``NotImplementedError``, whose message gives the estimate from
 samples. ``SPEC.md`` §9.17 lists them: some have a closed form that is not written yet (the
-Wishart and directional entropies; the tail risk of the beta, count and mixture heads),
+Wishart, directional and finite discrete entropies; the tail risk of the beta, count and
+mixture heads),
 others have none (the entropy of a mixture, or
 of a distribution with an atom and a density).
 

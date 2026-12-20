@@ -9,6 +9,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads import _bounds
+from kleros.layers.heads._base import DistributionHead
 from kleros.layers.heads._location_scale import _LocationScaleHead
 
 __all__ = ["IndependentTruncatedNormal"]
@@ -256,6 +257,102 @@ def _crps_piece_from_mode(w: Tensor) -> tuple[Tensor, Tensor, Tensor]:
     return d, m, big_w
 
 
+def _upper_partial(c: Tensor, length: Tensor) -> Tensor:
+    """Return ``int_0^L s h(s) ds / M(c)``, ``h(s) = exp(-s (c + s/2))``, for ``c >= 0``.
+
+    ``L`` may be infinite. ``Q(c)`` times it is ``int_c^{c+L} (z - c) phi(z) dz``. The
+    closed form ``T1(c) - r (L + T1(c + L))`` cancels for a short piece, which takes
+    quadrature instead, as in the CRPS.
+    """
+    inf_l = torch.isinf(length)
+    ls = torch.where(inf_l, torch.ones_like(length), length)
+    (inv_c, t1_c), (inv_b, t1_b) = _mills_many(c, c + ls)
+    r = torch.where(inf_l, torch.zeros_like(c), _ratio(c, ls, inv_c, inv_b))
+    close = (ls * (c + 0.5 * ls) < _CRPS_Q_SWITCH) & ~inf_l
+    lc = torch.where(close, ls, torch.zeros_like(ls))
+    h = _decay(c)
+    near = inv_c * _gl(lambda s: s * h(s), lc)
+    return torch.where(close, near, t1_c - r * (ls + t1_b))
+
+
+def _lower_partial(a: Tensor, v: Tensor) -> Tensor:
+    """Return ``int_0^v (v - s) h(s) ds / M(a)``, ``h(s) = exp(-s (a + s/2))``, ``a >= 0``.
+
+    ``Q(a)`` times it is ``int_a^{a+v} (a + v - z) phi(z) dz``; the closed form
+    ``v - T1(a) + r T1(a + v)`` cancels for a short piece, which takes quadrature.
+    """
+    (inv_a, t1_a), (inv_z, t1_z) = _mills_many(a, a + v)
+    r = _ratio(a, v, inv_a, inv_z)
+    close = v * (a + 0.5 * v) < _CRPS_Q_SWITCH
+    vc = torch.where(close, v, torch.zeros_like(v))
+    h = _decay(a)
+    vv = vc[..., None]
+    near = inv_a * _gl(lambda s: (vv - s) * h(s), vc)
+    return torch.where(close, near, v - t1_a + r * t1_z)
+
+
+def _piece(a: Tensor, width: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """Return ``1/M(a)``, ``d``, ``m`` and the end term of a piece ``[a, a + w]``, ``a >= 0``.
+
+    With ``h(s) = exp(-s (a + s/2))``, the density over ``pdf(a)``: ``d = int h / M(a)``,
+    the piece's share of ``Q(a)``; ``m = int s h / M(a)``; and ``w h(w) / M(a)``. ``w``
+    may be infinite. A short piece takes quadrature, as in the CRPS.
+    """
+    zero, one = torch.zeros_like(a), torch.ones_like(a)
+    inf_w = torch.isinf(width)
+    ws = torch.where(inf_w, one, width)
+    (inv_a, t1_a), (inv_b, t1_b) = _mills_many(a, a + ws)
+    r = torch.where(inf_w, zero, _ratio(a, ws, inv_a, inv_b))
+    close = (ws * (a + 0.5 * ws) < _CRPS_Q_SWITCH) & ~inf_w
+    wc = torch.where(close, ws, zero)
+    h = _decay(a)
+    dm = _gl(lambda t: torch.stack([h(t), t * h(t)]), wc)
+    d = torch.where(close, inv_a * dm[0], 1 - r)
+    m = torch.where(close, inv_a * dm[1], t1_a - r * (ws + t1_b))
+    end = torch.where(inf_w, zero, ws * torch.exp(-ws * (a + 0.5 * ws)) * inv_a)
+    return inv_a, d, m, end
+
+
+def _partial_excess(
+    alpha: Tensor, beta: Tensor, c: Tensor, from_lo: Tensor, to_hi: Tensor, log_z: Tensor
+) -> Tensor:
+    """Return ``int_c^beta (z - c) phi(z) dz / Z`` for ``alpha <= c <= beta`` (served).
+
+    ``from_lo = c - alpha`` and ``to_hi = beta - c`` come from the original units, so that
+    they keep their digits next to a bound far in a tail. With the interval above the
+    median, ``Q(c)/Z`` times :func:`_upper_partial` from ``c``, the ratio as
+    ``exp(-v (alpha + v/2)) M(c) / (M(alpha) d)`` with ``v = from_lo``; below it,
+    :func:`_lower_partial` from ``-beta`` over ``d``; across it, ``c`` above the median
+    takes ``Q(c)/Z`` in log space, and ``c`` below the median the piece below the median
+    plus the one above, all positive terms.
+    """
+    zero, one = torch.zeros_like(c), torch.ones_like(c)
+    log_ndtr = _math.log_ndtr_safe
+    above, below = alpha >= 0, beta <= 0
+    up = (c >= 0) & ~below
+    width = beta - alpha
+    # The interval above the median: one piece from alpha.
+    aa = torch.where(above, alpha, zero)
+    va = torch.where(above, from_lo, zero)
+    _, d_a, _, _ = _piece(aa, torch.where(above, width, one))
+    (inv_aa, _), (inv_c, _) = _mills_many(aa, aa + va)
+    share = _ratio(aa, va, inv_aa, inv_c) / d_a
+    share = torch.where(above, share, torch.exp(log_ndtr(-torch.where(up, c, zero)) - log_z))
+    cu = torch.where(up, c, zero)
+    upper = _upper_partial(cu, torch.where(up, to_hi, one)) * share
+    # The interval below the median: the mirror piece from -beta.
+    ab = torch.where(below, -beta, zero)
+    _, d_b, _, _ = _piece(ab, torch.where(below, width, one))
+    lower = _lower_partial(ab, torch.where(below, to_hi, zero)) / d_b
+    # c below the median, the interval across it.
+    mid = ~(up | below)
+    vm = torch.where(mid, -c, zero)
+    bm = torch.where(mid, beta, one)
+    half_mass = 0.5 * torch.where(torch.isinf(bm), one, torch.erf(bm / _SQRT2))
+    across = 0.5 * (_lower_partial(zero, vm) + _upper_partial(zero, bm)) + vm * half_mass
+    return torch.where(up, upper, torch.where(below, lower, across * torch.exp(-log_z)))
+
+
 class IndependentTruncatedNormal(_LocationScaleHead):
     r"""Truncated normal distribution head for targets known to lie in ``[low, high]``.
 
@@ -354,6 +451,23 @@ class IndependentTruncatedNormal(_LocationScaleHead):
     distance. Every element evaluates the quadrature, so the score costs about 11
     times the NLL with one bound and 3 times with two.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\log(\sigma \sqrt{2 \pi e} Z) + (\alpha\varphi(\alpha) -
+    \beta\varphi(\beta)) / (2Z)`. When the interval lies on one side of the median its
+    two terms grow like :math:`\alpha^2 / 2` with opposite signs, so the library writes
+    it from the bound :math:`a` nearest the median with the same pieces as the CRPS,
+    where they cancel by hand; a narrow interval takes quadrature.
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is
+    :math:`\sigma \int_c^\beta (z - c) \varphi(z) dz / Z`, :math:`c` the threshold
+    standardised and clamped to the interval, plus ``low - k`` below ``low``, written
+    with the same pieces and the piece's share of the tail mass instead of :math:`Z`; the
+    distances to the bounds come from original units, so that a threshold next to a
+    bound far in a tail keeps its digits. ``upper_cvar`` and ``lower_cvar`` are the
+    quantile plus the excess over the tail mass (Rockafellar and Uryasev). Against
+    mpmath in float32, the entropy is within 5e-7 of :math:`\max(1, |h|)` and the
+    excess within 5e-5 of its value, from intervals 1e-4 of ``scale`` wide to intervals
+    30 standard deviations in a tail.
+
     References
     ----------
     .. [1] Jordan, A., Krüger, F. and Lerch, S. (2019). Evaluating probabilistic
@@ -372,6 +486,8 @@ class IndependentTruncatedNormal(_LocationScaleHead):
     """
 
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -527,6 +643,95 @@ class IndependentTruncatedNormal(_LocationScaleHead):
 
     def _stddev(self, p: Params) -> Tensor:
         return self._moments(p)[1]
+
+    def _entropy(self, p: Params) -> Tensor:
+        # In s = z - a from the bound a nearest the median (mirrored below it), with
+        # h(s) = exp(-s (a + s/2)), d = int h / M(a) and m = int s h / M(a):
+        # H = log sigma + 1/2 + a m / (2d) - w h(w) / (2 M(a) d) + log d - log(1 / M(a)),
+        # since log Z = log pdf(a) + log(M(a) d): no term of the size of a^2 (design 0027).
+        alpha, beta = self._alpha_beta(p)
+        zero, one = torch.zeros_like(alpha), torch.ones_like(alpha)
+        up, low = alpha >= 0, beta <= 0
+        a = torch.where(up, alpha, torch.where(low, -beta, zero))
+        a = torch.where(torch.isfinite(a), a, zero)
+        inv_a, d, m, end = _piece(a, beta - alpha)
+        tail = 0.5 + 0.5 * (a * m - end) / d + torch.log(d) - torch.log(inv_a)
+        # Across the median: Z is at least the mass of a wide piece, so the plain form
+        # log(sqrt(2 pi e) Z) + (alpha pdf(alpha) - beta pdf(beta)) / (2Z) holds.
+        am = torch.where(up | low, -one, alpha)
+        bm = torch.where(up | low, one, beta)
+        log_z = _bounds.log_mass_safe(am, bm)
+        ra = torch.exp(_bounds.log_pdf(am) - log_z)
+        rb = torch.exp(_bounds.log_pdf(bm) - log_z)
+        ara = torch.where(torch.isfinite(am), am * ra, zero)
+        brb = torch.where(torch.isfinite(bm), bm * rb, zero)
+        across = _math.LOG_SQRT_2PI + 0.5 + log_z + 0.5 * (ara - brb)
+        std = torch.where(up | low, tail, across)
+        # A narrow interval: E[(t - c)(t + c)] / 2 + log int f, with f the density scaled
+        # to 1 at the point c nearest 0, by quadrature.
+        # In s = t - alpha over [0, width], the width from original units as in the
+        # excess; t - c = s - (c - alpha) and t + c = s + alpha + c.
+        narrow, na, nb = self._narrow(alpha, beta)
+        nw = (self._hi - self._lo) / p["scale"] if math.isfinite(self._hi - self._lo) else None
+        nw = torch.where(narrow, nw, nb - na) if nw is not None else nb - na
+        f = _bounds.scaled_pdf(na, nb)
+        off = torch.minimum(torch.maximum(-na, zero), nw)  # c - alpha
+        pieces = _bounds.MOMENT_PIECES
+        n_mass = _bounds.integrate(lambda t: f(na + t), zero, nw, pieces)
+        n_sq = _bounds.integrate(
+            lambda t: (t - off) * (t + 2 * na + off) * f(na + t), zero, nw, pieces
+        )
+        close_form = 0.5 * n_sq / n_mass + torch.log(n_mass)
+        std = torch.where(narrow, close_form, std)
+        return torch.log(p["scale"]) + std
+
+    def _excess_in(self, p: Params, k: Tensor, *, upper: bool) -> Tensor:
+        """Return ``E[(Y - k)+]`` (``upper``) or ``E[(k - Y)+]``, the mirror."""
+        alpha, beta = self._alpha_beta(p)
+        loc, scale = p["loc"], p["scale"]
+        z = (k - loc) / scale
+        # Distances to the bounds and the width in original units, the width from the
+        # bounds' difference in Python: alpha and beta are rounded to a sizeable share of
+        # a narrow interval far from loc, and so is a bound itself next to k.
+        span = self._hi - self._lo
+        from_lo = ((k - self._lo) / scale).clamp(min=0.0)
+        if math.isfinite(span):
+            width = span / scale
+            to_hi = (width - from_lo).clamp(min=0.0)
+        else:
+            width = beta - alpha
+            to_hi = ((self._hi - k) / scale).clamp(min=0.0)
+        if not upper:  # the deficit of Y is the excess of -Y over -k
+            alpha, beta, z, from_lo, to_hi = -beta, -alpha, -z, to_hi, from_lo
+        c = torch.minimum(torch.maximum(z, alpha), beta)
+        from_lo = torch.minimum(from_lo, width)
+        to_hi = torch.minimum(to_hi, width)
+        log_z = _bounds.log_mass_safe(alpha, beta)
+        wide = _partial_excess(alpha, beta, c, from_lo, to_hi, log_z)
+        # A narrow interval by quadrature in s = t - alpha over [0, width], with the
+        # distance from the bound and the width from original units: alpha and beta
+        # themselves are rounded to a large share of a narrow width far from loc.
+        narrow, a, b = self._narrow(alpha, beta)
+        nw = torch.where(narrow, width, b - a)
+        nv = torch.minimum(torch.where(narrow, from_lo, torch.zeros_like(nw)), nw)
+        f = _bounds.scaled_pdf(a, b)
+        zero = torch.zeros_like(nw)
+        num = _bounds.integrate(lambda t: (t - nv) * f(a + t), nv, nw)
+        close = num / _bounds.integrate(lambda t: f(a + t), zero, nw)
+        inside = scale * torch.where(narrow, close, wide)
+        # Below the near bound every outcome counts: its distance added in original units.
+        reach = (self._lo - k) if upper else (k - self._hi)
+        finite = torch.isfinite(alpha)
+        return inside + torch.relu(torch.where(finite, reach, torch.zeros_like(k)))
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return self._excess_in(p, k, upper=True)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        return self._excess_in(p, k, upper=False)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        return DistributionHead._tail_means(self, p, levels, upper)
 
     def _log_levels(self, p: Params, q: Tensor) -> tuple[Tensor, Tensor]:
         """Return the logs of ``Phi(alpha) + q Z`` and of ``Phi(-beta) + (1 - q) Z``.

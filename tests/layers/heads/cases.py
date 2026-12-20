@@ -1678,6 +1678,10 @@ class _SkewStudentTReference:
         m1 = 2 * nu * c / (nu - 1)
         return torch.as_tensor(self.loc + self.scale * m1 * (self.g - 1 / self.g))
 
+    def entropy(self) -> torch.Tensor:
+        stretch = np.log((1 + self.g**2) / (2 * self.g))
+        return torch.as_tensor(np.log(self.scale) + stretch + stats.t.entropy(self.df))
+
     @property
     def stddev(self) -> torch.Tensor:
         nu = self.df

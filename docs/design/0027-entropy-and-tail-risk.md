@@ -3,8 +3,8 @@
 - **Status**: accepted; implemented for a first group of heads (2026-12-16); the tails of
   the Weibull and gamma heads, the entropies of the beta, Dirichlet and multivariate
   normal heads, the marginal tails of the multivariate heads, and the entropy and tails of
-  the multivariate Student's t, learned-df Student's t and regression last layers, added
-  (2026-12-20)
+  the multivariate Student's t, learned-df Student's t and regression last layers, and
+  those of the truncated, censored and skew Student's t heads, added (2026-12-20)
 - **Source**: the conditional value at risk of Rockafellar and Uryasev (2002); the
   differential entropies of the families are textbook forms, centred here
 - **Amends**: `SPEC.md` §9 (the table of methods; new rules §9.15 to §9.17), §14.3, §14.5
@@ -166,6 +166,36 @@ The standard of design 0011, D3: every term of the size of the result.
   ONNX lacks): `log √2π + x·φ((x + ½)/x) + rem(x) − rem(x + ½)` and
   `(x + ½)(log1p(1/(2x)) + 1/(2x) − 1/(2x + 1) + rem′(x + ½) − rem′(x))`, `x = ν/2`.
   Against mpmath over `(2, 1000)`: 1.4e-7 in float32, 4.3e-13 in float64.
+- **Truncated normal** (2026-12-20). The entropy
+  `log(σ√(2πe) Z) + (αφ(α) − βφ(β))/(2Z)` adds `log Z ≈ −α²/2` to `αφ(α)/(2Z) ≈ α²/2`
+  when the interval lies above the median: at `α ≈ 8` float32 lost 4e-5 nats. In
+  `s = z − a` from the bound `a` nearest the median, with `h(s) = e^{−s(a + s/2)}` the
+  density over `φ(a)`, `d = ∫h/M(a)` and `m = ∫s h/M(a)`, `log Z = log φ(a) + log(M(a)d)`
+  and the entropy is `½ + (a·m − w h(w)/M(a))/(2d) + log d − log(1/M(a))`: the `a²` terms
+  are gone. `d` and `m` are the pieces of the CRPS (`1 − r` and `T₁(a) − r(w + T₁(b))`,
+  Gauss–Legendre on short pieces). The excess is `∫_c^β (z − c)φ/Z` in the same pieces,
+  with the piece's share of `Q` in place of `Z`. Two more sources of error showed against
+  mpmath: `α` and `β` are rounded to a sizeable share of a narrow interval far from `loc`
+  (20 ± 0.001 in float32), and so is the distance of a threshold to a bound; both are
+  taken from original units (`(high − low)/σ`, `(k − low)/σ`), and narrow intervals are
+  integrated in `s = t − α`. Float32 against mpmath, over ten intervals from `1e-4·σ` wide
+  to 30σ in a tail: entropy within 5e-7 of `max(1, |h|)`, excess within 5e-5 of its value
+  (the bounds of `test_risk.py`).
+- **Censored normal** (2026-12-20). The excess is `σ∫_c^β Q(t)dt` plus `low − k` below
+  `low`; above the median `Q(c)·(U + L·Q(β)/Q(c))`, `U` the truncated normal's piece, two
+  positive terms; below it `L − ∫Φ`, at least `L/2`. The entropy does not exist (atoms).
+- **Skew Student's t** (2026-12-20). Each half is a Student's t half stretched by `γ` or
+  `1/γ`, so `H = log σ + log((1 + γ²)/(2γ)) + H(ν)`. The excess above `loc` is
+  `cγ²e(z/γ)`; below it, writing it as `mean − k + deficit` would lose `log₁₀ γ⁴` digits
+  for `γ` far from 1, so it is `c(γ²M₁/2 + w/2 + A(w)/γ²)` with
+  `A(w) = w P(0 < T < w) − (M₁/2)(1 − (1 + w²/ν)^{−(ν−1)/2})`, whose two terms are
+  `w²f(0)` and `w²f(0)/2` near 0: they cancel by half, and `P(0 < T < w)` comes from
+  `½ − P(T > w)`. That was enough at moderate `γ`, but `A(w)/γ²` dominates the excess
+  for `γ` of 1e-3 (raw outputs of 40 in the export test), where the ONNX graph was off
+  by 6e-4. Below `w = ½`, `A` comes from its power series `f(0)w²Σ bₙw²ⁿ/((2n + 1)(2n + 2))`,
+  `(1 + v²/ν)^{−(ν+1)/2} = Σ bₙv²ⁿ`, whose term ratios are at most `w² ≤ ¼` for `ν ≥ 1`
+  (30 terms). Accuracy is that of the Student's t excess, 3e-6·ν in float32, for `γ`
+  from 1e-3 to 1e3 (`test_risk.py`).
 - **Weibull tails** (2026-12-20). With `a = 1/c`, `u = (k/λ)^c`, the excess is the
   integral of `exp(−(x/λ)^c)` above `k`, which the substitution `w = (x/λ)^c` turns into
   `λ Γ(1 + a) Q(a, u)`: one positive term, no subtraction in either tail. Below
@@ -240,6 +270,6 @@ The standard of design 0011, D3: every term of the size of the result.
 
 The closed forms listed in `SPEC.md` §9.17: the entropies of the Wishart, directional and
 finite discrete heads; the tails of the beta and Dirichlet heads (incomplete beta
-function), the count heads, the mixtures (a weighted sum of excesses, the quantile by bisection), the
-truncated and censored normal and the last-layer regression heads. A gallery example that
+function), the count heads and the mixtures (a weighted sum of excesses, the quantile by
+bisection). A gallery example that
 compares the tail means of two heads with equal quantiles is left for the user guide.

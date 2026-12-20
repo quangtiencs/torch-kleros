@@ -257,7 +257,6 @@ def test_low_rank_normal_entropy_ill_conditioned(
         assert abs(float(got[i]) - ref) <= tol * max(1.0, abs(ref))
 
 
-
 @pytest.mark.parametrize("df", [0.3, 1.0, 2.5, 7.0, 39.9, 40.0, 300.0, 1e4, 1e7])
 @pytest.mark.parametrize("n", [1, 2, 3, 10, 31])
 def test_multivariate_student_t_entropy_constant(df: float, n: int) -> None:
@@ -413,6 +412,147 @@ def test_positive_excess_gradients_are_finite(name: str, dtype: torch.dtype) -> 
     torch.testing.assert_close(k.grad, -survival, rtol=1e-4, atol=1e-6)
 
 
+# --------------------------------------------------- truncated, censored and skew heads
+
+# (low, high, loc, scale): the bulk, one bound far below loc, an interval 20 standard
+# deviations in a tail, narrow intervals near and far, one below the median, a wide scale.
+_TRUNCATED = [
+    (0.0, None, 0.0, 1.0),
+    (0.0, None, -8.0, 1.0),
+    (0.0, None, -30.0, 1.0),
+    (-1.0, 2.5, 0.3, 0.7),
+    (5.0, 5.001, 0.0, 1.0),
+    (-5e-5, 5e-5, 0.0, 1.0),
+    (20.0, 20.002, 0.0, 1.0),
+    (3.0, 9.0, 0.0, 1.0),
+    (None, 0.0, 12.0, 1.0),
+    (-1.0, 1.0, 0.0, 30.0),
+]
+
+
+def _normal_mass(a, b):
+    """``Phi(b) - Phi(a)`` in mpmath, from the tail on the side of the interval."""
+    return mpmath.ncdf(-a) - mpmath.ncdf(-b) if a >= 0 else mpmath.ncdf(b) - mpmath.ncdf(a)
+
+
+def _bounds_mp(low, high, loc, scale):
+    lo = mpmath.mpf(low) if low is not None else -mpmath.inf
+    hi = mpmath.mpf(high) if high is not None else mpmath.inf
+    return lo, hi, (lo - loc) / scale, (hi - loc) / scale
+
+
+@pytest.mark.parametrize(("dtype", "tol_h", "tol_e"), [(F64, 1e-13, 1e-11), (F32, 5e-7, 5e-5)])
+def test_truncated_normal_entropy_and_excess(dtype, tol_h, tol_e) -> None:
+    mpmath.mp.dps = 50
+    for low, high, m, s in _TRUNCATED:
+        head = L.IndependentTruncatedNormal(low=low, high=high)
+        p = {"loc": torch.tensor([m] * 3, dtype=dtype), "scale": torch.tensor([s] * 3, dtype=dtype)}
+        loc, scale = mpmath.mpf(float(p["loc"][0])), mpmath.mpf(float(p["scale"][0]))
+        lo, hi, a, b = _bounds_mp(low, high, loc, scale)
+        z = _normal_mass(a, b)
+        pa = a * mpmath.npdf(a) if mpmath.isfinite(a) else 0
+        pb = b * mpmath.npdf(b) if mpmath.isfinite(b) else 0
+        h = mpmath.log(mpmath.sqrt(2 * mpmath.pi * mpmath.e) * scale * z) + (pa - pb) / (2 * z)
+        got = float(head.entropy(p)[0])
+        assert abs(got - float(h)) <= tol_h * max(1.0, abs(float(h))), (low, high, m, s)
+        k = head.quantiles(p, (0.01, 0.5, 0.99))[0]
+        for kk, e in zip(k.tolist(), head.expected_excess(p, k).tolist(), strict=True):
+            c = min(max((mpmath.mpf(kk) - loc) / scale, a), b)
+            top = mpmath.npdf(b) if mpmath.isfinite(b) else 0
+            ref = scale * ((mpmath.npdf(c) - top) - c * _normal_mass(c, b)) / z
+            assert abs(e - float(ref)) <= tol_e * float(ref), (low, high, m, s, kk)
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-11), (F32, 5e-5)])
+def test_censored_normal_excess(dtype, tol) -> None:
+    """The latent survival function integrated from ``max(k, low)`` to ``high``."""
+    mpmath.mp.dps = 50
+    for low, high, m, s in [
+        (0.0, None, 0.0, 1.0),
+        (0.0, None, 8.0, 1.0),
+        (-1.0, 2.5, 0.3, 0.7),
+        (-1.0, 1.0, 0.0, 30.0),
+        (None, 0.0, 5.0, 1.0),
+        (2.0, 2.001, 0.0, 1.0),
+    ]:
+        head = L.IndependentCensoredNormal(low=low, high=high)
+        k = torch.tensor([m - 3 * s, m - 0.5 * s, m, m + 0.5 * s, m + 3 * s], dtype=dtype)
+        p = {"loc": torch.full((5,), m, dtype=dtype), "scale": torch.full((5,), s, dtype=dtype)}
+        loc, scale = mpmath.mpf(m), mpmath.mpf(s)
+        lo, hi, _, b = _bounds_mp(low, high, loc, scale)
+        for kk, e in zip(k.tolist(), head.expected_excess(p, k).tolist(), strict=True):
+            start = max(mpmath.mpf(kk), lo)
+            c = (start - loc) / scale
+            inner = 0 if c >= b else mpmath.quad(lambda t: mpmath.ncdf(-t), [c, b])
+            ref = scale * inner + (lo - kk if lo > kk else 0)
+            assert abs(e - float(ref)) <= tol * float(ref), (low, high, m, s, kk)
+
+
+def _skew_t_excess(x, g, nu):
+    c = 2 * g / (1 + g * g)
+    norm = mpmath.gamma((nu + 1) / 2) / (mpmath.gamma(nu / 2) * mpmath.sqrt(nu * mpmath.pi))
+
+    def density(z):
+        u = z / g if z >= 0 else z * g
+        return c * norm * (1 + u * u / nu) ** (-(nu + 1) / 2)
+
+    points = [x] + [v for v in (0, x + 1, x + 10) if v > x] + [mpmath.inf]
+    return mpmath.quad(lambda z: (z - x) * density(z), sorted(set(points[:-1])) + [mpmath.inf])
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+@pytest.mark.parametrize("df", [1.5, 4.0, 30.0])
+def test_skew_student_t_entropy_and_excess(df: float, dtype: torch.dtype) -> None:
+    """Both sides of loc for asymmetries from 0.1 to 10; the deficit is the mirror.
+
+    The tolerance is that of the Student's t excess, which it uses above loc.
+    """
+    mpmath.mp.dps = 40
+    tol = 1e-11 if dtype == F64 else 3e-6 * df
+    head = L.IndependentSkewStudentT(df=df)
+    xs = [-20.0, -3.0, -0.5, -1e-4, 0.0, 1e-4, 0.5, 3.0, 20.0]
+    # 1e-3 and 1e3: the far side's A(w) / g^2 dominates the excess (the export test's raw
+    # outputs of 40 reach them).
+    for g in (1e-3, 0.1, 0.7, 1.0, 3.0, 10.0, 1e3):
+        p = {
+            "loc": torch.zeros(9, dtype=dtype),
+            "scale": torch.ones(9, dtype=dtype),
+            "asymmetry": torch.full((9,), g, dtype=dtype),
+        }
+        k = torch.tensor(xs, dtype=dtype)
+        excess = head.expected_excess(p, k).tolist()
+        deficit = head._expected_deficit(p, k).tolist()
+        gm, nu = mpmath.mpf(g), mpmath.mpf(df)
+        for x, e, d in zip(xs, excess, deficit, strict=True):
+            for got, ref in (
+                (e, _skew_t_excess(mpmath.mpf(x), gm, nu)),
+                (d, _skew_t_excess(-mpmath.mpf(x), 1 / gm, nu)),
+            ):
+                if (x / g if x >= 0 else -x * g) > 10:
+                    continue  # the range of test_student_t_excess, whose excess it uses
+                assert abs(got - float(ref)) <= tol * float(ref), (df, g, x)
+        h_t = _math.student_t_entropy_float(df)
+        ref_h = math.log((1 + g * g) / (2 * g)) + h_t
+        assert abs(float(head.entropy(p)[0]) - ref_h) <= 1e-6 * max(1.0, abs(ref_h))
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+@pytest.mark.parametrize("name", ["IndependentTruncatedNormal", "IndependentCensoredNormal"])
+def test_bounded_normal_excess_gradients_are_finite(name: str, dtype: torch.dtype) -> None:
+    """Thresholds below, at, inside and beyond the bounds; the slope is ``-P(Y > k)``."""
+    head = getattr(L, name)(low=-1.0, high=2.0)
+    k = torch.tensor([-3.0, -1.0, -0.5, 0.0, 0.5, 2.0, 5.0], dtype=dtype, requires_grad=True)
+    loc = torch.full((7,), 0.3, dtype=dtype, requires_grad=True)
+    scale = torch.full((7,), 0.8, dtype=dtype, requires_grad=True)
+    out = head.expected_excess({"loc": loc, "scale": scale}, k)
+    out.sum().backward()
+    for v in (k.grad, loc.grad, scale.grad):
+        assert torch.isfinite(v).all()
+    inside = (k > -1.0) & (k < 2.0)
+    survival = 1 - head.cdf({"loc": loc, "scale": scale}, k.detach())
+    torch.testing.assert_close(k.grad[inside], -survival[inside], rtol=1e-4, atol=1e-6)
+
+
 def test_asymmetric_laplace_tails_are_exponential() -> None:
     """Beyond loc on its side, each tail is exponential: the CVaR is the quantile plus s."""
     head = L.IndependentAsymmetricLaplace()
@@ -449,6 +589,11 @@ def test_no_mean_no_tail_risk() -> None:
     with pytest.raises(ValueError, match="no mean for df <= 1"):
         head.upper_cvar(p, 0.9)
     assert torch.isfinite(head.entropy(p)).all()  # the entropy exists for every df
+    skew = L.IndependentSkewStudentT(df=1.0)
+    p["asymmetry"] = torch.ones(1)
+    with pytest.raises(ValueError, match="no mean for df <= 1"):
+        skew.lower_cvar(p, 0.1)
+    assert torch.isfinite(skew.entropy(p)).all()
 
 
 def test_one_level_only() -> None:

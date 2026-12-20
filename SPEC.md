@@ -641,6 +641,8 @@ inside compiled or exported code, call the head methods directly.
   | `IndependentStudentTLearnedDf` | `log scale + H(ν)` in torch for the learned `ν = df`, `x = ν/2`: `log √2π + x·φ((x + ½)/x) + rem(x) − rem(x + ½)` for the beta term (`φ(r) = r − 1 − log r`) and `(x + ½)·(log1p(1/(2x)) + 1/(2x) − 1/(2x + 1) + rem′(x + ½) − rem′(x))` for the digamma term, ONNX-safe |
   | `IndependentAsymmetricLaplace` | `1 + log scale + softplus(2 log κ) − log κ` |
   | `IndependentLogNormal` | `loc + log scale + ½ + log √(2π)` |
+  | `IndependentTruncatedNormal` | `log(σ√(2πe) Z) + (αφ(α) − βφ(β))/(2Z)`, `Z = Φ(β) − Φ(α)`; for an interval on one side of the median, in `s = z − a` from the bound `a` nearest it (mirrored below): `½ + (a·m − w h(w)/M(a))/(2d) + log d − log(1/M(a))`, `h(s) = e^{−s(a + s/2)}`, `d = ∫h/M(a)`, `m = ∫s h/M(a)`, so that the terms of size `a²` in `log Z` and `αφ(α)/Z` never meet; by quadrature in shifted coordinates for a narrow interval |
+  | `IndependentSkewStudentT(df=ν)` | `log scale + log((1 + γ²)/(2γ)) + H(ν)`, `H` of the Student's t, the middle term `softplus(2 log γ) − log 2γ` |
   | `IndependentWeibull` | `γ(1 − 1/k) + log(scale/k) + 1` |
   | `IndependentLevy` | `log scale + ½(1 + 3γ + log 16π)` |
   | `IndependentGamma` | `log scale + ½(1 + log 2πk) + rem(k) − 1/(2k) + (1 − k)·rem′(k)`, the exact `k + log Γ(k) + (1 − k)ψ(k) + log scale` with the terms of size `k log k` cancelled by hand |
@@ -668,7 +670,7 @@ inside compiled or exported code, call the head methods directly.
     directly, never as `mean` minus the other, which would lose a small tail.
   - **Without a mean** the excess and the upper value are infinite, and so is the lower value
     where the support is unbounded below: `has_cvar` heads raise `ValueError` for each
-    infinite one (`IndependentStudentT` with `df <= 1`: all three; `IndependentLevy`:
+    infinite one (`IndependentStudentT` and `IndependentSkewStudentT` with `df <= 1`: all three; `IndependentLevy`:
     `expected_excess` and `upper_cvar`, while its `lower_cvar` is finite, its support being
     positive); `IndependentCauchy` has no `has_cvar`.
   - **Served**: `export_onnx(upper_cvar=..., lower_cvar=...)` (§14).
@@ -684,6 +686,9 @@ inside compiled or exported code, call the head methods directly.
     | `IndependentLogNormal` | with `w = (log k − loc)/scale`, `M(x)` the Mills ratio and `T₁`: `kφ(w)(s + T₁(w) − T₁(w − s))/(M(w)⁻¹M(w − s)⁻¹)` for `w ≥ s`; `mean·(1 − e^{−x})`, `x = s(s/2 − w)`, plus the deficit in the same form for `w ≤ 0`; `s + T₁(·) − T₁(·)` as the integral of `M⁻¹T₁ > 0`, by quadrature below `s = ½`; between, below `s = 1`, `k(expm1(x)Φ(s − w) + Φ(s − w) − Φ(−w))` with the mass by quadrature below `s = ½`, and from `s = 1` the difference `mean·Φ(s − w) − kΦ(−w)` itself (its second term is at most 0.52 of the first there); `k <= 0`: `mean − k` | `exp(loc + s²/2 + log Φ(s − z_α) − log(1 − α))` and `exp(… + log Φ(z_α − s) − log α)` (`log_ndtr_safe`) |
     | `IndependentWeibull` | `λ Γ(1 + a) Q(a, u)` with `λ` = `scale`, `a = 1/c`, `c` = `concentration`, `u = (k/λ)^c`: one positive term, in log space (`log_gammainc_pair`); `k <= 0`: `mean − k` | `λ Γ(1 + a) Q(1 + a, u_α)/(1 − α)` and `λ Γ(1 + a) P(1 + a, u_α)/α`, `u_α = −log(1 − α)` in Python |
     | `IndependentGamma` | with `x = k/θ`, `θ` = `scale`, `a` = `concentration`: `θ (x f(x) + (a − x) Q(a, x))`, two positive terms up to the mean, the same form up to `a + c√a + 1` (`c = 1` below `a = 300`, 2.5 from there); beyond, `θ Q(a, x)(1 − δ)`, `δ = (1 − a)/D₁` from Legendre's continued fraction `Γ(a, x) = x^a e^{−x}/D₀`, evaluated from the bottom; `k <= 0`: `mean − k` | Rockafellar–Uryasev at the quantile `q`, written `θ a Q(a + 1, x)/(1 − α) − q expm1(log Q(a, x) − log(1 − α))`, `x = q/θ`, and the mirror with `P` and `α`: a positive term and a correction of the order of the error of `q` |
+    | `IndependentTruncatedNormal` | `scale·∫_c^β (z − c)φ(z)dz/Z` with `c` the clamped standardised threshold, plus `low − k` below `low`: in pieces from the bound nearest the median, `Q(c)·(T₁(c) − r(L + T₁(c + L)))`, `r` the ratio of the densities at the ends of a piece of length `L` (by Gauss–Legendre for a short piece), and the piece's share of `Q` instead of `log Z`; the distances to the bounds and the width from original units; quadrature in shifted coordinates for a narrow interval; the deficit is the mirror | Rockafellar–Uryasev at the bisected quantile |
+    | `IndependentCensoredNormal` | `scale·∫_c^β Q(t)dt` of the latent normal, `c` the standardised `max(k, low)`, plus `low − k` below `low`: `Q(c)·(U + L·Q(β)/Q(c))` above the median, two positive terms (`U` the truncated normal's), `L − ∫Φ` below it, the two pieces from 0 across it; the deficit is the mirror | Rockafellar–Uryasev at the closed-form quantile |
+    | `IndependentSkewStudentT(df=ν)`, `ν > 1` | with `c = 2γ/(1 + γ²)`, `x = z`: `scale·cγ²·e(x/γ)` for `x ≥ 0`, `e` the Student's t excess; for `x < 0`, `w = −γx`, `scale·c(γ²M₁/2 + w/2 + A(w)/γ²)`, `A(w) = ∫₀^w (w − v)f(v)dv`, below `w = ½` from its power series `f(0)w²Σ bₙw²ⁿ/((2n + 1)(2n + 2))` (30 terms, ratios at most ¼), above as `w·P(0 < T < w) − (M₁/2)(1 − (1 + w²/ν)^{−(ν−1)/2})` with `expm1` and `log1p`; all terms positive; the deficit is the mirror, `γ → 1/γ` | Rockafellar–Uryasev at the quantile |
     | `IndependentLevy` | infinite: `ValueError` | `upper_cvar` infinite (`ValueError`); `lower_cvar` `scale·T₁(a)/a` with `erfc(a/√2) = α`, `T₁(a) = 1/M(a) − a` in Python: the difference below `a = 1`, the continued fraction `1/(a + 2/(a + 3/(a + …)))` above, to depth 400 |
     | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
     | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `VariationalRegressionNormal`, `SparseGPRegressionNormal` | the normal's, per element, of the marginal or predictive `N(loc, σ)` (`σ` the norm of a row of the scale factor, or `s`) | the normal's: `loc ± σ·φ(z_α)/(1 − α)` and `/α` |
@@ -694,8 +699,7 @@ inside compiled or exported code, call the head methods directly.
   row above, its columns in the catalog of the skill (`tests/test_skill.py`) and its formula in
   its Notes. A closed form that exists but is not written yet is listed here, so that it is
   never mistaken for one that does not exist:
-  - **Entropy, closed form, not yet**: `IndependentTruncatedNormal`,
-    `IndependentSkewStudentT`, `IndependentHistogram`, `IndependentOrdinalLogistic`,
+  - **Entropy, closed form, not yet**: `IndependentHistogram`, `IndependentOrdinalLogistic`,
     `IndependentDiscreteLaplace`, `IndependentBetaBinomial` and `IndependentBinomial`
     (finite sums), `IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`, `Wishart`,
     `InverseWishart`, `IndependentRightCensoredWeibull` and
@@ -703,8 +707,7 @@ inside compiled or exported code, call the head methods directly.
     `VariationalDiscriminativeClassificationCategorical` and
     `VariationalGenerativeClassificationCategorical`.
   - **Expected excess and CVaR, closed form, not yet**: `IndependentBeta` (incomplete beta
-    function) and `Dirichlet` (its beta marginals), `IndependentTruncatedNormal`,
-    `IndependentCensoredNormal`, `IndependentSkewStudentT`, `IndependentHistogram`,
+    function) and `Dirichlet` (its beta marginals), `IndependentHistogram`,
     `IndependentSplineQuantile`, `IndependentPoisson`, `IndependentNegativeBinomial`,
     `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace`,
     `IndependentOrdinalLogistic`, the hurdle and zero-inflated heads,
