@@ -132,6 +132,11 @@ class IndependentOrdinalLogistic(DistributionHead):
 
     has_crps = True
     has_entropy = True
+    _tail_error = (
+        "ordered classes have no distance between them, so a mean over a tail averages "
+        "labels and means nothing; samples would average labels too. Use "
+        "head.quantile(p, level) for a tail class, or head.probs(p) for the share of each"
+    )
 
     def __init__(self, *, num_categories: int, event_shape: int | Sequence[int] = ()) -> None:
         if (

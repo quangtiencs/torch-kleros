@@ -2,6 +2,7 @@
 
 import inspect
 import math
+import re
 
 import numpy as np
 import pytest
@@ -618,11 +619,13 @@ def test_expected_excess_and_cvar(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(5,))
     if not head.has_cvar:
-        with pytest.raises(NotImplementedError, match="has_cvar is False"):
+        # A head whose tail has no meaning says why (§9.17); the others point to samples.
+        reason = "has_cvar is False" if head._tail_error is None else re.escape(head._tail_error)
+        with pytest.raises(NotImplementedError, match=reason):
             head.expected_excess(p, head.safe_value(p))
-        with pytest.raises(NotImplementedError, match="has_cvar is False"):
+        with pytest.raises(NotImplementedError, match=reason):
             head.upper_cvar(p, 0.9)
-        with pytest.raises(NotImplementedError, match="has_cvar is False"):
+        with pytest.raises(NotImplementedError, match=reason):
             head.lower_cvar(p, 0.1)
         return
     if "mean" not in head.supported_summaries():  # Student's t with df <= 1, Lévy

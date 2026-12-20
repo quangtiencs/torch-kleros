@@ -273,3 +273,14 @@ def test_binomial_signed_root_export(tmp_path) -> None:
         expected = head.quantiles(model(x), levels)
     got = np.stack([out["p0_1"], out["p50"], out["p99_9"]], -1)
     np.testing.assert_array_equal(got, expected.numpy())
+
+
+@pytest.mark.parametrize("method", ["expected_excess", "upper_cvar", "lower_cvar"])
+def test_ordinal_tail_risk_says_why_it_has_no_meaning(method: str) -> None:
+    head = Ordinal(num_categories=4)
+    p = head(torch.zeros(2, head.input_size))
+    arg = torch.ones(2) if method == "expected_excess" else 0.9
+    with pytest.raises(NotImplementedError, match=f"no {method}: ordered classes") as err:
+        getattr(head, method)(p, arg)
+    assert "Estimate it from samples" not in str(err.value)
+    assert "head.quantile(p, level)" in str(err.value)

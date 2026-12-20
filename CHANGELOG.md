@@ -60,6 +60,10 @@ affected heads.
 
 ### Fixed
 
+- `IndependentOrdinalLogistic.expected_excess`, `upper_cvar` and `lower_cvar` now say why
+  they raise: ordered classes have no distance, so a tail mean averages labels. The old
+  message suggested estimating them from samples, which averages labels too. It points
+  to `quantile` and `probs` instead.
 - The constraint `"unit_interval"` (`IndependentBeta`, `IndependentZeroOneInflatedBeta`,
   `IndependentBetaBinomial`) is exact in exported ONNX graphs. The optimizer of
   `torch.onnx.export` removes a product with a constant within 1e-5 of 1, which turned

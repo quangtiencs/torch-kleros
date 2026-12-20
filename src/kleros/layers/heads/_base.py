@@ -263,6 +263,8 @@ class DistributionHead(nn.Module):
     _nll_error: ClassVar[str | None] = None
     # Why no loss of kleros.losses trains this head and what does, or None (design 0018).
     _loss_error: ClassVar[str | None] = None
+    # Why the tail risk has no meaning for this head and what to use, or None (§9.17).
+    _tail_error: ClassVar[str | None] = None
     # The statistic estimate_target_stats_ sets target_scale to on a scale-only head (§7.2).
     _scale_statistic: ClassVar[str] = "the mean of y"
     # Trailing event dims that form one random vector (joint heads: 1). log_prob, nll and
@@ -1978,6 +1980,10 @@ default=None
         >>> head.expected_excess(p, torch.tensor([-1.0, 0.0, 1.0]))
         tensor([1.0833, 0.3989, 0.0833])
         """
+        if self._tail_error is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__} has no expected_excess: {self._tail_error}"
+            )
         if not self.has_cvar:
             raise NotImplementedError(
                 f"{type(self).__name__} has no closed-form expected excess in kleros "
@@ -2146,6 +2152,8 @@ default=None
         served levels, so that one evaluation of the quantiles serves them.
         """
         name = "upper_cvar" if upper else "lower_cvar"
+        if self._tail_error is not None:
+            raise NotImplementedError(f"{type(self).__name__} has no {name}: {self._tail_error}")
         if not self.has_cvar:
             raise NotImplementedError(
                 f"{type(self).__name__} has no closed-form {name} in kleros "

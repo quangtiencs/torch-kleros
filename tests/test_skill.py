@@ -579,6 +579,12 @@ TRIGGERS = {
         "at risk are infinite; lower_cvar is finite"
     ): lambda t: kleros.layers.IndependentLevy().upper_cvar({"scale": torch.ones(2)}, 0.9),
     (
+        "IndependentOrdinalLogistic has no expected_excess: ordered classes have no distance "
+        "between them"
+    ): lambda t: (
+        lambda head: head.expected_excess(head(torch.zeros(2, head.input_size)), torch.ones(2))
+    )(kleros.layers.IndependentOrdinalLogistic(num_categories=3)),
+    (
         "IndependentStable.estimate_alpha_beta_ needs at least 20 observed values per element "
         "for the 5 % and 95 % quantiles"
     ): lambda t: kleros.layers.IndependentStable().estimate_alpha_beta_(torch.randn(10)),
