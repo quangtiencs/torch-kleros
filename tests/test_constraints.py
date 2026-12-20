@@ -93,6 +93,26 @@ def test_unit_interval_stays_inside() -> None:
         c.inverse(torch.tensor([0.0]), min_positive=1e-6)
 
 
+@pytest.mark.onnx
+def test_unit_interval_survives_the_onnx_optimizer(tmp_path) -> None:
+    """The ONNX optimizer drops a product with a constant within 1e-5 of 1, as 1 - 2m."""
+    ort = pytest.importorskip("onnxruntime")
+    head = kleros.layers.IndependentBeta()
+    model = torch.nn.Sequential(torch.nn.Identity(), head).eval()
+    raw = torch.tensor([[4.868102, 0.0], [-9.0, 1.0], [12.0, -1.0]])
+    path = tmp_path / "beta.onnx"
+    kleros.serving.export_onnx(
+        model, raw[:2], path, summaries=(), quantiles=(), include_params=True
+    )
+    session = ort.InferenceSession(str(path))
+    (got,) = session.run(["params.proportion"], {session.get_inputs()[0].name: raw.numpy()})
+    want = head(raw.double())["proportion"].numpy()
+    # v to float32 rounding, not off by 2 * min_positive; at v = 0.992 that was a
+    # relative 2.7e-4 of 1 - v, which float32 keeps to 1e-5.
+    assert abs(got - want).max() < 2e-7
+    assert abs((1 - got[0]) - (1 - want[0])) / (1 - want[0]) < 2e-5
+
+
 def test_lower_cholesky_layout_and_round_trip() -> None:
     c = kleros.constraints.get("lower_cholesky")
     assert c.raw_size((3, 3)) == 6 and c.raw_size((2, 4, 4)) == 20

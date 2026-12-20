@@ -23,6 +23,15 @@ affected heads.
   serve tails with relative accuracy from levels 1e-6 to `1 - 1e-6` (Notes of each
   head). Serving a gamma tail adds about 5 000 ONNX nodes per tail.
 
+### Fixed
+
+- The constraint `"unit_interval"` (`IndependentBeta`, `IndependentZeroOneInflatedBeta`,
+  `IndependentBetaBinomial`) is exact in exported ONNX graphs. The optimizer of
+  `torch.onnx.export` removes a product with a constant within 1e-5 of 1, which turned
+  `min_positive + (1 - 2 min_positive) sigmoid(x)` into `sigmoid(x) + min_positive`: the
+  served proportion was off by up to `2 * min_positive`, a relative 3e-4 of `1 - v` at
+  `v = 0.992`, and every output built on `1 - v` with it.
+
 ## [0.21.0] - 2026-12-18
 
 ### Added

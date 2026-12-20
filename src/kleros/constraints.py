@@ -264,10 +264,13 @@ class _UnitInterval(Constraint):
     name = "unit_interval"
 
     def forward(self, raw: Tensor, min_positive: float) -> Tensor:
-        # Kept min_positive away from 0 and 1, so log v and log(1 - v) stay finite. The clamp
-        # guards the exported graph: onnxruntime evaluated the affine map to 1 + 1e-6.
+        # Kept min_positive away from 0 and 1, so log v and log(1 - v) stay finite. Written
+        # as s + m (1 - 2s), not m + (1 - 2m) s: the ONNX optimizer of torch.onnx.export
+        # removes a product with a constant within 1e-5 of 1, which left s + m, off by 2m
+        # (2e-6, a relative 3e-4 of 1 - v at v = 0.992). The clamp guards rounding.
         m = min_positive
-        return (m + (1 - 2 * m) * torch.sigmoid(raw)).clamp(m, 1 - m)
+        s = torch.sigmoid(raw)
+        return (s + m * (1 - 2 * s)).clamp(m, 1 - m)
 
     def inverse(self, value: Tensor, min_positive: float) -> Tensor:
         m = min_positive
