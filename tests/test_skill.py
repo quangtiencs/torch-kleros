@@ -584,6 +584,23 @@ TRIGGERS = {
     ): lambda t: (
         lambda head: head.expected_excess(head(torch.zeros(2, head.input_size)), torch.ones(2))
     )(kleros.layers.IndependentOrdinalLogistic(num_categories=3)),
+    "... has no ...: class labels have no order, so there is no tail to average": lambda t: (
+        lambda head: head.upper_cvar(head(torch.zeros(2, head.input_size)), 0.9)
+    )(kleros.layers.IndependentCategorical(num_categories=3)),
+    "IndependentVonMises has no ...: angles on the circle have no order": lambda t: (
+        lambda head: head.lower_cvar(head(torch.zeros(2, head.input_size)), 0.1)
+    )(kleros.layers.IndependentVonMises()),
+    "... has no ...: directions on the sphere have no order, so there is no tail to average": (
+        lambda t: (lambda head: head.upper_cvar(head(torch.zeros(2, head.input_size)), 0.9))(
+            kleros.layers.VonMisesFisher(event_shape=3)
+        )
+    ),
+    (
+        "... has no ...: symmetric positive-definite matrices have no order, so there is no "
+        "tail to average"
+    ): lambda t: (lambda head: head.upper_cvar(head(torch.zeros(2, head.input_size)), 0.9))(
+        kleros.layers.Wishart(event_shape=(2, 2), df=4.0)
+    ),
     (
         "IndependentStable.estimate_alpha_beta_ needs at least 20 observed values per element "
         "for the 5 % and 95 % quantiles"

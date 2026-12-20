@@ -58,6 +58,10 @@ class _SphericalHead(DistributionHead):
 
     joint_ndims = 1
     has_entropy = True
+    _tail_error = (
+        "directions on the sphere have no order, so there is no tail to average. Use "
+        "head.mean(p) and head.stddev(p), or head.entropy(p) for the spread"
+    )
 
     def __init__(self, *, event_shape: int | Sequence[int], min_positive: float = 1e-6) -> None:
         shape = (event_shape,) if isinstance(event_shape, int) else tuple(event_shape)

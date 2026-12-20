@@ -142,6 +142,11 @@ class IndependentVonMises(DistributionHead):
 
     has_kl = True
     has_entropy = True
+    _tail_error = (
+        "angles on the circle have no order: where a tail starts depends on where the "
+        "circle is cut. Use head.mean(p) and head.circular_stddev(p), or head.entropy(p) "
+        "for the spread"
+    )
 
     has_crps = True
 

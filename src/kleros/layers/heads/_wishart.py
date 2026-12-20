@@ -89,6 +89,10 @@ class _WishartHead(DistributionHead):
     has_rsample = True
     has_kl = True
     has_entropy = True
+    _tail_error = (
+        "symmetric positive-definite matrices have no order, so there is no tail to "
+        "average. Use head.mean(p), or head.entropy(p) for the spread"
+    )
     # The sign of (p + 1) log|S| in the entropy and of the digamma term's shift: +1 and
     # -(p + 1) for the Wishart, as the inverse-Wishart subclass overrides.
     _inverse = False

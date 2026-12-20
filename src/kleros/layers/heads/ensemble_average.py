@@ -276,6 +276,8 @@ class EnsembleAverageDistribution(DistributionHead):
         )
         object.__setattr__(self, "has_kl", isinstance(member, (*_CLASSES, *_SAME_FAMILY)))
         object.__setattr__(self, "has_crps", type(member) in crps)
+        # Labels and ordered classes have no tail to average, whatever the mixture.
+        object.__setattr__(self, "_tail_error", member._tail_error)
 
     @property
     def ensemble_size(self) -> int:

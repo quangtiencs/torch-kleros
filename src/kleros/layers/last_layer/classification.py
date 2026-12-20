@@ -41,6 +41,8 @@ __all__ = [
 
 # Floor of the feature noise of the generative head, in feature units.
 _NOISE_FLOOR = 1e-6
+# The reason the tail risk raises, the categorical head's (SPEC §9.17).
+_NOMINAL_TAIL_ERROR = IndependentCategorical._tail_error
 
 
 def _check_num_categories(name: str, num_categories: object) -> int:
@@ -176,6 +178,7 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
     """
 
     has_entropy = True
+    _tail_error = _NOMINAL_TAIL_ERROR
     _noise_names = ("eps", "u")
     _cat: IndependentCategorical  # labels, support and sampling; not a submodule
 
@@ -833,6 +836,7 @@ class VariationalGenerativeClassificationCategorical(_FeatureDensity, _LastLayer
     """
 
     has_entropy = True
+    _tail_error = _NOMINAL_TAIL_ERROR
     _cat: IndependentCategorical  # labels, support and sampling; not a submodule
     class_log_prior: Tensor
 
@@ -1441,6 +1445,7 @@ class SparseGPClassificationCategorical(_SparseGP, _FeatureDensity, _LastLayerHe
     """
 
     has_entropy = True
+    _tail_error = _NOMINAL_TAIL_ERROR
     _noise_names = ("eps", "u")
     _cat: IndependentCategorical  # labels, support and sampling; not a submodule
 

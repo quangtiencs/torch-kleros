@@ -737,7 +737,9 @@ inside compiled or exported code, call the head methods directly.
     (learned `α` and `β`, design 0028). CVaR has no meaning for nominal (`IndependentCategorical`), ordinal
     (`IndependentOrdinalLogistic`: its classes are ordered but have no distance, so it serves
     no mean), directional (`IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`) and
-    matrix (`Wishart`, `InverseWishart`) heads.
+    matrix (`Wishart`, `InverseWishart`) heads. Their tail methods raise `NotImplementedError`
+    with that reason and the summaries to use instead, not the estimate from samples of the
+    other heads, which would average labels or directions too.
 
 ## 10. Training
 

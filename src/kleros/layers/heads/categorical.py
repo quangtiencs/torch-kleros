@@ -100,6 +100,11 @@ class IndependentCategorical(_TemperatureHead):
 
     has_kl = True
     has_entropy = True
+    _tail_error = (
+        "class labels have no order, so there is no tail to average; samples would "
+        "average labels too. Use head.probs(p) for the share of each class, or "
+        "head.entropy(p) for the spread"
+    )
 
     def __init__(
         self,

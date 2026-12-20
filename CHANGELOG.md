@@ -73,10 +73,14 @@ affected heads.
   `IndependentBinomial` carry no gradient, as `SPEC.md` §9.2 says of integer quantiles.
   Their gradient was nan where the signed root of design 0024 meets 0 (for example a
   rate of 1 at level 0.5), and so was that of `lower_cvar` built on them.
-- `IndependentOrdinalLogistic.expected_excess`, `upper_cvar` and `lower_cvar` now say why
-  they raise: ordered classes have no distance, so a tail mean averages labels. The old
-  message suggested estimating them from samples, which averages labels too. It points
-  to `quantile` and `probs` instead.
+- `expected_excess`, `upper_cvar` and `lower_cvar` of the heads whose outcomes have no
+  tail now say why they raise: ordered classes have no distance
+  (`IndependentOrdinalLogistic`), class labels no order (`IndependentCategorical`, the
+  classification last-layer heads), and neither have angles, directions or matrices
+  (`IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`, `Wishart`,
+  `InverseWishart`); `EnsembleAverageDistribution` gives its member's reason. The old
+  message suggested estimating them from samples, which averages labels or
+  directions too. Each points to the summaries that describe the head instead.
 - The constraint `"unit_interval"` (`IndependentBeta`, `IndependentZeroOneInflatedBeta`,
   `IndependentBetaBinomial`) is exact in exported ONNX graphs. The optimizer of
   `torch.onnx.export` removes a product with a constant within 1e-5 of 1, which turned
