@@ -40,6 +40,8 @@ affected heads.
   `IndependentCensoredNormal` and `IndependentSkewStudentT` (`df > 1`), and `entropy` for
   `IndependentTruncatedNormal` and `IndependentSkewStudentT`. They keep their relative
   accuracy in float32 for intervals far in a tail and for asymmetries far from 1.
+- `expected_excess`, `upper_cvar` and `lower_cvar` for `IndependentBeta`, `Dirichlet`
+  (each element's beta marginal) and `IndependentZeroOneInflatedBeta`.
 
 ### Fixed
 

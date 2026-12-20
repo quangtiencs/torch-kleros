@@ -689,6 +689,8 @@ inside compiled or exported code, call the head methods directly.
     | `IndependentTruncatedNormal` | `scale·∫_c^β (z − c)φ(z)dz/Z` with `c` the clamped standardised threshold, plus `low − k` below `low`: in pieces from the bound nearest the median, `Q(c)·(T₁(c) − r(L + T₁(c + L)))`, `r` the ratio of the densities at the ends of a piece of length `L` (by Gauss–Legendre for a short piece), and the piece's share of `Q` instead of `log Z`; the distances to the bounds and the width from original units; quadrature in shifted coordinates for a narrow interval; the deficit is the mirror | Rockafellar–Uryasev at the bisected quantile |
     | `IndependentCensoredNormal` | `scale·∫_c^β Q(t)dt` of the latent normal, `c` the standardised `max(k, low)`, plus `low − k` below `low`: `Q(c)·(U + L·Q(β)/Q(c))` above the median, two positive terms (`U` the truncated normal's), `L − ∫Φ` below it, the two pieces from 0 across it; the deficit is the mirror | Rockafellar–Uryasev at the closed-form quantile |
     | `IndependentSkewStudentT(df=ν)`, `ν > 1` | with `c = 2γ/(1 + γ²)`, `x = z`: `scale·cγ²·e(x/γ)` for `x ≥ 0`, `e` the Student's t excess; for `x < 0`, `w = −γx`, `scale·c(γ²M₁/2 + w/2 + A(w)/γ²)`, `A(w) = ∫₀^w (w − v)f(v)dv`, below `w = ½` from its power series `f(0)w²Σ bₙw²ⁿ/((2n + 1)(2n + 2))` (30 terms, ratios at most ¼), above as `w·P(0 < T < w) − (M₁/2)(1 − (1 + w²/ν)^{−(ν−1)/2})` with `expm1` and `log1p`; all terms positive; the deficit is the mirror, `γ → 1/γ` | Rockafellar–Uryasev at the quantile |
+    | `IndependentBeta`, `Dirichlet` (each element's beta marginal) | with `X ~ Beta(a, b)`, `φ = a + b`, `μ = a/φ`: `(μ − k)S + g/φ`, `S = I_{1−k}(b, a)`, `g = kᵃ(1 − k)ᵇ/B(a, b)` (`log_beta_prefactor`), positive terms up to the mean; beyond it where `1 − k ≤ ¾` and `(1 − k)φ ≤ ¾(b + 1)`, the positive series of the beta CRPS (term ratios at most ¾, 80 terms in float32 and 150 in float64); `μ − k` below 0, 0 above 1; the deficit is the mirror `(b, a, 1 − k)`, with `k` passed exactly | upper: Rockafellar–Uryasev at the quantile, positive terms; lower: the same where the quantile `y > ½`, and `μ I_y(a + 1, b)/α − y·expm1(log I_y(a, b) − log α)` where `y ≤ ½`, the incomplete beta function then its own series (a small `a` puts the tail far below its quantile) |
+    | `IndependentZeroOneInflatedBeta` | `p₁(1 − k)⁺ + p₀(−k)⁺ + p_mid·E[(X − k)⁺]`, the beta's; the deficit the mirror | Rockafellar–Uryasev at the quantile |
     | `IndependentLevy` | infinite: `ValueError` | `upper_cvar` infinite (`ValueError`); `lower_cvar` `scale·T₁(a)/a` with `erfc(a/√2) = α`, `T₁(a) = 1/M(a) − a` in Python: the difference below `a = 1`, the continued fraction `1/(a + 2/(a + 3/(a + …)))` above, to depth 400 |
     | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
     | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `VariationalRegressionNormal`, `SparseGPRegressionNormal` | the normal's, per element, of the marginal or predictive `N(loc, σ)` (`σ` the norm of a row of the scale factor, or `s`) | the normal's: `loc ± σ·φ(z_α)/(1 − α)` and `/α` |
@@ -706,12 +708,10 @@ inside compiled or exported code, call the head methods directly.
     `IndependentRightCensoredLogNormal` (their latent distributions),
     `VariationalDiscriminativeClassificationCategorical` and
     `VariationalGenerativeClassificationCategorical`.
-  - **Expected excess and CVaR, closed form, not yet**: `IndependentBeta` (incomplete beta
-    function) and `Dirichlet` (its beta marginals), `IndependentHistogram`,
+  - **Expected excess and CVaR, closed form, not yet**: `IndependentHistogram`,
     `IndependentSplineQuantile`, `IndependentPoisson`, `IndependentNegativeBinomial`,
     `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace`,
-    `IndependentOrdinalLogistic`, the hurdle and zero-inflated heads,
-    `IndependentZeroOneInflatedBeta`, the mixtures of normal, Laplace, logistic, Student's t
+    `IndependentOrdinalLogistic`, the hurdle and zero-inflated heads, the mixtures of normal, Laplace, logistic, Student's t
     and log-normal components (the excess is the weighted sum; the quantile bisects), the
     right-censored heads, and the marginals of the copulas (the marginal head's, not yet
     delegated).

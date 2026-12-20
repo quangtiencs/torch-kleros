@@ -59,6 +59,9 @@ class Case:
     # Elements whose draws the dtype resolves, for the Monte Carlo check of the entropy
     # (default: all).
     mc_valid: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
+    # The upper end of a support bounded by the family (1 for proportions), where the
+    # integral of the survival function stops; ``high`` gives it for the bounded heads.
+    support_end: float | None = None
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -669,6 +672,7 @@ def _cases() -> list[Case]:
                 None,
                 False,
                 positive_support=True,
+                support_end=1.0,
                 quantile_tol=1e-4,
                 # A small beta puts mass within 2^-52 of 1, where float64 rounds the draws
                 # and log_prob misses the peak of the density.
@@ -1027,7 +1031,11 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.beta.ppf(q, *_dirichlet_marginal(p)),
                 False,
                 positive_support=True,
+                support_end=1.0,
                 quantile_tol=1e-4,
+                # The cdf of one element needs the whole concentration vector.
+                extra={"marginal": lambda p: dict(zip("ab", _dirichlet_marginal(p), strict=True))},
+                ref_sf=lambda m, y: stats.beta.sf(y, m["a"], m["b"]),
             )
         )
     for e in ((), (3,)):
@@ -1164,6 +1172,7 @@ def _cases() -> list[Case]:
                 _zoib_ppf,
                 False,
                 torch_equivalent=False,
+                support_end=1.0,
                 quantile_tol=1e-4,
             )
         )

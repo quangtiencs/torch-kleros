@@ -4,7 +4,8 @@
   the Weibull and gamma heads, the entropies of the beta, Dirichlet and multivariate
   normal heads, the marginal tails of the multivariate heads, and the entropy and tails of
   the multivariate Student's t, learned-df Student's t and regression last layers, and
-  those of the truncated, censored and skew Student's t heads, added (2026-12-20)
+  those of the truncated, censored and skew Student's t heads, and the tails of the
+  beta, Dirichlet and zero-one-inflated beta heads, added (2026-12-20)
 - **Source**: the conditional value at risk of Rockafellar and Uryasev (2002); the
   differential entropies of the families are textbook forms, centred here
 - **Amends**: `SPEC.md` §9 (the table of methods; new rules §9.15 to §9.17), §14.3, §14.5
@@ -196,6 +197,26 @@ The standard of design 0011, D3: every term of the size of the result.
   `(1 + v²/ν)^{−(ν+1)/2} = Σ bₙv²ⁿ`, whose term ratios are at most `w² ≤ ¼` for `ν ≥ 1`
   (30 terms). Accuracy is that of the Student's t excess, 3e-6·ν in float32, for `γ`
   from 1e-3 to 1e3 (`test_risk.py`).
+- **Beta tails** (2026-12-20). `E[(X − k)⁺] = (μ − k)S + g/φ` with `g` the centred
+  prefactor (`log_beta_prefactor`): positive terms below the mean, a difference above it,
+  replaced next to 1 by the positive series of the CRPS. That series converges while its
+  term ratio, which moves monotonically from `(1 − k)φ/(b + 1)` to `1 − k`, stays below
+  1; the CRPS stops at ratios of ½, the excess goes to ¾ (80 and 150 terms), since the
+  difference lost 2e-4 of an upper tail mean in the ONNX graph at `a = 0.14, b = 4.3`,
+  `1 − k = 0.62`. The upper tail mean is
+  Rockafellar–Uryasev at the quantile, a sum. The lower one subtracts: with `a = 0.006`
+  the 5 % quantile is 3e-216 and its tail mean 2e-218, so where the quantile `y ≤ ½` it
+  is `μ I_y(a + 1, b)/α − y·expm1(log I_y(a, b) − log α)`, algebraically the same value
+  (`μ I_y(a + 1, b) = μ I_y(a, b) − g/φ`), from the series of the incomplete beta function
+  without its symmetry. Above ½ that form loses to the symmetry (`I = 1 − v`, against
+  the cdf's own error, which Rockafellar–Uryasev cancels because the quantile solved
+  that very cdf), so the subtraction stays there. In float32 the excess at a threshold
+  far beyond the mean of a concentrated beta inherits the incomplete beta function's
+  error amplified by the cancellation: 1.3e-3 at `φ = 500`, level 0.99. Making
+  `_math.betainc` choose its symmetry by the mean rather than by ½ would remove that
+  floor; it is shared by the Student's t, binomial and negative binomial heads, so it is left
+  for a change of its own. The Dirichlet head serves the tails of each beta marginal, the
+  zero-one-inflated head adds the distances of its atoms.
 - **Weibull tails** (2026-12-20). With `a = 1/c`, `u = (k/λ)^c`, the excess is the
   integral of `exp(−(x/λ)^c)` above `k`, which the substitution `w = (x/λ)^c` turns into
   `λ Γ(1 + a) Q(a, u)`: one positive term, no subtraction in either tail. Below
@@ -270,6 +291,6 @@ The standard of design 0011, D3: every term of the size of the result.
 
 The closed forms listed in `SPEC.md` §9.17: the entropies of the Wishart, directional and
 finite discrete heads; the tails of the beta and Dirichlet heads (incomplete beta
-function), the count heads and the mixtures (a weighted sum of excesses, the quantile by
+the count heads and the mixtures (a weighted sum of excesses, the quantile by
 bisection). A gallery example that
 compares the tail means of two heads with equal quantiles is left for the user guide.

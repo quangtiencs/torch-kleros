@@ -536,6 +536,88 @@ def test_skew_student_t_entropy_and_excess(df: float, dtype: torch.dtype) -> Non
         assert abs(float(head.entropy(p)[0]) - ref_h) <= 1e-6 * max(1.0, abs(ref_h))
 
 
+def _beta_excess_mp(a, b, k):
+    """``E[(X - k)+] = mu I_{1-k}(b, a + 1) - k I_{1-k}(b, a)`` in mpmath."""
+    if k <= 0:
+        return a / (a + b) - k
+    mu, kc = a / (a + b), 1 - k
+    return mu * mpmath.betainc(b, a + 1, 0, kc, regularized=True) - k * mpmath.betainc(
+        b, a, 0, kc, regularized=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("dtype", "tol_tail", "tol_excess"), [(F64, 1e-9, 1e-9), (F32, 1e-4, 2e-3)]
+)
+def test_beta_excess_and_tails(dtype, tol_tail, tol_excess) -> None:
+    """Levels 0.01 to 0.99, proportions 0.02 to 0.999, concentrations 0.3 to 500.
+
+    The references are Rockafellar and Uryasev at the float64 quantile, which is
+    stationary there; the lower one as ``mu I_y(a + 1, b) / level - y (I_y(a, b) / level
+    - 1)``, since ``1 - y`` needs hundreds of digits where ``y`` is 1e-216.
+    """
+    mpmath.mp.dps = 40
+    head = L.IndependentBeta()
+    for mu, phi in [(m, f) for m in (0.02, 0.3, 0.5, 0.9, 0.999) for f in (0.3, 2.0, 50.0, 500.0)]:
+        p = {
+            "proportion": torch.tensor([mu], dtype=dtype),
+            "concentration": torch.tensor([phi], dtype=dtype),
+        }
+        p64 = {k: v.double() for k, v in p.items()}
+        m, f = (mpmath.mpf(float(p[n])) for n in ("proportion", "concentration"))
+        a, b = m * f, (1 - m) * f
+        for level in (0.01, 0.05, 0.5, 0.95, 0.99):
+            q = float(head.quantile(p64, level))
+            if q < torch.finfo(dtype).tiny:
+                continue  # the quantile and its tail lie below every float
+            qm = mpmath.mpf(q)
+            upper = qm + _beta_excess_mp(a, b, qm) / (1 - mpmath.mpf(level))
+            lower = m * mpmath.betainc(a + 1, b, 0, qm, regularized=True) / level - qm * (
+                mpmath.betainc(a, b, 0, qm, regularized=True) / level - 1
+            )
+            for got, ref in (
+                (head.upper_cvar(p, level), upper),
+                (head.lower_cvar(p, level), lower),
+            ):
+                assert abs(float(got) - float(ref)) <= tol_tail * float(ref), (mu, phi, level)
+            k = torch.tensor([q], dtype=dtype)
+            kq = mpmath.mpf(float(k))
+            pairs = (
+                (head.expected_excess(p, k), _beta_excess_mp(a, b, kq)),
+                (head._expected_deficit(p, k), _beta_excess_mp(b, a, 1 - kq)),
+            )
+            for got, ref in pairs:
+                if ref > 1e-30:
+                    assert abs(float(got) - float(ref)) <= tol_excess * float(ref), (mu, phi, level)
+
+
+def test_dirichlet_and_zoib_tails_are_their_parts() -> None:
+    """The Dirichlet marginals are betas; the zero-one-inflated beta adds its atoms."""
+    alpha = torch.tensor([[0.7, 2.0, 5.0]], dtype=F64)
+    head = L.Dirichlet(event_shape=3)
+    beta = L.IndependentBeta(event_shape=3)
+    total = alpha.sum(-1, keepdim=True)
+    pb = {"proportion": alpha / total, "concentration": total.expand(1, 3)}
+    for level in (0.05, 0.95):
+        for name in ("upper_cvar", "lower_cvar"):
+            torch.testing.assert_close(
+                getattr(head, name)({"concentration": alpha}, level), getattr(beta, name)(pb, level)
+            )
+    zoib = L.IndependentZeroOneInflatedBeta()
+    gates = torch.tensor([[0.1, 0.6, 0.3]], dtype=F64)
+    pz = {
+        "gate_logits": gates.log(),
+        "proportion": torch.tensor([0.4], dtype=F64),
+        "concentration": torch.tensor([3.0], dtype=F64),
+    }
+    one = L.IndependentBeta()
+    pb1 = {"proportion": pz["proportion"], "concentration": pz["concentration"]}
+    for k in (-0.5, 0.2, 0.7, 1.5):
+        kt = torch.tensor([k], dtype=F64)
+        want = 0.3 * max(1 - k, 0) + 0.1 * max(-k, 0) + 0.6 * one.expected_excess(pb1, kt)
+        torch.testing.assert_close(zoib.expected_excess(pz, kt), want)
+
+
 @pytest.mark.parametrize("dtype", [F64, F32])
 @pytest.mark.parametrize("name", ["IndependentTruncatedNormal", "IndependentCensoredNormal"])
 def test_bounded_normal_excess_gradients_are_finite(name: str, dtype: torch.dtype) -> None:

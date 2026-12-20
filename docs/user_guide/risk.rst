@@ -86,7 +86,9 @@ the regression last layers those of their predictive distribution. The truncated
 censored normal heads split the interval at the median of the parent normal and write
 each piece with the Mills ratio, so that an interval far in a tail keeps its relative
 accuracy; the skew Student's t head adds positive terms of the Student's t on each side
-of ``loc``. The log-normal head
+of ``loc``. The beta, Dirichlet and zero-one-inflated beta heads take their lower
+tail mean from the incomplete beta function at ``a + 1`` where the quantile lies below
+one half, so that a tail far below its quantile keeps its digits. The log-normal head
 forms its tail means in log space, so that a small tail never underflows before the
 division by its mass. Each tail is computed directly, never as the mean minus the other
 tail, which would leave no correct digit in a small tail in float32.
@@ -138,7 +140,7 @@ Limits
 
 The other heads raise ``NotImplementedError``, whose message gives the estimate from
 samples. ``SPEC.md`` §9.17 lists them: some have a closed form that is not written yet (the
-Wishart, directional and finite discrete entropies; the tail risk of the beta, count and
+Wishart, directional and finite discrete entropies; the tail risk of the count and
 mixture heads),
 others have none (the entropy of a mixture, or
 of a distribution with an atom and a density).

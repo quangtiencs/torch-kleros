@@ -9,7 +9,13 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
-from kleros.layers.heads.beta import IndependentBeta, beta_quantile, dirichlet_entropy
+from kleros.layers.heads.beta import (
+    IndependentBeta,
+    beta_excess,
+    beta_lower_tail_means,
+    beta_quantile,
+    dirichlet_entropy,
+)
 
 __all__ = ["Dirichlet"]
 
@@ -93,6 +99,11 @@ class Dirichlet(DistributionHead):
     - \sum_i (\alpha_i - 1)\psi(\alpha_i)`, written with Stirling's formula as for
     :class:`IndependentBeta`, with the same accuracy.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess`, ``upper_cvar`` and
+    ``lower_cvar`` are those of each element's beta marginal
+    :math:`\mathrm{Beta}(\alpha_i, \alpha_0 - \alpha_i)`, as in
+    :class:`IndependentBeta`, with the same accuracy.
+
     Examples
     --------
     >>> import torch
@@ -111,6 +122,7 @@ class Dirichlet(DistributionHead):
 
     has_kl = True
     has_entropy = True
+    has_cvar = True
 
     joint_ndims = 1
     has_rsample = True
@@ -284,6 +296,28 @@ class Dirichlet(DistributionHead):
         ref = p["concentration"]
         q = torch.tensor(levels, dtype=ref.dtype, device=ref.device)
         return self._quantile_at(p, q, _math.normal_quantiles(levels, ref))
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        alpha = p["concentration"]
+        return beta_excess(alpha, self._others(alpha), k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        alpha = p["concentration"]
+        return beta_excess(self._others(alpha), alpha, 1 - k, k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # Those of the beta marginals: the upper one is Rockafellar and Uryasev at the
+        # quantile, positive terms; the lower one as IndependentBeta's.
+        alpha = p["concentration"]
+        lv = torch.zeros(len(levels), dtype=alpha.dtype, device=alpha.device)
+        a, b = alpha[..., None] + lv, self._others(alpha)[..., None] + lv
+        z = _math.normal_quantiles(levels, alpha)
+        if not upper:
+            return beta_lower_tail_means(a, b, levels, z)
+        levels_t = torch.tensor(levels, dtype=a.dtype, device=a.device) + torch.zeros_like(a)
+        q, qc = beta_quantile(a, b, levels_t, z)
+        inv = torch.tensor([1 / (1 - v) for v in levels], dtype=a.dtype, device=a.device)
+        return q + beta_excess(a, b, q, qc) * inv
 
     def _safe_value(self, p: Params) -> Tensor:
         mean = self._mean(p)

@@ -512,6 +512,9 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
     from scipy import integrate
 
     out = np.empty(k.shape)
+    marginal = case.extra.get("marginal")
+    if callable(marginal):  # elementwise parameters of the marginals
+        p = marginal(p)
     for idx in np.ndindex(k.shape):
         # Per-sample values (the sparse GP's ood_score) have no event axes.
         one = {n: np.asarray(v[idx[: v.ndim]]) for n, v in p.items()}
@@ -524,7 +527,7 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
         lower = float(k[idx])
         # A bounded support ends the integral at its upper bound, where the survival
         # function drops to 0 with a kink that quad over [k, inf) misses.
-        high = case.kwargs.get("high")
+        high = case.kwargs.get("high", case.support_end)
         if high is not None and math.isfinite(float(high)):  # type: ignore[arg-type]
             end = float(high)  # type: ignore[arg-type]
             out[idx] = (

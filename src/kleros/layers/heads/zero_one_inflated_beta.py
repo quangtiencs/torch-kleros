@@ -14,6 +14,7 @@ from kleros.layers.heads.beta import (
     _beta_crps_inside,
     _beta_crps_parts,
     _floor_subnormal,
+    beta_excess,
     beta_quantile,
 )
 
@@ -133,6 +134,12 @@ class IndependentZeroOneInflatedBeta(DistributionHead):
     incomplete beta function as for :class:`IndependentBeta` (4e-4 at 1e6 when the
     beta part carries the mass). The score costs about 20 times the NLL.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is
+    :math:`p_1 (1 - k)_+ + p_0 (-k)_+ + p_{mid} E[(X - k)_+]`, with the excess of the beta
+    part from :class:`IndependentBeta`; the deficit is the mirror. ``upper_cvar`` and
+    ``lower_cvar`` are the quantile plus the excess over the tail mass (Rockafellar and
+    Uryasev), which holds with the atoms too.
+
     References
     ----------
     .. [1] Ospina, R. and Ferrari, S. L. P. (2010). Inflated beta distributions.
@@ -152,6 +159,7 @@ class IndependentZeroOneInflatedBeta(DistributionHead):
     """
 
     has_crps = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -240,6 +248,34 @@ class IndependentZeroOneInflatedBeta(DistributionHead):
         v_beta = mu * (1 - mu) / (1 + phi)
         var = p0 * m * m + p1 * (1 - m) ** 2 + pm * (v_beta + (mu - m) ** 2)
         return torch.sqrt(var)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        # The atoms add their distances above k: p1 (1 - k)+ and p0 (-k)+.
+        probs = F.softmax(p["gate_logits"], dim=-1)
+        p0, pm, p1 = probs[..., 0], probs[..., 1], probs[..., 2]
+        a, b = self._shapes(p)
+        return p1 * torch.relu(1 - k) + p0 * torch.relu(-k) + pm * beta_excess(a, b, k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        probs = F.softmax(p["gate_logits"], dim=-1)
+        p0, pm, p1 = probs[..., 0], probs[..., 1], probs[..., 2]
+        a, b = self._shapes(p)
+        return p0 * torch.relu(k) + p1 * torch.relu(k - 1) + pm * beta_excess(b, a, 1 - k, k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # Rockafellar and Uryasev at the quantile, as the default, with the gate's class
+        # axis kept last.
+        q = self._quantiles(p, levels)
+        expand = {
+            "gate_logits": p["gate_logits"][..., None, :],
+            "proportion": p["proportion"][..., None],
+            "concentration": p["concentration"][..., None],
+        }
+        inv = [1 / (1 - lv) if upper else 1 / lv for lv in levels]
+        mass = torch.tensor(inv, dtype=q.dtype, device=q.device)
+        if upper:
+            return q + self._expected_excess(expand, q) * mass
+        return q - self._expected_deficit(expand, q) * mass
 
     def _quantile_at(self, p: Params, q: Tensor) -> Tensor:
         probs = F.softmax(p["gate_logits"], dim=-1)

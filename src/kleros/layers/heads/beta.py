@@ -127,6 +127,11 @@ def beta_quantile(
 
 # ---------------------------------------------------------------------- CRPS (design 0026)
 
+# The expected excess uses the same series up to ratios of 3/4 (y <= 3/4 and
+# y phi <= 3/4 (b + 1)): the ratio m_(n+1) / m_n moves monotonically from its first value
+# to y, and n 0.75^n falls below the dtype's epsilon by these counts.
+_EXCESS_RATIO = 0.75
+_EXCESS_TERMS = {torch.float32: 80, torch.float64: 150}
 # Terms of the series of E(y - X)_+ near a bound, by dtype: its term ratios stay below 1/2
 # where it is used and its factor (1 + n (1 - mu)) grows linearly.
 _PARTIAL_TERMS = {torch.float32: 40, torch.float64: 64}
@@ -241,17 +246,20 @@ def _bound_scores(mu: Tensor, phi: Tensor) -> tuple[Tensor, Tensor]:
     return -mu * torch.expm1(lam0), -(1 - mu) * torch.expm1(lam1)
 
 
-def _partial_below(a: Tensor, phi: Tensor, mu1: Tensor, y: Tensor, log_g: Tensor) -> Tensor:
+def _partial_below(
+    a: Tensor, phi: Tensor, mu1: Tensor, y: Tensor, log_g: Tensor, terms: int | None = None
+) -> Tensor:
     """Return ``E(y - X)_+ = (g y / a) sum_n m_n (1 + n mu1) / (a + 1 + n)``.
 
     ``m_0 = 1``, ``m_(n+1) = m_n y (phi + n) / (a + 1 + n)``, the terms of the series of
     ``I_y(a, b)``, and ``mu1 = 1 - mu``: positive terms whose ratios are at most 1/2 where
     ``y <= 1/2`` and ``y phi <= (a + 1) / 2``. With ``b``, ``mu`` and ``1 - y`` in place
-    of ``a``, ``1 - mu`` and ``y``, it is ``E(X - y)_+``.
+    of ``a``, ``1 - mu`` and ``y``, it is ``E(X - y)_+``. ``terms`` defaults to
+    ``_PARTIAL_TERMS``.
     """
     m = torch.ones_like(y)
     total = torch.zeros_like(y)
-    for n in range(_PARTIAL_TERMS.get(y.dtype, 64)):
+    for n in range(terms or _PARTIAL_TERMS.get(y.dtype, 64)):
         total = total + m * (1 + n * mu1) / (a + 1 + n)
         m = m * y * (phi + n) / (a + 1 + n)
     return torch.exp(log_g) * y / a * total
@@ -316,6 +324,61 @@ def _beta_crps(mu: Tensor, phi: Tensor, y: Tensor) -> Tensor:
     below = parts.at0.clamp(min=0) - y
     above = parts.at1.clamp(min=0) + (y - 1)
     return torch.where(parts.inside, inner, torch.where(y <= 0, below, above))
+
+
+def beta_excess(a: Tensor, b: Tensor, k: Tensor, kc: Tensor | None = None) -> Tensor:
+    """Return ``E[(X - k)+]`` of ``X ~ Beta(a, b)``, for any ``k`` (served).
+
+    With ``phi = a + b`` and ``mu = a / phi``: ``(mu - k) S + g / phi``, ``S = P(X > k)``
+    and ``g = k^a (1 - k)^b / B(a, b)``, positive terms up to the mean; above it the same
+    difference, whose terms are equal far in the tail, so there, where ``1 - k <= 3/4``
+    and ``(1 - k) phi <= 3/4 (b + 1)``, the positive series of :func:`_partial_below`.
+    ``mu - k`` below 0 and 0 above 1. ``kc``, ``1 - k`` when the caller has it exactly,
+    keeps ``k`` next to 1; the deficit is ``beta_excess(b, a, 1 - k, k)``.
+    """
+    phi = a + b
+    mu, mu_c = a / phi, b / phi
+    kc = 1 - k if kc is None else kc
+    inside = (k > 0) & (kc > 0)
+    ks = torch.where(inside, k, mu)
+    yc = torch.where(inside, kc, mu_c)
+    survival = _math.betainc(b, a, yc, ks)
+    g = torch.exp(_math.log_beta_prefactor(a, b, ks, yc))
+    general = ((mu - ks) * survival + g / phi).clamp(min=0.0)
+    r = _EXCESS_RATIO
+    near = inside & (yc <= r) & (yc * phi <= r * (b + 1)) & (ks > mu)
+    safe = 0.5 * torch.minimum(torch.full_like(b, r), r * (b + 1) / phi)
+    yu = torch.where(near, yc, safe)
+    log_g = _math.log_beta_prefactor(b, a, yu, 1 - yu)
+    series = _partial_below(b, phi, mu, yu, log_g, _EXCESS_TERMS.get(k.dtype, 150))
+    inner = torch.where(near, series, general)
+    return torch.where(inside, inner, torch.where(k <= 0, mu - k, torch.zeros_like(k)))
+
+
+def beta_lower_tail_means(a: Tensor, b: Tensor, levels: list[float], z: Tensor) -> Tensor:
+    """Return the lower tail means of ``Beta(a, b)`` at ``levels``, the last axis of ``a``.
+
+    Rockafellar and Uryasev, ``y - E[(y - X)+] / level`` at the quantile ``y``, subtract
+    a value of the size of ``y`` when the tail is far smaller than its quantile (a small
+    ``a``). Where ``y <= 1/2`` the incomplete beta function is its own series, accurate in
+    relative terms, and the same value is written ``mu I_y(a + 1, b) / level - y
+    expm1(log I_y(a, b) - log level)``, ``E[X 1{X <= y}] = mu I_y(a + 1, b)``: a positive
+    term and a correction of the order of the error of ``y``. ``z`` are the normal
+    quantiles of the levels, for the start of the quantile.
+    """
+    lv = torch.tensor(levels, dtype=a.dtype, device=a.device)
+    y, yc = beta_quantile(a, b, lv + torch.zeros_like(a), z)
+    inv = torch.tensor([1 / v for v in levels], dtype=a.dtype, device=a.device)
+    rockafellar = y - beta_excess(b, a, yc, y) * inv
+    low = y <= 0.5
+    ys = torch.where(low, y, torch.full_like(y, 0.25))
+    ysc = 1 - ys
+    log_lv = torch.tensor([math.log(v) for v in levels], dtype=a.dtype, device=a.device)
+    part = _math.betainc(a + 1, b, ys, ysc)
+    tail = _math.betainc(a, b, ys, ysc)
+    direct = a / (a + b) * part * inv - ys * torch.expm1(torch.log(tail) - log_lv)
+    out = torch.where(low, direct, rockafellar)
+    return torch.minimum(out, y).clamp(min=0.0)  # between 0 and the quantile
 
 
 class IndependentBeta(DistributionHead):
@@ -416,6 +479,21 @@ class IndependentBeta(DistributionHead):
     costs about 25 times the NLL. Its derivative in ``y`` is taken at the smallest
     normal float for subnormal targets.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is
+    :math:`(\mu - k) S + g / \phi`, :math:`S = P(Y > k)` and
+    :math:`g = k^a (1 - k)^b / B(a, b)`: positive terms up to the mean, and next to 1
+    the positive series of the CRPS; the deficit is its mirror. ``upper_cvar`` is the
+    quantile plus the excess over the tail mass (Rockafellar and Uryasev); ``lower_cvar``
+    is the mirror where the quantile :math:`y > 1/2`, and
+    :math:`\mu I_y(a + 1, b) / \alpha - y\,\mathrm{expm1}(\log I_y(a, b) - \log \alpha)`
+    below, so that a tail far below its quantile (a small :math:`a`) keeps its relative
+    accuracy. Against mpmath, for levels from 0.01 to 0.99, ``proportion`` from 0.02 to
+    0.999 and ``concentration`` from 0.3 to 500: the tail means within 1e-4 in float32
+    and 1e-9 in float64; the excess at those quantiles within 1e-9 in float64, and in
+    float32 within the error of the incomplete beta function, which a threshold far
+    beyond the mean of a concentrated beta amplifies (1.3e-3 at ``concentration = 500``,
+    level 0.99).
+
     References
     ----------
     .. [1] Ferrari, S. and Cribari-Neto, F. (2004). Beta regression for modelling rates
@@ -444,6 +522,7 @@ class IndependentBeta(DistributionHead):
 
     has_kl = True
     has_entropy = True
+    has_cvar = True
 
     has_rsample = True
     has_crps = True
@@ -519,6 +598,22 @@ class IndependentBeta(DistributionHead):
         # Two square roots: mu (1 - mu) / (1 + phi) underflows float32 into subnormals for
         # large concentrations, which onnxruntime turns into NaN.
         return torch.sqrt(mu * (1 - mu)) * torch.rsqrt(1 + p["concentration"])
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return beta_excess(*self._shapes(p), k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        a, b = self._shapes(p)
+        return beta_excess(b, a, 1 - k, k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # The upper mean adds positive terms (the default); the lower one may not.
+        if upper:
+            return super()._tail_means(p, levels, upper)
+        mu = p["proportion"]
+        lv = torch.zeros(len(levels), dtype=mu.dtype, device=mu.device)
+        a, b = (t[..., None] + lv for t in self._shapes(p))
+        return beta_lower_tail_means(a, b, levels, _math.normal_quantiles(levels, mu))
 
     def _quantile_at(self, p: Params, q: Tensor, z: Tensor | None = None) -> Tensor:
         """Solve the cdf in ``logit y`` at levels ``q`` that broadcast against ``p[..., None]``."""
