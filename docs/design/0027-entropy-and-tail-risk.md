@@ -88,7 +88,7 @@ The standard of design 0011, D3: every term of the size of the result.
   `M_Y − k = M_Y (1 − e^{−x})`, `x = s(s/2 − w)`, which never overflows. Between, below
   `s = 1`, `k (expm1(x) Φ(s − w) + Φ(s − w) − Φ(−w))` with the normal mass by quadrature
   for a narrow distribution; from `s = 1` the plain difference, whose second term is at
-  most 0.52 of the first there (the ratio `M(w)/M(w − s)`), where the centred form above
+  most 0.53 of the first there (the ratio `M(w)/M(w − s)`), where the centred form above
   cancels (3e-2 at `s = 5`). Measured over `w ∈ [−9, 9]` and the band, for `s` from 1e-4
   to 20: 4e-13 (float64), 1.1e-5 (float32). Both tails are one form on `[lo, lo + s]`
   (`lo = w − s` above, `−w` below), so the Mills ratios and the integral are evaluated

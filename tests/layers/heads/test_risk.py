@@ -991,3 +991,21 @@ def test_export_raises_an_infinite_tail_before_tracing(tmp_path, export: str) ->
                 model, torch.randn(8, 4), tmp_path / "m", upper_cvar=(0.9,)
             )
     assert not (tmp_path / "m").exists()
+
+
+def test_lognormal_band_ratio_is_below_0_53() -> None:
+    """From s = 1, M(s - w) / M(-w) <= 0.53 for 0 < w < s (SPEC §9.16, the log-normal row).
+
+    The ratio of the two terms of the plain excess and deficit in the band, with ``M`` the
+    Mills ratio; its largest value on the grid is about 0.5232.
+    """
+    from scipy import special
+
+    def mills(x: np.ndarray) -> np.ndarray:
+        return special.erfcx(x / math.sqrt(2)) * math.sqrt(math.pi / 2)
+
+    s = np.linspace(1.0, 40.0, 400)[:, None]
+    w = s * np.linspace(1e-6, 1 - 1e-6, 2000)[None, :]
+    ratio = mills(s - w) / mills(-w)
+    assert ratio.max() <= 0.53
+    assert ratio.max() > 0.52  # the bound is tight

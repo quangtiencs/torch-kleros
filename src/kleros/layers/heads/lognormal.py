@@ -226,7 +226,7 @@ class IndependentLogNormal(_LocationScaleHead):
         # The mirror forms: in the far tail w >= s the excess plus k - M = -k expm1(x) >= 0;
         # below the median the product that the excess adds to M - k; in the band
         # k (mass - expm1(x) Phi(w - s)) for a narrow distribution, from s = 1 the plain
-        # k Phi(w) - M Phi(w - s), whose second term is at most 0.52 of the first there.
+        # k Phi(w) - M Phi(w - s), whose second term is at most 0.53 of the first there.
         return self._excess_and_deficit(p, k)[1]
 
     def _excess_and_deficit(self, p: Params, k: Tensor) -> tuple[Tensor, Tensor]:
@@ -272,7 +272,7 @@ class IndependentLogNormal(_LocationScaleHead):
         )
         gap = _math.expm1(s * (0.5 * s - wm)) * upper
         centred = torch.exp(log_k) * (gap + mass)
-        # From s = 1 the plain difference: its second term is at most 0.52 of the first
+        # From s = 1 the plain difference: its second term is at most 0.53 of the first
         # in the band (the ratio of Mills ratios M(w) / M(w - s)), where gap and mass
         # above would cancel for a wide distribution near w = s. Phi(-w) may underflow
         # where k overflows, so that product is formed in log space.
