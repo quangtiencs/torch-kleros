@@ -139,6 +139,14 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
     for the head's current ``df``. There is no CRPS: it would need the
     gradient of the incomplete beta function in ``df``. No extra is needed.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\log \sigma + \frac{\nu + 1}{2}(\psi(\frac{\nu + 1}{2}) - \psi(\frac{\nu}{2}))
+    + \log(\sqrt{\nu} B(\frac{\nu}{2}, \frac12))`, from Stirling's formula and
+    ONNX-safe functions so that it is served and differentiable in ``df``: an error of
+    1.5e-7 in float32 and 5e-13 in float64 over the range of ``df``. The conditional
+    values at risk are not computed: they would need the gradient of the incomplete beta
+    function in ``df``, as the CRPS (design 0013).
+
     The Fisher information of :math:`\nu` decays as :math:`\nu^{-4}` [1]_, so a learned
     ``df`` above about 30 is a sign of tails close to normal rather than a measured value:
     seeds of the same fit end at quite different values there, with the same likelihood.
@@ -165,6 +173,8 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
     >>> head.log_prob(params, torch.zeros(8, 1)).shape
     torch.Size([8, 1])
     """
+
+    has_entropy = True
 
     def __init__(
         self,
@@ -281,6 +291,19 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
     def _stddev(self, p: Params) -> Tensor:
         df = p["df"]
         return p["scale"] * torch.sqrt(df / (df - 2))
+
+    def _entropy(self, p: Params) -> Tensor:
+        # log scale + (x + 1/2)(psi(x + 1/2) - psi(x)) + log(sqrt(df) B(x, 1/2)), x = df/2,
+        # from Stirling's formula and ONNX-safe functions (served): the beta term is
+        # log(2 pi)/2 + x phi((x + 1/2)/x) + rem(x) - rem(x + 1/2), as in
+        # _math.student_t_entropy_float, and the digammas differ by
+        # log1p(1/(2x)) + 1/(2x) - 1/(2x + 1) + rem'(x + 1/2) - rem'(x) (design 0027).
+        x = p["df"] / 2
+        h = x + 0.5
+        rem, drem = _math.stirling_rem, _math.stirling_rem_derivative_safe
+        beta = _math.LOG_SQRT_2PI + x * _math.phi_ratio(h, x) + (rem(x) - rem(h))
+        steps = _math.log1p(0.5 / x) + 0.5 / x - 1 / (2 * x + 1) + (drem(h) - drem(x))
+        return torch.log(p["scale"]) + h * steps + beta
 
     # ------------------------------------------------------------------ quantiles
 

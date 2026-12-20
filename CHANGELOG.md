@@ -29,6 +29,13 @@ affected heads.
   `torch.distributions.Beta` is off by a nat from a concentration of a few million; the
   low-rank entropy takes its log-determinant from Gram–Schmidt on the stacked factor and
   stays accurate in float32 when `scale_diag` is small next to `cov_factor`.
+- `expected_excess`, `upper_cvar` and `lower_cvar` of each element's marginal for
+  `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL` and
+  `MultivariateStudentTLowRank`, and of the predictive distribution for
+  `VariationalRegressionNormal`, `VariationalRegressionStudentT` and
+  `SparseGPRegressionNormal`. The multivariate Student's t heads, the three regression
+  last layers and `IndependentStudentTLearnedDf` gain `entropy` too, also served as the
+  summary `"entropy"`.
 
 ### Fixed
 

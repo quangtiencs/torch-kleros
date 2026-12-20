@@ -2179,6 +2179,34 @@ def student_t_entropy_float(df: float) -> float:
     return (df + 1) / 2 * _digamma_half_step_float(x) + beta
 
 
+def multivariate_student_t_entropy_float(df: float, n: int) -> float:
+    """Return the entropy of the standard ``n``-variate Student's t with ``df`` > 0.
+
+    ``(df + n)/2 (digamma((df + n)/2) - digamma(df/2)) + n/2 log(df pi)
+    + lgamma(df/2) - lgamma((df + n)/2)``, the joint entropy for an identity scale;
+    ``n = 1`` is :func:`student_t_entropy_float`. The difference of digammas is a sum
+    of ``n/2`` positive steps ``1/(x + j)``, with :func:`_digamma_half_step_float` for
+    odd ``n``.
+    From ``df = 40`` the rest comes from Stirling's formula as
+    ``n/2 (log(2 pi) + 1) - (x + n/2 - 1/2) log1p(n/(2x)) + rem(x) - rem(x + n/2)``,
+    ``x = df/2``, so that the terms of size ``n log df`` never cancel (design 0027).
+    """
+    x, h = df / 2, n / 2
+    if n % 2:
+        steps = _digamma_half_step_float(x) + sum(1 / (x + 0.5 + j) for j in range(n // 2))
+    else:
+        steps = sum(1 / (x + j) for j in range(n // 2))
+    if x < 2 * DIGAMMA_SHIFT:
+        rest = h * math.log(df * math.pi) + math.lgamma(x) - math.lgamma(x + h)
+    else:
+        rest = (
+            h * (2 * LOG_SQRT_2PI + 1)
+            - (x + h - 0.5) * math.log1p(h / x)
+            + (_stirling_rem_float(x) - _stirling_rem_float(x + h))
+        )
+    return (x + h) * steps + rest
+
+
 _EIN_FLOAT_SWITCH = 1.0
 _E1_CF_FLOAT_STEPS = 80
 

@@ -638,6 +638,7 @@ inside compiled or exported code, call the head methods directly.
   | `IndependentGumbel` | `log scale + γ + 1` |
   | `IndependentCauchy` | `log scale + log 4π` |
   | `IndependentStudentT(df=ν)` | `log scale + H(ν)`, `H(ν) = (ν + 1)/2·(ψ((ν + 1)/2) − ψ(ν/2)) + log(√ν B(ν/2, ½))` in Python (`_math.student_t_entropy_float`): the difference of digammas as positive shifts and series, the beta term from Stirling's formula from `ν = 40`; error 5e-15 |
+  | `IndependentStudentTLearnedDf` | `log scale + H(ν)` in torch for the learned `ν = df`, `x = ν/2`: `log √2π + x·φ((x + ½)/x) + rem(x) − rem(x + ½)` for the beta term (`φ(r) = r − 1 − log r`) and `(x + ½)·(log1p(1/(2x)) + 1/(2x) − 1/(2x + 1) + rem′(x + ½) − rem′(x))` for the digamma term, ONNX-safe |
   | `IndependentAsymmetricLaplace` | `1 + log scale + softplus(2 log κ) − log κ` |
   | `IndependentLogNormal` | `loc + log scale + ½ + log √(2π)` |
   | `IndependentWeibull` | `γ(1 − 1/k) + log(scale/k) + 1` |
@@ -646,6 +647,9 @@ inside compiled or exported code, call the head methods directly.
   | `IndependentBeta`, `Dirichlet` | `log B(α) + (α₀ − K)ψ(α₀) − Σ(αᵢ − 1)ψ(αᵢ)`, `α₀ = Σαᵢ`, `K = 2` for the beta head (`α = μφ`, `β = (1 − μ)φ`, `α₀ = φ`), written with Stirling's formula as `½Σ log αᵢ + (½ − K) log α₀ + (K − 1)(½ + log √2π) + K/(2α₀) − Σ 1/(2αᵢ) + Σ rem(αᵢ) − rem(α₀) + (α₀ − K)·rem′(α₀) − Σ(αᵢ − 1)·rem′(αᵢ)`: the terms of size `α log α` cancelled by hand |
   | `MultivariateNormalTriL` | `Σ log Lᵢᵢ + E·½ log(2πe)` |
   | `MultivariateNormalLowRank` | `Σ log dᵢ + log √det(I + W′D⁻²W) + E·½ log(2πe)`, the determinant from the diagonal of the triangular factor of `[I; D⁻¹W]` by Gram–Schmidt with one reorthogonalisation, unrolled over the rank (ONNX has no QR), never from `W′D⁻²W` |
+  | `MultivariateStudentTTriL`, `MultivariateStudentTLowRank` | `log det` of the scale factor (as for the normal heads) `+ H_E(ν)`, `H_E(ν) = (ν + E)/2·(ψ((ν + E)/2) − ψ(ν/2)) + E/2·log(νπ) + log Γ(ν/2) − log Γ((ν + E)/2)` in Python (`_math.multivariate_student_t_entropy_float`): the digammas as `E/2` positive steps, the rest from Stirling's formula from `ν = 40`; error 2e-15 |
+  | `VariationalRegressionNormal`, `SparseGPRegressionNormal` | `log s + ½ log(2πe)` of the predictive normal, `s = √(noise_scale² + epistemic_scale²)` |
+  | `VariationalRegressionStudentT` | `log s + H(ν)` of the predictive Student's t |
   | `IndependentBernoulli` | `p·softplus(−logits) + (1 − p)·softplus(logits)` |
   | `IndependentCategorical`, `SparseGPClassificationCategorical` | `−Σ softmax·log_softmax` of the (mean-field) logits |
 
@@ -682,34 +686,32 @@ inside compiled or exported code, call the head methods directly.
     | `IndependentGamma` | with `x = k/θ`, `θ` = `scale`, `a` = `concentration`: `θ (x f(x) + (a − x) Q(a, x))`, two positive terms up to the mean, the same form up to `a + c√a + 1` (`c = 1` below `a = 300`, 2.5 from there); beyond, `θ Q(a, x)(1 − δ)`, `δ = (1 − a)/D₁` from Legendre's continued fraction `Γ(a, x) = x^a e^{−x}/D₀`, evaluated from the bottom; `k <= 0`: `mean − k` | Rockafellar–Uryasev at the quantile `q`, written `θ a Q(a + 1, x)/(1 − α) − q expm1(log Q(a, x) − log(1 − α))`, `x = q/θ`, and the mirror with `P` and `α`: a positive term and a correction of the order of the error of `q` |
     | `IndependentLevy` | infinite: `ValueError` | `upper_cvar` infinite (`ValueError`); `lower_cvar` `scale·T₁(a)/a` with `erfc(a/√2) = α`, `T₁(a) = 1/M(a) − a` in Python: the difference below `a = 1`, the continued fraction `1/(a + 2/(a + 3/(a + …)))` above, to depth 400 |
     | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
+    | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `VariationalRegressionNormal`, `SparseGPRegressionNormal` | the normal's, per element, of the marginal or predictive `N(loc, σ)` (`σ` the norm of a row of the scale factor, or `s`) | the normal's: `loc ± σ·φ(z_α)/(1 − α)` and `/α` |
+    | `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `VariationalRegressionStudentT`, `ν > 1` | the Student's t's, per element, of the marginal or predictive `loc + σ·T` | the Student's t's |
 
 - **9.17 Coverage of §9.15 and §9.16.** A new head, or a head that gains a closed form, implements
   `_entropy` and the hooks of §9.16 wherever a closed form exists, in the same change, with its
   row above, its columns in the catalog of the skill (`tests/test_skill.py`) and its formula in
   its Notes. A closed form that exists but is not written yet is listed here, so that it is
   never mistaken for one that does not exist:
-  - **Entropy, closed form, not yet**: `IndependentTruncatedNormal`, `IndependentSkewStudentT`, `IndependentStudentTLearnedDf`
-    (`H(ν)` of §9.15 in torch, for a learned `df`), `IndependentHistogram`,
-    `IndependentOrdinalLogistic`, `IndependentDiscreteLaplace`, `IndependentBetaBinomial` and
-    `IndependentBinomial` (finite sums), `IndependentVonMises`, `VonMisesFisher`,
-    `PowerSpherical`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `Wishart`, `InverseWishart`,
-    `IndependentRightCensoredWeibull` and `IndependentRightCensoredLogNormal` (their latent
-    distributions), `VariationalDiscriminativeClassificationCategorical`,
-    `VariationalGenerativeClassificationCategorical`, and the predictive normal or Student's
-    t of `VariationalRegressionNormal`, `VariationalRegressionStudentT` and
-    `SparseGPRegressionNormal`.
+  - **Entropy, closed form, not yet**: `IndependentTruncatedNormal`,
+    `IndependentSkewStudentT`, `IndependentHistogram`, `IndependentOrdinalLogistic`,
+    `IndependentDiscreteLaplace`, `IndependentBetaBinomial` and `IndependentBinomial`
+    (finite sums), `IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`, `Wishart`,
+    `InverseWishart`, `IndependentRightCensoredWeibull` and
+    `IndependentRightCensoredLogNormal` (their latent distributions),
+    `VariationalDiscriminativeClassificationCategorical` and
+    `VariationalGenerativeClassificationCategorical`.
   - **Expected excess and CVaR, closed form, not yet**: `IndependentBeta` (incomplete beta
     function) and `Dirichlet` (its beta marginals), `IndependentTruncatedNormal`,
     `IndependentCensoredNormal`, `IndependentSkewStudentT`, `IndependentHistogram`,
     `IndependentSplineQuantile`, `IndependentPoisson`, `IndependentNegativeBinomial`,
     `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace`,
-    `IndependentOrdinalLogistic`, the hurdle and zero-inflated heads, `IndependentZeroOneInflatedBeta`,
-    the mixtures of normal, Laplace, logistic, Student's t and log-normal components (the
-    excess is the weighted sum; the quantile bisects), the right-censored heads, the
-    regression last-layer heads (`VariationalRegressionNormal`, `VariationalRegressionStudentT`,
-    `SparseGPRegressionNormal`), and the marginals of the joint heads (normal for
-    `MultivariateNormalTriL` and `MultivariateNormalLowRank`) and of the copulas
-    (the marginal head's, not yet delegated).
+    `IndependentOrdinalLogistic`, the hurdle and zero-inflated heads,
+    `IndependentZeroOneInflatedBeta`, the mixtures of normal, Laplace, logistic, Student's t
+    and log-normal components (the excess is the weighted sum; the quantile bisects), the
+    right-censored heads, and the marginals of the copulas (the marginal head's, not yet
+    delegated).
   - **No closed form**: the entropy of mixtures (`IndependentMixture*`,
     `MixtureMultivariateNormalDiag`, `EnsembleAverageDistribution`), of mixed discrete and
     continuous distributions (`IndependentCensoredNormal`, the hurdle and zero-inflated heads,

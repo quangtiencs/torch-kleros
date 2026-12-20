@@ -91,7 +91,7 @@ def test_gradients_are_finite_at_the_location() -> None:
 
 def test_stddev_and_summaries() -> None:
     head = _head_with_df([2.5, 10.0])
-    assert head.supported_summaries() == ("mean", "stddev")
+    assert head.supported_summaries() == ("mean", "stddev", "entropy")
     p = {
         "loc": torch.tensor([[1.0, -1.0]], dtype=torch.float64),
         "scale": torch.tensor([[2.0, 0.5]], dtype=torch.float64),

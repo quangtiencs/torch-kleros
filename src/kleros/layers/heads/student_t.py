@@ -1,5 +1,6 @@
 """Student's t distribution head."""
 
+import functools
 import math
 from collections.abc import Sequence
 
@@ -470,3 +471,9 @@ class IndependentStudentT(_LocationScaleHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.StudentT(self.df, p["loc"], p["scale"])
+
+
+@functools.cache
+def standard_student_t(df: float) -> IndependentStudentT:
+    """Return a shared :class:`IndependentStudentT` with ``df``, for its standard constants."""
+    return IndependentStudentT(df=df)

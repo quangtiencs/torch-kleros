@@ -10,6 +10,51 @@ from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 
 
+class _MarginalRisk:
+    """Tail risk of a head whose elements are ``loc + scale * Z``, Z of a standard family.
+
+    Mixed in before :class:`DistributionHead` by joint heads (their marginals) and by
+    last layers (their predictive distribution): ``_marginal`` returns ``loc`` and
+    ``scale`` of each element and ``_standard_head`` a head of the family, whose
+    constants of the standard distribution serve ``loc + scale * c`` (SPEC §9.16,
+    design 0027).
+    """
+
+    has_cvar = True
+
+    def _marginal(self, p: Params) -> tuple[Tensor, Tensor]:
+        raise NotImplementedError
+
+    @property
+    def _standard_head(self) -> "_LocationScaleHead":
+        raise NotImplementedError
+
+    def _check_marginal_mean(self) -> None:
+        if "mean" not in self._standard_head.supported_summaries():
+            df = getattr(self, "df", None)
+            raise ValueError(
+                f"{type(self).__name__} has no mean for df <= 1, got df={df!r}, so its "
+                "expected excess and conditional values at risk are infinite; use df > 1"
+            )
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        self._check_marginal_mean()
+        loc, scale = self._marginal(p)
+        return scale * self._standard_head._standard_excess((k - loc) / scale)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        self._check_marginal_mean()
+        loc, scale = self._marginal(p)
+        return scale * self._standard_head._standard_deficit((k - loc) / scale)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        self._check_marginal_mean()
+        loc, scale = self._marginal(p)
+        c = self._standard_head._standard_tail_means(levels, upper)
+        ct = torch.tensor(c, dtype=loc.dtype, device=loc.device)
+        return loc[..., None] + scale[..., None] * ct
+
+
 class _LocationScaleHead(DistributionHead):
     """``loc`` (real, location) and ``scale`` (positive, scale), both of shape event_shape.
 

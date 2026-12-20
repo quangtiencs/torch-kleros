@@ -132,7 +132,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentLogistic` | | `loc`, `scale` | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentGumbel` | | `loc`, `scale` | affine | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentStudentT` | `df` (fixed) | `loc`, `scale` | affine | mean (df > 1), stddev (df > 2), entropy | yes | no | yes (df > 1/2) | yes (df > 1) |
-| `IndependentStudentTLearnedDf` | | `loc`, `scale`, `df` | affine | mean, stddev | yes | no | no | no |
+| `IndependentStudentTLearnedDf` | | `loc`, `scale`, `df` | affine | mean, stddev, entropy | yes | no | no | no |
 | `IndependentSkewStudentT` | `df` (fixed) | `loc`, `scale`, `asymmetry` | affine | mean (df > 1), stddev (df > 2) | no | no | yes (df > 1) | no |
 | `IndependentCauchy` | | `loc`, `scale` | affine | entropy only; quantiles | yes | yes | yes | no |
 | `IndependentStable` | | `loc`, `scale`, `alpha`, `beta` | affine (median, half the IQR) | none; quantiles | yes | no | no | no |
@@ -168,10 +168,10 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentZeroInflatedPoisson` | | `gate_logits`, `rate` | scale-only | mean, stddev | no | no | yes | no |
 | `IndependentZeroInflatedNegativeBinomial` | | `gate_logits`, `rate`, `concentration` | scale-only | mean, stddev | no | no | yes | no |
 | `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev | no | yes | yes (circular) | no |
-| `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default), entropy | yes | yes | no | no |
-| `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default), entropy | yes | yes | no | no |
-| `MultivariateStudentTTriL` | `event_shape` = E >= 2, `df` (fixed) | `loc` (E), `scale_tril` (E, E) | affine | mean (df > 1), stddev (df > 2) | yes | no | no | no |
-| `MultivariateStudentTLowRank` | `event_shape` = E >= 2, `df` (fixed), `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean (df > 1), stddev (df > 2) | yes | no | no | no |
+| `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default), entropy | yes | yes | no | yes (marginal) |
+| `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default), entropy | yes | yes | no | yes (marginal) |
+| `MultivariateStudentTTriL` | `event_shape` = E >= 2, `df` (fixed) | `loc` (E), `scale_tril` (E, E) | affine | mean (df > 1), stddev (df > 2), entropy | yes | no | no | yes (marginal, df > 1) |
+| `MultivariateStudentTLowRank` | `event_shape` = E >= 2, `df` (fixed), `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean (df > 1), stddev (df > 2), entropy | yes | no | no | yes (marginal, df > 1) |
 | `GaussianCopulaLowRank` | `marginal` (a head, E >= 2), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no | no |
 | `StudentTCopulaLowRank` | `marginal` (a head, E >= 2), `df` (fixed), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no | no |
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no | no |
@@ -181,12 +181,12 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `PowerSpherical` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | yes | no | no | no |
 | `Wishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean, stddev | yes | yes | no | no |
 | `InverseWishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean (df > p + 1), stddev (df > p + 3) | yes | yes | no | no |
-| `VariationalRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no | no | no |
-| `VariationalRegressionStudentT` | `in_features`, `num_train` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev | yes | no | no | no |
+| `VariationalRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev, entropy | yes | no | no | yes |
+| `VariationalRegressionStudentT` | `in_features`, `num_train` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev, entropy | yes | no | no | yes (df > 1) |
 | `VariationalDiscriminativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (E, K), `epistemic_scale` (E) | none | probs (default), mode, epistemic_stddev | no | no | no | no |
 | `VariationalGenerativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `bound_logits` (K), `feature_log_density` | none | probs (default), mode | no | no | no | no |
 | `SparseGPClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `epistemic_scale`, `ood_score`, `feature_log_density`, `ood_rank` | none | probs (default), mode, entropy, ood_score | no | no | no | no |
-| `SparseGPRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale`, `ood_score`, `ood_rank` | affine | mean, stddev, noise_stddev, epistemic_stddev, ood_score | yes | no | no | no |
+| `SparseGPRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale`, `ood_score`, `ood_rank` | affine | mean, stddev, noise_stddev, epistemic_stddev, entropy, ood_score | yes | no | no | yes |
 
 Notes that change how a head is used:
 

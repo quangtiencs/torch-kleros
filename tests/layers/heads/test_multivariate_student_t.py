@@ -106,7 +106,7 @@ def test_same_layout_as_the_normal_heads() -> None:
 
 def test_marginal_summaries_follow_df() -> None:
     assert TriL(event_shape=2, df=1.0).default_summaries() == ()
-    assert TriL(event_shape=2, df=1.0).supported_summaries() == ()
+    assert TriL(event_shape=2, df=1.0).supported_summaries() == ("entropy",)
     head = TriL(event_shape=2, df=1.0)
     p = _params(head)
     with pytest.raises(ValueError, match="does not support the summary 'mean'"):

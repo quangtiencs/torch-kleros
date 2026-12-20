@@ -10,6 +10,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads._location_scale import _LocationScaleHead, _MarginalRisk
 
 __all__ = ["MultivariateNormalTriL"]
 
@@ -26,6 +27,11 @@ def _vector_shape(name: str, event_shape: int | Sequence[int]) -> int:
 
 # The entropy of the standard normal per dimension, (1 + log 2 pi) / 2.
 HALF_LOG_2PI_E = 0.5 * (1 + math.log(2 * math.pi))
+
+
+def tril_log_det(lower: Tensor) -> Tensor:
+    """Return ``log det L`` of a lower triangular factor with a positive diagonal."""
+    return torch.log(torch.diagonal(lower, dim1=-2, dim2=-1)).sum(-1)
 
 
 def tril_whiten(lower: Tensor, diff: Tensor) -> tuple[Tensor, Tensor]:
@@ -56,7 +62,7 @@ def tril_whiten_observed(lower: Tensor, diff: Tensor, observed: Tensor) -> tuple
     return x, torch.log(diag).sum(-1)
 
 
-class MultivariateNormalTriL(DistributionHead):
+class MultivariateNormalTriL(_MarginalRisk, DistributionHead):
     r"""Multivariate normal head with a full covariance, through its Cholesky factor.
 
     Maps the network output to the mean vector and the lower-triangular Cholesky factor
@@ -120,6 +126,9 @@ class MultivariateNormalTriL(DistributionHead):
 
     :meth:`~kleros.layers.DistributionHead.entropy` is joint,
     :math:`\sum_i \log L_{ii} + \tfrac{E}{2} \log(2 \pi e)`.
+    The expected excess and the conditional values at risk are those of the normal
+    marginals: :math:`\mu_i \pm \sigma_i \varphi(z_\alpha)/(1 - \alpha)` and
+    :math:`/\alpha` for the tails.
 
     Examples
     --------
@@ -254,8 +263,16 @@ class MultivariateNormalTriL(DistributionHead):
         return torch.distributions.MultivariateNormal(p["loc"], scale_tril=p["scale_tril"])
 
     def _entropy(self, p: Params) -> Tensor:
-        log_det = torch.log(torch.diagonal(p["scale_tril"], dim1=-2, dim2=-1)).sum(-1)
-        return log_det + self.event_shape[0] * HALF_LOG_2PI_E
+        return tril_log_det(p["scale_tril"]) + self.event_shape[0] * HALF_LOG_2PI_E
+
+    def _marginal(self, p: Params) -> tuple[Tensor, Tensor]:
+        return p["loc"], self._sigma(p)
+
+    @property
+    def _standard_head(self) -> _LocationScaleHead:
+        from kleros.layers.heads.normal import standard_normal
+
+        return standard_normal()
 
     def _kl(self, p: Params, q: Params) -> Tensor:
         # With M = L2^-1 L1 (lower triangular, diag M = diag L1 / diag L2):

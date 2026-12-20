@@ -9,6 +9,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads._location_scale import _LocationScaleHead, _MarginalRisk
 from kleros.layers.heads.multivariate_normal import HALF_LOG_2PI_E, _vector_shape
 
 __all__ = ["MultivariateNormalLowRank"]
@@ -61,6 +62,11 @@ def capacitance_log_det(wt: Tensor) -> Tensor:
     return log_det
 
 
+def low_rank_log_det(w: Tensor, d: Tensor) -> Tensor:
+    """Return ``log sqrt(det(W W' + D^2))`` from :func:`capacitance_log_det`."""
+    return torch.log(d).sum(-1) + capacitance_log_det(w / d[..., None])
+
+
 def woodbury_whiten_observed(
     w: Tensor, d: Tensor, r: Tensor, observed: Tensor
 ) -> tuple[Tensor, Tensor]:
@@ -73,7 +79,7 @@ def woodbury_whiten_observed(
     return woodbury_whiten(w * m[..., None], d, r * m)
 
 
-class MultivariateNormalLowRank(DistributionHead):
+class MultivariateNormalLowRank(_MarginalRisk, DistributionHead):
     r"""Multivariate normal head with a low-rank plus diagonal covariance.
 
     Maps the network output to the mean vector, a factor :math:`W` of shape ``(E, R)``
@@ -155,6 +161,9 @@ class MultivariateNormalLowRank(DistributionHead):
     forms :math:`C` and keeps an error of 1e-5 in float32 with ``scale_diag`` at 1e-6 of
     the factor and nearly parallel columns, where the Cholesky factor of :math:`C` that
     ``torch.distributions`` uses fails.
+    The expected excess and the conditional values at risk are those of the normal
+    marginals: :math:`\mu_i \pm \sigma_i \varphi(z_\alpha)/(1 - \alpha)` and
+    :math:`/\alpha` for the tails.
 
     Examples
     --------
@@ -314,9 +323,17 @@ class MultivariateNormalLowRank(DistributionHead):
         return torch.distributions.LowRankMultivariateNormal(p["loc"], p["cov_factor"], d * d)
 
     def _entropy(self, p: Params) -> Tensor:
-        d = p["scale_diag"]
-        log_det = torch.log(d).sum(-1) + capacitance_log_det(p["cov_factor"] / d[..., None])
+        log_det = low_rank_log_det(p["cov_factor"], p["scale_diag"])
         return log_det + self.event_shape[0] * HALF_LOG_2PI_E
+
+    def _marginal(self, p: Params) -> tuple[Tensor, Tensor]:
+        return p["loc"], self._sigma(p)
+
+    @property
+    def _standard_head(self) -> _LocationScaleHead:
+        from kleros.layers.heads.normal import standard_normal
+
+        return standard_normal()
 
     def _capacitance(self, w: Tensor, d: Tensor) -> tuple[Tensor, Tensor]:
         """Return ``D^-1 W`` and the upper factor ``R`` of ``I + W' D^-2 W = R' R`` (QR)."""

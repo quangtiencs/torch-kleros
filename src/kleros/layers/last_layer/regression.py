@@ -12,6 +12,8 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import ParamSpec, _no_autocast
+from kleros.layers.heads._location_scale import _LocationScaleHead, _MarginalRisk
+from kleros.layers.heads.normal import standard_normal
 from kleros.layers.heads.student_t import IndependentStudentT
 from kleros.layers.last_layer._base import (
     _LastLayerHead,
@@ -334,14 +336,26 @@ class _RegressionHead(_RegressionOutputs):
         return self._prior_spread_message((epi / hi).flatten(), (epi / lo).flatten())
 
 
-class _NormalPredictive:
+class _NormalPredictive(_MarginalRisk):
     """The Normal predictive ``N(loc, sqrt(noise_scale^2 + epistemic_scale^2))``.
 
     Mixed into regression last layers whose epistemic term is Gaussian: the training loss
-    is the exact negative expected log likelihood.
+    is the exact negative expected log likelihood. Its entropy and tail risk are those of
+    the predictive normal (design 0027).
     """
 
+    has_entropy = True
     _predictive_scale: Callable[[Params], Tensor]
+
+    def _entropy(self, p: Params) -> Tensor:
+        return torch.log(self._predictive_scale(p)) + 0.5 * (1 + math.log(2 * math.pi))
+
+    def _marginal(self, p: Params) -> tuple[Tensor, Tensor]:
+        return p["loc"], self._predictive_scale(p)
+
+    @property
+    def _standard_head(self) -> _LocationScaleHead:
+        return standard_normal()
 
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
         scale = self._predictive_scale(p)
@@ -485,6 +499,9 @@ class VariationalRegressionNormal(_NormalPredictive, _RegressionHead):
     measurement; after 2000 steps it is 0.004 nats, below that of
     :class:`IndependentNormal` (see :ref:`evaluation`).
 
+    The entropy, expected excess and conditional values at risk are those of the
+    predictive normal, as in :class:`IndependentNormal` with the predictive scale.
+
     References
     ----------
     .. [1] Harrison, J., Willes, J. and Snoek, J. (2024). Variational Bayesian last
@@ -524,9 +541,9 @@ class VariationalRegressionNormal(_NormalPredictive, _RegressionHead):
         --------
         >>> import kleros
         >>> kleros.layers.VariationalRegressionNormal(in_features=4).supported_summaries()
-        ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev')
+        ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev', 'entropy')
         """
-        return ("mean", "stddev", "noise_stddev", "epistemic_stddev")
+        return ("mean", "stddev", "noise_stddev", "epistemic_stddev") + self._entropy_summary()
 
     def fit_posterior_(
         self,
@@ -648,7 +665,7 @@ class VariationalRegressionNormal(_NormalPredictive, _RegressionHead):
         return self
 
 
-class VariationalRegressionStudentT(_RegressionHead):
+class VariationalRegressionStudentT(_MarginalRisk, _RegressionHead):
     r"""Variational Bayesian last layer for regression, with a Student-t predictive.
 
     As :class:`VariationalRegressionNormal`, with a Gamma posterior over the noise
@@ -740,7 +757,9 @@ class VariationalRegressionStudentT(_RegressionHead):
     :class:`IndependentStudentT`. ``mean`` exists for ``df > 1`` and ``stddev`` for
     ``df > 2``. Quantiles are closed form (the ``df`` is a constant). ``rsample`` is
     available. :class:`~kleros.losses.ELBOLoss` checks that its ``num_train`` and
-    ``kl_weight`` match.
+    ``kl_weight`` match. The entropy, expected excess and conditional values at risk are
+    those of the predictive Student's t, as in :class:`IndependentStudentT` with the
+    predictive scale; the last two for ``df > 1``.
 
     References
     ----------
@@ -761,6 +780,7 @@ class VariationalRegressionStudentT(_RegressionHead):
     torch.Size([])
     """
 
+    has_entropy = True
     _t: IndependentStudentT  # the standard Student-t formulas; not a submodule
 
     def __init__(
@@ -856,7 +876,7 @@ class VariationalRegressionStudentT(_RegressionHead):
         -------
         tuple of str
             ``"mean"`` for ``df > 1``, ``"stddev"`` for ``df > 2``, then
-            ``"noise_stddev"`` and ``"epistemic_stddev"``.
+            ``"noise_stddev"``, ``"epistemic_stddev"`` and ``"entropy"``.
 
         See Also
         --------
@@ -868,10 +888,10 @@ class VariationalRegressionStudentT(_RegressionHead):
         >>> kleros.layers.VariationalRegressionStudentT(
         ...     in_features=4, num_train=10
         ... ).supported_summaries()
-        ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev')
+        ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev', 'entropy')
         """
         moments = tuple(n for n, ok in (("mean", self.df > 1), ("stddev", self.df > 2)) if ok)
-        return moments + ("noise_stddev", "epistemic_stddev")
+        return moments + ("noise_stddev", "epistemic_stddev") + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return ``("mean",)``, or nothing when the mean does not exist (``df <= 1``).
@@ -1057,6 +1077,16 @@ class VariationalRegressionStudentT(_RegressionHead):
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.StudentT(self.df, p["loc"], self._predictive_scale(p))
 
+    def _entropy(self, p: Params) -> Tensor:
+        return torch.log(self._predictive_scale(p)) + self._t._entropy_constant
+
+    def _marginal(self, p: Params) -> tuple[Tensor, Tensor]:
+        return p["loc"], self._predictive_scale(p)
+
+    @property
+    def _standard_head(self) -> _LocationScaleHead:
+        return self._t
+
 
 class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs):
     r"""Sparse variational Gaussian-process last layer for regression, Normal predictive.
@@ -1178,7 +1208,8 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
     a feature on an inducing point is 0 rather than NaN. ONNX has no Cholesky:
     :func:`~kleros.serving.export_onnx` and :func:`~kleros.serving.export_pt2` compute the
     inverse once and export it as a constant. This is the regression of DUE [2]_ with one
-    kernel and one covariance shared by the outputs (design 0006).
+    kernel and one covariance shared by the outputs (design 0006). The entropy, expected
+    excess and conditional values at risk are those of the predictive normal.
 
     References
     ----------
@@ -1479,10 +1510,11 @@ class SparseGPRegressionNormal(_SparseGP, _NormalPredictive, _RegressionOutputs)
         --------
         >>> import kleros
         >>> kleros.layers.SparseGPRegressionNormal(in_features=4).supported_summaries()
-        ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev', 'ood_score')
+        ('mean', 'stddev', 'noise_stddev', 'epistemic_stddev', 'entropy', 'ood_score')
         """
         rank = ("ood_rank",) if self.ood_reference is not None else ()
-        return ("mean", "stddev", "noise_stddev", "epistemic_stddev", "ood_score") + rank
+        scales = ("mean", "stddev", "noise_stddev", "epistemic_stddev")
+        return scales + self._entropy_summary() + ("ood_score",) + rank
 
     @_no_autocast
     def ood_score(self, p: Params) -> Tensor:

@@ -1,8 +1,10 @@
 # 0027 — Entropy, expected excess and conditional value at risk
 
 - **Status**: accepted; implemented for a first group of heads (2026-12-16); the tails of
-  the Weibull and gamma heads, and the entropies of the beta, Dirichlet and multivariate
-  normal heads, added (2026-12-20)
+  the Weibull and gamma heads, the entropies of the beta, Dirichlet and multivariate
+  normal heads, the marginal tails of the multivariate heads, and the entropy and tails of
+  the multivariate Student's t, learned-df Student's t and regression last layers, added
+  (2026-12-20)
 - **Source**: the conditional value at risk of Rockafellar and Uryasev (2002); the
   differential entropies of the families are textbook forms, centred here
 - **Amends**: `SPEC.md` §9 (the table of methods; new rules §9.15 to §9.17), §14.3, §14.5
@@ -147,6 +149,23 @@ The standard of design 0011, D3: every term of the size of the result.
   1.1e-14 in float64, where `torch.distributions.LowRankMultivariateNormal` fails in
   float32 from `d` at 1e-3 (its Cholesky factor of `C`, which squares the condition
   number) and loses to 7e-10 in float64.
+- **Marginal and predictive tails** (2026-12-20). The multivariate normal and Student's
+  t heads take the tails of each element's marginal, and the regression last layers those
+  of their predictive normal or Student's t, from the constants of the univariate head
+  (`_MarginalRisk`): `loc + σ·c`, with `σ` the norm of a row of the scale factor or the
+  predictive scale. Their accuracy is that of the univariate heads.
+- **Multivariate Student's t entropy** (2026-12-20). `log det` of the scale factor plus
+  `H_E(ν)`, a constant in Python: `(ν + E)/2·(ψ((ν + E)/2) − ψ(ν/2))` as `E/2` positive
+  steps `1/(x + j)` (with the half step of the univariate constant for odd `E`), and
+  `E/2·log(νπ) + log Γ(ν/2) − log Γ((ν + E)/2)`, which subtracts terms of size
+  `E log ν`, from Stirling's formula from `ν = 40`:
+  `E/2·(log 2π + 1) − (x + E/2 − ½) log1p(E/(2x)) + rem(x) − rem(x + E/2)`. Against
+  mpmath for `ν` from 0.3 to 1e7 and `E` from 1 to 31: 1.7e-15 of `max(1, |h|)`.
+- **Learned-df Student's t entropy** (2026-12-20). `ν` is a tensor, so `H(ν)` is computed
+  in torch from ONNX-safe functions (`log_norm` of the density uses `torch.lgamma`, which
+  ONNX lacks): `log √2π + x·φ((x + ½)/x) + rem(x) − rem(x + ½)` and
+  `(x + ½)(log1p(1/(2x)) + 1/(2x) − 1/(2x + 1) + rem′(x + ½) − rem′(x))`, `x = ν/2`.
+  Against mpmath over `(2, 1000)`: 1.4e-7 in float32, 4.3e-13 in float64.
 - **Weibull tails** (2026-12-20). With `a = 1/c`, `u = (k/λ)^c`, the excess is the
   integral of `exp(−(x/λ)^c)` above `k`, which the substitution `w = (x/λ)^c` turns into
   `λ Γ(1 + a) Q(a, u)`: one positive term, no subtraction in either tail. Below
@@ -219,8 +238,8 @@ The standard of design 0011, D3: every term of the size of the result.
 
 ## Not done here
 
-The closed forms listed in `SPEC.md` §9.17: the entropies of the multivariate Student's t,
-Wishart, directional and finite discrete heads; the tails of the beta and Dirichlet heads
-(incomplete beta function), the marginals of the multivariate normal heads, the count heads, the mixtures (a weighted sum of excesses, the quantile by bisection), the
+The closed forms listed in `SPEC.md` §9.17: the entropies of the Wishart, directional and
+finite discrete heads; the tails of the beta and Dirichlet heads (incomplete beta
+function), the count heads, the mixtures (a weighted sum of excesses, the quantile by bisection), the
 truncated and censored normal and the last-layer regression heads. A gallery example that
 compares the tail means of two heads with equal quantiles is left for the user guide.

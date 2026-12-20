@@ -9,25 +9,29 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads._location_scale import _LocationScaleHead, _MarginalRisk
 from kleros.layers.heads.multivariate_normal import (
     _vector_shape,
+    tril_log_det,
     tril_whiten,
     tril_whiten_observed,
 )
 from kleros.layers.heads.multivariate_normal_lowrank import (
+    low_rank_log_det,
     woodbury_whiten,
     woodbury_whiten_observed,
 )
-from kleros.layers.heads.student_t import standard_cdf
+from kleros.layers.heads.student_t import standard_cdf, standard_student_t
 
 __all__ = ["MultivariateStudentTLowRank", "MultivariateStudentTTriL"]
 
 
-class _MultivariateStudentT(DistributionHead):
+class _MultivariateStudentT(_MarginalRisk, DistributionHead):
     """Shared code: the joint density from a Mahalanobis term, Student's t marginals."""
 
     joint_ndims = 1
     has_rsample = True
+    has_entropy = True
 
     def __init__(
         self,
@@ -58,12 +62,12 @@ class _MultivariateStudentT(DistributionHead):
         """Return the non-quantile summaries that exist for this ``df``.
 
         The marginal mean exists for ``df > 1`` and the marginal standard deviation for
-        ``df > 2``. Quantiles exist for every ``df``.
+        ``df > 2``; the joint entropy and quantiles exist for every ``df``.
 
         Returns
         -------
         tuple of str
-            A subset of ``("mean", "stddev")``.
+            A subset of ``("mean", "stddev")``, then ``"entropy"``.
 
         See Also
         --------
@@ -74,9 +78,10 @@ class _MultivariateStudentT(DistributionHead):
         >>> import kleros
         >>> head = kleros.layers.MultivariateStudentTTriL(event_shape=2, df=1.5)
         >>> head.supported_summaries()
-        ('mean',)
+        ('mean', 'entropy')
         """
-        return tuple(name for name, ok in (("mean", self.df > 1), ("stddev", self.df > 2)) if ok)
+        names = (("mean", self.df > 1), ("stddev", self.df > 2))
+        return tuple(name for name, ok in names if ok) + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return ``("mean",)``, or nothing when the mean does not exist (``df <= 1``).
@@ -128,6 +133,22 @@ class _MultivariateStudentT(DistributionHead):
 
     def _sigma(self, p: Params) -> Tensor:
         raise NotImplementedError
+
+    def _log_det(self, p: Params) -> Tensor:
+        """Return ``log det`` of the scale factor: half the log-determinant of the scale."""
+        raise NotImplementedError
+
+    def _entropy(self, p: Params) -> Tensor:
+        # log det + the entropy of the standard E-variate t, in Python (design 0027).
+        const = _math.multivariate_student_t_entropy_float(self.df, self.event_shape[0])
+        return self._log_det(p) + const
+
+    def _marginal(self, p: Params) -> tuple[Tensor, Tensor]:
+        return p["loc"], self._sigma(p)
+
+    @property
+    def _standard_head(self) -> _LocationScaleHead:
+        return standard_student_t(self.df)
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         return standard_cdf((y - p["loc"]) / self._sigma(p), self.df)
@@ -233,6 +254,12 @@ class MultivariateStudentTTriL(_MultivariateStudentT):
     one :math:`w \sim \mathrm{Gamma}(\nu/2, \nu/2)` per vector, so ``rsample`` is
     available. ``torch.distributions`` has no equivalent, so ``to_torch`` raises.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is joint, ``log det`` of the scale
+    factor plus the entropy of the standard :math:`E`-variate Student's t, a constant of
+    :math:`\nu` and :math:`E` computed in Python. The expected excess and the conditional
+    values at risk are those of the Student's t marginals of :class:`IndependentStudentT`
+    (``loc + sigma * c``), for :math:`\nu > 1`.
+
     Examples
     --------
     >>> import torch
@@ -304,6 +331,9 @@ class MultivariateStudentTTriL(_MultivariateStudentT):
     def _sigma(self, p: Params) -> Tensor:
         lower = p["scale_tril"]
         return torch.sqrt((lower * lower).sum(-1))
+
+    def _log_det(self, p: Params) -> Tensor:
+        return tril_log_det(p["scale_tril"])
 
     def _draw_noise(
         self,
@@ -394,6 +424,12 @@ class MultivariateStudentTLowRank(_MultivariateStudentT):
     :math:`w \sim \mathrm{Gamma}(\nu/2, \nu/2)` per vector, so ``rsample`` is available.
     ``torch.distributions`` has no equivalent, so ``to_torch`` raises.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is joint, ``log det`` of the scale
+    factor plus the entropy of the standard :math:`E`-variate Student's t, a constant of
+    :math:`\nu` and :math:`E` computed in Python. The expected excess and the conditional
+    values at risk are those of the Student's t marginals of :class:`IndependentStudentT`
+    (``loc + sigma * c``), for :math:`\nu > 1`.
+
     Examples
     --------
     >>> import torch
@@ -477,6 +513,9 @@ class MultivariateStudentTLowRank(_MultivariateStudentT):
     def _sigma(self, p: Params) -> Tensor:
         w, d = p["cov_factor"], p["scale_diag"]
         return torch.sqrt((w * w).sum(-1) + d * d)
+
+    def _log_det(self, p: Params) -> Tensor:
+        return low_rank_log_det(p["cov_factor"], p["scale_diag"])
 
     def _noise_tail(self, part: str) -> tuple[int, ...]:
         if part == "factor":

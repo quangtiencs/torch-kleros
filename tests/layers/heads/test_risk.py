@@ -257,6 +257,42 @@ def test_low_rank_normal_entropy_ill_conditioned(
         assert abs(float(got[i]) - ref) <= tol * max(1.0, abs(ref))
 
 
+
+@pytest.mark.parametrize("df", [0.3, 1.0, 2.5, 7.0, 39.9, 40.0, 300.0, 1e4, 1e7])
+@pytest.mark.parametrize("n", [1, 2, 3, 10, 31])
+def test_multivariate_student_t_entropy_constant(df: float, n: int) -> None:
+    """``n = 1`` is the univariate constant; the Stirling form from ``df = 40``."""
+    mpmath.mp.dps = 40
+    nu, e = mpmath.mpf(df), mpmath.mpf(n)
+    ref = float(
+        (nu + e) / 2 * (mpmath.digamma((nu + e) / 2) - mpmath.digamma(nu / 2))
+        + e / 2 * mpmath.log(nu * mpmath.pi)
+        + mpmath.loggamma(nu / 2)
+        - mpmath.loggamma((nu + e) / 2)
+    )
+    got = _math.multivariate_student_t_entropy_float(df, n)
+    assert abs(got - ref) < 5e-15 * max(1, abs(ref))
+    if n == 1:
+        assert got == pytest.approx(_math.student_t_entropy_float(df), rel=1e-14, abs=1e-14)
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-12), (F32, 3e-7)])
+def test_learned_df_entropy(dtype: torch.dtype, tol: float) -> None:
+    """Over the range of the learned ``df``, ``(2, 1000)``, against mpmath."""
+    mpmath.mp.dps = 40
+    dfs = [2.000001, 2.1, 3.0, 5.0, 9.99, 10.0, 19.9, 20.0, 47.0, 300.0, 999.9]
+    df = torch.tensor(dfs, dtype=dtype)
+    p = {"loc": torch.zeros_like(df), "scale": torch.full_like(df, 0.5), "df": df}
+    got = L.IndependentStudentTLearnedDf()._entropy(p)
+    for i, v in enumerate(df.tolist()):
+        nu = mpmath.mpf(v)
+        ref = float(
+            (nu + 1) / 2 * (mpmath.digamma((nu + 1) / 2) - mpmath.digamma(nu / 2))
+            + mpmath.log(mpmath.sqrt(nu) * mpmath.beta(nu / 2, 0.5) / 2)
+        )
+        assert abs(float(got[i]) - ref) <= tol * max(1.0, abs(ref)), v
+
+
 TAIL_LEVELS = (1e-6, 1e-3, 0.05, 0.5, 0.95, 0.999, 1 - 1e-6)
 
 

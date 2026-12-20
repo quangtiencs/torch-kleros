@@ -1,5 +1,6 @@
 """Normal distribution head."""
 
+import functools
 import math
 from collections.abc import Sequence
 from statistics import NormalDist
@@ -188,3 +189,9 @@ class IndependentNormal(_LocationScaleHead):
         s1, s2 = p["scale"], q["scale"]
         u, d = (s1 - s2) / s2, (p["loc"] - q["loc"]) / s2
         return _math.phi_ratio(s1, s2) + 0.5 * (u * u + d * d)
+
+
+@functools.cache
+def standard_normal() -> IndependentNormal:
+    """Return a shared :class:`IndependentNormal`, for the constants of its standard form."""
+    return IndependentNormal()

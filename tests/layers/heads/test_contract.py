@@ -513,7 +513,8 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
 
     out = np.empty(k.shape)
     for idx in np.ndindex(k.shape):
-        one = {n: np.asarray(v[idx]) for n, v in p.items()}
+        # Per-sample values (the sparse GP's ood_score) have no event axes.
+        one = {n: np.asarray(v[idx[: v.ndim]]) for n, v in p.items()}
 
         def survival(x: float, one: dict[str, np.ndarray] = one) -> float:
             if case.ref_sf is not None:
