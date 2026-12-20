@@ -11,6 +11,18 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- Tail risk in closed form for `IndependentWeibull` and `IndependentGamma` (`has_cvar`,
+  design 0027): `expected_excess`, `upper_cvar` and `lower_cvar`, also served through
+  `export_onnx(upper_cvar=..., lower_cvar=...)`. The Weibull excess and tail means are
+  each one positive term of the incomplete gamma function; the gamma excess switches to
+  Legendre's continued fraction far above the mean, where its two terms would cancel, and
+  its tail means refine the quantile by two Newton steps on the log of the tail mass
+  first, since the quantile alone can miss a tail of mass 1e-6 in float32. Both
+  serve tails with relative accuracy from levels 1e-6 to `1 - 1e-6` (Notes of each
+  head). Serving a gamma tail adds about 5 000 ONNX nodes per tail.
+
 ## [0.21.0] - 2026-12-18
 
 ### Added

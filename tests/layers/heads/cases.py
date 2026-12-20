@@ -53,6 +53,9 @@ class Case:
     # sample() inverts a special-function cdf by root finding for every draw (design 0009):
     # the statistical tests draw fewer samples, as for the served path.
     root_finding_sampler: bool = False
+    # scipy survival function, where 1 - ref_cdf loses a heavy tail that the expected
+    # excess still integrates (default: 1 - ref_cdf).
+    ref_sf: Callable[[dict[str, np.ndarray], np.ndarray], np.ndarray] | None = None
     extra: dict[str, object] = field(default_factory=dict)
 
     @property
@@ -622,6 +625,7 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.weibull_min.ppf(q, p["concentration"], scale=p["scale"]),
                 True,
                 positive_support=True,
+                ref_sf=lambda p, y: stats.weibull_min.sf(y, p["concentration"], scale=p["scale"]),
             ),
             Case(
                 kleros.layers.IndependentLevy,
@@ -642,6 +646,10 @@ def _cases() -> list[Case]:
                 False,
                 positive_support=True,
                 quantile_tol=1e-4,
+                ref_sf=lambda p, y: stats.gamma.sf(y, p["concentration"], scale=p["scale"]),
+                # Beyond a concentration of 1e12 one float32 ulp of the mean is a sizeable
+                # part of the spread: no method resolves the distribution (Notes).
+                float32_valid=lambda p: p["concentration"] <= 1e12,
             ),
             Case(
                 kleros.layers.IndependentBeta,

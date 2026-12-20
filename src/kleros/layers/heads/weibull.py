@@ -25,6 +25,11 @@ def _scaled_exp(scale: Tensor, t: Tensor) -> Tensor:
     return torch.where(far, torch.exp(torch.log(scale) + t), scale * torch.exp(near))
 
 
+# Below this log u the expected excess takes P(a, u) = u^a / Gamma(1 + a): the next term,
+# a u / (a + 1), is below 1e-26 of it (design 0027).
+_LOG_U_TINY = -60.0
+
+
 # ---------------------------------------------------------------------- CRPS (design 0026)
 
 # The score is scale * S with a = 1/k, z = y / scale, u = z^k; below u = U0 a power series,
@@ -84,12 +89,12 @@ _LGAMMA1P_SERIES_UPTO = 0.5
 _LGAMMA1P_COEFFS = _math._lgamma1p_series()
 
 
-def _lgamma1p(a: Tensor) -> Tensor:
+def _lgamma1p(a: Tensor, *, served: bool = False) -> Tensor:
     """Return ``lgamma(1 + a)`` with relative accuracy for small ``a``.
 
     The zeta series up to ``a = 1/2``; ``torch.lgamma(1 + a)`` above, where the value is
-    not small. Below, ``1 + a`` would be rounded first (6e-4 of the value at ``a = 1e-4``
-    in float32).
+    not small, or the ONNX-safe :func:`~kleros._math.lgamma` when ``served``. Below,
+    ``1 + a`` would be rounded first (6e-4 of the value at ``a = 1e-4`` in float32).
     """
     small = a <= _LGAMMA1P_SERIES_UPTO
     s = torch.where(small, a, torch.full_like(a, _LGAMMA1P_SERIES_UPTO))
@@ -98,7 +103,8 @@ def _lgamma1p(a: Tensor) -> Tensor:
         poly = c + s * poly
     series = s * (-_math.EULER_GAMMA + s * poly)
     big = torch.where(small, torch.ones_like(a), a)
-    return torch.where(small, series, torch.lgamma(1 + big))
+    above = _math.lgamma(1 + big) if served else torch.lgamma(1 + big)
+    return torch.where(small, series, above)
 
 
 def _expm1(x: Tensor) -> Tensor:
@@ -398,6 +404,22 @@ class IndependentWeibull(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.entropy` is
     :math:`\gamma (1 - 1/k) + \log(\lambda / k) + 1`.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` over a threshold
+    :math:`t > 0` is :math:`\lambda \Gamma(1 + a) \, Q(a, (t / \lambda)^k)` with
+    :math:`a = 1/k` and :math:`Q` the regularised upper incomplete gamma function, and the
+    tail means beyond and below the quantile at level :math:`\alpha` are
+
+    .. math::
+
+        \frac{\lambda \Gamma(1 + a) \, Q(1 + a, u_\alpha)}{1 - \alpha}, \qquad
+        \frac{\lambda \Gamma(1 + a) \, P(1 + a, u_\alpha)}{\alpha}, \qquad
+        u_\alpha = -\log(1 - \alpha),
+
+    each one positive term formed in log space, so neither tail underflows before the
+    division by its mass. Against mpmath, for concentrations from 0.05 to 1e6 and levels
+    from 1e-6 to :math:`1 - 10^{-6}`, the error is 2e-12 (float64) and 2e-5 (float32)
+    of the value wherever it is a normal float.
+
     References
     ----------
     .. [1] Jordan, A., Krüger, F. and Lerch, S. (2019). Evaluating probabilistic
@@ -420,6 +442,7 @@ class IndependentWeibull(DistributionHead):
 
     has_kl = True
     has_entropy = True
+    has_cvar = True
 
     has_rsample = True
     has_crps = True
@@ -529,6 +552,40 @@ class IndependentWeibull(DistributionHead):
         # gamma (1 - 1/k) + log(scale / k) + 1.
         k = p["concentration"]
         return _math.EULER_GAMMA * (1 - 1 / k) + torch.log(p["scale"] / k) + 1
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        # The integral of exp(-(x / scale)^c) above k, in w = (x / scale)^c:
+        # scale Gamma(1 + a) Q(a, u), a = 1/c, u = (k / scale)^c. One positive term, so
+        # no cancellation in either tail (design 0027).
+        scale, c = p["scale"], p["concentration"]
+        a = 1 / c
+        positive = k > 0
+        ks = torch.where(positive, k, scale)
+        t = c * self._log_ratio(ks, scale)  # log u
+        lg = _lgamma1p(a, served=True)
+        # Below log u = -60, P(a, u) = u^a / Gamma(1 + a) to rounding: from log u, so that
+        # u, which underflows float32 from -87, keeps the slope -P(Y > k) in k.
+        tiny_u = t < _LOG_U_TINY
+        log_p_tiny = a * torch.where(tiny_u, t, torch.full_like(t, _LOG_U_TINY)) - lg
+        # Beyond the largest float u, Q(a, u) underflows; capped so that exp stays finite.
+        cap = math.log(torch.finfo(ks.dtype).max) - 1
+        u = torch.exp(torch.where(tiny_u, torch.full_like(t, _LOG_U_TINY), t).clamp(max=cap))
+        log_q = torch.where(tiny_u, _math.log1mexp(log_p_tiny), _math.log_gammainc_pair(a, u)[1])
+        inside = scale * torch.exp(lg + log_q)
+        return torch.where(positive, inside, self._mean(p) - k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # With u = -log(1 - level), the quantile is scale u^a, and the integral of y f(y)
+        # beyond it is scale Gamma(1 + a) Q(1 + a, u), below it scale Gamma(1 + a)
+        # P(1 + a, u): one positive term per tail, in log space (design 0027).
+        scale = p["scale"][..., None]
+        a = 1 / p["concentration"][..., None]
+        u = torch.tensor([-math.log1p(-q) for q in levels], dtype=a.dtype, device=a.device)
+        log_p, log_q = _math.log_gammainc_pair(1 + a, u.expand(a.shape[:-1] + u.shape))
+        mass = [math.log1p(-q) if upper else math.log(q) for q in levels]
+        log_mass = torch.tensor(mass, dtype=a.dtype, device=a.device)
+        lg = _lgamma1p(a, served=True)
+        return scale * torch.exp(lg + (log_q if upper else log_p) - log_mass)
 
     def _mean(self, p: Params) -> Tensor:
         return p["scale"] * _math.weibull_moments(p["concentration"])[0]

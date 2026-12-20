@@ -218,11 +218,11 @@ unconstrained raw outputs to valid values, in the units of `y`:
   the circular score for the von Mises head;
 - `entropy` in closed form for 14 heads, also served as the summary `"entropy"`; and for
   risk, `upper_cvar` and `lower_cvar`, the conditional value at risk of each tail, with
-  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 9 heads: the normal, Laplace,
-  logistic, Gumbel, Student's t, asymmetric Laplace, log-normal and Bernoulli heads, and
-  the Lévy head, whose mean does not exist, so that only its lower tail is finite. The
-  other heads raise `NotImplementedError`; `SPEC.md` §9.17 lists the closed forms still to
-  be written;
+  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 11 heads: the normal, Laplace,
+  logistic, Gumbel, Student's t, asymmetric Laplace, log-normal, Weibull, gamma and
+  Bernoulli heads, and the Lévy head, whose mean does not exist, so that only its lower
+  tail is finite. The other heads raise `NotImplementedError`; `SPEC.md` §9.17 lists the
+  closed forms still to be written;
 - `to_torch`, to a `torch.distributions` object.
 
 **Epistemic uncertainty.**

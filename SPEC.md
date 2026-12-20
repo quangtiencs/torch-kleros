@@ -675,6 +675,8 @@ inside compiled or exported code, call the head methods directly.
     | `IndependentStudentT(df=ν)`, `ν > 1` | `scale·(max(−z, 0) + (ν + a²)/(ν − 1)·f(a) − a·P(T > a))`, whose two terms cancel by a factor of at most `ν` | `±(ν + z_α²)/(ν − 1)·f(z_α)/(1 − α)` and `/α` |
     | `IndependentAsymmetricLaplace` | `q₀s₂e^{−d/s₂}` above `loc`; `q₀a + p₀s₁(e^{−a/s₁} − 1 + a/s₁) + q₀s₂` below, `a = loc − k`, `s₁ = scale·κ`, `s₂ = scale/κ`, `p₀ = κ²/(1 + κ²)`; the deficit is the mirror | Rockafellar–Uryasev at the closed-form quantile |
     | `IndependentLogNormal` | with `w = (log k − loc)/scale`, `M(x)` the Mills ratio and `T₁`: `kφ(w)(s + T₁(w) − T₁(w − s))/(M(w)⁻¹M(w − s)⁻¹)` for `w ≥ s`; `mean·(1 − e^{−x})`, `x = s(s/2 − w)`, plus the deficit in the same form for `w ≤ 0`; `s + T₁(·) − T₁(·)` as the integral of `M⁻¹T₁ > 0`, by quadrature below `s = ½`; between, below `s = 1`, `k(expm1(x)Φ(s − w) + Φ(s − w) − Φ(−w))` with the mass by quadrature below `s = ½`, and from `s = 1` the difference `mean·Φ(s − w) − kΦ(−w)` itself (its second term is at most 0.52 of the first there); `k <= 0`: `mean − k` | `exp(loc + s²/2 + log Φ(s − z_α) − log(1 − α))` and `exp(… + log Φ(z_α − s) − log α)` (`log_ndtr_safe`) |
+    | `IndependentWeibull` | `λ Γ(1 + a) Q(a, u)` with `λ` = `scale`, `a = 1/c`, `c` = `concentration`, `u = (k/λ)^c`: one positive term, in log space (`log_gammainc_pair`); `k <= 0`: `mean − k` | `λ Γ(1 + a) Q(1 + a, u_α)/(1 − α)` and `λ Γ(1 + a) P(1 + a, u_α)/α`, `u_α = −log(1 − α)` in Python |
+    | `IndependentGamma` | with `x = k/θ`, `θ` = `scale`, `a` = `concentration`: `θ (x f(x) + (a − x) Q(a, x))`, two positive terms up to the mean, the same form up to `a + c√a + 1` (`c = 1` below `a = 300`, 2.5 from there); beyond, `θ Q(a, x)(1 − δ)`, `δ = (1 − a)/D₁` from Legendre's continued fraction `Γ(a, x) = x^a e^{−x}/D₀`, evaluated from the bottom; `k <= 0`: `mean − k` | Rockafellar–Uryasev at the quantile `q`, written `θ a Q(a + 1, x)/(1 − α) − q expm1(log Q(a, x) − log(1 − α))`, `x = q/θ`, and the mirror with `P` and `α`: a positive term and a correction of the order of the error of `q` |
     | `IndependentLevy` | infinite: `ValueError` | `upper_cvar` infinite (`ValueError`); `lower_cvar` `scale·T₁(a)/a` with `erfc(a/√2) = α`, `T₁(a) = 1/M(a) − a` in Python: the difference below `a = 1`, the continued fraction `1/(a + 2/(a + 3/(a + …)))` above, to depth 400 |
     | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
 
@@ -695,8 +697,8 @@ inside compiled or exported code, call the head methods directly.
     `VariationalGenerativeClassificationCategorical`, and the predictive normal or Student's
     t of `VariationalRegressionNormal`, `VariationalRegressionStudentT` and
     `SparseGPRegressionNormal`.
-  - **Expected excess and CVaR, closed form, not yet**: `IndependentWeibull`, `IndependentGamma`,
-    `IndependentBeta` (incomplete gamma and beta functions), `IndependentTruncatedNormal`,
+  - **Expected excess and CVaR, closed form, not yet**: `IndependentBeta` (incomplete beta
+    function), `IndependentTruncatedNormal`,
     `IndependentCensoredNormal`, `IndependentSkewStudentT`, `IndependentHistogram`,
     `IndependentSplineQuantile`, `IndependentPoisson`, `IndependentNegativeBinomial`,
     `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace`,

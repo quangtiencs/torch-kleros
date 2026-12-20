@@ -140,11 +140,11 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes | no | no | no |
 | `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev | yes | no | yes | no |
 | `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev, entropy | yes | yes | yes | yes |
-| `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev, entropy | yes | yes | yes | no |
+| `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentLevy` | | `scale` | scale-only (harmonic mean) | entropy only; quantiles | yes | yes | no | yes (lower only) |
 | `IndependentRightCensoredWeibull` | | `scale`, `concentration`, `uncensored` | scale-only | mean, stddev | yes | yes | no | no |
 | `IndependentRightCensoredLogNormal` | | `loc`, `scale` (of `log y`), `uncensored` | affine on `log y` | mean, stddev | yes | yes | no | no |
-| `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev, entropy | yes | yes | yes | no |
+| `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev | yes | yes | yes | no |
 | `IndependentZeroOneInflatedBeta` | | `gate_logits` (E, 3), `proportion`, `concentration` | none | mean, stddev | no | no | yes | no |
 | `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev | no | no | yes | no |

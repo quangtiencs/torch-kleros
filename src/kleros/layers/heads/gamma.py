@@ -17,6 +17,8 @@ SCORE_STEPS = 8
 # Safeguarded Newton steps of the quantiles: five reach the accuracy of the cdf from the
 # start, in float64 too, plus one (design 0009, D3; design 0024, Q3).
 QUANTILE_STEPS = 6
+# Newton steps on the log of the tail mass before the tail means (design 0027).
+TAIL_MEAN_STEPS = 2
 # Fixed-point steps of the right-tail start: from L, each gains about log(L) / L.
 _TAIL_START_STEPS = 4
 
@@ -149,6 +151,56 @@ def _scaled_phi(x: Tensor, k: Tensor) -> Tensor:
     return d * u * torch.where(small, series, direct)
 
 
+# Above the split x > a + c sqrt(a) + 1 the excess is Q(a, x) (1 - delta) from Legendre's
+# continued fraction; below it, x f(x) - (x - a) Q(a, x). c = 1, the split of
+# log_gammainc_pair, below a = 300; from there the fraction behaves as the Mills ratio of
+# the normal at c and needs c = 2.5 to converge in its steps (design 0027, "Gamma excess").
+_EXCESS_SPLIT_LARGE_A = 2.5
+
+
+def _excess_delta(a: Tensor, x: Tensor, steps: int) -> Tensor:
+    """Return ``delta = (1 - a) / D_1`` of Legendre's continued fraction of ``Gamma(a, x)``.
+
+    ``Gamma(a, x) = x^a e^-x / D_0`` with ``D_i = x + 2i + 1 - a - (i + 1)(i + 1 - a) /
+    D_{i+1}``, evaluated from the bottom, ``steps`` levels deep. Then
+    ``Gamma(a + 1, x) - x Gamma(a, x) = Gamma(a, x) (1 - delta)``: the excess of the
+    standard gamma as ``Q(a, x)`` times a factor near 1.
+    """
+    d = x + 2 * steps + 1 - a
+    for i in range(steps - 1, 0, -1):
+        d = x + 2 * i + 1 - a - (i + 1) * (i + 1 - a) / d
+    return (1 - a) / d
+
+
+def _log_density_ratio(k: Tensor, x: Tensor) -> Tensor:
+    """Return ``log(x f(x))`` of ``Gamma(k, 1)``, centred as in the CRPS."""
+    log_norm = 0.5 * torch.log(k) - _math.LOG_SQRT_2PI - _math.stirling_rem(k)
+    return log_norm - _scaled_phi(x, k)
+
+
+def gamma_excess(k: Tensor, x: Tensor, log_q: Tensor | None = None) -> Tensor:
+    """Return ``E[(X - x)+]`` of ``X ~ Gamma(k, 1)``, every term of the size of the result.
+
+    ``x f(x) + (k - x) Q(k, x)``, two positive terms, at or below the mean; above it, the
+    same with ``x - k`` subtracted, up to the split ``k + c sqrt(k) + 1``; beyond, where
+    that cancels, ``Q(k, x) (1 - delta)`` from the continued fraction
+    (:func:`_excess_delta`). ``x f(x)`` is centred as in the CRPS; ``log_q``, from
+    :func:`~kleros._math.log_gammainc_pair`, is computed unless given.
+    """
+    density = torch.exp(_log_density_ratio(k, x))
+    if log_q is None:
+        log_q = _math.log_gammainc_pair(k, x)[1]
+    q = torch.exp(log_q)
+    c = torch.where(
+        k < _math.GAMMAINC_SWITCH, torch.ones_like(k), torch.full_like(k, _EXCESS_SPLIT_LARGE_A)
+    )
+    split = k + c * torch.sqrt(k) + 1
+    steps = _math.GAMMAINCC_CF_STEPS.get(x.dtype, 48)
+    far = q * (1 - _excess_delta(k, torch.maximum(x, split), steps))
+    near = density - (x - k) * q
+    return torch.where(x <= split, near, far)
+
+
 class IndependentGamma(DistributionHead):
     r"""Gamma distribution head for positive targets.
 
@@ -244,6 +296,28 @@ class IndependentGamma(DistributionHead):
     series so that the terms of size :math:`k \log k` cancel exactly: float32 keeps
     2e-7 of :math:`\max(1, |h|)` at every concentration.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` over a threshold
+    :math:`t > 0`, with :math:`x = t / \theta` and :math:`f` the standard density, is
+
+    .. math::
+
+        \mathbb{E}[(Y - t)^+] = \theta \, \big(x f(x) + (k - x) \, Q(k, x)\big),
+
+    two positive terms at or below the mean. Above it the two terms cancel, by a factor
+    near :math:`x / k` far in the tail, so beyond :math:`k + c\sqrt{k} + 1` (:math:`c = 1`
+    below :math:`k = 300`, 2.5 from there) the library writes it as
+    :math:`\theta \, Q(k, x) (1 - \delta)`, with :math:`\delta` the tail of Legendre's
+    continued fraction of :math:`\Gamma(k, x)`. The tail means follow Rockafellar and
+    Uryasev at the quantile, which first takes two Newton steps on the log of the smaller
+    tail mass, since the quantiles meet only :math:`|F(Q(q)) - q| \le 10^{-4}`; below
+    :math:`k = 300` they are written as :math:`\theta k \, Q(k + 1, x) / (1 - \alpha)`
+    (:math:`P` and :math:`\alpha` for the lower tail) plus a correction that vanishes at
+    the exact quantile. Against mpmath, for concentrations from 1e-3 to 1e7: the excess
+    to 3e-12 (float64) and 2e-4 (float32, reached at :math:`k = 10^5` from the error of
+    :math:`\log Q`), the tail means at levels from 1e-6 to :math:`1 - 10^{-6}` to 3e-14
+    and 8e-5. In float32 they lose their accuracy with the other methods where float32
+    no longer resolves the spread, beyond a concentration of about 1e12.
+
     References
     ----------
     .. [1] Scheuerer, M. and Moeller, D. (2015). Probabilistic wind speed forecasting on
@@ -267,6 +341,7 @@ class IndependentGamma(DistributionHead):
     has_kl = True
     has_crps = True
     has_entropy = True
+    has_cvar = True
 
     has_rsample = True
 
@@ -398,6 +473,75 @@ class IndependentGamma(DistributionHead):
             - 0.5 / k
             + (1 - k) * _math.stirling_rem_derivative_safe(k)
         )
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        a, scale = p["concentration"], p["scale"]
+        positive = k > 0
+        info = torch.finfo(k.dtype)
+        x = (torch.where(positive, k, scale * a) / scale).clamp(min=info.tiny, max=info.max / 4)
+        inside = scale * gamma_excess(a, x)
+        return torch.where(positive, inside, a * scale - k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # Rockafellar-Uryasev at a point x near the quantile, whose error enters to second
+        # order. The quantiles meet only |F(Q(q)) - q| <= 1e-4, so far in a tail x first
+        # takes Newton steps on the log of the smaller tail mass, which log_gammainc_pair
+        # gives with relative accuracy (design 0027). Below k = 300, as the integral of
+        # y f(y) over the tail plus a correction that vanishes at the quantile:
+        # scale k Q(k + 1, x) / (1 - level) - scale x (Q(k, x) / (1 - level) - 1) for the
+        # upper tail, the same with P and level for the lower one; the first term is
+        # positive. From k = 300, where float32 rounds k + 1 to k and loses the shift of
+        # the tail, the plain form q + excess / (1 - level) and q - deficit / level.
+        a, scale = p["concentration"][..., None], p["scale"][..., None]
+        x = self._quantiles(p, levels) / scale
+        mass = [math.log1p(-lv) if upper else math.log(lv) for lv in levels]
+        log_mass = torch.tensor(mass, dtype=x.dtype, device=x.device)
+        ak = a.expand_as(x)
+        # The steps solve for the smaller tail, whose log keeps its digits near 0 and 1.
+        right = [lv > 0.5 for lv in levels]
+        small_mass = [
+            math.log1p(-lv) if r else math.log(lv) for lv, r in zip(levels, right, strict=True)
+        ]
+        log_small = torch.tensor(small_mass, dtype=x.dtype, device=x.device)
+        is_right = torch.tensor(right, device=x.device)
+        # d log(tail) / d log x = -x f(x) / Q for the right tail, x f(x) / P for the left.
+        sign = torch.where(is_right, -1.0, 1.0).to(x.dtype)
+        # A step moves log x by at most 8 standard deviations of log X, about 1 / sqrt(k),
+        # or by 1: where float32 cannot resolve the spread, x stays near the quantile.
+        reach = (8 / torch.sqrt(ak)).clamp(max=1.0)
+        tiny = torch.finfo(x.dtype).tiny
+        for _ in range(TAIL_MEAN_STEPS):
+            x = x.clamp(min=tiny)
+            log_p, log_q = _math.log_gammainc_pair(ak, x)
+            log_tail = torch.where(is_right, log_q, log_p)
+            slope = sign * torch.exp(_log_density_ratio(ak, x) - log_tail)
+            step = (log_small - log_tail) / slope
+            x = x * torch.exp(torch.maximum(torch.minimum(step, reach), -reach))
+        x = x.clamp(min=tiny)
+        log_p, log_q = _math.log_gammainc_pair(ak, x)
+        # Below k = 300. The correction from the smaller tail too: with
+        # r = tail(x) / mass - 1 of that tail, it is -x r on the same side and x r s / m
+        # on the other, s and m the masses of the smaller and of the requested tail
+        # (P - level = (1 - level) - Q).
+        log_k1 = _math.log_gammainc_pair(a + 1, x)[1 if upper else 0]
+        r = _math.expm1(torch.where(is_right, log_q, log_p) - log_small)
+        factor = [
+            -1.0 if rt == upper else (1 - lv if rt else lv) / (1 - lv if upper else lv)
+            for lv, rt in zip(levels, right, strict=True)
+        ]
+        f = torch.tensor(factor, dtype=x.dtype, device=x.device)
+        integral = torch.exp(torch.log(a) + log_k1 - log_mass) + x * r * f
+        # From k = 300: the excess, or the deficit x f(x) + (x - k) P(k, x), whose terms
+        # cancel by about z^2 at z standard deviations below the mean.
+        inv = torch.tensor(
+            [1 / (1 - lv) if upper else 1 / lv for lv in levels], dtype=x.dtype, device=x.device
+        )
+        if upper:
+            plain = x + gamma_excess(ak, x, log_q) * inv
+        else:
+            deficit = torch.exp(_log_density_ratio(ak, x)) + (x - ak) * torch.exp(log_p)
+            plain = x - deficit * inv
+        return scale * torch.where(ak < _math.GAMMAINC_SWITCH, integral, plain)
 
     def _mean(self, p: Params) -> Tensor:
         return p["concentration"] * p["scale"]

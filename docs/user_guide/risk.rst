@@ -92,12 +92,25 @@ that agree to a factor of ``df`` at most. The gamma entropy cancels the terms of
 :math:`k \log k` by hand, with Stirling's series, and stays accurate in float32 at any
 concentration.
 
+The Weibull head needs no subtraction at all: its excess is
+:math:`\lambda \Gamma(1 + 1/k) \, Q(1/k, (t/\lambda)^k)` with :math:`Q` the
+regularised upper incomplete gamma function, and each tail mean is one such term at a
+level fixed in Python. The gamma head writes its excess at or below the mean as two
+positive terms, :math:`\theta (x f(x) + (k - x) Q(k, x))` with :math:`x = t / \theta`;
+far above the mean, where :math:`x f(x)` and :math:`(x - k) Q(k, x)` would cancel, as
+:math:`Q(k, x)` times a factor near 1 from the tail of Legendre's continued fraction.
+Its tail means take the formula of Rockafellar and Uryasev at the quantile that root
+finding returns, written so that the error of that quantile enters only to second order.
+
 The cost is that of the formulas. The entropy and the served tail means cost about as
 much as the mean (a few graph nodes for a location-scale head; about 120 per tail for the
 log-normal and asymmetric Laplace heads). ``expected_excess`` of the Student's t head
 evaluates the incomplete beta function from its Chebyshev form, about 4 times the
 likelihood; that of the log-normal head evaluates every centred form, about 30 times:
-fine for evaluation, costly as a training loss on large batches.
+fine for evaluation, costly as a training loss on large batches. The Weibull and gamma
+tails evaluate the incomplete gamma function several times, tens of times the likelihood,
+and a served gamma tail adds a few thousand nodes to the ONNX graph, since it refines the
+quantile first (design 0027 records the measurements).
 
 Heads with ``has_entropy`` list ``"entropy"`` among their summaries, and
 :func:`kleros.serving.export_onnx` serves the tail means at levels you choose:
@@ -115,8 +128,8 @@ Limits
 
 The other heads raise ``NotImplementedError``, whose message gives the estimate from
 samples. ``SPEC.md`` §9.17 lists them: some have a closed form that is not written yet (the
-beta, Dirichlet and multivariate normal entropies; the tail risk of the gamma, Weibull,
-count and mixture heads), others have none (the entropy of a mixture, or of a distribution
+beta, Dirichlet and multivariate normal entropies; the tail risk of the beta, count and
+mixture heads), others have none (the entropy of a mixture, or of a distribution
 with an atom and a density).
 
 References

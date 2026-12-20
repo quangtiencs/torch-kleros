@@ -1,6 +1,7 @@
 # 0027 — Entropy, expected excess and conditional value at risk
 
-- **Status**: accepted; implemented for a first group of heads (2026-12-16)
+- **Status**: accepted; implemented for a first group of heads (2026-12-16); the tails of
+  the Weibull and gamma heads added (2026-12-20)
 - **Source**: the conditional value at risk of Rockafellar and Uryasev (2002); the
   differential entropies of the families are textbook forms, centred here
 - **Amends**: `SPEC.md` §9 (the table of methods; new rules §9.15 to §9.17), §14.3, §14.5
@@ -125,6 +126,60 @@ The standard of design 0011, D3: every term of the size of the result.
   float32 (2e-6 near `k = 10` with `ψ(k) − log k` taken directly, before the shift form
   of D7), 1e-12 in float64.
 
+- **Weibull tails** (2026-12-20). With `a = 1/c`, `u = (k/λ)^c`, the excess is the
+  integral of `exp(−(x/λ)^c)` above `k`, which the substitution `w = (x/λ)^c` turns into
+  `λ Γ(1 + a) Q(a, u)`: one positive term, no subtraction in either tail. Below
+  `log u = −60`, where `u` underflows float32 from −87, `log Q = log1mexp(a log u −
+  log Γ(1 + a))`, exact to rounding there, so that the slope `−P(Y > k)` survives. The tail
+  means at level `α` are the integrals of `y f(y)`, `λ Γ(1 + a) Q(1 + a, u_α)/(1 − α)` and
+  `λ Γ(1 + a) P(1 + a, u_α)/α` with `u_α = −log(1 − α)` in Python, formed in log space.
+  `log Γ(1 + a)` takes the zeta series below `a = ½` and `_math.lgamma` above, since ONNX
+  has no `lgamma`. Against mpmath, for concentrations from 0.05 to 1e6, thresholds at
+  `u` from 1e-6 to 200 and levels from 1e-6 to `1 − 1e-6`: excess 8.2e-13 and tails 1.5e-12
+  in float64, 1.1e-5 and 1.1e-5 in float32 (the float32 tails reach that at
+  `concentration = 0.05`, from `log Γ(21)` = 42 in the exponent).
+- **Gamma excess** (2026-12-20). With `x = k/θ` and `f` the standard density,
+  `E/θ = a Q(a + 1, x) − x Q(a, x) = x f(x) + (a − x) Q(a, x)`: two positive terms at or
+  below the mean. Above it they cancel, by a factor near `x/a` far in the tail. Legendre's
+  continued fraction `Γ(a, x) = x^a e^{−x}/D₀`, `D_i = x + 2i + 1 − a − (i + 1)(i + 1 − a)/
+  D_{i+1}`, gives `Γ(a + 1, x) − xΓ(a, x) = Γ(a, x)(1 − δ)` with `δ = (1 − a)/D₁`, a factor
+  near 1, so beyond the split the excess is `θ Q(a, x)(1 − δ)`, with `D₁` evaluated from the
+  bottom in the steps of `log_gammainc_pair` (16 in float32, 48 in float64). Below
+  `a = 300` the split is that of `log_gammainc_pair`, `a + √a + 1`, where the band form
+  cancels by a factor of about 3. From `a = 300` the fraction behaves like the Mills ratio
+  of the normal at `z = (x − a)/√a` and needs `z` beyond about 2 to converge in its steps:
+  at the split `a + √a + 1`, float64 lost 1e-6 at `a = 1e5`, at `a + 2√a + 1` still 1e-10
+  at `a = 1e7`, and at `a + 2.5√a + 1` 1.8e-13, so 2.5 there. Against mpmath, for `a` from
+  1e-3 to 1e7 and `x` from `a − 30√a` to `a + 1000√a`: 2.6e-12 in float64; in float32
+  2.3e-5 below `a = 300` and 1.6e-4 at `a = 1e5`, where `log Q` from Temme's expansion
+  carries 3e-5 of `|log Q|`.
+- **Gamma tails** (2026-12-20). The plain Rockafellar–Uryasev form `q + E(q)/(1 − α)` at
+  the root-found quantile inherits its error to second order only, but the gamma
+  quantiles meet `|F(Q(q)) − q| ≤ 1e-4`, an absolute bound: in float32 at `a = 299` the
+  quantile at `1 − 1e-6` was 445 instead of 388.5, a tail mass 7e-8 instead of 1e-6, and
+  the tail mean 13 % off. So the quantile first takes two Newton steps in `log x` on the
+  log of the smaller tail mass (`log Q` above level ½, `log P` below, whose logs keep
+  their digits; one step left 1.7 %), each step at most 8 standard deviations of `log X`,
+  `8/√a`, or 1. Below `a = 300` the tail mean is then `θ a Q(a + 1, x)/(1 − α)` plus the
+  correction `−θ x (Q(a, x)/(1 − α) − 1)`, which vanishes at the exact quantile; the
+  correction is written from the smaller tail on either side (`P − α = (1 − α) − Q`), since
+  `P` near 1 has only an absolute accuracy (7.7e-4 at `a = 1e-3`, level 0.999, before).
+  From `a = 300`, where float32 rounds `a + 1` to `a` from 1.7e7 and loses the shift of the
+  tail, of relative size `1/√a`, the plain form, with the deficit
+  `θ(x f(x) + (x − a) P(a, x))`, whose terms cancel by about `z²` at `z` standard
+  deviations below the mean. Against mpmath, for `a` from 1e-3 to 1e7 and levels from
+  1e-6 to `1 − 1e-6`: 2.7e-14 in float64, 7.5e-5 in float32. In float32 beyond
+  `a ≈ 1e12` one ulp of the mean is a sizeable part of the spread `√a θ`, and the tail
+  means, like the other methods, no longer resolve the distribution; the contract test
+  excludes those elements (`float32_valid`).
+- **Cost** (Apple M2, torch 2.15.0, 65 536 elements, forward and backward, against the
+  likelihood): Weibull, the excess 68 times, each tail about 60 times (the NLL is 1.7 ms);
+  gamma, the excess 9 times, each tail about 63 times (the NLL is 12.5 ms). The tails
+  evaluate the quantile, two Newton steps and both forms, each with `log_gammainc_pair`.
+  ONNX nodes of an export with `summaries=("mean",)` and `quantiles=(0.95,)`: Weibull
+  123, with `upper_cvar=(0.95,)` 1517, with `lower_cvar=(0.05,)` too 2226; gamma 2266,
+  7658 and 13 998.
+
 ## Tests
 
 - `tests/layers/heads/test_contract.py`: for every head, `"entropy"` in the summaries if
@@ -143,7 +198,6 @@ The standard of design 0011, D3: every term of the size of the result.
 
 The closed forms listed in `SPEC.md` §9.17: the entropies of the beta, Dirichlet,
 multivariate normal and Student's t, Wishart, directional and finite discrete heads; the
-tails of the gamma, Weibull and beta heads (incomplete gamma and beta functions), the
-count heads, the mixtures (a weighted sum of excesses, the quantile by bisection), the
+tails of the beta head (incomplete beta function), the count heads, the mixtures (a weighted sum of excesses, the quantile by bisection), the
 truncated and censored normal and the last-layer regression heads. A gallery example that
 compares the tail means of two heads with equal quantiles is left for the user guide.

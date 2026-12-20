@@ -513,10 +513,31 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
         one = {n: np.asarray(v[idx]) for n, v in p.items()}
 
         def survival(x: float, one: dict[str, np.ndarray] = one) -> float:
+            if case.ref_sf is not None:
+                return float(case.ref_sf(one, np.asarray(x)))
             return float(1 - case.ref_cdf(one, np.asarray(x)))
 
         lower = float(k[idx])
-        out[idx] = integrate.quad(survival, lower, np.inf, epsabs=0, epsrel=1e-11, limit=500)[0]
+        if not (case.positive_support and lower > 0):
+            out[idx] = integrate.quad(survival, lower, np.inf, epsabs=0, epsrel=1e-11, limit=500)[0]
+            continue
+        # A positive head may reach far beyond its quantiles (a Weibull of concentration
+        # 0.03 has its mean at 1e36 of its scale), where one quad over [k, inf) misses the
+        # mass: in t = log x, in pieces of width 2 until they no longer add.
+        total, t = 0.0, math.log(lower)
+        for _ in range(1000):
+            piece = integrate.quad(
+                lambda s, f=survival: f(math.exp(s)) * math.exp(s),
+                t,
+                t + 2,
+                epsabs=0,
+                epsrel=1e-12,
+                limit=200,
+            )[0]
+            total, t = total + piece, t + 2
+            if piece <= 1e-16 * total or t > 700:
+                break
+        out[idx] = total
     return out
 
 

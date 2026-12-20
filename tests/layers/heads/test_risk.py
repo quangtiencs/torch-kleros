@@ -197,6 +197,126 @@ def test_gamma_entropy(k: float, dtype: torch.dtype, tol: float) -> None:
     assert abs(got - ref) <= tol * max(1.0, abs(ref))
 
 
+TAIL_LEVELS = (1e-6, 1e-3, 0.05, 0.5, 0.95, 0.999, 1 - 1e-6)
+
+
+def _floor(dtype: torch.dtype) -> float:
+    """The smallest reference value that is a normal float of ``dtype``, with margin."""
+    return 1e-36 if dtype == F32 else 1e-300
+
+
+@pytest.mark.parametrize("c", [0.05, 0.3, 1.0, 2.5, 100.0, 1e4, 1e6])
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 5e-12), (F32, 2e-5)])
+def test_weibull_excess_and_tails(c: float, dtype: torch.dtype, tol: float) -> None:
+    """``scale Gamma(1 + a) Q(a, u)`` and the tails at Python levels, against mpmath."""
+    mpmath.mp.dps = 50
+    head = L.IndependentWeibull()
+    a = 1 / mpmath.mpf(c)
+    # Thresholds at u = (k / scale)^c from the bulk to far in the tail, rounded to dtype
+    # first: the reference takes the threshold the head sees.
+    u = [1e-6, 1e-2, 0.3, 1.0, 2.0, 5.0, 30.0, 200.0]
+    k = torch.tensor([v ** (1 / c) for v in u], dtype=dtype)
+    ref = [float(a * mpmath.gammainc(a, mpmath.mpf(kk) ** c, mpmath.inf)) for kk in k.tolist()]
+    keep = [_floor(dtype) < r < 1e300 for r in ref]
+    p = {"scale": torch.ones_like(k), "concentration": torch.full_like(k, c)}
+    got = head.expected_excess(p, k)[torch.tensor(keep)]
+    assert _rel(got, [r for r, kp in zip(ref, keep, strict=True) if kp]) < tol
+    one = {"scale": torch.ones(1, dtype=dtype), "concentration": torch.full((1,), c, dtype=dtype)}
+    for level in TAIL_LEVELS:
+        ua = -mpmath.log1p(-mpmath.mpf(level))
+        up = float(mpmath.gammainc(1 + a, ua, mpmath.inf) / (1 - mpmath.mpf(level)))
+        lo = float(mpmath.gammainc(1 + a, 0, ua) / mpmath.mpf(level))
+        for got_t, r in ((head.upper_cvar(one, level), up), (head.lower_cvar(one, level), lo)):
+            if r > _floor(dtype):
+                assert _rel(got_t, [r]) < tol, (level, r)
+
+
+def _gamma_q(a: float, x: object) -> object:
+    with mpmath.workdps(90):
+        return +mpmath.gammainc(a, x, mpmath.inf, regularized=True)
+
+
+@pytest.mark.parametrize("a", [1e-3, 0.05, 0.5, 3.0, 30.0, 299.0, 300.0, 3e3, 1e5, 1e7])
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_gamma_excess(a: float, dtype: torch.dtype) -> None:
+    """Below, inside and beyond the band ``a + c sqrt(a) + 1``, against mpmath.
+
+    float32 reaches 2e-4 at ``a = 1e5``, from the error of ``log Q`` far in the tail
+    (Temme's expansion, 3e-5 of ``|log Q|``); below ``a = 300``, 5e-5.
+    """
+    mpmath.mp.dps = 50
+    tol = 1e-11 if dtype == F64 else (5e-5 if a < 300 else 2e-4)
+    sa = max(math.sqrt(a), 0.3)
+    z = (-8, -2, -0.3, 0, 0.9, 1.1, 1.99, 2.01, 2.49, 2.51, 3, 6, 30, 1000)
+    x = torch.tensor([v for v in (a + t * sa for t in z) if v > 0] + [a * 1e-6], dtype=dtype)
+    ref = [
+        float(a * _gamma_q(a + 1, mpmath.mpf(v)) - v * _gamma_q(a, mpmath.mpf(v)))
+        for v in x.tolist()
+    ]
+    keep = torch.tensor([r > _floor(dtype) for r in ref])
+    p = {"concentration": torch.full_like(x, a), "scale": torch.ones_like(x)}
+    got = L.IndependentGamma().expected_excess(p, x)
+    assert _rel(got[keep], [r for r, kp in zip(ref, keep.tolist(), strict=True) if kp]) < tol
+    # k <= 0: the mean minus k.
+    zero = L.IndependentGamma().expected_excess(p, -torch.ones_like(x))
+    torch.testing.assert_close(zero, torch.full_like(x, a + 1), rtol=1e-6, atol=0)
+
+
+@pytest.mark.parametrize("a", [1e-3, 0.5, 3.0, 299.0, 300.0, 1e5])
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-13), (F32, 1e-4)])
+def test_gamma_tail_means(a: float, dtype: torch.dtype, tol: float) -> None:
+    """Both tails at levels far out, where the float32 quantile alone misses the tail mass.
+
+    The reference is the integral of ``y f(y)`` over the tail beyond the exact quantile.
+    """
+    mpmath.mp.dps = 50
+    head = L.IndependentGamma()
+    p = {"concentration": torch.full((1,), a, dtype=dtype), "scale": torch.ones(1, dtype=dtype)}
+    p64 = {k: v.double() for k, v in p.items()}
+    for level in TAIL_LEVELS:
+        t = mpmath.log(float(head.quantile(p64, level)))
+        if not mpmath.isfinite(t):  # the quantile underflows float64 (a = 1e-3, 1e-6)
+            continue
+        for _ in range(40):  # Newton in log y, on the smaller tail
+            y = mpmath.exp(t)
+            f = mpmath.exp(-y + a * t - mpmath.loggamma(a))
+            if level > 0.5:
+                g = _gamma_q(a, y) - (1 - mpmath.mpf(level))
+                step = -g / f
+            else:
+                g = mpmath.gammainc(a, 0, y, regularized=True) - mpmath.mpf(level)
+                step = g / f
+            t -= step
+            if abs(step) < mpmath.mpf(10) ** -40:
+                break
+        q = mpmath.exp(t)
+        upper = a * _gamma_q(a + 1, q) / (1 - mpmath.mpf(level))
+        lower = (a - (1 - mpmath.mpf(level)) * upper) / mpmath.mpf(level)  # the mean identity
+        for got, r in ((head.upper_cvar(p, level), upper), (head.lower_cvar(p, level), lower)):
+            if float(r) > _floor(dtype):
+                assert _rel(got, [float(r)]) < tol, (level, float(r))
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+@pytest.mark.parametrize("name", ["IndependentGamma", "IndependentWeibull"])
+def test_positive_excess_gradients_are_finite(name: str, dtype: torch.dtype) -> None:
+    """From below the support to far beyond the mean; the slope in ``k`` is ``-P(Y > k)``."""
+    head = getattr(L, name)()
+    k = torch.tensor([-3.0, 0.0, 1e-30, 1e-3, 0.5, 1.0, 2.0, 30.0, 1e6], dtype=dtype)
+    k = k.requires_grad_()
+    first = torch.full((9,), 2.0, dtype=dtype, requires_grad=True)
+    second = torch.full((9,), 1.5, dtype=dtype, requires_grad=True)
+    names = list(head.param_specs())
+    p = {names[0]: first, names[1]: second}
+    out = head.expected_excess(p, k)
+    assert torch.isfinite(out).all() and (out >= 0).all()
+    out.sum().backward()
+    for g in (k.grad, first.grad, second.grad):
+        assert torch.isfinite(g).all()
+    survival = 1 - head.cdf(p, k.detach().clamp(min=0))
+    torch.testing.assert_close(k.grad, -survival, rtol=1e-4, atol=1e-6)
+
+
 def test_asymmetric_laplace_tails_are_exponential() -> None:
     """Beyond loc on its side, each tail is exponential: the CVaR is the quantile plus s."""
     head = L.IndependentAsymmetricLaplace()
