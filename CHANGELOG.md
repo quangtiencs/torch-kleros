@@ -21,7 +21,8 @@ affected heads.
   its tail means refine the quantile by two Newton steps on the log of the tail mass
   first, since the quantile alone can miss a tail of mass 1e-6 in float32. Both
   serve tails with relative accuracy from levels 1e-6 to `1 - 1e-6` (Notes of each
-  head). Serving a gamma tail adds about 5 000 ONNX nodes per tail.
+  head). Serving a gamma tail adds 5 400 (upper) or 6 300 (lower) ONNX nodes
+  (design 0027).
 - `entropy` in closed form for `IndependentBeta`, `Dirichlet`, `MultivariateNormalTriL` and
   `MultivariateNormalLowRank` (`has_entropy`, design 0027), also served as the summary
   `"entropy"`. The beta and Dirichlet entropies cancel their large terms with Stirling's
