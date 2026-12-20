@@ -222,8 +222,8 @@ The standard of design 0011, D3: every term of the size of the result.
   bin or knot units; the spline's exponential tails add `b s_r e^{−x}` above and
   `a s_l E(x)` below, `E(x) = e^{−x} − 1 + x` from its series below ½. The histogram and
   spline entropies are sums over the pieces. The ordinal head gets its entropy but no
-  tails: its classes have no metric, and it serves no mean. It stays in the list of
-  §9.17 until a decision moves it next to the nominal heads of §9.16.
+  tails: its classes have no metric, and it serves no mean. §9.17 names it with the
+  heads where CVaR has no meaning (decided 2026-12-20).
 - **Poisson tails** (2026-12-20). The cdf is the gamma function of the dual,
   `P(Y ≥ n + 1) = P(n + 1, λ)`, and so is the excess: with `n = ⌊k⌋`,
   `E[(Y − n)⁺] = E[(λ − G)⁺] + P(Y ≥ n + 1)` for `G ~ Gamma(n + 1, 1)`, linear between

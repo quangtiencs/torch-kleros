@@ -724,9 +724,8 @@ inside compiled or exported code, call the head methods directly.
     (finite sums over `total_count + 1` values, which varies by element).
   - **Expected excess and CVaR, closed form, not yet**: `IndependentNegativeBinomial`,
     `IndependentBinomial` and `IndependentBetaBinomial` (the incomplete beta function),
-    `IndependentZeroInflatedNegativeBinomial` (its base's), `EnsembleAverageDistribution`
-    (the members' weighted excess, the quantile by bisection) and
-    `IndependentOrdinalLogistic`.
+    `IndependentZeroInflatedNegativeBinomial` (its base's) and `EnsembleAverageDistribution`
+    (the members' weighted excess, the quantile by bisection).
   - **No closed form**: the entropy of mixtures (`IndependentMixture*`,
     `MixtureMultivariateNormalDiag`, `EnsembleAverageDistribution`), of mixed discrete and
     continuous distributions (`IndependentCensoredNormal`, the hurdle and zero-inflated heads,
@@ -735,9 +734,10 @@ inside compiled or exported code, call the head methods directly.
     copulas (`GaussianCopulaLowRank`, `StudentTCopulaLowRank`) and of `IndependentStable`
     (whose density has none); the CVaR of `IndependentJohnsonSU`,
     `IndependentStudentTLearnedDf` (a learned `df`, design 0013) and `IndependentStable`
-    (learned `α` and `β`, design 0028). CVaR has no meaning for nominal (`IndependentCategorical`), directional
-    (`IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`) and matrix (`Wishart`,
-    `InverseWishart`) heads.
+    (learned `α` and `β`, design 0028). CVaR has no meaning for nominal (`IndependentCategorical`), ordinal
+    (`IndependentOrdinalLogistic`: its classes are ordered but have no distance, so it serves
+    no mean), directional (`IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`) and
+    matrix (`Wishart`, `InverseWishart`) heads.
 
 ## 10. Training
 
