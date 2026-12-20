@@ -146,11 +146,12 @@ Limits
 ------
 
 The other heads raise ``NotImplementedError``, whose message gives the estimate from
-samples. ``SPEC.md`` §9.17 lists them: some have a closed form that is not written yet (the
-Wishart, directional and finite discrete entropies; the tail risk of the count and
-mixture heads),
-others have none (the entropy of a mixture, or
-of a distribution with an atom and a density).
+samples. ``SPEC.md`` §9.17 lists them: some have a closed form that is not written yet
+(the entropies of the binomial and beta-binomial heads; the tail risk of the binomial,
+beta-binomial and negative binomial heads, which needs positive forms of the incomplete
+beta function, and of the average of an ensemble), others have none (the entropy of a
+mixture, or of a distribution with an atom and a density). Labels, directions and
+matrices have no tails.
 
 References
 ----------
