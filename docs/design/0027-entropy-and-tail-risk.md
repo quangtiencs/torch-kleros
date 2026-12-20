@@ -255,6 +255,18 @@ The standard of design 0011, D3: every term of the size of the result.
   zero-inflated negative binomial waits for its base. The right-censored heads serve the
   entropy and tails of their latent time; the copulas those of their marginal head, and
   set `has_cvar` per instance to the marginal's.
+- **Directional, matrix and classification entropies** (2026-12-20). The von Mises
+  entropy is `log 2π + (log I₀(κ) − κ) + κ(1 − A)`, from `log_bessel_iv_scaled` and
+  `_math.expm1` of `log A`: `torch.special.i0e` has no ONNX function, and ONNX writes
+  `torch.expm1` as `exp − 1`, which loses `κ(1 − A)` at large `κ`; for the same reason the
+  spherical heads' `KL(p ‖ uniform)` now uses `_math.expm1` and `_math.log1p`, and the
+  power spherical entropy the ONNX-safe digamma gap. Tested against scipy's `i0e` and
+  `i1e` for `κ` from 1e-4 to 1e6. The spherical heads already serve
+  `KL(p ‖ uniform) = log|S^{E−1}| − H`, so the entropy is that difference. The Wishart
+  entropy is `(p + 1)Σ log diag L` plus a constant of `ν` and `p` computed in Python, and
+  the inverse Wishart's follows from `H(X⁻¹) = H(X) − (p + 1)E[log|X|]`; both against
+  torch and that identity to 1e-10. The variational classification heads give the entropy
+  of the predictive probabilities that `log_prob` uses.
 - **Logistic excess** (2026-12-20). `F.softplus` returns its argument from 20 on, which
   dropped `e^{−20}` scales from the excess far below the location and broke
   `E − D = mean − k` by 2e-9 in a mixture; `relu(−z) + log1p(e^{−|z|})` is exact.
@@ -330,8 +342,8 @@ The standard of design 0011, D3: every term of the size of the result.
 
 ## Not done here
 
-The closed forms listed in `SPEC.md` §9.17: the entropies of the Wishart, directional and
-finite discrete heads; the tails of the binomial, beta-binomial and negative binomial
+The closed forms listed in `SPEC.md` §9.17: the entropies of the binomial and
+beta-binomial heads; the tails of the binomial, beta-binomial and negative binomial
 heads (positive forms of the incomplete beta function, with `total_count` varying by
 element), of the zero-inflated negative binomial head (its base's) and of the average of
 an ensemble (a weighted sum of excesses, the quantile by bisection). A gallery example that

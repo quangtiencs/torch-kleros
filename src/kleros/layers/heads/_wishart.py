@@ -88,6 +88,10 @@ class _WishartHead(DistributionHead):
     joint_ndims = 2
     has_rsample = True
     has_kl = True
+    has_entropy = True
+    # The sign of (p + 1) log|S| in the entropy and of the digamma term's shift: +1 and
+    # -(p + 1) for the Wishart, as the inverse-Wishart subclass overrides.
+    _inverse = False
 
     def __init__(
         self,
@@ -107,6 +111,21 @@ class _WishartHead(DistributionHead):
         self.df = df
         self._dim = p
         self._log_norm = -0.5 * df * p * math.log(2.0) - log_multivariate_gamma(0.5 * df, p)
+        # psi_p(df / 2) = sum_i psi(df / 2 + (1 - i) / 2), in float64 once.
+        args = torch.tensor([0.5 * (df + 1 - i) for i in range(1, p + 1)], dtype=torch.float64)
+        psi = float(torch.special.digamma(args).sum())
+        # H = (p + 1) / 2 log|S| + c, with S = L L^T: for the Wishart
+        # c = p (p + 1) / 2 log 2 + log Gamma_p(df / 2) - (df - p - 1) / 2 psi_p + df p / 2,
+        # and for the inverse Wishart (X^-1, Jacobian |X|^-(p + 1)) the log 2 term with a
+        # minus sign and -(df + p + 1) / 2 psi_p.
+        sign = -1.0 if self._inverse else 1.0
+        shift = (df + p + 1) if self._inverse else (df - p - 1)
+        self._entropy_constant = (
+            sign * 0.5 * p * (p + 1) * math.log(2.0)
+            + log_multivariate_gamma(0.5 * df, p)
+            - 0.5 * shift * psi
+            + 0.5 * df * p
+        )
         super().__init__(event_shape=event_shape, min_positive=min_positive)
 
     def _signature_kwargs(self) -> dict[str, object]:
@@ -157,6 +176,11 @@ class _WishartHead(DistributionHead):
         ()
         """
         return ()
+
+    def _entropy(self, p: Params) -> Tensor:
+        # (p + 1) / 2 log|L L^T| = (p + 1) sum log diag L.
+        diag = torch.diagonal(p["scale_tril"], dim1=-2, dim2=-1)
+        return (self._dim + 1) * torch.log(diag).sum(-1) + self._entropy_constant
 
     def _in_support(self, y: Tensor) -> Tensor:
         _, valid = cholesky_check(y)

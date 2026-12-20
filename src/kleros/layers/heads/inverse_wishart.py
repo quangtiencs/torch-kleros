@@ -98,6 +98,12 @@ class InverseWishart(_WishartHead):
     :math:`\frac{\nu}{2} (\sum_i \varphi(M_{ii}^2) + \sum_{i > j} M_{ij}^2)`, a sum of
     non-negative terms.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\frac{p + 1}{2} \log|S| - \frac{p (p + 1)}{2} \log 2 + \log \Gamma_p(\nu/2)
+    - \frac{\nu + p + 1}{2} \psi_p(\nu/2) + \frac{\nu p}{2}` with
+    :math:`S = LL^\top`, the Wishart's with the Jacobian :math:`|X|^{-(p + 1)}` of the
+    inverse; it exists for every ``df``.
+
     References
     ----------
     .. [1] Wishart, J. (1928). The generalised product moment distribution in samples
@@ -121,6 +127,8 @@ class InverseWishart(_WishartHead):
     torch.Size([4])
     """
 
+    _inverse = True
+
     def __init__(
         self,
         *,
@@ -133,12 +141,13 @@ class InverseWishart(_WishartHead):
     def supported_summaries(self) -> tuple[str, ...]:
         """Return the summaries that exist for this ``df`` and matrix size ``p``.
 
-        The mean exists for ``df > p + 1`` and the standard deviation for ``df > p + 3``.
+        The mean exists for ``df > p + 1`` and the standard deviation for ``df > p + 3``;
+        the entropy for every ``df``.
 
         Returns
         -------
         tuple of str
-            A subset of ``("mean", "stddev")``.
+            A subset of ``("mean", "stddev")``, then ``"entropy"``.
 
         See Also
         --------
@@ -148,11 +157,14 @@ class InverseWishart(_WishartHead):
         --------
         >>> import kleros
         >>> kleros.layers.InverseWishart(event_shape=(2, 2), df=4.0).supported_summaries()
-        ('mean',)
+        ('mean', 'entropy')
         """
         p = self._dim
-        return tuple(
-            name for name, ok in (("mean", self.df > p + 1), ("stddev", self.df > p + 3)) if ok
+        return (
+            tuple(
+                name for name, ok in (("mean", self.df > p + 1), ("stddev", self.df > p + 3)) if ok
+            )
+            + self._entropy_summary()
         )
 
     def default_summaries(self) -> tuple[str, ...]:

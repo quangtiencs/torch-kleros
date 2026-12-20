@@ -115,6 +115,10 @@ class VonMisesFisher(_SphericalHead):
     parameter sets of this head, with ``concentration = 0`` for the uniform distribution,
     and :meth:`kl_divergence_uniform` gives the divergence from the uniform directly.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\log |S^{E-1}| - \mathrm{KL}(p \,\|\, \mathrm{uniform})`, from
+    :meth:`kl_divergence_uniform`.
+
     References
     ----------
     .. [1] Olver, F. W. J. (1954). The asymptotic expansion of Bessel functions of large
@@ -199,7 +203,8 @@ class VonMisesFisher(_SphericalHead):
         nu = self._nu
         log_a, _ = _math.bessel_ratio_moments(nu, k)
         g0 = -nu * math.log(2.0) - math.lgamma(nu + 1)
-        return g0 - _math.log_bessel_iv_scaled(nu, k) + k * torch.expm1(log_a)
+        # _math.expm1: ONNX writes torch.expm1 as exp - 1, which loses k (A - 1) at large k.
+        return g0 - _math.log_bessel_iv_scaled(nu, k) + k * _math.expm1(log_a)
 
     def _noise_tail(self, part: str) -> tuple[int, ...]:
         e = self.event_shape

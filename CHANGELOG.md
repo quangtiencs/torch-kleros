@@ -53,6 +53,10 @@ affected heads.
   `IndependentZeroInflatedPoisson` and the right-censored heads, which also gain the
   `entropy` of their latent time; `GaussianCopulaLowRank` and `StudentTCopulaLowRank` serve
   the tails of their marginal head.
+- `entropy` for `IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`, `Wishart`,
+  `InverseWishart`, `VariationalDiscriminativeClassificationCategorical` and
+  `VariationalGenerativeClassificationCategorical` (of the predictive class probabilities),
+  also served as the summary `"entropy"`.
 
 ### Fixed
 

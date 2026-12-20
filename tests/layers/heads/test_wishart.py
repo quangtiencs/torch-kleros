@@ -1,5 +1,7 @@
 """Tests specific to Wishart and InverseWishart."""
 
+import math
+
 import pytest
 import torch
 
@@ -21,7 +23,7 @@ def test_constructor_validation() -> None:
 def test_inverse_wishart_moment_existence() -> None:
     # For p = 2: mean exists for df > 3, stddev for df > 5.
     h3 = kleros.layers.InverseWishart(event_shape=(2, 2), df=3.0)
-    assert h3.supported_summaries() == ()
+    assert h3.supported_summaries() == ("entropy",)
     assert h3.default_summaries() == ()
     p3 = h3(torch.zeros(2, h3.input_size))
     with pytest.raises(ValueError, match="mean"):
@@ -30,7 +32,7 @@ def test_inverse_wishart_moment_existence() -> None:
         h3.stddev(p3)
 
     h4 = kleros.layers.InverseWishart(event_shape=(2, 2), df=4.0)
-    assert h4.supported_summaries() == ("mean",)
+    assert h4.supported_summaries() == ("mean", "entropy")
     assert h4.default_summaries() == ("mean",)
     p4 = h4(torch.zeros(2, h4.input_size))
     assert torch.isfinite(h4.mean(p4)).all()
@@ -103,3 +105,28 @@ def test_safe_value_is_a_small_multiple_of_the_identity() -> None:
         want = (info.tiny / info.eps) * torch.eye(3, dtype=dtype).expand(4, 3, 3)
         assert torch.equal(safe, want) and not safe.requires_grad
         assert torch.isfinite(head.log_prob(params, safe)).all()
+
+
+@pytest.mark.parametrize("p", [2, 3])
+def test_entropies_against_torch_and_the_inverse(p: int) -> None:
+    """The Wishart entropy against torch; the inverse's by the change of variables."""
+    torch.manual_seed(0)
+    df = p + 2.5
+    a = torch.randn(4, p, p, dtype=torch.float64)
+    tril = torch.linalg.cholesky(a @ a.mT + torch.eye(p, dtype=torch.float64))
+    wishart = kleros.layers.Wishart(event_shape=(p, p), df=df)
+    want = torch.distributions.Wishart(df, scale_tril=tril).entropy()
+    torch.testing.assert_close(wishart.entropy({"scale_tril": tril}), want, rtol=1e-10, atol=0)
+    # H(X^-1) = H(X) - (p + 1) E[log|X|], X ~ W(S^-1), E[log|X|] = psi_p + p log 2 + log|S^-1|.
+    inv = kleros.layers.InverseWishart(event_shape=(p, p), df=df)
+    s_inv = torch.cholesky_inverse(tril)
+    l_inv = torch.linalg.cholesky(s_inv)
+    h_x = torch.distributions.Wishart(df, scale_tril=l_inv).entropy()
+    psi = sum(
+        torch.special.digamma(torch.tensor(0.5 * (df + 1 - i), dtype=torch.float64))
+        for i in range(1, p + 1)
+    )
+    e_log = psi + p * math.log(2) + torch.logdet(s_inv)
+    torch.testing.assert_close(
+        inv.entropy({"scale_tril": tril}), h_x - (p + 1) * e_log, rtol=1e-10, atol=0
+    )

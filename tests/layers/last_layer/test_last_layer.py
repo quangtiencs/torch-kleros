@@ -434,7 +434,7 @@ def test_feature_density_is_the_maximum_likelihood_mixture() -> None:
 
 def test_feature_density_state_and_errors() -> None:
     head = Gen(in_features=2, num_categories=2)
-    assert head.supported_summaries() == ("probs", "mode")
+    assert head.supported_summaries() == ("probs", "mode", "entropy")
     with pytest.raises(ValueError, match="estimate_feature_density_"):
         head.feature_log_density(head(torch.zeros(1, 2)))
     with pytest.raises(ValueError, match="no sample of classes"):

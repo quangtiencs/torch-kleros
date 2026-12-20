@@ -103,6 +103,11 @@ class IndependentVonMises(DistributionHead):
     and a mixture of two opposite modes score alike. :class:`~kleros.losses.CRPSLoss`
     trains the head with it, at about 40 times the cost of the NLL.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\log(2\pi I_0(\kappa)) - \kappa A(\kappa)` with :math:`A = I_1 / I_0`,
+    formed as :math:`\log 2\pi + (\log I_0(\kappa) - \kappa) + \kappa (1 - A)` from
+    ONNX-safe helpers, so that neither :math:`\kappa` nor :math:`I_0(\kappa)` overflows.
+
     References
     ----------
     .. [1] Hill, G. W. (1977). Algorithm 518: Incomplete Bessel function I0. The von
@@ -136,6 +141,7 @@ class IndependentVonMises(DistributionHead):
     """
 
     has_kl = True
+    has_entropy = True
 
     has_crps = True
 
@@ -174,7 +180,7 @@ class IndependentVonMises(DistributionHead):
         }
 
     def supported_summaries(self) -> tuple[str, ...]:
-        r"""Return ``("mean", "circular_stddev")``: the variance of an angle is not defined.
+        r"""Return ``("mean", "circular_stddev", "entropy")``: an angle has no variance.
 
         ``mean`` is the mean direction in :math:`[-\pi, \pi)`.
 
@@ -191,9 +197,9 @@ class IndependentVonMises(DistributionHead):
         --------
         >>> import kleros
         >>> kleros.layers.IndependentVonMises().supported_summaries()
-        ('mean', 'circular_stddev')
+        ('mean', 'circular_stddev', 'entropy')
         """
-        return ("mean", "circular_stddev")
+        return ("mean", "circular_stddev") + self._entropy_summary()
 
     @_no_autocast
     def circular_stddev(self, p: Params) -> Tensor:
@@ -305,6 +311,16 @@ class IndependentVonMises(DistributionHead):
 
     def _to_torch(self, p: Params) -> torch.distributions.Distribution:
         return torch.distributions.VonMises(p["loc"], p["concentration"])
+
+    def _entropy(self, p: Params) -> Tensor:
+        # log(2 pi I0(k)) - k A(k) = log 2 pi + log i0e(k) + k (1 - A): the scaled log I0
+        # and 1 - A from expm1 of log A, so that neither k nor I0(k) overflows and nothing
+        # cancels. Both ONNX-safe: torch.special.i0e has no ONNX function, and ONNX writes
+        # torch.expm1 as exp - 1.
+        k = p["concentration"]
+        log_a = _math.log_bessel_ratio(k)
+        log_i0e = _math.log_bessel_iv_scaled(0.0, k)
+        return math.log(2 * math.pi) + log_i0e - k * _math.expm1(log_a)
 
     def _kl(self, p: Params, q: Params) -> Tensor:
         # log I0(k2) - log I0(k1) - A(k1) (k2 - k1) + 2 A(k1) k2 sin^2(d / 2), A = I1 / I0:

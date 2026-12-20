@@ -189,3 +189,25 @@ def test_invalid_event_shape(cls) -> None:
     for bad in ((), 1, (3, 1)):
         with pytest.raises(ValueError, match="E >= 2 coordinates"):
             cls(event_shape=bad)
+
+
+@pytest.mark.parametrize("k", [1e-4, 0.5, 10.0, 1e4])
+def test_vmf_entropy_on_the_sphere(k: float) -> None:
+    """E = 3: H = log(4 pi sinh(k) / k) - k coth(k) + 1, written without overflow."""
+    head = kleros.layers.VonMisesFisher(event_shape=3)
+    p = {
+        "loc": torch.tensor([[0.0, 0.0, 1.0]], dtype=torch.float64),
+        "concentration": torch.tensor([k], dtype=torch.float64),
+    }
+    # log sinh(k) = k + log1p(-exp(-2k)) - log 2; k coth(k) = k (1 + exp(-2k)) / (1 - exp(-2k)).
+    e = math.exp(-2 * k)
+    want = (
+        math.log(4 * math.pi)
+        + k
+        + math.log(-math.expm1(-2 * k))
+        - math.log(2)
+        - math.log(k)
+        - k * (1 + e) / -math.expm1(-2 * k)
+        + 1
+    )
+    assert abs(float(head.entropy(p)) - want) <= 1e-9 * max(1.0, abs(want))

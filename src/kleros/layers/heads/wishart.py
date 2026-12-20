@@ -92,6 +92,11 @@ class Wishart(_WishartHead):
     :math:`\frac{\nu}{2} (\sum_i \varphi(M_{ii}^2) + \sum_{i > j} M_{ij}^2)`, a sum of
     non-negative terms.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\frac{p + 1}{2} \log|S| + \frac{p (p + 1)}{2} \log 2 + \log \Gamma_p(\nu/2)
+    - \frac{\nu - p - 1}{2} \psi_p(\nu/2) + \frac{\nu p}{2}` with
+    :math:`S = LL^\top`; the constant is computed once in Python.
+
     References
     ----------
     .. [1] Wishart, J. (1928). The generalised product moment distribution in samples

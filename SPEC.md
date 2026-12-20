@@ -656,6 +656,10 @@ inside compiled or exported code, call the head methods directly.
   | `IndependentDiscreteLaplace` | `log(1 + s₊ + s₋) + Σ± s±·((1 + s±)/Z)·log(1 + 1/s±)`, `Z = 1 + s₊ + s₋`: positive terms, `(1 + s)/Z ≤ 1` first so that `s(1 + s)` never overflows |
   | `IndependentHistogram` | `−Σ softmax·log_softmax + log w` of the logits, `w` the bin width |
   | `IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` | the Weibull's or log-normal's, of the latent time `T` |
+  | `IndependentVonMises` | `log 2π + (log I₀(κ) − κ) − κ·expm1(log A(κ))`, `A = I₁/I₀`, the scaled `log I₀` and `1 − A` from ONNX-safe helpers of `_math`, so that neither `κ` nor `I₀(κ)` overflows |
+  | `VonMisesFisher`, `PowerSpherical` | `log |S^{E−1}| − KL(p ‖ uniform)`, the KL the head already serves |
+  | `Wishart`, `InverseWishart` | `(p + 1)·Σ log diag L + c`, `c = ±p(p + 1)/2·log 2 + log Γ_p(ν/2) − s/2·ψ_p(ν/2) + νp/2` with `+` and `s = ν − p − 1` for the Wishart, `−` and `s = ν + p + 1` for the inverse (the Jacobian `|X|^{−(p+1)}`), in Python once |
+  | `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical` | the categorical's, of the predictive class probabilities that `log_prob` gives |
   | `IndependentSplineQuantile` | `Σ wᵢ log(gᵢ/wᵢ) + a(1 + log(s_l/a)) + b(1 + log(s_r/b))`, `wᵢ` the level width and `gᵢ` the gap of a piece, `a` and `b` the masses of the tails |
   | `IndependentOrdinalLogistic` | `−Σ πₖ log πₖ` of the class log-probabilities, each from `softplus` without a difference of sigmoids |
   | `IndependentCategorical`, `SparseGPClassificationCategorical` | `−Σ softmax·log_softmax` of the (mean-field) logits |
@@ -717,10 +721,7 @@ inside compiled or exported code, call the head methods directly.
   its Notes. A closed form that exists but is not written yet is listed here, so that it is
   never mistaken for one that does not exist:
   - **Entropy, closed form, not yet**: `IndependentBetaBinomial` and `IndependentBinomial`
-    (finite sums over `total_count + 1` values, which varies by element),
-    `IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`, `Wishart`, `InverseWishart`,
-    `VariationalDiscriminativeClassificationCategorical` and
-    `VariationalGenerativeClassificationCategorical`.
+    (finite sums over `total_count + 1` values, which varies by element).
   - **Expected excess and CVaR, closed form, not yet**: `IndependentNegativeBinomial`,
     `IndependentBinomial` and `IndependentBetaBinomial` (the incomplete beta function),
     `IndependentZeroInflatedNegativeBinomial` (its base's), `EnsembleAverageDistribution`
@@ -734,8 +735,9 @@ inside compiled or exported code, call the head methods directly.
     copulas (`GaussianCopulaLowRank`, `StudentTCopulaLowRank`) and of `IndependentStable`
     (whose density has none); the CVaR of `IndependentJohnsonSU`,
     `IndependentStudentTLearnedDf` (a learned `df`, design 0013) and `IndependentStable`
-    (learned `α` and `β`, design 0028). CVaR has no meaning for nominal (`IndependentCategorical`), directional and
-    matrix heads.
+    (learned `α` and `β`, design 0028). CVaR has no meaning for nominal (`IndependentCategorical`), directional
+    (`IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`) and matrix (`Wishart`,
+    `InverseWishart`) heads.
 
 ## 10. Training
 

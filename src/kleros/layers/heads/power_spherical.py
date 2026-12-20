@@ -20,17 +20,20 @@ def _lgamma_ratio(a: Tensor, b: float) -> Tensor:
     return (
         b * torch.log(s)
         - a * _math.phi_ratio(s, a)
-        - 0.5 * torch.log1p(b / a)
+        - 0.5 * _math.log1p(b / a)
         + _math.stirling_rem(s)
         - _math.stirling_rem(a)
     )
 
 
-def _digamma_gap(a: Tensor, b: float) -> Tensor:
-    """Return ``digamma(a) - digamma(a + b) < 0``, centred with Stirling's series."""
+def _digamma_gap(a: Tensor, b: float, safe: bool = False) -> Tensor:
+    """Return ``digamma(a) - digamma(a + b) < 0``, centred with Stirling's series.
+
+    ``safe`` uses the ONNX-safe derivative of the Stirling remainder (serving path).
+    """
     s = a + b
-    rem = _math._stirling_rem_derivative
-    return -torch.log1p(b / a) - 0.5 / a + 0.5 / s + rem(a) - rem(s)
+    rem = _math.stirling_rem_derivative_safe if safe else _math._stirling_rem_derivative
+    return -_math.log1p(b / a) - 0.5 / a + 0.5 / s + rem(a) - rem(s)
 
 
 class PowerSpherical(_SphericalHead):
@@ -107,6 +110,10 @@ class PowerSpherical(_SphericalHead):
     the sphere in closed form. Between two power spherical distributions there is none,
     so :meth:`~kleros.layers.DistributionHead.kl_divergence` raises.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is
+    :math:`\log |S^{E-1}| - \mathrm{KL}(p \,\|\, \mathrm{uniform})`, from
+    :meth:`kl_divergence_uniform`.
+
     References
     ----------
     .. [1] De Cao, N., and Aziz, W. (2020). The power spherical distribution.
@@ -177,19 +184,23 @@ class PowerSpherical(_SphericalHead):
         perp = 4 * (a / n) * (b / (n + 1))
         return k / n, perp / n, perp
 
-    def _kl_uniform(self, p: Params) -> Tensor:
+    def _kl_uniform(self, p: Params, safe: bool = False) -> Tensor:
         # E[log p] + log|S| with E[log s] = digamma(a) - digamma(a + b).
         k = p["concentration"]
         b = self._beta
         a = b + k
         e = self._dim
         return (
-            k * _digamma_gap(a, b)
+            k * _digamma_gap(a, b, safe)
             + _lgamma_ratio(a, b)
             - (e - 1) * math.log(2.0)
             - b * math.log(math.pi)
             + log_sphere_area(e)
         )
+
+    def _entropy(self, p: Params) -> Tensor:
+        # Served: the KL with the ONNX-safe digamma gap.
+        return log_sphere_area(self._dim) - self._kl_uniform(p, safe=True)
 
     def _noise_tail(self, part: str) -> tuple[int, ...]:
         e = self.event_shape

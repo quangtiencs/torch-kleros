@@ -57,6 +57,7 @@ class _SphericalHead(DistributionHead):
     """Joint head over unit vectors along the last dim of ``event_shape`` (design 0005)."""
 
     joint_ndims = 1
+    has_entropy = True
 
     def __init__(self, *, event_shape: int | Sequence[int], min_positive: float = 1e-6) -> None:
         shape = (event_shape,) if isinstance(event_shape, int) else tuple(event_shape)
@@ -166,6 +167,10 @@ class _SphericalHead(DistributionHead):
 
     def _kl_uniform(self, p: Params) -> Tensor:
         raise NotImplementedError
+
+    def _entropy(self, p: Params) -> Tensor:
+        # KL(p || uniform) = log |S^(E-1)| - H(p), with the area in Python.
+        return log_sphere_area(self._dim) - self._kl_uniform(p)
 
     def _moments(self, p: Params) -> tuple[Tensor, Tensor, Tensor]:
         """Return ``R = E[t]``, ``Var(t)`` and ``E[1 - t^2]`` for ``t = loc^T y``."""

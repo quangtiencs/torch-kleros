@@ -148,6 +148,9 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
     epistemic width, so the first loss call warns when the classes of a batch are very
     imbalanced (design 0002, D10).
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is that of the predictive class
+    probabilities that ``log_prob`` gives, :math:`-\sum_k p_k \log p_k`.
+
     References
     ----------
     .. [1] Harrison, J., Willes, J. and Snoek, J. (2024). Variational Bayesian last
@@ -172,6 +175,7 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
     torch.Size([])
     """
 
+    has_entropy = True
     _noise_names = ("eps", "u")
     _cat: IndependentCategorical  # labels, support and sampling; not a submodule
 
@@ -270,7 +274,7 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
         }
 
     def supported_summaries(self) -> tuple[str, ...]:
-        """Return ``("probs", "mode", "epistemic_stddev")``.
+        """Return ``("probs", "mode", "epistemic_stddev", "entropy")``.
 
         Each is a head method of that name that takes ``p``; the exporters accept them in
         ``summaries=``.
@@ -290,9 +294,9 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
         >>> kleros.layers.VariationalDiscriminativeClassificationCategorical(
         ...     in_features=4, num_categories=3
         ... ).supported_summaries()
-        ('probs', 'mode', 'epistemic_stddev')
+        ('probs', 'mode', 'epistemic_stddev', 'entropy')
         """
-        return ("probs", "mode", "epistemic_stddev")
+        return ("probs", "mode", "epistemic_stddev") + self._entropy_summary()
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return ``("probs",)``, the class probabilities.
@@ -627,6 +631,10 @@ class VariationalDiscriminativeClassificationCategorical(_LastLayerHead):
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
         return self._cat._log_prob({"logits": self._mean_field_logits(p)}, y)
 
+    def _entropy(self, p: Params) -> Tensor:
+        # Of the predictive class probabilities, as log_prob gives them.
+        return self._cat._entropy({"logits": self._mean_field_logits(p)})
+
     def _train_nll(self, p: Params, y: Tensor) -> Tensor:
         return -self._cat._log_prob({"logits": p["logits"]}, y) + 0.5 * p["epistemic_scale"] ** 2
 
@@ -794,6 +802,9 @@ class VariationalGenerativeClassificationCategorical(_FeatureDensity, _LastLayer
     form, which loses accuracy when the features share an offset. There is no cdf, no
     quantile and no ``rsample``; samples are labels drawn from ``probs``.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is that of the predictive class
+    probabilities that ``log_prob`` gives, :math:`-\sum_k p_k \log p_k`.
+
     References
     ----------
     .. [1] Harrison, J., Willes, J. and Snoek, J. (2024). Variational Bayesian last
@@ -821,6 +832,7 @@ class VariationalGenerativeClassificationCategorical(_FeatureDensity, _LastLayer
     torch.Size([30])
     """
 
+    has_entropy = True
     _cat: IndependentCategorical  # labels, support and sampling; not a submodule
     class_log_prior: Tensor
 
@@ -935,7 +947,7 @@ class VariationalGenerativeClassificationCategorical(_FeatureDensity, _LastLayer
         return self._density_estimated()
 
     def supported_summaries(self) -> tuple[str, ...]:
-        """Return ``("probs", "mode")``, and ``"feature_log_density"`` once it is estimated.
+        """Return ``("probs", "mode", "entropy")``, and ``"feature_log_density"`` once estimated.
 
         Each is a head method of that name that takes ``p``; the exporters accept them in
         ``summaries=``.
@@ -957,9 +969,10 @@ class VariationalGenerativeClassificationCategorical(_FeatureDensity, _LastLayer
         >>> kleros.layers.VariationalGenerativeClassificationCategorical(
         ...     in_features=4, num_categories=3
         ... ).supported_summaries()
-        ('probs', 'mode')
+        ('probs', 'mode', 'entropy')
         """
-        return ("probs", "mode") + (("feature_log_density",) if self.density_estimated else ())
+        density = ("feature_log_density",) if self.density_estimated else ()
+        return ("probs", "mode") + self._entropy_summary() + density
 
     def default_summaries(self) -> tuple[str, ...]:
         """Return ``("probs",)``, the class probabilities.
@@ -1211,6 +1224,10 @@ class VariationalGenerativeClassificationCategorical(_FeatureDensity, _LastLayer
 
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
         return self._cat._log_prob({"logits": p["logits"]}, y)
+
+    def _entropy(self, p: Params) -> Tensor:
+        # Of the predictive class probabilities, as log_prob gives them.
+        return self._cat._entropy({"logits": p["logits"]})
 
     def _train_nll(self, p: Params, y: Tensor) -> Tensor:
         valid = self._cat._in_support(y)

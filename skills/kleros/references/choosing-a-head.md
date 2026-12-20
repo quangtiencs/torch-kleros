@@ -167,7 +167,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentHurdleGamma` | | `gate_logits`, `concentration`, `scale` | scale-only, `y > 0` only | mean, stddev | no | no | yes | yes |
 | `IndependentZeroInflatedPoisson` | | `gate_logits`, `rate` | scale-only | mean, stddev | no | no | yes | yes |
 | `IndependentZeroInflatedNegativeBinomial` | | `gate_logits`, `rate`, `concentration` | scale-only | mean, stddev | no | no | yes | no |
-| `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev | no | yes | yes (circular) | no |
+| `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev, entropy | no | yes | yes (circular) | no |
 | `MultivariateNormalTriL` | `event_shape` = E >= 2 | `loc` (E), `scale_tril` (E, E) | affine | mean, stddev (both default), entropy | yes | yes | no | yes (marginal) |
 | `MultivariateNormalLowRank` | `event_shape` = E >= 2, `rank` | `loc` (E), `cov_factor` (E, R), `scale_diag` (E) | affine | mean, stddev (both default), entropy | yes | yes | no | yes (marginal) |
 | `MultivariateStudentTTriL` | `event_shape` = E >= 2, `df` (fixed) | `loc` (E), `scale_tril` (E, E) | affine | mean (df > 1), stddev (df > 2), entropy | yes | no | no | yes (marginal, df > 1) |
@@ -177,14 +177,14 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no | yes |
 | `EnsembleAverageDistribution` | `member` (a head), `ensemble_size` | the member's, `[B, k, ...]` (`loc`, `scale` for a normal member) | none of its own: the member's | the member's, plus noise_stddev, epistemic_stddev (normal: mean, stddev) | no | no | yes (no `CRPSLoss`: train `head.member`) | no |
 | `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev, entropy | yes | yes | no | yes |
-| `VonMisesFisher` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | no | yes | no | no |
-| `PowerSpherical` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev | yes | no | no | no |
-| `Wishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean, stddev | yes | yes | no | no |
-| `InverseWishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean (df > p + 1), stddev (df > p + 3) | yes | yes | no | no |
+| `VonMisesFisher` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev, entropy | no | yes | no | no |
+| `PowerSpherical` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev, entropy | yes | no | no | no |
+| `Wishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean, stddev, entropy | yes | yes | no | no |
+| `InverseWishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean (df > p + 1), stddev (df > p + 3), entropy | yes | yes | no | no |
 | `VariationalRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev, entropy | yes | no | no | yes |
 | `VariationalRegressionStudentT` | `in_features`, `num_train` | `loc`, `noise_scale`, `epistemic_scale` | affine | mean, stddev, noise_stddev, epistemic_stddev, entropy | yes | no | no | yes (df > 1) |
-| `VariationalDiscriminativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (E, K), `epistemic_scale` (E) | none | probs (default), mode, epistemic_stddev | no | no | no | no |
-| `VariationalGenerativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `bound_logits` (K), `feature_log_density` | none | probs (default), mode | no | no | no | no |
+| `VariationalDiscriminativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (E, K), `epistemic_scale` (E) | none | probs (default), mode, epistemic_stddev, entropy | no | no | no | no |
+| `VariationalGenerativeClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `bound_logits` (K), `feature_log_density` | none | probs (default), mode, entropy | no | no | no | no |
 | `SparseGPClassificationCategorical` | `in_features`, `num_categories` | `logits` (K), `epistemic_scale`, `ood_score`, `feature_log_density`, `ood_rank` | none | probs (default), mode, entropy, ood_score | no | no | no | no |
 | `SparseGPRegressionNormal` | `in_features` | `loc`, `noise_scale`, `epistemic_scale`, `ood_score`, `ood_rank` | affine | mean, stddev, noise_stddev, epistemic_stddev, entropy, ood_score | yes | no | no | yes |
 

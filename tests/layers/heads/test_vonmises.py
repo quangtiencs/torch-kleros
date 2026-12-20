@@ -138,3 +138,16 @@ def test_quantiles_match_scipy() -> None:
     got = head.quantiles(p, levels)[0].numpy()
     want = np.array([[stats.vonmises.ppf(q, kk) for q in levels] for kk in k[0].tolist()])
     np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(torch.float64, 1e-9), (torch.float32, 1e-6)])
+def test_entropy_against_bessel_functions(dtype, tol) -> None:
+    """log(2 pi I0(k)) - k I1(k) / I0(k) with scipy's i0e and i1e, k from 1e-4 to 1e6."""
+    head = kleros.layers.IndependentVonMises()
+    k = np.array([1e-4, 1e-2, 0.5, 2.0, 10.0, 100.0, 1e4, 1e6])
+    p = {"loc": torch.zeros(len(k), dtype=dtype), "concentration": torch.tensor(k, dtype=dtype)}
+    want = (
+        math.log(2 * math.pi) + np.log(special.i0e(k)) + k * (1 - special.i1e(k) / special.i0e(k))
+    )
+    got = head.entropy(p).double().numpy()
+    np.testing.assert_allclose(got, want, rtol=0, atol=tol * np.maximum(1, np.abs(want)).max())
