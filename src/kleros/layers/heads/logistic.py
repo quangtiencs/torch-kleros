@@ -140,8 +140,11 @@ class IndependentLogistic(_LocationScaleHead):
         return torch.log(p["scale"]) + 2
 
     def _standard_excess(self, z: Tensor) -> Tensor:
-        # The integral of the survival function sigmoid(-x) from z: softplus(-z).
-        return F.softplus(-z)
+        # The integral of the survival function sigmoid(-x) from z: softplus(-z), as
+        # relu(-z) + log1p(exp(-|z|)); F.softplus returns its argument from 20 on and
+        # drops exp(-20) = 2e-9, which E - D = mean - k then misses.
+        a = torch.where(z >= 0, z, -z)
+        return torch.relu(-z) + torch.log1p(torch.exp(-a))
 
     def _standard_tail_means(self, levels: list[float], upper: bool) -> list[float]:
         # z_q + softplus(-z_q) / (1 - q) = z_q - log(q) / (1 - q) above,

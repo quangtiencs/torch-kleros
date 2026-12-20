@@ -728,6 +728,14 @@ def test_poisson_excess_large_rate_float32() -> None:
     assert abs(got - ref) <= 2e-3 * ref
 
 
+def test_logistic_excess_keeps_the_exponential_beyond_20() -> None:
+    """softplus(21) = 21 + log1p(exp(-21)); F.softplus drops the second term from 20 on."""
+    head = L.IndependentLogistic()
+    p = {"loc": torch.tensor([0.0], dtype=F64), "scale": torch.tensor([1.0], dtype=F64)}
+    got = float(head.expected_excess(p, torch.tensor([-21.0], dtype=F64))) - 21
+    assert abs(got - math.log1p(math.exp(-21))) <= 1e-5 * math.exp(-21)
+
+
 def test_asymmetric_laplace_tails_are_exponential() -> None:
     """Beyond loc on its side, each tail is exponential: the CVaR is the quantile plus s."""
     head = L.IndependentAsymmetricLaplace()
