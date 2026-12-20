@@ -21,7 +21,7 @@ affected heads.
   its tail means refine the quantile by two Newton steps on the log of the tail mass
   first, since the quantile alone can miss a tail of mass 1e-6 in float32. Both
   serve tails with relative accuracy from levels 1e-6 to `1 - 1e-6` (Notes of each
-  head). Serving a gamma tail adds 5 400 (upper) or 6 300 (lower) ONNX nodes
+  head). Serving a gamma tail adds 5 400 (upper) or 6 400 (lower) ONNX nodes
   (design 0027).
 - `entropy` in closed form for `IndependentBeta`, `Dirichlet`, `MultivariateNormalTriL` and
   `MultivariateNormalLowRank` (`has_entropy`, design 0027), also served as the summary
@@ -61,6 +61,14 @@ affected heads.
 
 ### Fixed
 
+- Gradients through `_math.betainc` and `_math.gammainc` are finite where an argument or
+  a quantile lies below the smallest normal float. The quantiles of `IndependentBeta`
+  (in float32 and float64) and of `IndependentGamma` (float32, concentration up to
+  0.05) had nan gradients there, and so had the tail risk built on them; the beta
+  lower tail mean also at a concentrated beta such as `proportion=0.9`,
+  `concentration=1000`. Values are unchanged; the gamma tail means no longer fall a
+  float32 rounding below 0. Without gradients nothing is added to the computation;
+  with them the CRPS and tails of these heads take slightly longer (design 0027).
 - The quantiles of `IndependentPoisson`, `IndependentZeroInflatedPoisson` and
   `IndependentBinomial` carry no gradient, as `SPEC.md` §9.2 says of integer quantiles.
   Their gradient was nan where the signed root of design 0024 meets 0 (for example a

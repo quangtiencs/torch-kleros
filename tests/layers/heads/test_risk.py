@@ -768,6 +768,57 @@ def test_poisson_excess_large_rate_float32() -> None:
     assert abs(got - ref) <= 2e-3 * ref
 
 
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_beta_and_gamma_gradients_are_finite_where_the_quantile_underflows(
+    dtype: torch.dtype,
+) -> None:
+    """Shapes from 5e-5 (a quantile below the smallest float) to 1e3 (a mass that does).
+
+    The quantile and the conditional values at risk built on it backpropagate without
+    nan; the gamma tail means stay at or above 0.
+    """
+    mu, phi = torch.meshgrid(
+        torch.tensor([1e-3, 0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999], dtype=dtype),
+        torch.tensor([0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 20.0, 100.0, 1e3], dtype=dtype),
+        indexing="ij",
+    )
+    k = torch.tensor([0.01, 0.03, 0.05, 0.1, 0.3, 1.0, 10.0, 1e4], dtype=dtype)
+    cases = [
+        (L.IndependentBeta(), {"proportion": mu.flatten(), "concentration": phi.flatten()}),
+        (L.IndependentGamma(), {"concentration": k, "scale": torch.ones_like(k)}),
+    ]
+    for head, base in cases:
+        for level in (1e-3, 0.01, 0.1, 0.25):
+            for call in ("quantile", "lower_cvar", "upper_cvar"):
+                p = {n: v.clone().requires_grad_() for n, v in base.items()}
+                arg = 1 - level if call == "upper_cvar" else level
+                out = getattr(head, call)(p, arg)
+                out.sum().backward()
+                for name, v in p.items():
+                    assert torch.isfinite(v.grad).all(), (type(head).__name__, call, level, name)
+                if call == "lower_cvar":
+                    assert (out >= 0).all(), (type(head).__name__, level)
+
+
+def test_incomplete_functions_have_finite_gradients_at_their_ends() -> None:
+    """At 0, below the smallest normal number and at 1, values unchanged and no nan."""
+    tiny = torch.finfo(F32).tiny
+    x = torch.tensor([0.0, 1e-44, tiny / 4, 1e-30, 0.3, 1.0], dtype=F32)
+    a = torch.full_like(x, 0.05, requires_grad=True)
+    b = torch.full_like(x, 2.0, requires_grad=True)
+    v = _math.betainc(a, b, x, 1 - x)
+    assert v[0] == 0 and v[-1] == 1
+    v.sum().backward()
+    assert torch.isfinite(a.grad).all() and torch.isfinite(b.grad).all()
+    k = torch.full_like(x, 0.05, requires_grad=True)
+    g = _math.gammainc(k, x)
+    assert g[0] == 0
+    g.sum().backward()
+    assert torch.isfinite(k.grad).all()
+    ref = [float(mpmath.gammainc(0.05, 0, float(t), regularized=True)) for t in x[1:]]
+    assert _rel(g[1:].detach(), ref) < 1e-4
+
+
 @pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-10), (F32, 1e-4)])
 @pytest.mark.parametrize("a", [1e-3, 0.1, 1.0, 3.5, 30.0, 299.0, 1e3])
 def test_gamma_deficit(a: float, dtype, tol) -> None:

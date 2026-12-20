@@ -578,7 +578,10 @@ class IndependentGamma(DistributionHead):
         else:
             deficit = torch.exp(_log_density_ratio(ak, x)) + (x - ak) * torch.exp(log_p)
             plain = x - deficit * inv
-        return scale * torch.where(ak < _math.GAMMAINC_SWITCH, integral, plain)
+        # A quantile below the smallest normal number was raised to it, which leaves a
+        # correction of that size and either sign: a mean of positive outcomes is >= 0.
+        out = torch.where(ak < _math.GAMMAINC_SWITCH, integral, plain).clamp(min=0.0)
+        return scale * out
 
     def _mean(self, p: Params) -> Tensor:
         return p["concentration"] * p["scale"]

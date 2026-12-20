@@ -375,7 +375,9 @@ def beta_lower_tail_means(a: Tensor, b: Tensor, levels: list[float], z: Tensor) 
     ysc = 1 - ys
     log_lv = torch.tensor([math.log(v) for v in levels], dtype=a.dtype, device=a.device)
     part = _math.betainc(a + 1, b, ys, ysc)
-    tail = _math.betainc(a, b, ys, ysc)
+    # The mass below 1/4 underflows for a concentrated beta, whose quantile lies above
+    # 1/2: 1 there keeps log 0 out of the gradient of the branch taken.
+    tail = torch.where(low, _math.betainc(a, b, ys, ysc), torch.ones_like(ys))
     direct = a / (a + b) * part * inv - ys * torch.expm1(torch.log(tail) - log_lv)
     out = torch.where(low, direct, rockafellar)
     return torch.minimum(out, y).clamp(min=0.0)  # between 0 and the quantile

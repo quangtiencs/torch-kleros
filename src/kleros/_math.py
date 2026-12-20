@@ -3,6 +3,7 @@
 Every function used on the serving path is built from ONNX-safe operations only (SPEC §8).
 """
 
+import contextvars
 import functools
 import math
 import statistics
@@ -189,17 +190,24 @@ def implicit_gradient(x: Tensor, cdf: Callable[[Tensor], Tensor], levels: Tensor
     The implicit function theorem gives ``dx/dtheta = -(dcdf/dtheta - dlevels/dtheta) /
     cdf'(x)``. The result is ``x - (r - r.detach()) / cdf'(x)`` with the residual
     ``r = cdf(x) - levels``: the same value, and that gradient. ``cdf'`` comes from
-    forward-mode differentiation and is treated as a constant; where it is 0 the gradient
-    is 0. Without gradients (serving, export) nothing is added to the graph.
+    forward-mode differentiation and is treated as a constant; where it is 0, or below the
+    smallest normal number (a root that underflowed), the gradient is 0. Without
+    gradients (serving, export) nothing is added to the graph.
     """
     if not torch.is_grad_enabled():
         return x
     residual = cdf(x) - levels
     if not residual.requires_grad:
         return x
+    token = _SLOPE_PASS.set(True)
+    try:
+        with torch.no_grad():
+            slope = torch.func.jvp(cdf, (x,), (torch.ones_like(x),))[1]
+    finally:
+        _SLOPE_PASS.reset(token)
     with torch.no_grad():
-        slope = torch.func.jvp(cdf, (x,), (torch.ones_like(x),))[1]
-        positive = slope > 0
+        # A slope below the smallest normal number counts as 0: its reciprocal overflows.
+        positive = slope >= torch.finfo(slope.dtype).tiny
         safe = torch.where(positive, slope, torch.ones_like(slope))
     step = (residual - residual.detach()) / safe
     return x - torch.where(positive, step, torch.zeros_like(step))
@@ -723,6 +731,27 @@ def stirling_rem(a: Tensor) -> Tensor:
     for j in range(_STIRLING_SHIFTS):
         out = out + _stirling_step(small + j)
     return torch.where(large, series[0], out)
+
+
+# True while implicit_gradient takes its forward-mode slope (see no_grad_below_normal).
+_SLOPE_PASS: contextvars.ContextVar[bool] = contextvars.ContextVar("slope_pass", default=False)
+
+
+def no_grad_below_normal(x: Tensor) -> Tensor:
+    """Return ``x``, without its gradient where it lies below the smallest normal number.
+
+    There ``1 / x``, the derivative of ``log x``, overflows, and ``inf * 0`` would make
+    every gradient nan. The functions of a quantile that underflowed (a beta or gamma
+    head of shape near 0, a level near 0) then keep the gradient in their other
+    arguments; the value is unchanged. A term of a series below it passes no gradient
+    either: it is at most the smallest normal number relative to the first term, 1.
+    Without gradients (serving, export) it returns ``x`` and adds nothing to the graph;
+    the forward-mode slope of :func:`implicit_gradient`, taken under ``no_grad``, needs
+    it as well.
+    """
+    if not (torch.is_grad_enabled() or _SLOPE_PASS.get()):
+        return x
+    return torch.where(x < torch.finfo(x.dtype).tiny, x.detach(), x)
 
 
 def phi_ratio(num: Tensor, den: Tensor) -> Tensor:
@@ -1260,7 +1289,8 @@ def _gammainc_log_sum(
     """Return the log of ``sum_n x^n / ((a + 1) ... (a + n))`` and of its last term."""
 
     def log_step(n: Tensor) -> Tensor:
-        return torch.log(x[..., None] / (a[..., None] + 1 + n))
+        # A ratio below the smallest normal number passes no gradient: see the helper.
+        return torch.log(no_grad_below_normal(x[..., None] / (a[..., None] + 1 + n)))
 
     return log_sum_exp_series_blocks(x, log_step, terms, GAMMAINC_BLOCK)
 
@@ -1304,6 +1334,9 @@ def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
     temme = _TemmeAt(a.clamp(min=GAMMAINC_SWITCH))
 
     def evaluate(x: Tensor) -> Tensor:
+        # P(a, 0) = 0, selected at the end: a stand-in keeps log 0 out of the gradient.
+        at_zero = x <= 0
+        x = no_grad_below_normal(torch.where(at_zero, torch.ones_like(x), x))
         log_pref = -ac * phi_ratio(x, ac) + log_norm
         log_sum, last = _gammainc_log_sum(ac, x)
         # The terms left out: geometric from the ratio r of the next one, an upper bound
@@ -1311,13 +1344,15 @@ def gammainc_at(a: Tensor) -> Callable[[Tensor], Tensor]:
         r = x / (ac + GAMMAINC_TERMS)
         growing = r >= 1
         rc = torch.where(growing, torch.full_like(r, 0.5), r)
-        log_tail = last + torch.log(rc) - log1p(-rc)
+        log_tail = last + torch.log(no_grad_below_normal(rc)) - log1p(-rc)
+        # Where the terms grow the result is 1, and the tail would overflow exp.
+        log_tail = torch.where(growing, torch.full_like(r, -math.inf), log_tail)
         log_sum = log_sum + log1p(torch.exp(log_tail - log_sum))
-        series = torch.exp(log_pref + log_sum).clamp(max=1.0)
+        series = torch.exp((log_pref + log_sum).clamp(max=0.0))  # at most 1, as in betainc
         series = torch.where(growing, torch.ones_like(series), series)
         # Below a = 300 the expansion runs at x = a, where it is smooth (see _TemmeAt.parts).
         large = temme.lower(torch.where(use_series, temme.a, x))
-        return torch.where(use_series, series, large)
+        return torch.where(at_zero, torch.zeros_like(x), torch.where(use_series, series, large))
 
     return evaluate
 
@@ -1476,6 +1511,13 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
     log_ba = torch.log(b) - torch.log(a)
 
     def evaluate(x: Tensor, y: Tensor) -> Tensor:
+        # I_0 = 0 and I_1 = 1, selected at the end: stand-ins keep log 0 out of the
+        # gradient, and below the smallest normal number x and y pass none.
+        at_zero, at_one = x <= 0, y <= 0
+        ends = at_zero | at_one
+        half = torch.full_like(x, 0.5)
+        x = no_grad_below_normal(torch.where(ends, half, x))
+        y = no_grad_below_normal(torch.where(ends, half, y))
         swap = x > 0.5
         aa, bb = torch.where(swap, sb, sa), torch.where(swap, sa, sb)
         xx, yy = torch.where(swap, y, x), torch.where(swap, x, y)
@@ -1484,7 +1526,8 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
         )
 
         def log_step(n: Tensor) -> Tensor:
-            return torch.log(xx[..., None] * ((s[..., None] + n) / (aa[..., None] + 1 + n)))
+            ratio = xx[..., None] * ((s[..., None] + n) / (aa[..., None] + 1 + n))
+            return torch.log(no_grad_below_normal(ratio))
 
         log_sum, last = log_sum_exp_series_blocks(xx, log_step, BETAINC_TERMS - 1, BETAINC_BLOCK)
         # The terms left out, as a geometric series in the ratio r of the next one: the
@@ -1494,16 +1537,21 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
         r = xx * ((s + nxt) / (aa + 1 + nxt))
         growing = r >= 1
         rc = torch.where(growing, torch.full_like(r, 0.5), r)
-        log_tail = last + torch.log(rc) - log1p(-rc)
+        log_tail = last + torch.log(no_grad_below_normal(rc)) - log1p(-rc)
+        # Where the terms grow the result is 1, and the tail would overflow exp.
+        log_tail = torch.where(growing, torch.full_like(r, -math.inf), log_tail)
         log_sum = log_sum + log1p(torch.exp(log_tail - log_sum))
-        v = torch.exp(log_pref + log_sum).clamp(max=1.0)
+        # The exponent clamped, not the result: exp may overflow where the clamp would
+        # then pass 0 * inf to the gradient.
+        v = torch.exp((log_pref + log_sum).clamp(max=0.0))
         v = torch.where(growing, torch.ones_like(v), v)
         series = torch.where(swap, 1 - v, v)
         # I_x(a, b) = P(F(2a, 2b) <= b x / (a y)), with the cube-root normal approximation.
         lf3 = ((log_ba + torch.log(x) - torch.log(y)) / 3).clamp(-30.0, 30.0)
         f3 = torch.exp(lf3)
         z = ((1 - c2) * expm1(lf3) + (c1 - c2)) / torch.sqrt(c2 * f3 * f3 + c1)
-        return torch.where(big, normal_cdf(z), series)
+        out = torch.where(big, normal_cdf(z), series)
+        return torch.where(at_zero, torch.zeros_like(out), torch.where(at_one, 1.0, out))
 
     return evaluate
 

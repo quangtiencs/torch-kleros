@@ -321,8 +321,28 @@ The standard of design 0011, D3: every term of the size of the result.
   gamma, the excess 9 times, each tail about 63 times (the NLL is 12.5 ms). The tails
   evaluate the quantile, two Newton steps and both forms, each with `log_gammainc_pair`.
   ONNX nodes of an export with `summaries=("mean",)` and `quantiles=(0.95,)`: Weibull
-  123, with `upper_cvar=(0.95,)` 1517, with `lower_cvar=(0.05,)` too 2226; gamma 2266,
-  7658 and 13 998.
+  123, with `upper_cvar=(0.95,)` 1517, with `lower_cvar=(0.05,)` too 2226; gamma 2314,
+  7707 and 14 096 (2266, 7658 and 13 998 before the incomplete functions guarded their
+  ends against nan gradients).
+
+- **Finite gradients below the smallest normal float** (2026-12-21). A quantile of a beta
+  or gamma head can underflow below the smallest normal float (shapes near 0, levels near
+  0), and a term of the incomplete beta or gamma series can too; `1/x`, the derivative of
+  `log x`, then overflows and `inf·0` made the gradients nan: the beta quantile in 9 to 29 %
+  of a grid of proportions 1e-3 to 0.999 and concentrations 0.05 to 1000, in float32 and
+  float64, and the gamma quantile in float32 up to a concentration of 0.05.
+  `_math.no_grad_below_normal` drops the gradient of such a value, which is at most the
+  smallest normal float relative to the first term; `x = 0` and `x = 1` take stand-ins
+  selected at the end; the series is capped through its exponent, not its result; and
+  `implicit_gradient` treats a slope below the smallest normal float as 0. Values are
+  unchanged. Splitting `log(x r)` into `log x + log r` instead lost float32 accuracy
+  (rounding of terms of size 5 over 256 terms), and taking the split only for small `x`
+  cost 50 % more without gradients. The guard is skipped without gradients, except in the
+  forward-mode slope of `implicit_gradient`. Cost against the code before (Apple M2,
+  torch 2.15.0, 65 536 elements): without gradients `betainc`, `gammainc` and the beta
+  quantile within 1.5 %; forward and backward, the CRPS 2.4 % (beta) and 5.8 % (gamma)
+  longer, `lower_cvar` 5.9 % and 3.4 %, the beta quantile 3.8 %; the NLL unchanged.
+  ONNX nodes with one quantile and one upper tail: beta 6082 to 6202, gamma 7658 to 7707.
 
 ## Tests
 
