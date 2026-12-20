@@ -94,6 +94,11 @@ class IndependentMixtureNormal(_MixtureHead):
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the
     likelihood; the gradient of the score in ``y`` is bounded by 1.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is the weighted sum of the
+    components' own closed forms, non-negative terms. ``upper_cvar`` and ``lower_cvar``
+    apply Rockafellar and Uryasev at the bisected quantile: an error of the quantile
+    enters to second order.
+
     References
     ----------
     .. [1] Bishop, C. M. (1994). Mixture density networks. Technical report

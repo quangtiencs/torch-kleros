@@ -87,6 +87,11 @@ class IndependentZeroInflatedPoisson(_ZeroHead):
     base is narrow far from 0, 1.4e-5 relative at a rate of 2e4. It costs twice the
     base's score.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is
+    :math:`\pi (-k)_+ + (1 - \pi) E[(B - k)_+]` with the base :math:`B`'s closed form,
+    two non-negative terms. ``upper_cvar`` and ``lower_cvar`` apply Rockafellar and
+    Uryasev at the quantile; the lower tail mean is 0 at levels up to :math:`\pi`.
+
     Examples
     --------
     >>> import torch
@@ -102,6 +107,7 @@ class IndependentZeroInflatedPoisson(_ZeroHead):
     _continuous_base = False
 
     has_crps = True
+    has_cvar = True
 
     def __init__(
         self,

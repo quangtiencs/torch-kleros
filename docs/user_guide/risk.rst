@@ -91,7 +91,11 @@ tail mean from the incomplete beta function at ``a + 1`` where the quantile lies
 one half, so that a tail far below its quantile keeps its digits. The Poisson head takes
 its excess from the gamma function of the dual, the gamma deficit, and the discrete
 Laplace head sums its geometric tails in a form whose large terms cancel by hand. The
-histogram and spline quantile heads add one uniform piece at a time. The log-normal head
+histogram and spline quantile heads add one uniform piece at a time. A mixture sums
+the excesses of its components and finds its quantile by bisection, whose error enters
+the conditional value at risk only to second order; the hurdle heads add the atom of the
+gate at 0, the right-censored heads serve the tails of their latent time, and the
+copulas those of their marginal head. The log-normal head
 forms its tail means in log space, so that a small tail never underflows before the
 division by its mass. Each tail is computed directly, never as the mean minus the other
 tail, which would leave no correct digit in a small tail in float32.

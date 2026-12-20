@@ -14,8 +14,13 @@ from kleros.layers.heads._right_censored import (
     uncensored_warnings,
     valid_indicator,
 )
+from kleros.layers.heads.lognormal import IndependentLogNormal
 
 __all__ = ["IndependentRightCensoredLogNormal"]
+
+
+# Holds no weights: its hooks give the entropy and the tails of the latent time.
+_LATENT = IndependentLogNormal()
 
 
 class IndependentRightCensoredLogNormal(DistributionHead):
@@ -93,6 +98,11 @@ class IndependentRightCensoredLogNormal(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of the latent log-normal distribution.
 
+    :meth:`~kleros.layers.DistributionHead.entropy`,
+    :meth:`~kleros.layers.DistributionHead.expected_excess`, ``upper_cvar`` and
+    ``lower_cvar`` are those of the latent time :math:`T`, as for :class:`IndependentLogNormal`;
+    ``uncensored`` does not enter them.
+
     References
     ----------
     .. [1] Kalbfleisch, J. D. and Prentice, R. L. (2002). *The Statistical Analysis of
@@ -111,6 +121,8 @@ class IndependentRightCensoredLogNormal(DistributionHead):
     """
 
     has_kl = True
+    has_entropy = True
+    has_cvar = True
     has_rsample = True
 
     def __init__(
@@ -200,6 +212,21 @@ class IndependentRightCensoredLogNormal(DistributionHead):
             [NormalDist().inv_cdf(q) for q in levels], dtype=loc.dtype, device=loc.device
         )
         return torch.exp(loc[..., None] + p["scale"][..., None] * z)
+
+    # The entropy and the tails of the latent time T, as for :class:`IndependentLogNormal`.
+
+    @staticmethod
+    def _latent(p: Params) -> Params:
+        return {"loc": p["loc"], "scale": p["scale"]}
+
+    def _entropy(self, p: Params) -> Tensor:
+        return _LATENT._entropy(self._latent(p))
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return _LATENT._expected_excess(self._latent(p), k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        return _LATENT._tail_means(self._latent(p), levels, upper)
 
     def _safe_value(self, p: Params) -> Tensor:
         return torch.exp(p["loc"].clamp(-80, 80))

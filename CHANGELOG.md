@@ -46,6 +46,13 @@ affected heads.
   `IndependentDiscreteLaplace`, `IndependentHistogram` and `IndependentSplineQuantile`, and
   `entropy` for `IndependentDiscreteLaplace`, `IndependentHistogram`,
   `IndependentSplineQuantile` and `IndependentOrdinalLogistic`.
+- `expected_excess`, `upper_cvar` and `lower_cvar` for the mixtures
+  (`IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`,
+  `IndependentMixtureStudentT` with `df > 1`, `IndependentMixtureLogNormal`,
+  `MixtureMultivariateNormalDiag`), `IndependentHurdleGamma`, `IndependentHurdleLogNormal`,
+  `IndependentZeroInflatedPoisson` and the right-censored heads, which also gain the
+  `entropy` of their latent time; `GaussianCopulaLowRank` and `StudentTCopulaLowRank` serve
+  the tails of their marginal head.
 
 ### Fixed
 

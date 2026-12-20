@@ -511,6 +511,14 @@ class IndependentGamma(DistributionHead):
         inside = scale * gamma_excess(a, x)
         return torch.where(positive, inside, a * scale - k)
 
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        # scale E[(x - X)+] of the standard gamma, x = k / scale: gamma_deficit.
+        a, scale = p["concentration"], p["scale"]
+        positive = k > 0
+        info = torch.finfo(k.dtype)
+        x = (torch.where(positive, k, scale * a) / scale).clamp(min=info.tiny, max=info.max / 4)
+        return torch.where(positive, scale * gamma_deficit(a, x), torch.zeros_like(k))
+
     def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
         # Rockafellar-Uryasev at a point x near the quantile, whose error enters to second
         # order. The quantiles meet only |F(Q(q)) - q| <= 1e-4, so far in a tail x first

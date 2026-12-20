@@ -106,6 +106,10 @@ class GaussianCopulaLowRank(DistributionHead):
     outputs ten times their typical size; at thirty times, normal scores of order 1e13
     and a nearly singular correlation overflow float32 in 3 % of the losses.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess`, ``upper_cvar`` and
+    ``lower_cvar`` are those of each element's marginal, from the marginal head, which
+    must have ``has_cvar``; the copula sets its own ``has_cvar`` to the marginal's.
+
     References
     ----------
     .. [1] D. Salinas, M. Bohlke-Schneider, L. Callot, R. Medico and J. Gasthaus,
@@ -161,6 +165,8 @@ class GaussianCopulaLowRank(DistributionHead):
                 )
         # Not a submodule: the copula head owns the standardisation and has no weights.
         object.__setattr__(self, "marginal", marginal)
+        # The tails of each element are the marginal's, where it has them.
+        object.__setattr__(self, "has_cvar", marginal.has_cvar)
         self.rank = rank
         kwargs: dict[str, object] = {"target_scale": target_scale}
         if target_loc is not None:
@@ -324,6 +330,15 @@ class GaussianCopulaLowRank(DistributionHead):
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         return self.marginal._quantiles(self._split(p)[0], levels)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return self.marginal._expected_excess(self._split(p)[0], k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        return self.marginal._expected_deficit(self._split(p)[0], k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        return self.marginal._tail_means(self._split(p)[0], levels, upper)
 
     def _safe_value(self, p: Params) -> Tensor:
         return self.marginal._safe_value(self._split(p)[0])

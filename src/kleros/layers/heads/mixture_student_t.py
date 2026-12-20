@@ -93,6 +93,12 @@ class IndependentMixtureStudentT(_MixtureHead):
     to about 1e-12; float32 is at its rounding after the bisection and skips them.
     ``rsample`` does not exist, because the component choice is discrete.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is the weighted sum of the
+    components' own closed forms, non-negative terms. ``upper_cvar`` and ``lower_cvar``
+    apply Rockafellar and Uryasev at the bisected quantile: an error of the quantile
+    enters to second order.
+    They exist for ``df > 1`` and raise ``ValueError`` otherwise.
+
     Examples
     --------
     >>> import torch

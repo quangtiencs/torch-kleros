@@ -151,6 +151,10 @@ class StudentTCopulaLowRank(DistributionHead):
     ONNX-safe Student's t tail and ``ndtri_log``, and invert each marginal. ``rsample`` is
     not available and ``to_torch`` raises ``NotImplementedError``.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess`, ``upper_cvar`` and
+    ``lower_cvar`` are those of each element's marginal, from the marginal head, which
+    must have ``has_cvar``; the copula sets its own ``has_cvar`` to the marginal's.
+
     References
     ----------
     .. [1] Demarta, S. and McNeil, A. J. (2005). The t copula and related copulas.
@@ -211,6 +215,8 @@ class StudentTCopulaLowRank(DistributionHead):
                     "marginal at its defaults"
                 )
         object.__setattr__(self, "marginal", marginal)
+        # The tails of each element are the marginal's, where it has them.
+        object.__setattr__(self, "has_cvar", marginal.has_cvar)
         self.df = df
         self.rank = rank
         self._log_norm_1d = (
@@ -408,6 +414,15 @@ class StudentTCopulaLowRank(DistributionHead):
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         return self.marginal._quantiles(self._split(p)[0], levels)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return self.marginal._expected_excess(self._split(p)[0], k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        return self.marginal._expected_deficit(self._split(p)[0], k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        return self.marginal._tail_means(self._split(p)[0], levels, upper)
 
     def _safe_value(self, p: Params) -> Tensor:
         return self.marginal._safe_value(self._split(p)[0])

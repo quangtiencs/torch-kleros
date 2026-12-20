@@ -19,6 +19,10 @@ from kleros.layers.heads.weibull import IndependentWeibull, _scaled_exp
 __all__ = ["IndependentRightCensoredWeibull"]
 
 
+# Holds no weights: its hooks give the entropy and the tails of the latent time.
+_LATENT = IndependentWeibull()
+
+
 class IndependentRightCensoredWeibull(DistributionHead):
     r"""Right-censored Weibull distribution head for survival times.
 
@@ -97,6 +101,11 @@ class IndependentRightCensoredWeibull(DistributionHead):
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of the latent Weibull distribution.
 
+    :meth:`~kleros.layers.DistributionHead.entropy`,
+    :meth:`~kleros.layers.DistributionHead.expected_excess`, ``upper_cvar`` and
+    ``lower_cvar`` are those of the latent time :math:`T`, as for :class:`IndependentWeibull`;
+    ``uncensored`` does not enter them.
+
     References
     ----------
     .. [1] Kalbfleisch, J. D. and Prentice, R. L. (2002). *The Statistical Analysis of
@@ -115,6 +124,8 @@ class IndependentRightCensoredWeibull(DistributionHead):
     """
 
     has_kl = True
+    has_entropy = True
+    has_cvar = True
     has_rsample = True
 
     def __init__(
@@ -197,6 +208,21 @@ class IndependentRightCensoredWeibull(DistributionHead):
             [math.log(-math.log1p(-q)) for q in levels], dtype=scale.dtype, device=scale.device
         )
         return _scaled_exp(scale, log_c / p["concentration"][..., None])
+
+    # The entropy and the tails of the latent time T, as for :class:`IndependentWeibull`.
+
+    @staticmethod
+    def _latent(p: Params) -> Params:
+        return {"scale": p["scale"], "concentration": p["concentration"]}
+
+    def _entropy(self, p: Params) -> Tensor:
+        return _LATENT._entropy(self._latent(p))
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return _LATENT._expected_excess(self._latent(p), k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        return _LATENT._tail_means(self._latent(p), levels, upper)
 
     def _safe_value(self, p: Params) -> Tensor:
         return p["scale"]

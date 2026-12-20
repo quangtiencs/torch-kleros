@@ -216,15 +216,19 @@ unconstrained raw outputs to valid values, in the units of `y`:
   Johnson S_U head, the learned-df Student's t, the α-stable head, the mixtures of logistic
   and Student's t components and the right-censored heads; the ranked probability score for counts and ordered classes, and
   the circular score for the von Mises head;
-- `entropy` in closed form for 30 heads, also served as the summary `"entropy"`; and for
+- `entropy` in closed form for 32 heads, also served as the summary `"entropy"`; and for
   risk, `upper_cvar` and `lower_cvar`, the conditional value at risk of each tail, with
-  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 28 heads: the normal, Laplace,
+  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 39 heads: the normal, Laplace,
   logistic, Gumbel, Student's t, skew Student's t, asymmetric Laplace, log-normal,
   truncated and censored normal, Weibull, gamma, beta, zero-one-inflated beta, spline
-  quantile and histogram heads; the Bernoulli, Poisson and discrete Laplace heads; the marginals of the Dirichlet, multivariate normal and Student's t
-  heads and the predictive distributions of the regression last layers; and the Lévy head, whose mean
-  does not exist, so that only its lower tail is finite. The other heads raise `NotImplementedError`; `SPEC.md` §9.17 lists the
-  closed forms still to be written;
+  quantile and histogram heads; the Bernoulli, Poisson and discrete Laplace heads; the
+  mixtures, whose quantile is bisected; the hurdle heads and the zero-inflated Poisson
+  head; the latent times of the right-censored heads; the marginals of the Dirichlet,
+  multivariate normal and Student's t heads and the predictive distributions of the
+  regression last layers; and the Lévy head, whose mean does not exist, so that only its
+  lower tail is finite. The two copulas take the tails of their marginal head. The other
+  heads raise `NotImplementedError`; `SPEC.md` §9.17 lists the closed forms still to be
+  written;
 - `to_torch`, to a `torch.distributions` object.
 
 **Epistemic uncertainty.**

@@ -728,6 +728,66 @@ def test_poisson_excess_large_rate_float32() -> None:
     assert abs(got - ref) <= 2e-3 * ref
 
 
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-10), (F32, 1e-4)])
+@pytest.mark.parametrize("a", [1e-3, 0.1, 1.0, 3.5, 30.0, 299.0, 1e3])
+def test_gamma_deficit(a: float, dtype, tol) -> None:
+    """``E[(x - X)+] = x P(a, x) - a P(a + 1, x)`` in mpmath, from 1e-6 of the mean on."""
+    from kleros.layers.heads.gamma import gamma_deficit
+
+    mpmath.mp.dps = 80
+    sd = math.sqrt(a)
+    xs = [a * 1e-6, a * 1e-2, a * 0.3, a - 8 * sd, a - 3 * sd, a - sd, a, a + 3 * sd]
+    xs = [x for x in xs if x > 0]
+    x = torch.tensor(xs, dtype=dtype)
+    got = gamma_deficit(torch.full_like(x, a), x).tolist()
+    for xv, g in zip(x.tolist(), got, strict=True):
+        am, xm = mpmath.mpf(a), mpmath.mpf(xv)
+        ref = xm * mpmath.gammainc(am, 0, xm, regularized=True) - am * mpmath.gammainc(
+            am + 1, 0, xm, regularized=True
+        )
+        if ref > (1e-280 if dtype == F64 else 1e-30):
+            assert abs(g - float(ref)) <= tol * float(ref), xv
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-10), (F32, 1e-4)])
+@pytest.mark.parametrize("s", [0.05, 0.5, 0.99, 1.0, 2.0, 5.0])
+def test_lognormal_deficit(s: float, dtype, tol) -> None:
+    """``k Phi(w) - M Phi(w - s)`` in mpmath, on both sides of the median and far out."""
+    mpmath.mp.dps = 60
+    head = L.IndependentLogNormal()
+    ws = [-30.0, -8.0, -2.0, -0.3, 0.0, 0.2 * s, 0.5 * s, 0.9 * s, s, 1.5 * s, 3.0, 8.0, 30.0]
+    ws = [w for w in ws if abs(0.3 + w * s) < 60]  # k finite in float32
+    k = torch.tensor([math.exp(0.3 + w * s) for w in ws], dtype=dtype)
+    p = {"loc": torch.full_like(k, 0.3), "scale": torch.full_like(k, s)}
+    got = head._expected_deficit(p, k).tolist()
+    loc, sm = mpmath.mpf(float(p["loc"][0])), mpmath.mpf(float(p["scale"][0]))
+    for kv, g in zip(k.tolist(), got, strict=True):
+        w = (mpmath.log(kv) - loc) / sm
+        ref = kv * mpmath.ncdf(w) - mpmath.exp(loc + sm * sm / 2) * mpmath.ncdf(w - sm)
+        if ref > (1e-280 if dtype == F64 else 1e-30):
+            assert abs(g - float(ref)) <= tol * float(ref), kv
+
+
+def test_hurdle_and_copula_tails_are_their_parts() -> None:
+    """The gate's atom plus the base, and the copula's marginal, as the parts give them."""
+    torch.manual_seed(0)
+    head = L.IndependentHurdleGamma(event_shape=3)
+    p = head(torch.randn(4, head.input_size, dtype=F64))
+    base = L.IndependentGamma(event_shape=3)
+    bp = {"concentration": p["concentration"], "scale": p["scale"]}
+    pi = torch.sigmoid(p["gate_logits"])
+    for k in (torch.full((4, 3), -0.5, dtype=F64), base.quantile(bp, 0.7)):
+        want = pi * torch.relu(-k) + (1 - pi) * base.expected_excess(bp, k)
+        torch.testing.assert_close(head.expected_excess(p, k), want, rtol=1e-12, atol=0)
+    marginal = L.IndependentGamma(event_shape=3)
+    copula = L.GaussianCopulaLowRank(marginal=marginal, rank=1)
+    assert copula.has_cvar
+    cp = copula(torch.randn(4, copula.input_size, dtype=F64))
+    mp = {"concentration": cp["concentration"], "scale": cp["scale"]}
+    torch.testing.assert_close(copula.upper_cvar(cp, 0.9), marginal.upper_cvar(mp, 0.9))
+    assert not L.GaussianCopulaLowRank(marginal=L.IndependentCauchy(event_shape=3), rank=1).has_cvar
+
+
 def test_logistic_excess_keeps_the_exponential_beyond_20() -> None:
     """softplus(21) = 21 + log1p(exp(-21)); F.softplus drops the second term from 20 on."""
     head = L.IndependentLogistic()

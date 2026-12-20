@@ -24,6 +24,7 @@ class _MixtureHead(DistributionHead):
     """
 
     _noise_names = ("eps", "u")
+    has_cvar = True
     _log_target: ClassVar[bool] = False
     _comp: _LocationScaleHead  # standard family, for densities, cdfs, quantiles and noise
     _moment_comp: _LocationScaleHead  # family in original units, for moments and to_torch
@@ -239,6 +240,49 @@ class _MixtureHead(DistributionHead):
             newton_steps=polish,
         )
         return self._from_space(t)
+
+    # ------------------------------------------------------------------ tail risk
+
+    def _check_mixture_mean(self) -> None:
+        if "mean" not in self._moment_comp.supported_summaries():
+            df = getattr(self, "df", None)
+            raise ValueError(
+                f"{type(self).__name__} has no mean for df <= 1, got df={df!r}, so its "
+                "expected excess and conditional values at risk are infinite; use df > 1"
+            )
+
+    def _weighted(self, p: Params, k: Tensor, upper: bool, axis: int = 0) -> Tensor:
+        """Return ``sum_j w_j E_j[(Y - k)+]`` (or the deficit), the components on the last axis.
+
+        ``axis`` is the number of axes between the element and the component axis of the
+        distribution parameters that ``k`` carries, 1 for a levels axis.
+        """
+        self._check_mixture_mean()
+        expand = (...,) + (None,) * axis + (slice(None),)
+        comp = {"loc": p["loc"][expand], "scale": p["scale"][expand]}
+        w = torch.softmax(p["logits"], -1)[expand]
+        part = (
+            self._moment_comp._expected_excess(comp, k[..., None])
+            if upper
+            else self._moment_comp._expected_deficit(comp, k[..., None])
+        )
+        return (w * part).sum(-1)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return self._weighted(p, k, upper=True)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        return self._weighted(p, k, upper=False)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # Rockafellar and Uryasev at the bisected quantile: an error d of the quantile
+        # moves the result by about f d^2 / (1 - level), second order.
+        self._check_mixture_mean()
+        q = self._quantiles(p, levels)
+        inv = [1 / (1 - lv) if upper else 1 / lv for lv in levels]
+        mass = torch.tensor(inv, dtype=q.dtype, device=q.device)
+        part = self._weighted(p, q, upper, axis=1)
+        return q + part * mass if upper else q - part * mass
 
     def _density_at(self, p: Params, x: Tensor) -> Tensor:
         """Density at points ``x`` of the target space (of ``log y`` for log targets)."""

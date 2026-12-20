@@ -90,6 +90,11 @@ class IndependentHurdleGamma(_ZeroHead):
     is narrow far from 0. :class:`~kleros.losses.CRPSLoss` divides it by the base's
     unit.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is
+    :math:`\pi (-k)_+ + (1 - \pi) E[(B - k)_+]` with the base :math:`B`'s closed form,
+    two non-negative terms. ``upper_cvar`` and ``lower_cvar`` apply Rockafellar and
+    Uryasev at the quantile; the lower tail mean is 0 at levels up to :math:`\pi`.
+
     Examples
     --------
     >>> import torch
@@ -103,6 +108,7 @@ class IndependentHurdleGamma(_ZeroHead):
     """
 
     has_crps = True
+    has_cvar = True
 
     def __init__(
         self,

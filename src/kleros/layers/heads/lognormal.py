@@ -220,6 +220,17 @@ class IndependentLogNormal(_LocationScaleHead):
         return torch.exp(loc + 0.5 * s * s + log_tail - lm)
 
     def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return self._excess_and_deficit(p, k)[0]
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        # The mirror forms: in the far tail w >= s the excess plus k - M = -k expm1(x) >= 0;
+        # below the median the product that the excess adds to M - k; in the band
+        # k (mass - expm1(x) Phi(w - s)) for a narrow distribution, from s = 1 the plain
+        # k Phi(w) - M Phi(w - s), whose second term is at most 0.52 of the first there.
+        return self._excess_and_deficit(p, k)[1]
+
+    def _excess_and_deficit(self, p: Params, k: Tensor) -> tuple[Tensor, Tensor]:
+        """Return ``E[(Y - k)+]`` and ``E[(k - Y)+]``, which share their pieces."""
         # With w = (log k - loc) / s, M Phi(s - w) - k Phi(-w), in three centred forms
         # (design 0027). M pdf(w - s) = k pdf(w), so with the Mills ratio M(x) = 1/inv(x)
         # and T1 = inv(x) - x the difference of the tails is a product:
@@ -270,7 +281,18 @@ class IndependentLogNormal(_LocationScaleHead):
         )
         middle = torch.where(s < 1, centred, plain)
         out = torch.where(far, tail, torch.where(below, near, middle))
-        return torch.where(positive, out, torch.exp(loc + 0.5 * s * s) - k)
+        excess = torch.where(positive, out, torch.exp(loc + 0.5 * s * s) - k)
+        # The deficit, from the same pieces.
+        wf = torch.where(far, w, s)
+        far_d = tail - torch.exp(log_k) * _math.expm1(s * (0.5 * s - wf))
+        lower = _math.ndtr(wm - s)
+        centred_d = torch.exp(log_k) * (mass - _math.expm1(s * (0.5 * s - wm)) * lower)
+        plain_d = torch.exp(log_k + _math.log_ndtr(wm)) - torch.exp(
+            loc + 0.5 * s * s + torch.log(lower)
+        )
+        middle_d = torch.where(s < 1, centred_d, plain_d)
+        out_d = torch.where(far, far_d, torch.where(below, tail, middle_d))
+        return excess, torch.where(positive, out_d, torch.zeros_like(k))
 
     def _crps(self, p: Params, y: Tensor) -> Tensor:
         loc, scale = p["loc"], p["scale"]

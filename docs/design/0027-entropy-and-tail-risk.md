@@ -242,6 +242,22 @@ The standard of design 0011, D3: every term of the size of the result.
   is not: the terms of size `s₋²` cancel by hand. Below 32 terms the sum is direct.
   Against mpmath for rates from 1e-3 to 1e4 on both sides and thresholds from −3e4 to
   3e4: 7.1e-15 in float64, 3.6e-6 in float32.
+- **Mixtures, hurdles and delegation** (2026-12-20). A mixture's excess is the weighted
+  sum of its components' closed forms; its tails apply Rockafellar–Uryasev at the bisected
+  quantile, whose error `δ` moves them by about `f δ²/(1 − α)`. The log-normal head gains
+  `_expected_deficit` from the pieces of its excess (`k Φ(w) − M Φ(w − s)`; below the
+  median the product that the excess adds to `M − k`): against mpmath for scales from
+  0.05 to 5, 3.4e-12 in float64 and below 1e-4 in float32. At a scale of 1e-4 the
+  rounding of `log k` in float32, `ε/s`, bounds any form to about 7e-4. The gamma head
+  gains it from `gamma_deficit`: 2.4e-11 in float64 for shapes from 1e-3 to 1e3, 7.5e-4
+  in float32 at a shape of 1e5 eight standard deviations below the mean. The hurdle and
+  zero-inflated Poisson heads add the gate's atom, `π(−k)⁺`, to the base's excess; the
+  zero-inflated negative binomial waits for its base. The right-censored heads serve the
+  entropy and tails of their latent time; the copulas those of their marginal head, and
+  set `has_cvar` per instance to the marginal's.
+- **Logistic excess** (2026-12-20). `F.softplus` returns its argument from 20 on, which
+  dropped `e^{−20}` scales from the excess far below the location and broke
+  `E − D = mean − k` by 2e-9 in a mixture; `relu(−z) + log1p(e^{−|z|})` is exact.
 - **Weibull tails** (2026-12-20). With `a = 1/c`, `u = (k/λ)^c`, the excess is the
   integral of `exp(−(x/λ)^c)` above `k`, which the substitution `w = (x/λ)^c` turns into
   `λ Γ(1 + a) Q(a, u)`: one positive term, no subtraction in either tail. Below
@@ -317,5 +333,6 @@ The standard of design 0011, D3: every term of the size of the result.
 The closed forms listed in `SPEC.md` §9.17: the entropies of the Wishart, directional and
 finite discrete heads; the tails of the binomial, beta-binomial and negative binomial
 heads (positive forms of the incomplete beta function, with `total_count` varying by
-element), and of the mixtures (a weighted sum of excesses, the quantile by bisection). A gallery example that
+element), of the zero-inflated negative binomial head (its base's) and of the average of
+an ensemble (a weighted sum of excesses, the quantile by bisection). A gallery example that
 compares the tail means of two heads with equal quantiles is left for the user guide.

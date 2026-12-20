@@ -146,6 +146,19 @@ class _ZeroHead(DistributionHead):
         m, s = self._base._mean(base), self._base._stddev(base)
         return torch.sqrt(one_m * (s * s + pi * m * m))
 
+    # ------------------------------------------------------------------ tail risk
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        # pi E[(0 - k)+] + (1 - pi) E_B[(B - k)+]: two non-negative terms.
+        log_pi, log_1m, base = self._split(p)
+        zero = torch.exp(log_pi) * torch.relu(-k)
+        return zero + torch.exp(log_1m) * self._base._expected_excess(base, k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        log_pi, log_1m, base = self._split(p)
+        zero = torch.exp(log_pi) * torch.relu(k)
+        return zero + torch.exp(log_1m) * self._base._expected_deficit(base, k)
+
     # ------------------------------------------------------------------ quantiles
 
     def _base_quantile_at(self, base: Params, q: Tensor, q_upper: Tensor) -> Tensor:

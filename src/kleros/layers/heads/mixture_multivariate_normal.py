@@ -85,6 +85,11 @@ class MixtureMultivariateNormalDiag(_MixtureHead):
     ``()`` for the component of the vector and ``"eps"`` of shape ``(E,)``; ``rsample``
     does not exist, because the component choice is discrete.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is, per element, the weighted sum of the
+    normal components' closed forms, non-negative terms. ``upper_cvar`` and ``lower_cvar``
+    apply Rockafellar and Uryasev at the bisected quantile: an error of the quantile
+    enters to second order.
+
     References
     ----------
     .. [1] Bishop, C. M. (1994). Mixture density networks. Technical report
@@ -168,6 +173,8 @@ class MixtureMultivariateNormalDiag(_MixtureHead):
 
     def _per_element(self, p: Params) -> Params:
         """Distribution parameters of the marginal per-element mixtures."""
+        if p["logits"].dim() == p["loc"].dim():  # already per element
+            return p
         return {**p, "logits": p["logits"][..., None, :].expand_as(p["loc"])}
 
     def _component_log_prob(self, p: Params, y: Tensor) -> Tensor:
@@ -195,6 +202,15 @@ class MixtureMultivariateNormalDiag(_MixtureHead):
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
         return super()._quantiles(self._per_element(p), levels)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return super()._expected_excess(self._per_element(p), k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        return super()._expected_deficit(self._per_element(p), k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        return super()._tail_means(self._per_element(p), levels, upper)
 
     def _noise_tail(self, part: str) -> tuple[int, ...]:
         return () if part == "u" else self.event_shape

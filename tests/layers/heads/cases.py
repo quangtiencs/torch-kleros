@@ -255,6 +255,9 @@ class _ScipyMixture:
     def cdf(self, y: np.ndarray) -> np.ndarray:
         return (self.w * self.comp.cdf(y[..., None])).sum(-1)
 
+    def sf(self, y: np.ndarray) -> np.ndarray:
+        return (self.w * self.comp.sf(y[..., None])).sum(-1)
+
     def sample(self) -> torch.Tensor:
         rng = np.random.default_rng(1)
         u = rng.random(self.w.shape[:-1])[..., None]
@@ -780,6 +783,7 @@ def _cases() -> list[Case]:
                 lambda p, y: _ScipyMixture(_tensors(p), stats.laplace).cdf(y),
                 None,
                 False,
+                ref_sf=lambda p, y: _ScipyMixture(_tensors(p), stats.laplace).sf(y),
             ),
             Case(
                 kleros.layers.IndependentMixtureLogistic,
@@ -788,6 +792,7 @@ def _cases() -> list[Case]:
                 lambda p, y: _ScipyMixture(_tensors(p), stats.logistic).cdf(y),
                 None,
                 False,
+                ref_sf=lambda p, y: _ScipyMixture(_tensors(p), stats.logistic).sf(y),
             ),
             Case(
                 kleros.layers.IndependentMixtureLogNormal,
@@ -798,6 +803,9 @@ def _cases() -> list[Case]:
                 ).cdf(y),
                 None,
                 False,
+                ref_sf=lambda p, y: _ScipyMixture(
+                    _tensors(p), lambda m, s: stats.lognorm(s, scale=np.exp(m))
+                ).sf(y),
                 positive_support=True,
                 log_target=True,
             ),
@@ -808,6 +816,9 @@ def _cases() -> list[Case]:
                 lambda p, y: _ScipyMixture(_tensors(p), lambda m, s: stats.t(4.0, m, s)).cdf(y),
                 None,
                 False,
+                ref_sf=lambda p, y: _ScipyMixture(_tensors(p), lambda m, s: stats.t(4.0, m, s)).sf(
+                    y
+                ),
                 quantile_tol=1e-4,
             ),
             Case(
@@ -1029,6 +1040,13 @@ def _cases() -> list[Case]:
                 lambda p, y: _mixture_cdf({**p, "logits": p["logits"][..., None, :]}, y),
                 None,
                 False,
+                ref_sf=lambda p, y: 1 - _mixture_cdf(p, y),
+                extra={
+                    "marginal": lambda p: {
+                        **p,
+                        "logits": np.broadcast_to(p["logits"][..., None, :], p["loc"].shape),
+                    }
+                },
             )
         )
     for shape in ((2,), (4,), (2, 3)):
