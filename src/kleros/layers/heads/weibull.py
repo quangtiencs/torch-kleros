@@ -495,11 +495,18 @@ class IndependentWeibull(DistributionHead):
         The ratio is more accurate near 1; ``log y - log scale`` takes over where float32
         rounds the ratio to 0 or infinity (``2e-43 / 4e7`` would give ``-inf``).
         """
-        ratio = y / scale
+        ratio = (y / scale).detach()
         info = torch.finfo(ratio.dtype)
         representable = (ratio > info.tiny) & (ratio < info.max)
-        safe = torch.where(representable, ratio, torch.ones_like(ratio))
-        return torch.where(representable, torch.log(safe), torch.log(y) - torch.log(scale))
+        diff = torch.log(y) - torch.log(scale)
+        # The value of the ratio and the gradient of the difference: through the ratio,
+        # the chain rule forms 1 / ratio, which overflows float32 for a ratio of 1e-16
+        # and an upstream gradient of 1e23 although the result is finite. The ratio is
+        # computed from y replaced where it is not representable, so that no infinity
+        # enters the graph either (0 * inf = NaN).
+        safe = torch.where(representable, y, scale) / scale
+        accurate = diff + (torch.log(safe) - diff).detach()
+        return torch.where(representable, accurate, diff)
 
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
         scale, k = p["scale"], p["concentration"]

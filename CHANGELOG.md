@@ -71,6 +71,10 @@ affected heads.
 
 ### Fixed
 
+- The gradient of `scale` in `IndependentWeibull`, `IndependentRightCensoredWeibull` and
+  `IndependentLogLogistic` is finite where `y / scale` leaves the float range or is so
+  small that its reciprocal does: it was NaN or infinite although the log density and its
+  gradient were finite.
 - Gradients through `_math.betainc` and `_math.gammainc` are finite where an argument or
   a quantile lies below the smallest normal float. The quantiles of `IndependentBeta`
   (in float32 and float64) and of `IndependentGamma` (float32, concentration up to
