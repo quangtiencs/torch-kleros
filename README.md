@@ -221,10 +221,10 @@ unconstrained raw outputs to valid values, in the units of `y`:
   risk, `upper_cvar` and `lower_cvar`, the conditional value at risk of each tail, with
   `expected_excess`, `E[(Y − k)⁺]`, in closed form for 42 heads: the normal, Laplace,
   logistic, Gumbel, Student's t, skew Student's t, asymmetric Laplace, log-normal,
-  truncated and censored normal, Weibull, log-logistic and Dagum (`inf` where their mean
-  does not exist, and a lower tail not written yet there), gamma, beta, Kumaraswamy,
-  zero-one-inflated beta, spline
-  quantile and histogram heads; the Bernoulli, Poisson and discrete Laplace heads; the
+  truncated and censored normal, Weibull, gamma, beta, Kumaraswamy, zero-one-inflated
+  beta, spline quantile and histogram heads; the log-logistic and Dagum heads, whose
+  excess and upper tail are `inf` where the mean does not exist, and whose lower tail is
+  not written yet there; the Bernoulli, Poisson and discrete Laplace heads; the
   mixtures, whose quantile is bisected; the hurdle heads and the zero-inflated Poisson
   head; the latent times of the right-censored heads; the marginals of the Dirichlet,
   multivariate normal and Student's t heads and the predictive distributions of the
