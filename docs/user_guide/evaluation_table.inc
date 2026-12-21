@@ -35,7 +35,7 @@
    * - :class:`~kleros.layers.IndependentBetaBinomial`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 6e-07 (wide 2e-06); quantiles exact 100% (wide 100%)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.43, at 2000 steps 0.011
-     - Quantiles: closed form; rsample: no. Eager 4.69 ms; ONNX 7.48 ms (1268 nodes); .pt2 5.71 ms; AOTI 2.71 ms
+     - Quantiles: closed form; rsample: no. Eager 4.71 ms; ONNX 7.51 ms (1268 nodes); .pt2 5.54 ms; AOTI 3.15 ms
    * - :class:`~kleros.layers.IndependentBinomial`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 3e-07 (wide 6e-07); quantiles exact 100% (wide 100%)
      - **fast**. Steps to remove 90% of the excess NLL: 25. Excess at start 2.75, at 2000 steps 0.014

@@ -578,6 +578,13 @@ TRIGGERS = {
         {"loc": torch.zeros(2), "scale": torch.ones(2)}, 0.9
     ),
     (
+        "EnsembleAverageDistribution of IndependentStudentT members has no mean for df <= 1, "
+        "got df=..., so its expected excess and conditional values at risk are infinite; "
+        "use df > 1"
+    ): lambda t: kleros.layers.EnsembleAverageDistribution(
+        member=kleros.layers.IndependentStudentT(df=1.0), ensemble_size=2
+    ).upper_cvar({"loc": torch.zeros(3, 2), "scale": torch.ones(3, 2)}, 0.9),
+    (
         "IndependentLevy has no mean, so its expected excess and its upper conditional value "
         "at risk are infinite; lower_cvar is finite"
     ): lambda t: kleros.layers.IndependentLevy().upper_cvar({"scale": torch.ones(2)}, 0.9),

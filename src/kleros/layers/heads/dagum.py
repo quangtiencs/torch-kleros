@@ -165,6 +165,91 @@ def _beta_tails(
     return lower, upper
 
 
+# Below |x| = 1e-4, expm1(x)/x is its Taylor series to x^3: the next term is below 1e-18.
+_EXPREL_SERIES_UPTO = 1e-4
+# Terms of the binomial series of (1 - u)^(A - 1) in _heavy_lower_log: u (A - 1) <= 1 and
+# u <= 1/2, so the terms shrink at least as fast as 1/n! and 2^-n; 60 reach 1e-18.
+_BINOMIAL_TERMS = 60
+# Up to this shape the series of _heavy_lower_log keeps 1e-13 of the value in float64;
+# beyond, its terms past the 512 of _log_betainc_series lose digits (design 0033).
+_HEAVY_SHAPE_MAX = 20.0
+
+
+def _exprel(x: Tensor) -> Tensor:
+    """Return ``expm1(x) / x``, 1 at ``x = 0``, with ``_math.expm1``."""
+    small = x.abs() < _EXPREL_SERIES_UPTO
+    xs = torch.where(small, torch.ones_like(x), x)
+    series = 1 + x * (1 / 2 + x * (1 / 6 + x / 24))
+    return torch.where(small, series, _math.expm1(xs) / xs)
+
+
+def _heavy_lower_log(p: Tensor, c: Tensor, log_v: Tensor, log_w: Tensor) -> Tensor:
+    """Return ``log(p int_0^v w^(A-1) (1-w)^(B-1) dw)``, ``A = p + c``, ``B = 1 - c``.
+
+    The integral of the quantile function below the level ``v^p``, over the scale, for
+    ``1 <= c < 2``, where the mean does not exist and ``B(A, B)`` is infinite
+    (design 0033). ``log w = log(1 - v)``. With ``u* = min(1/2, 1/(A - 1))``:
+
+    * up to ``w = 1 - u*``, the unnormalised incomplete beta function by the positive
+      series of :func:`_log_betainc_series` with ``log B = 0``, whose term ratios
+      ``w (p + 1 + j)/(A + 1 + j)`` stay below ``1 - u*``;
+    * beyond, that value at ``1 - u*`` plus, in ``u = 1 - w``, the integral of
+      ``u^(B-1) (1-u)^(A-1)`` from ``1 - v`` to ``u*`` by the binomial series of
+      ``(1-u)^(A-1)``, ``d_0 = 1``, ``d_n = d_(n-1) (n - 1 - (A - 1))/n``: each term
+      ``d_n (u*^e - lo^e)/e``, ``e = n + B``, and below ``|e span| = 1``,
+      ``span = log(u*/lo)``, ``d_n lo^e span exprel(e span)``, finite as ``e`` vanishes
+      (``c = 1`` for ``n = 0``, ``c`` near 2 for ``n = 1``), where the difference would
+      cancel. The terms sum to at most ``(1 + u*)^(A-1) <= e`` times the value.
+    """
+    big_a, big_b = p + c, 1 - c
+    am1 = big_a - 1
+    u_s = torch.where(am1 > 2, 1 / am1.clamp(min=2.0), torch.full_like(p, 0.5))
+    log_us = torch.log(u_s)
+    direct = log_w >= log_us
+    lv = torch.where(direct, log_v, _math.log1p(-u_s))
+    lw = torch.where(direct, log_w, log_us)
+    log_j = _log_betainc_series(big_a, big_b, torch.zeros_like(p), lv, lw)
+    # Stand-ins on the direct side: a piece of span 1 that the result does not take.
+    log_lo = torch.where(direct, log_us - 1, log_w)
+    span = log_us - log_lo
+    d = torch.ones_like(p)
+    piece = torch.zeros_like(p)
+    for n in range(_BINOMIAL_TERMS):
+        if n:
+            d = d * ((n - 1 - am1) / n)
+        e = n + big_b
+        x = e * span
+        # (hi^e - lo^e)/e: from exprel where the two ends cancel, else the difference
+        # itself, whose exp(e log lo) expm1(x) would be 0 * inf far out.
+        near = x.abs() < 1
+        es = torch.where(near, torch.ones_like(e), e)
+        far = (torch.exp(e * log_us) - torch.exp(e * log_lo)) / es
+        piece = piece + d * torch.where(near, torch.exp(e * log_lo) * span * _exprel(x), far)
+    beyond = torch.log(torch.exp(log_j) + torch.where(direct, torch.ones_like(piece), piece))
+    return torch.log(p) + torch.where(direct, log_j, beyond)
+
+
+def _heavy_lower_tails(
+    scale: Tensor, a: Tensor, shape: Tensor, exists: Tensor, levels: list[float]
+) -> Tensor:
+    """Return the lower tail means where the mean does not exist, ``[..., S]``.
+
+    Finite for ``1/2 < a <= 1`` and ``shape <= 20`` (:func:`_heavy_lower_log`), NaN
+    elsewhere, the elements with a mean included: the caller takes those from its own
+    formula. Stand-ins ``a = 3/4`` and ``shape = 1`` keep the branch not taken finite.
+    """
+    heavy = (a > 0.5) & ~exists & (shape <= _HEAVY_SHAPE_MAX)
+    c = 1 / torch.where(heavy, a, torch.full_like(a, 0.75))
+    s = torch.where(heavy, shape, torch.ones_like(shape))
+    out = []
+    for level in levels:
+        log_v = math.log(level) / s
+        log_int = _heavy_lower_log(s, c, log_v, _math.log1mexp(log_v))
+        out.append(scale * torch.exp(log_int - math.log(level)))
+    tails = torch.stack(out, -1)
+    return torch.where(heavy[..., None], tails, torch.full_like(tails, torch.nan))
+
+
 def _gamma_expansion(p: Tensor, sigma: Tensor, tau: Tensor, big_l: Tensor) -> tuple[Tensor, Tensor]:
     """Return the logs of ``int_L^inf`` and ``int_0^L`` of ``g(w/p) e^(-w (1 + tau/p))``.
 
@@ -303,7 +388,13 @@ class IndependentDagum(DistributionHead):
     :math:`k (1 - F(k))` (Rockafellar and Uryasev), whose two terms cancel by a factor
     of about :math:`a` far above the median: its relative error grows with
     ``concentration``. Where the mean does not exist the excess and the upper tail mean
-    are ``inf`` and the lower tail mean NaN, as for :class:`IndependentLogLogistic`.
+    are ``inf``. The lower tail mean stays finite,
+    :math:`b \, p \, B_v(p + c, 1 - c) / \ell` with the integral :math:`B_v` itself, and
+    is served for :math:`1/2 < a \le 1` and ``shape`` up to 20: the positive series up to
+    :math:`w = 1 - u^*`, :math:`u^* = \min(1/2, 1/(p + c - 1))`, then the binomial series
+    of :math:`(1 - u)^{p + c - 1}` over :math:`u = 1 - w`, within 1e-13 (float64) and
+    1e-5 (float32) of mpmath where the value is above the smallest normal number; NaN for
+    :math:`a \le 1/2` or a larger ``shape`` (design 0033).
 
     Against mpmath, for ``concentration`` from 1.01 to 100, ``shape`` from 1e-4 to 1e6
     with ``shape + 1/concentration >= 0.01``, and levels from 1e-6 to
@@ -552,6 +643,8 @@ class IndependentDagum(DistributionHead):
                 out.append(p["scale"] * torch.exp(lower_int - log_l))
         tails = torch.stack(out, -1)
         missing = torch.full_like(tails, torch.inf if upper else torch.nan)
+        if not upper:
+            missing = _heavy_lower_tails(p["scale"], p["concentration"], s, exists, levels)
         return torch.where(exists[..., None], tails, missing)
 
     def _quantile_from_log_level(self, p: Params, log_q: Tensor) -> Tensor:

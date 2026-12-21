@@ -618,15 +618,35 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
     return out
 
 
-def _check_lower_tail_only(
-    case: Case, head: kleros.layers.DistributionHead, p: dict[str, torch.Tensor]
-) -> None:
-    """A positive head without a mean: its lower tail mean against the scipy cdf.
+def _lower_tail_reference(
+    case: Case, one: dict[str, np.ndarray], upper: float, level: float
+) -> float:
+    """The lower tail mean of a positive head below its quantile ``upper``, from scipy.
 
     ``E[Y; Y <= q] = q F(q) - int_0^q F``, so the value is ``q - int_0^q F / level``.
     """
     from scipy import integrate
 
+    # Pieces a decade wide from the bulk up: the cdf rises steeply near the scale.
+    cuts = [0.0, *(c for c in upper * np.logspace(-8, 0, 33) if c > 0)]
+    area = sum(
+        integrate.quad(
+            lambda x, one=one: float(case.ref_cdf(one, np.asarray(x))),
+            a,
+            b,
+            epsabs=0,
+            epsrel=1e-13,
+            limit=200,
+        )[0]
+        for a, b in zip(cuts[:-1], cuts[1:], strict=True)
+    )
+    return upper - area / level
+
+
+def _check_lower_tail_only(
+    case: Case, head: kleros.layers.DistributionHead, p: dict[str, torch.Tensor]
+) -> None:
+    """A positive head without a mean: its lower tail mean against the scipy cdf."""
     pn = numpy_params(p)
     for level in CVAR_LEVELS:
         q = head.quantile(p, level)
@@ -635,21 +655,7 @@ def _check_lower_tail_only(
         ref = np.empty(q.shape)
         for idx in np.ndindex(q.shape):
             one = {n: np.asarray(v[idx]) for n, v in pn.items()}
-            upper = float(q[idx])
-            # Pieces a decade wide from the bulk up: the cdf rises steeply near the scale.
-            cuts = [0.0, *(c for c in upper * np.logspace(-8, 0, 33) if c > 0)]
-            area = sum(
-                integrate.quad(
-                    lambda x, one=one: float(case.ref_cdf(one, np.asarray(x))),
-                    a,
-                    b,
-                    epsabs=0,
-                    epsrel=1e-13,
-                    limit=200,
-                )[0]
-                for a, b in zip(cuts[:-1], cuts[1:], strict=True)
-            )
-            ref[idx] = upper - area / level
+            ref[idx] = _lower_tail_reference(case, one, float(q[idx]), level)
         _close(lower, ref, rtol=1e-7)
         _close(head.bind(p).lower_cvar(level), lower)
     p32 = {k: v.float() for k, v in p.items()}
@@ -732,6 +738,13 @@ def test_expected_excess_and_cvar(case: Case) -> None:
     def missing(x: torch.Tensor) -> torch.Tensor:
         return x[:0] if exists is None else x[~exists]
 
+    # Without a mean, the lower tail mean of some elements is finite (design 0033).
+    heavy = None
+    if exists is not None:
+        heavy = torch.zeros_like(exists)
+        if case.lower_exists is not None:
+            heavy = ~exists & torch.as_tensor(case.lower_exists(pn))
+
     # The excess against the integral of the reference survival function, at quantiles.
     qs = head.quantiles(p, (0.05, 0.5, 0.95))
     for i in range(qs.shape[-1]):
@@ -746,7 +759,14 @@ def test_expected_excess_and_cvar(case: Case) -> None:
         q = head.quantile(p, level)
         upper, lower = head.upper_cvar(p, level), head.lower_cvar(p, level)
         assert upper.shape == q.shape == lower.shape
-        assert torch.all(torch.isinf(missing(upper))) and torch.all(torch.isnan(missing(lower)))
+        assert torch.all(torch.isinf(missing(upper)))
+        if exists is not None and heavy is not None:
+            assert torch.all(torch.isnan(lower[~exists & ~heavy]))
+            for idx in zip(*torch.nonzero(heavy, as_tuple=True), strict=True):
+                one = {n: np.asarray(v[tuple(int(i) for i in idx)]) for n, v in pn.items()}
+                ref = _lower_tail_reference(case, one, float(q[idx]), level)
+                assert 0 < float(lower[idx]) <= float(q[idx])
+                assert abs(float(lower[idx]) / ref - 1) < 1e-7, (idx, level)
         upper, lower, q, m = sel(upper), sel(lower), sel(q), sel(mean)
         assert torch.all(lower <= q + 1e-12) and torch.all(q <= upper + 1e-12)
         # Rockafellar-Uryasev, and the mean as the mixture of the two tails.

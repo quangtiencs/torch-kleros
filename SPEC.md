@@ -676,6 +676,7 @@ cdf. Both raise `NotImplementedError`; its `sample` draws directly.
   | `VariationalRegressionStudentT` | `log s + H(ν)` of the predictive Student's t |
   | `IndependentBernoulli` | `p·softplus(−logits) + (1 − p)·softplus(logits)` |
   | `IndependentDiscreteLaplace` | `log(1 + s₊ + s₋) + Σ± s±·((1 + s±)/Z)·log(1 + 1/s±)`, `Z = 1 + s₊ + s₋`: positive terms, `(1 + s)/Z ≤ 1` first so that `s(1 + s)` never overflows |
+  | `IndependentBetaBinomial` | `−Σⱼ P(j) log P(j)` over the cdf's table of `max_total_count + 1` masses, positive terms, `log P(j)` from the centred log mass with the full Stirling remainder; NaN where `n > max_total_count` |
   | `IndependentHistogram` | `−Σ πₖ log πₖ + Σ πₖ hₖ` from `log_softmax`, `hₖ = log wₖ` for a bin of width `wₖ` and `log σ + ξ + 1` for a tail |
   | `IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` | the Weibull's or log-normal's, of the latent time `T` |
   | `IndependentVonMises` | `log 2π + (log I₀(κ) − κ) − κ·expm1(log A(κ))`, `A = I₁/I₀`, the scaled `log I₀` and `1 − A` from ONNX-safe helpers of `_math`, so that neither `κ` nor `I₀(κ)` overflows |
@@ -707,8 +708,9 @@ cdf. Both raise `NotImplementedError`; its `sample` draws directly.
     depends on a distribution parameter that the network sets, no error can be raised
     without reading tensor values (§8.6): `IndependentLogLogistic` and `IndependentDagum`
     return `inf` for the
-    excess and the upper value, and NaN for the lower value, element by element where
-    `concentration <= 1` (design 0031, D2).
+    excess and the upper value, element by element where `concentration <= 1` (design 0031,
+    D2). Their lower value stays finite there for `concentration > ½` (and `shape <= 20`
+    for `IndependentDagum`), and is NaN below (design 0033).
   - **Served**: `export_onnx(upper_cvar=..., lower_cvar=...)` (§14).
 
     | Head | `expected_excess(p, k)` | `upper_cvar`, `lower_cvar` |
@@ -721,8 +723,8 @@ cdf. Both raise `NotImplementedError`; its `sample` draws directly.
     | `IndependentAsymmetricLaplace` | `q₀s₂e^{−d/s₂}` above `loc`; `q₀a + p₀s₁(e^{−a/s₁} − 1 + a/s₁) + q₀s₂` below, `a = loc − k`, `s₁ = scale·κ`, `s₂ = scale/κ`, `p₀ = κ²/(1 + κ²)`; the deficit is the mirror | Rockafellar–Uryasev at the closed-form quantile |
     | `IndependentLogNormal` | with `w = (log k − loc)/scale`, `M(x)` the Mills ratio and `T₁`: `kφ(w)(s + T₁(w) − T₁(w − s))/(M(w)⁻¹M(w − s)⁻¹)` for `w ≥ s`; `mean·(1 − e^{−x})`, `x = s(s/2 − w)`, plus the deficit in the same form for `w ≤ 0`; `s + T₁(·) − T₁(·)` as the integral of `M⁻¹T₁ > 0`, by quadrature below `s = ½`; between, below `s = 1`, `k(expm1(x)Φ(s − w) + Φ(s − w) − Φ(−w))` with the mass by quadrature below `s = ½`, and from `s = 1` the difference `mean·Φ(s − w) − kΦ(−w)` itself (its second term is at most 0.53 of the first there, the largest ratio of the Mills ratios over the band from `s = 1`); `k <= 0`: `mean − k` | `exp(loc + s²/2 + log Φ(s − z_α) − log(1 − α))` and `exp(… + log Φ(z_α − s) − log α)` (`log_ndtr_safe`) |
     | `IndependentWeibull` | `λ Γ(1 + a) Q(a, u)` with `λ` = `scale`, `a = 1/c`, `c` = `concentration`, `u = (k/λ)^c`: one positive term, in log space (`log_gammainc_pair`); `k <= 0`: `mean − k` | `λ Γ(1 + a) Q(1 + a, u_α)/(1 − α)` and `λ Γ(1 + a) P(1 + a, u_α)/α`, `u_α = −log(1 − α)` in Python |
-    | `IndependentLogLogistic` | with `a = 1/β`, `mean = scale·πa/sin(πa)`, `t = β log(k/scale)`: `mean·I_{1−F}(1 − a, a)`, `B(1 − a, a) = π/sin(πa)`, one positive term from `log(1 − F) = logsigmoid(−t)`, the incomplete beta function from the side below ½ (`log_betainc_lower`) and below `e^{−60}` its first term from the log of its argument; `1 − a` as `(β − 1)/β`; `k <= 0`: `mean − k`; `inf` for `β <= 1` | `mean·I_{1−α}(1 − a, 1 + a)/(1 − α)` and `mean·I_α(1 + a, 1 − a)/α`, in log space; beyond `α = ½` the lower one is the integral to ½ plus the binomial series of `(1 − v)^a` over `v ∈ [1 − α, ½]`, which stays finite as `β → 1`; `inf` and NaN for `β <= 1` |
-    | `IndependentDagum` | with `c = 1/a`, `t = a log(k/b)`, `v = sigmoid(t) = F(k)^{1/p}`: the integral of the quantile function above `F(k)` minus `k(1 − F(k))` (Rockafellar and Uryasev), which cancels by a factor of about `a` far above the median; `k <= 0`: `mean − k`; `inf` for `a <= 1` | `∫` of the quantile function over each tail, `mean·I_{1−v}(1 − c, p + c)` and `mean·I_v(p + c, 1 − c)` with `v = α^{1/p}`, by the positive series on the side where it converges for `p < 10`; from `p = 10` the expansion `b p^c Σ_k e_k p^{−2k} λ^{c−1−2k} Γ(2k + 1 − c, λL)`, `λ = 1 + c/(2p)`, `L = −log α`, eleven terms, where `L ≤ p` (a series in `L/p`, convergent below 2π; the beta series beyond; design 0031, D4); `inf` and NaN for `a <= 1` |
+    | `IndependentLogLogistic` | with `a = 1/β`, `mean = scale·πa/sin(πa)`, `t = β log(k/scale)`: `mean·I_{1−F}(1 − a, a)`, `B(1 − a, a) = π/sin(πa)`, one positive term from `log(1 − F) = logsigmoid(−t)`, the incomplete beta function from the side below ½ (`log_betainc_lower`) and below `e^{−60}` its first term from the log of its argument; `1 − a` as `(β − 1)/β`; `k <= 0`: `mean − k`; `inf` for `β <= 1` | `mean·I_{1−α}(1 − a, 1 + a)/(1 − α)` and `mean·I_α(1 + a, 1 − a)/α`, in log space; beyond `α = ½` the lower one is the integral to ½ plus the binomial series of `(1 − v)^a` over `v ∈ [1 − α, ½]`, which stays finite as `β → 1`; `inf` for `β <= 1`, where the lower one is the Dagum head's below with `p = 1` for `½ < β`, NaN for `β <= ½` |
+    | `IndependentDagum` | with `c = 1/a`, `t = a log(k/b)`, `v = sigmoid(t) = F(k)^{1/p}`: the integral of the quantile function above `F(k)` minus `k(1 − F(k))` (Rockafellar and Uryasev), which cancels by a factor of about `a` far above the median; `k <= 0`: `mean − k`; `inf` for `a <= 1` | `∫` of the quantile function over each tail, `mean·I_{1−v}(1 − c, p + c)` and `mean·I_v(p + c, 1 − c)` with `v = α^{1/p}`, by the positive series on the side where it converges for `p < 10`; from `p = 10` the expansion `b p^c Σ_k e_k p^{−2k} λ^{c−1−2k} Γ(2k + 1 − c, λL)`, `λ = 1 + c/(2p)`, `L = −log α`, eleven terms, where `L ≤ p` (a series in `L/p`, convergent below 2π; the beta series beyond; design 0031, D4); `inf` for `a <= 1`. There, for `½ < a` and `p <= 20`, the lower one is `p·B_v(A, B)/α`, `A = p + c`, `B = 1 − c ∈ (−1, 0]`, `B_v` the unnormalised incomplete beta function, finite for `v < 1`: its positive series up to `w = 1 − u*`, `u* = min(½, 1/(A − 1))`, and beyond, the binomial series of `(1 − u)^{A−1}` over `u = 1 − w ∈ [1 − v, u*]`, terms `(u*^e − lo^e)/e`, `e = n + B`, from `exprel` where they cancel (design 0033); NaN elsewhere |
     | `IndependentGamma` | with `x = k/θ`, `θ` = `scale`, `a` = `concentration`: `θ (x f(x) + (a − x) Q(a, x))`, two positive terms up to the mean, the same form up to `a + c√a + 1` (`c = 1` below `a = 300`, 2.5 from there); beyond, `θ Q(a, x)(1 − δ)`, `δ = (1 − a)/D₁` from Legendre's continued fraction `Γ(a, x) = x^a e^{−x}/D₀`, evaluated from the bottom; `k <= 0`: `mean − k` | Rockafellar–Uryasev at the quantile `q`, written `θ a Q(a + 1, x)/(1 − α) − q expm1(log Q(a, x) − log(1 − α))`, `x = q/θ`, and the mirror with `P` and `α`: a positive term and a correction of the order of the error of `q` |
     | `IndependentTruncatedNormal` | `scale·∫_c^β (z − c)φ(z)dz/Z` with `c` the clamped standardised threshold, plus `low − k` below `low`: in pieces from the bound nearest the median, `Q(c)·(T₁(c) − r(L + T₁(c + L)))`, `r` the ratio of the densities at the ends of a piece of length `L` (by Gauss–Legendre for a short piece), and the piece's share of `Q` instead of `log Z`; the distances to the bounds and the width from original units; quadrature in shifted coordinates for a narrow interval; the deficit is the mirror | Rockafellar–Uryasev at the bisected quantile |
     | `IndependentCensoredNormal` | `scale·∫_c^β Q(t)dt` of the latent normal, `c` the standardised `max(k, low)`, plus `low − k` below `low`: `Q(c)·(U + L·Q(β)/Q(c))` above the median, two positive terms (`U` the truncated normal's), `L − ∫Φ` below it, the two pieces from 0 across it; the deficit is the mirror | Rockafellar–Uryasev at the closed-form quantile |
@@ -734,6 +736,7 @@ cdf. Both raise `NotImplementedError`; its `sample` draws directly.
     | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
     | `IndependentPoisson` | with `n = ⌊k⌋` and the dual `G ~ Gamma(n + 1, 1)`: `E[(λ − G)⁺] + (n + 1 − k)·P(n + 1, λ)`, positive terms; `E[(λ − G)⁺] = (λ − a)P(a, λ) + λf(λ)` from the mean of `G` down, and below it the positive series `Σ i·sᵢ`, `sᵢ = λ^{a+i}e^{−λ}/Γ(a + i + 1)`, where it converges within 80 (float32) or 150 terms; `λ − k` below 0. The deficit: `E[(G − λ)⁺]` of `G ~ Gamma(m, 1)`, `m = ⌊k⌋ ≥ 1` (the gamma head's excess), plus `(k − m)·Q(m + 1, λ)` | Rockafellar–Uryasev at the integer quantile |
     | `IndependentDiscreteLaplace` | from `k ≥ −1`, `p₊ʲ(1 + s₊)(j − k + s₊)/Z`, `j = ⌊k⌋ + 1`; below, `((1 + s₊)(s₊ + d) + B)/Z`, `d = −k`, `B = Σ_{m=1}^{M}(d − m)p₋ᵐ` summed directly up to `M < 32`, from there `−Mf − (M + 1)δ(f + s₋) + (1 + s₋)(f + s₋)E(x)` with `f = M + 1 − d`, `x = (M + 1)log(1 + 1/s₋)`, `δ = (1 + s₋)log(1 + 1/s₋) − 1` and `E(x) = e^{−x} − 1 + x` from their series: the terms of size `s₋²` cancelled by hand; the deficit swaps the rates | Rockafellar–Uryasev at the integer quantile |
+    | `IndependentBetaBinomial` | `Σⱼ (j − k)⁺ P(j)` over the cdf's table, positive terms; the deficit `Σⱼ (k − j)⁺ P(j)`; NaN where `n > max_total_count` | Rockafellar–Uryasev at the integer quantile |
     | `IndependentHistogram` | `Σᵢ πᵢ((bᵢ − k)⁺ + wᵢ(1 − tᵢ)²/2)` over the bins, `tᵢ = clamp((k − bᵢ)/wᵢ, 0, 1)`; the right tail `π_{K−1}((b_{K−1} − k)⁺ + E(D − (k − b_{K−1})⁺)⁺)`, the left `π₀(x − E min(D, x))`, `x = (b₁ − k)⁺`; the deficit the mirror | Rockafellar–Uryasev at the quantile |
     | `IndependentSplineQuantile` | per piece `wᵢ((oᵢ − r)⁺ + gᵢ(1 − t)²/2)`, `r = k − loc`; the right tail `b((o_K − r)⁺ + s_r e^{−(r − o_K)⁺/s_r})`, the left `a·s_l·E((o₁ − r)⁺/s_l)`; the deficit the mirror | Rockafellar–Uryasev at the closed-form quantile |
     | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `VariationalRegressionNormal`, `SparseGPRegressionNormal` | the normal's, per element, of the marginal or predictive `N(loc, σ)` (`σ` the norm of a row of the scale factor, or `s`) | the normal's: `loc ± σ·φ(z_α)/(1 − α)` and `/α` |
@@ -744,21 +747,28 @@ cdf. Both raise `NotImplementedError`; its `sample` draws directly.
 
     `GaussianCopulaLowRank` and `StudentTCopulaLowRank` serve the tails of each element
     from their marginal head, and set `has_cvar` on the instance to the marginal's.
+    `EnsembleAverageDistribution` serves those of the view that gives its quantiles: the
+    member with the averaged probabilities for histogram and Bernoulli members, else the
+    mixture head of the members' components, whose excess is `Σᵢ Eᵢ[(Y − k)⁺]/k`; it sets
+    `has_cvar` on the instance for every member but the label ones, and raises
+    `ValueError` without a mean (Student's t members with `df <= 1`).
 
 - **9.17 Coverage of §9.15 and §9.16.** A new head, or a head that gains a closed form, implements
   `_entropy` and the hooks of §9.16 wherever a closed form exists, in the same change, with its
   row above, its columns in the catalog of the skill (`tests/test_skill.py`) and its formula in
   its Notes. A closed form that exists but is not written yet is listed here, so that it is
   never mistaken for one that does not exist:
-  - **Entropy, closed form, not yet**: `IndependentBetaBinomial` and `IndependentBinomial`
-    (finite sums over `total_count + 1` values, which varies by element).
+  - **Entropy, closed form, not yet**: `IndependentBinomial` (a finite sum over
+    `total_count + 1` values, which varies by row: the graph needs a bound such as the
+    `max_total_count` of `IndependentBetaBinomial`).
   - **Lower CVaR, closed form, not yet**: `IndependentLogLogistic` and `IndependentDagum`
-    where `concentration <= 1` (no mean; an incomplete beta function with a negative parameter,
-    design 0031, D2): NaN there.
-  - **Expected excess and CVaR, closed form, not yet**: `IndependentNegativeBinomial`,
-    `IndependentBinomial` and `IndependentBetaBinomial` (the incomplete beta function),
-    `IndependentZeroInflatedNegativeBinomial` (its base's) and `EnsembleAverageDistribution`
-    (the members' weighted excess, the quantile by bisection).
+    where `concentration <= ½`, and `IndependentDagum` where `shape > 20` without a mean
+    (the series of design 0033 lose digits there; for `a > 1` the expansion of design 0031,
+    D4 needs `Γ(s, x)` of an order `s ≤ 0`): NaN there.
+  - **Expected excess and CVaR, closed form, not yet**: `IndependentNegativeBinomial` and
+    `IndependentBinomial` (the incomplete beta function, two terms that cancel above the
+    mean unless a dual or a tail series is written, as for the Poisson and gamma heads) and
+    `IndependentZeroInflatedNegativeBinomial` (its base's).
   - **No closed form**: the entropy of mixtures (`IndependentMixture*`,
     `MixtureMultivariateNormalDiag`, `EnsembleAverageDistribution`), of mixed discrete and
     continuous distributions (`IndependentCensoredNormal`, the hurdle and zero-inflated heads,

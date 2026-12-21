@@ -64,9 +64,10 @@ so is the lower one unless the support is bounded below: the Cauchy head has no
 the Lévy head (:ref:`heads-levy`) raises it for ``expected_excess`` and ``upper_cvar``
 only, since its targets are positive and its ``lower_cvar`` is finite. Where the network
 sets the tail, the head cannot raise without reading tensor values: the log-logistic and
-Dagum heads (:ref:`heads-loglogistic`, :ref:`heads-dagum`) return ``inf`` for the excess and the upper tail mean of the
-rows whose ``concentration`` is at most 1, and NaN for their lower tail mean, finite but
-not computed yet.
+Dagum heads (:ref:`heads-loglogistic`, :ref:`heads-dagum`) return ``inf`` for the
+excess and the upper tail mean of the rows whose ``concentration`` is at most 1. Their
+lower tail mean stays finite there and is served down to a ``concentration`` of one half
+(for the Dagum head, up to a ``shape`` of 20), NaN below (design 0033).
 
 The expected excess is the integral of the survival function,
 :math:`\mathbb{E}[(Y - k)^+] = \int_k^\infty P(Y > x) \, dx`, so it decreases in ``k``
@@ -95,11 +96,17 @@ tail mean from the incomplete beta function at ``a + 1`` where the quantile lies
 one half, so that a tail far below its quantile keeps its digits. The Poisson head takes
 its excess from the gamma function of the dual, the gamma deficit, and the discrete
 Laplace head sums its geometric tails in a form whose large terms cancel by hand. The
-histogram and spline quantile heads add one uniform piece at a time. A mixture sums
+beta-binomial head sums its excess and its entropy over the table of masses of its cdf,
+positive terms only. The histogram and spline quantile heads add one uniform piece at a
+time. A mixture sums
 the excesses of its components and finds its quantile by bisection, whose error enters
 the conditional value at risk only to second order; the hurdle heads add the atom of the
-gate at 0, the right-censored heads serve the tails of their latent time, and the
-copulas those of their marginal head. The log-normal head
+gate at 0, the right-censored heads serve the tails of their latent time, the
+copulas those of their marginal head, and the average of an ensemble those of the
+mixture of its members that also gives its quantiles. Without a mean, the lower tail
+of the log-logistic and Dagum heads is an incomplete beta function whose second
+parameter is at most 0, written as a positive series up to a split point and a binomial
+series beyond it. The log-normal head
 forms its tail means in log space, so that a small tail never underflows before the
 division by its mass. Each tail is computed directly, never as the mean minus the other
 tail, which would leave no correct digit in a small tail in float32.
@@ -151,9 +158,10 @@ Limits
 
 The other heads raise ``NotImplementedError``, whose message gives the estimate from
 samples. ``SPEC.md`` §9.17 lists them: some have a closed form that is not written yet
-(the entropies of the binomial and beta-binomial heads; the tail risk of the binomial,
-beta-binomial and negative binomial heads, which needs positive forms of the incomplete
-beta function, and of the average of an ensemble), others have none (the entropy of a
+(the entropy of the binomial head, whose number of terms varies by row; the tail risk
+of the binomial and negative binomial heads, which needs positive forms of the
+incomplete beta function; the lower tail of the log-logistic and Dagum heads below a
+``concentration`` of one half), others have none (the entropy of a
 mixture, or of a distribution with an atom and a density). The Tweedie head has no tail
 risk: its CVaR needs the quantiles that it does not have (:ref:`heads-tweedie`). Labels,
 ordered classes, directions and matrices have no tails.

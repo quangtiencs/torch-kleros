@@ -48,6 +48,9 @@ class Case:
     # concentration > 1); elsewhere the excess and the upper tail mean are inf and the lower
     # one NaN (design 0031, D2). Default: everywhere.
     mean_exists: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
+    # Elements without a mean whose lower tail mean is still served (design 0033: the
+    # log-logistic and Dagum heads for 1/2 < concentration <= 1); the others are NaN.
+    lower_exists: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
     # estimate_target_stats_ uses the median and half the interquartile range (stable: the
     # mean and the variance need not exist).
     quartile_stats: bool = False
@@ -914,6 +917,7 @@ def _cases() -> list[Case]:
                 # still holds most of the excess.
                 ref_sf=lambda p, y: special.expit(-p["concentration"] * np.log(y / p["scale"])),
                 mean_exists=lambda p: p["concentration"] > 1,
+                lower_exists=lambda p: p["concentration"] > 0.5,
                 scale_statistic="geometric",
             ),
             Case(
@@ -934,6 +938,7 @@ def _cases() -> list[Case]:
                     )
                 ),
                 mean_exists=lambda p: p["concentration"] > 1,
+                lower_exists=lambda p: (p["concentration"] > 0.5) & (p["shape"] <= 20),
                 scale_statistic="geometric",
             ),
             Case(
@@ -1843,6 +1848,9 @@ class _BetaBinomialReference:
     @property
     def stddev(self) -> torch.Tensor:
         return torch.as_tensor(stats.betabinom.std(self.n, self.a, self.b))
+
+    def entropy(self) -> torch.Tensor:
+        return torch.as_tensor(stats.betabinom.entropy(self.n, self.a, self.b))
 
 
 def _ordinal_cumulative(p) -> np.ndarray:

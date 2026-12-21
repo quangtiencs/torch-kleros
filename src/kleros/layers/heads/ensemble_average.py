@@ -118,11 +118,12 @@ class EnsembleAverageDistribution(DistributionHead):
         The member's ``event_shape``.
     input_size : int
         Number of raw features per member, the member's ``input_size``.
-    has_kl, has_crps : bool
+    has_kl, has_crps, has_cvar : bool
         Whether the average distribution has a closed-form KL divergence (label and
-        histogram members) or CRPS (:class:`IndependentNormal`,
+        histogram members), CRPS (:class:`IndependentNormal`,
         :class:`IndependentMixtureNormal`, :class:`IndependentHistogram` and
-        :class:`IndependentBernoulli` members).
+        :class:`IndependentBernoulli` members), or expected excess and conditional
+        values at risk (every member but the label ones).
 
     Raises
     ------
@@ -177,7 +178,11 @@ class EnsembleAverageDistribution(DistributionHead):
     location-scale and mixture members; and :class:`IndependentMixtureNormal`
     (:class:`IndependentMixtureStudentT`) with the members' marginal locations and
     scales for joint members, whose quantiles are marginal. Their accuracy is that of
-    the view: bisection, as stated in its Notes. Ordered classes have a cdf and
+    the view: bisection, as stated in its Notes. ``expected_excess``, ``upper_cvar``
+    and ``lower_cvar`` are the view's too: the excess of the average is the mean of the
+    members' excesses, and the tail means are those of Rockafellar and Uryasev at the
+    view's quantile; without a mean (Student's t members with ``df <= 1``) they raise
+    ``ValueError``, and label members have none. Ordered classes have a cdf and
     quantiles; nominal classes have neither. Samples draw one member per element (per
     vector for joint members) with one uniform, then that member's sample; there is no
     ``rsample``.
@@ -278,6 +283,10 @@ class EnsembleAverageDistribution(DistributionHead):
         object.__setattr__(self, "has_crps", type(member) in crps)
         # Labels and ordered classes have no tail to average, whatever the mixture.
         object.__setattr__(self, "_tail_error", member._tail_error)
+        # The tails are those of the view, or of the member with averaged probabilities;
+        # every view (a mixture head) has them.
+        tails = member.has_cvar if isinstance(member, _SAME_FAMILY) else True
+        object.__setattr__(self, "has_cvar", member._tail_error is None and tails)
 
     @property
     def ensemble_size(self) -> int:
@@ -1077,6 +1086,36 @@ default=None
             return m.quantiles(self._mixed_params(p), levels)
         assert self._view is not None
         return self._view.quantiles(self._view_params(p), levels)
+
+    def _tail_view(self, p: Params) -> tuple[DistributionHead, Params]:
+        """Return the head and params whose tails are those of the average distribution.
+
+        The member with averaged probabilities for histogram and Bernoulli members, else
+        the mixture view, as for the quantiles. Raises ``ValueError`` without a mean.
+        """
+        if "mean" not in self.supported_summaries():
+            df = getattr(self.member, "df", None)
+            raise ValueError(
+                f"{type(self).__name__} of {type(self.member).__name__} members has no mean "
+                f"for df <= 1, got df={df!r}, so its expected excess and conditional values "
+                "at risk are infinite; use df > 1"
+            )
+        if isinstance(self.member, _SAME_FAMILY):
+            return self.member, self._mixed_params(p)
+        assert self._view is not None
+        return self._view, self._view_params(p)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        head, q = self._tail_view(p)
+        return head._expected_excess(q, k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        head, q = self._tail_view(p)
+        return head._expected_deficit(q, k)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        head, q = self._tail_view(p)
+        return head._tail_means(q, levels, upper)
 
     def _safe_value(self, p: Params) -> Tensor:
         v = self.member.safe_value(p)

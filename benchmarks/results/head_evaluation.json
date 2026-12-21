@@ -2120,21 +2120,22 @@
    "rsample": false,
    "summaries": [
     "mean",
-    "stddev"
+    "stddev",
+    "entropy"
    ],
    "served": [
     "mean",
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 4.692624497693032,
-   "onnx_export_s": 3.3556768750422634,
+   "eager_ms": 4.7094580077100545,
+   "onnx_export_s": 4.444517249998171,
    "onnx_nodes": 1268,
    "onnx_kb": 769.357,
-   "onnx_ms": 7.4825414922088385,
-   "pt2_ms": 5.708187993150204,
-   "aoti_compile_s": 14.471851459005848,
-   "aoti_ms": 2.7092289819847792
+   "onnx_ms": 7.5124795257579535,
+   "pt2_ms": 5.536854499951005,
+   "aoti_compile_s": 13.76465654198546,
+   "aoti_ms": 3.1456249998882413
   }
  },
  "IndependentBinomial": {

@@ -158,6 +158,13 @@ class IndependentBetaBinomial(DistributionHead):
     3.2e-6 in float32 up to :math:`n = 10^4`. Its cost grows with ``max_total_count``,
     as the cdf's does, and it is NaN where :math:`n` > ``max_total_count``.
 
+    :meth:`~kleros.layers.DistributionHead.entropy`,
+    :math:`-\sum_j P(j) \log P(j)`, and
+    :meth:`~kleros.layers.DistributionHead.expected_excess`,
+    :math:`\sum_j (j - k)^+ P(j)`, sum positive terms over the same table, the log mass
+    of the entropy from its centred form; the tail means are those of Rockafellar and
+    Uryasev at the integer quantile. All are NaN where :math:`n` > ``max_total_count``.
+
     Examples
     --------
     >>> import torch
@@ -173,6 +180,8 @@ class IndependentBetaBinomial(DistributionHead):
     """
 
     has_crps = True
+    has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -274,15 +283,47 @@ class IndependentBetaBinomial(DistributionHead):
         lp = log_pmf(k, n, a, b, p0, q0)
         return torch.where(valid, lp, torch.full_like(lp, -torch.inf))
 
-    def _masses(self, p: Params) -> tuple[Tensor, Tensor, Tensor]:
-        """Return the masses over ``0, ..., M``, ``[..., M + 1]`` (0 above ``n``), ``j``, ``n``."""
+    def _log_masses(
+        self, p: Params, rem: Callable[[Tensor], Tensor] = _math._stirling_rem_lanczos
+    ) -> tuple[Tensor, Tensor, Tensor]:
+        """Return the log masses over ``0, ..., M``, ``[..., M + 1]``, ``j`` and ``n``.
+
+        Above ``n`` the log mass is that of ``n``: callers mask ``j > n`` themselves.
+        """
         n = p["total_count"]
         a, b, p0, q0 = (t[..., None] for t in self._shapes(p))
         j = torch.arange(self.max_total_count + 1, dtype=n.dtype, device=n.device)
         nn = n[..., None]
-        jj = torch.minimum(j, nn)
-        mass = torch.exp(log_pmf(jj, nn, a, b, p0, q0, _math._stirling_rem_lanczos))
-        return torch.where(j <= nn, mass, torch.zeros_like(mass)), j, n
+        return log_pmf(torch.minimum(j, nn), nn, a, b, p0, q0, rem), j, n
+
+    def _masses(self, p: Params) -> tuple[Tensor, Tensor, Tensor]:
+        """Return the masses over ``0, ..., M``, ``[..., M + 1]`` (0 above ``n``), ``j``, ``n``."""
+        log_mass, j, n = self._log_masses(p)
+        mass = torch.exp(log_mass)
+        return torch.where(j <= n[..., None], mass, torch.zeros_like(mass)), j, n
+
+    def _beyond_table(self, n: Tensor, value: Tensor) -> Tensor:
+        """Return ``value``, NaN where ``n`` exceeds the table (``max_total_count``)."""
+        return torch.where(n > self.max_total_count, torch.full_like(value, math.nan), value)
+
+    def _entropy(self, p: Params) -> Tensor:
+        # -sum_j P(j) log P(j) over the table: positive terms, the log mass from its centred
+        # form with the full Stirling remainder, not from the log of the rounded mass.
+        log_mass, j, n = self._log_masses(p, _math.stirling_rem)
+        terms = -torch.exp(log_mass) * log_mass
+        terms = torch.where(j <= n[..., None], terms, torch.zeros_like(terms))
+        return self._beyond_table(n, terms.sum(-1))
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        # sum_j (j - k)+ P(j) over the table: positive terms, exact for any k.
+        mass, j, n = self._masses(p)
+        value = (torch.relu(j - k[..., None]) * mass).sum(-1)
+        return self._beyond_table(n, value)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        mass, j, n = self._masses(p)
+        value = (torch.relu(k[..., None] - j) * mass).sum(-1)
+        return self._beyond_table(n, value)
 
     def _cumulative(self, p: Params) -> tuple[Tensor, Tensor]:
         """Return the cumulative mass over ``0, ..., M``, ``[..., M + 1]``, and ``n``."""

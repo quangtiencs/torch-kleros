@@ -147,8 +147,8 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev, entropy | yes | yes | yes | yes |
-| `IndependentLogLogistic` | | `scale`, `concentration` | scale-only (geometric mean) | mean (concentration > 1), stddev (concentration > 2), entropy; quantiles | yes | no | no | yes (inf, lower NaN, where concentration <= 1) |
-| `IndependentDagum` | | `scale`, `concentration`, `shape` | scale-only (geometric mean) | mean (concentration > 1), stddev (concentration > 2), entropy; quantiles | yes | no | no | yes (inf, lower NaN, where concentration <= 1) |
+| `IndependentLogLogistic` | | `scale`, `concentration` | scale-only (geometric mean) | mean (concentration > 1), stddev (concentration > 2), entropy; quantiles | yes | no | no | yes (inf where concentration <= 1; lower NaN only for concentration <= 1/2) |
+| `IndependentDagum` | | `scale`, `concentration`, `shape` | scale-only (geometric mean) | mean (concentration > 1), stddev (concentration > 2), entropy; quantiles | yes | no | no | yes (inf where concentration <= 1; lower NaN for concentration <= 1/2, or shape > 20 without a mean) |
 | `IndependentLevy` | | `scale` | scale-only (harmonic mean) | entropy only; quantiles | yes | yes | no | yes (lower only) |
 | `IndependentRightCensoredWeibull` | | `scale`, `concentration`, `uncensored` | scale-only | mean, stddev, entropy | yes | yes | no | yes |
 | `IndependentRightCensoredLogNormal` | | `loc`, `scale` (of `log y`), `uncensored` | affine on `log y` | mean, stddev, entropy | yes | yes | no | yes |
@@ -162,7 +162,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentCategorical` | `num_categories` | `logits` (E, K) | none | probs (default), mode, entropy | no | yes | no | no |
 | `IndependentOrdinalLogistic` | `num_categories` | `loc`, `cutpoints` (E, K - 1) | none | probs (default), mode, entropy | no | no | yes | no |
 | `IndependentBinomial` | | `logits`, `total_count` | none | mean, stddev | no | no | yes | no |
-| `IndependentBetaBinomial` | | `proportion`, `concentration`, `total_count` | none | mean, stddev | no | no | yes | no |
+| `IndependentBetaBinomial` | | `proportion`, `concentration`, `total_count` | none | mean, stddev, entropy | no | no | yes | yes |
 | `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no | yes | yes | yes |
 | `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no | no | yes | no |
 | `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev, entropy | yes | no | yes | yes |
@@ -185,7 +185,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `GaussianCopulaLowRank` | `marginal` (a head, E >= 2), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no | yes (as the marginal) |
 | `StudentTCopulaLowRank` | `marginal` (a head, E >= 2), `df` (fixed), `rank` | the marginal's (`concentration`, `scale` for a gamma), `cov_factor` (E, R), `scale_diag` (E) | scale-only (as the gamma marginal) | mean (default), stddev, as the marginal | no | no | no | yes (as the marginal) |
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no | yes |
-| `EnsembleAverageDistribution` | `member` (a head), `ensemble_size` | the member's, `[B, k, ...]` (`loc`, `scale` for a normal member) | none of its own: the member's | the member's, plus noise_stddev, epistemic_stddev (normal: mean, stddev) | no | no | yes (no `CRPSLoss`: train `head.member`) | no |
+| `EnsembleAverageDistribution` | `member` (a head), `ensemble_size` | the member's, `[B, k, ...]` (`loc`, `scale` for a normal member) | none of its own: the member's | the member's, plus noise_stddev, epistemic_stddev (normal: mean, stddev) | no | no | yes (no `CRPSLoss`: train `head.member`) | yes (not for label members) |
 | `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev, entropy | yes | yes | no | yes |
 | `VonMisesFisher` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev, entropy | no | yes | no | no |
 | `PowerSpherical` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev, entropy | yes | no | no | no |

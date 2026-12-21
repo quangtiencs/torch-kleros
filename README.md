@@ -217,19 +217,21 @@ unconstrained raw outputs to valid values, in the units of `y`:
   Kumaraswamy heads (closed forms not written yet), the Dagum and Tweedie heads, the
   mixtures of logistic and Student's t components and the right-censored heads; the ranked probability score for counts and ordered classes, and
   the circular score for the von Mises head;
-- `entropy` in closed form for 42 heads, also served as the summary `"entropy"`; and for
+- `entropy` in closed form for 43 heads, also served as the summary `"entropy"`; and for
   risk, `upper_cvar` and `lower_cvar`, the conditional value at risk of each tail, with
-  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 42 heads: the normal, Laplace,
+  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 43 heads: the normal, Laplace,
   logistic, Gumbel, Student's t, skew Student's t, asymmetric Laplace, log-normal,
   truncated and censored normal, Weibull, gamma, beta, Kumaraswamy, zero-one-inflated
   beta, spline quantile and histogram heads; the log-logistic and Dagum heads, whose
-  excess and upper tail are `inf` where the mean does not exist, and whose lower tail is
-  not written yet there; the Bernoulli, Poisson and discrete Laplace heads; the
+  excess and upper tail are `inf` where the mean does not exist, and whose lower tail
+  stays finite there down to a tail index of ½; the Bernoulli, Poisson, discrete Laplace
+  and beta-binomial heads; the
   mixtures, whose quantile is bisected; the hurdle heads and the zero-inflated Poisson
   head; the latent times of the right-censored heads; the marginals of the Dirichlet,
   multivariate normal and Student's t heads and the predictive distributions of the
   regression last layers; and the Lévy head, whose mean does not exist, so that only its
-  lower tail is finite. The two copulas take the tails of their marginal head. The other
+  lower tail is finite. The two copulas take the tails of their marginal head, and the
+  average of an ensemble those of its members. The other
   heads raise `NotImplementedError`; `SPEC.md` §9.17 lists the closed forms still to be
   written;
 - `to_torch`, to a `torch.distributions` object.

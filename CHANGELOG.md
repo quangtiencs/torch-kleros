@@ -24,6 +24,16 @@ affected heads.
   tail risk stay closed form and export to ONNX and `.pt2`. With fixed bounds the tails are
   exponential, with half their mass within one outer bin. The defaults keep the head as it
   was.
+- `IndependentBetaBinomial.entropy`, `expected_excess`, `upper_cvar` and `lower_cvar`,
+  summed over the table of its cdf (`has_entropy`, `has_cvar`; SPEC §9.15, §9.16).
+- `EnsembleAverageDistribution.expected_excess`, `upper_cvar` and `lower_cvar`, from the
+  same view as its quantiles, for every member but the label ones (`has_cvar`), and served
+  by `export_onnx(upper_cvar=..., lower_cvar=...)`.
+- `IndependentLogLogistic.lower_cvar` and `IndependentDagum.lower_cvar` where the mean does
+  not exist: finite for `1/2 < concentration <= 1` (and `shape <= 20` for the Dagum head),
+  where they were NaN (design 0033).
+- An example of `IndependentHistogram(spacing="quantile", tails="gpd")` on noise with
+  infinite variance, against equal bins and the spline quantile head.
 
 ### Changed
 

@@ -102,7 +102,10 @@ def test_expected_excess(dtype: torch.dtype, tol: float) -> None:
 
 
 def test_moments_that_do_not_exist() -> None:
-    """``inf`` mean, standard deviation, excess and upper tail; NaN lower tail (D2)."""
+    """``inf`` mean, standard deviation, excess and upper tail (D2).
+
+    The lower tail mean is finite from ``concentration > 1/2`` (design 0033), NaN below.
+    """
     head = L.IndependentLogLogistic()
     p = {
         "scale": torch.ones(4, dtype=F64),
@@ -114,11 +117,37 @@ def test_moments_that_do_not_exist() -> None:
     excess = head.expected_excess(p, torch.ones(4, dtype=F64))
     upper, lower = head.upper_cvar(p, 0.9), head.lower_cvar(p, 0.1)
     assert torch.isinf(excess[:2]).all() and torch.isinf(upper[:2]).all()
-    assert torch.isnan(lower[:2]).all() and torch.isfinite(lower[2:]).all()
+    assert torch.isnan(lower[0]) and torch.isfinite(lower[1:]).all()
     # The stand-in keeps the gradient of the missing elements at 0, not NaN.
-    (mean[2:].sum() + upper[2:].sum() + lower[2:].sum() + excess[2:].sum()).backward()
+    (mean[2:].sum() + upper[2:].sum() + lower[1:].sum() + excess[2:].sum()).backward()
     grad = p["concentration"].grad
-    assert grad is not None and torch.isfinite(grad).all() and torch.all(grad[:2] == 0)
+    assert grad is not None and torch.isfinite(grad).all() and grad[0] == 0
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 2e-14), (F32, 5e-6)])
+def test_lower_tail_without_a_mean(dtype: torch.dtype, tol: float) -> None:
+    """``1/2 < concentration <= 1``: ``scale B_l(1 + a, 1 - a) / l`` against mpmath.
+
+    ``B_l`` is the integral of the quantile function over the scale, finite for
+    ``l < 1`` although ``1 - a <= 0`` (design 0033); continuous across 1.
+    """
+    head = L.IndependentLogLogistic()
+    tiny = torch.finfo(dtype).tiny
+    with mpmath.workdps(40):
+        for beta in (0.5001, 0.51, 0.6, 0.75, 0.9, 0.99, 0.9999, 1.0):
+            p = _params(beta, dtype)
+            a = 1 / mpmath.mpf(float(p["concentration"][0]))
+            for level in LEVELS:
+                lv = mpmath.mpf(level)
+                ref = SCALE * mpmath.betainc(1 + a, 1 - a, 0, lv, regularized=False) / lv
+                if ref < 1e3 * tiny:
+                    continue
+                assert _rel(head.lower_cvar(p, level)[0], ref) < tol, (beta, level)
+    p = _params(1.0, F64)
+    p["concentration"] = torch.tensor([1.0, 1.0 + 1e-9], dtype=F64)
+    p["scale"] = torch.full((2,), SCALE, dtype=F64)
+    below, above = head.lower_cvar(p, 0.3)
+    assert abs(float(above) / float(below) - 1) < 1e-7
 
 
 @pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-13), (F32, 3e-6)])

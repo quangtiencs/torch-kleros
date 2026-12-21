@@ -253,8 +253,8 @@ Notes:
   `log_prob` is `log β − log y + logsigmoid(t) + logsigmoid(−t)`. `mean` exists for `β > 1`
   and `stddev` for `β > 2`; elsewhere they are `inf`, element by element, so the default
   summaries are none and `p50`, `p90` are served (design 0031, D2). `expected_excess` and
-  `upper_cvar` are `inf` where the mean is, and `lower_cvar` is NaN there (a closed form
-  not written yet, SPEC §9.17). No KL divergence; the CRPS is not written yet.
+  `upper_cvar` are `inf` where the mean is; `lower_cvar` stays finite for `β > ½`, the
+  incomplete beta function of a parameter `1 − 1/β ≤ 0` (design 0033), and is NaN below. No KL divergence; the CRPS is not written yet.
   `safe_value` is `scale`.
 - **`IndependentDagum`**: `y > 0`, the Dagum (Burr III) distribution, `F = sigmoid(t)^p` with
   `t = a·log(y/scale)`, `a` = `concentration` (the upper tail index), `p` = `shape` (the
@@ -267,7 +267,8 @@ Notes:
   `shape < 10` and an expansion in incomplete gamma functions from there, up to
   `−log ℓ = shape` (a series in `−log ℓ / shape`, convergent below 2π); the excess is
   their Rockafellar–Uryasev form. Accuracy and its corners in the Notes (design 0031,
-  D4). No KL divergence, no closed-form CRPS. `safe_value` is `scale`.
+  D4). Without a mean, `lower_cvar` stays finite for `a > ½` and `shape <= 20` (design
+  0033), NaN elsewhere. No KL divergence, no closed-form CRPS. `safe_value` is `scale`.
 - **`IndependentLevy`**: `y > 0`, the Lévy distribution with location 0 (the stable
   distribution with `α = ½`, `β = 1`; the inverse gamma with shape ½ and scale `scale/2`,
   which `to_torch` returns). Scale-only standardisation, whose statistic is the harmonic mean
@@ -507,6 +508,8 @@ Notes:
   `NotImplementedError`. `safe_value` is 0. `max_total_count=None` is the largest constructor
   `total_count` (1000 without one), derived again by `load_state_dict`; a per-row
   `total_count` above a derived bound warns in the losses and on export (design 0023).
+  `entropy`, `expected_excess` and the tail means sum over the cdf's table of
+  `max_total_count + 1` masses, positive terms, NaN above it as the cdf (SPEC §9.15, §9.16).
 
 **Directional heads** (design 0005): joint (`joint_ndims = 1`) over the last dim of
 `event_shape = (..., E)`, `E ≥ 2`, for unit vectors; leading dims index independent
@@ -812,7 +815,8 @@ across elements like the member, and across vectors for joint members.
   class whose cumulative averaged probability reaches `q`; nominal classes have no cdf or
   quantiles (`NotImplementedError`). `has_kl` for label and histogram members, `has_crps`
   for `IndependentNormal`, `IndependentMixtureNormal`, `IndependentHistogram` and
-  `IndependentBernoulli` members.
+  `IndependentBernoulli` members. `expected_excess` and the tail means are the view's,
+  `has_cvar` for every member but the label ones (SPEC §9.16).
 - **Summaries**: the member's, plus `noise_stddev` and `epistemic_stddev` when the member
   has `mean` and `stddev`; defaults and default quantiles are the member's.
 - **Noise → sample**: parts `member` `(*E')`, `U(0,1)`, with `E'` the event shape without

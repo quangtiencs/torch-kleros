@@ -187,14 +187,61 @@ def test_moments_that_do_not_exist() -> None:
     assert torch.isinf(mean[:2]).all() and torch.isfinite(mean[2:]).all()
     assert torch.isinf(sd[:4]).all() and torch.isfinite(sd[4:]).all()
     upper, lower = head.upper_cvar(p, 0.9), head.lower_cvar(p, 0.1)
-    assert torch.isinf(upper[:2]).all() and torch.isnan(lower[:2]).all()
+    assert torch.isinf(upper[:2]).all()
+    # The lower tail mean exists without a mean from a > 1/2 (design 0033).
+    assert torch.isnan(lower[0]) and torch.isfinite(lower[1:]).all()
     excess = head.expected_excess(p, torch.ones(5))
     assert torch.isinf(excess[:2]).all() and torch.isfinite(excess[2:]).all()
     # The gradient of the finite elements is finite, and 0 for the others.
     (grad,) = torch.autograd.grad(
-        (mean[2:].sum() + sd[4:].sum() + upper[2:].sum() + lower[2:].sum()), a
+        (mean[2:].sum() + sd[4:].sum() + upper[2:].sum() + lower[1:].sum()), a
     )
-    assert torch.isfinite(grad).all() and (grad[:2] == 0).all()
+    assert torch.isfinite(grad).all() and grad[0] == 0
+
+
+HEAVY = (0.5001, 0.51, 0.6, 0.8, 0.99, 0.9999, 1.0)
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 1e-13), (F32, 1e-5)])
+def test_lower_tail_without_a_mean(dtype: torch.dtype, tol: float) -> None:
+    """``1/2 < a <= 1``: ``p B_v(p + c, 1 - c) / level`` against mpmath (design 0033).
+
+    ``B_v`` is the integral itself, finite for ``v < 1`` although ``1 - c <= 0``; the
+    shapes reach the limit of 20, on both sides of the switch of the series at
+    ``u* = 1/(A - 1)``.
+    """
+    head = L.IndependentDagum()
+    tiny = torch.finfo(dtype).tiny
+    with mpmath.workdps(40):
+        for a, shape in itertools.product(HEAVY, (1e-4, 0.1, 1.0, 2.5, 9.99, 20.0)):
+            p = _params(a, shape, dtype)
+            c = 1 / mpmath.mpf(float(p["concentration"][0]))
+            sm = mpmath.mpf(float(p["shape"][0]))
+            for level in LEVELS:
+                v = mpmath.mpf(level) ** (1 / sm)
+                ref = sm * mpmath.betainc(sm + c, 1 - c, 0, v, regularized=False) / level
+                if ref < 1e3 * tiny:  # below the dtype
+                    continue
+                got = head.lower_cvar(p, level)[0]
+                assert abs(float(got) / float(ref) - 1) < tol, (a, shape, level)
+
+
+def test_lower_tail_without_a_mean_ends() -> None:
+    """NaN for ``a <= 1/2`` and for shapes above 20, with finite gradients elsewhere."""
+    head = L.IndependentDagum()
+    a = torch.tensor([0.5, 0.75, 0.75, 1.0], dtype=F64, requires_grad=True)
+    shape = torch.tensor([2.0, 20.0, 20.5, 1.0], dtype=F64, requires_grad=True)
+    p = {"scale": torch.ones(4, dtype=F64), "concentration": a, "shape": shape}
+    lower = head.lower_cvar(p, 0.3)
+    assert torch.isnan(lower[[0, 2]]).all() and torch.isfinite(lower[[1, 3]]).all()
+    lower[[1, 3]].sum().backward()
+    assert a.grad is not None and shape.grad is not None
+    assert torch.isfinite(a.grad).all() and torch.isfinite(shape.grad).all()
+    # Continuous across a = 1, where the mean starts to exist.
+    near = {k: v.detach()[[3, 3]].clone() for k, v in p.items()}
+    near["concentration"] = torch.tensor([1.0, 1.0 + 1e-9], dtype=F64)
+    below, above = head.lower_cvar(near, 0.3)
+    assert abs(float(above) / float(below) - 1) < 1e-7
 
 
 def test_quantiles_in_both_tails() -> None:

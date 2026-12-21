@@ -369,6 +369,58 @@ def test_mean_without_a_stddev(member) -> None:
     torch.testing.assert_close(head.mean(p), expected, rtol=1e-12, atol=0)
 
 
+TAILED = sorted(set(MEMBERS) - NOMINAL - {"ordinal"})
+
+
+@pytest.mark.parametrize("name", TAILED)
+def test_expected_excess_is_the_mean_member_excess(name: str) -> None:
+    # E[(Y - k)+] is linear in the distribution: the mean of the members' excesses.
+    head = _make(name)
+    assert head.has_cvar
+    p = _params(head, spread=2.0)
+    for level in (0.05, 0.5, 0.95):
+        k = head.quantile(p, level) + (0.25 if name in DISCRETE else 0.0)
+        target = head.member_target(k)
+        for got, member in (
+            (head.expected_excess(p, k), head.member.expected_excess(p, target)),
+            (head._expected_deficit(p, k), head.member._expected_deficit(p, target)),
+        ):
+            ref = member.mean(_k_dim(member, len(head.event_shape)))
+            torch.testing.assert_close(got, ref, rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize("name", TAILED)
+def test_cvar_of_the_average(name: str) -> None:
+    head = _make(name)
+    p = _params(head, spread=2.0)
+    mean = head.mean(p)
+    for level in (0.01, 0.3, 0.9, 0.999):
+        q = head.quantile(p, level)
+        upper, lower = head.upper_cvar(p, level), head.lower_cvar(p, level)
+        assert torch.all(lower <= q + 1e-9) and torch.all(q <= upper + 1e-9)
+        # Rockafellar-Uryasev at the quantile, and the mean as the mixture of the tails.
+        excess = head.expected_excess(p, q)
+        torch.testing.assert_close(upper, q + excess / (1 - level), rtol=1e-9, atol=1e-10)
+        torch.testing.assert_close(level * lower + (1 - level) * upper, mean, rtol=1e-9, atol=1e-10)
+
+
+def test_labels_and_infinite_means_have_no_cvar() -> None:
+    for name in ("categorical", "ordinal"):
+        head = _make(name)
+        assert not head.has_cvar
+        with pytest.raises(NotImplementedError, match="has no upper_cvar"):
+            head.upper_cvar(_params(head), 0.9)
+    head = L.EnsembleAverageDistribution(member=L.IndependentStudentT(df=1.0), ensemble_size=2)
+    p = head(torch.randn(4, 2, head.input_size))
+    for call in (
+        lambda: head.expected_excess(p, torch.zeros(4)),
+        lambda: head.upper_cvar(p, 0.9),
+        lambda: head.lower_cvar(p, 0.1),
+    ):
+        with pytest.raises(ValueError, match="has no mean for df <= 1"):
+            call()
+
+
 # ---------------------------------------------------------------- training goes through the member
 
 
@@ -486,12 +538,15 @@ def test_onnx_round_trip(name: str, tmp_path) -> None:
     path = tmp_path / "m.onnx"
     summaries = head.supported_summaries()
     levels = () if name in NOMINAL else (0.05, 0.5, 0.95)
+    tails = (0.9,) if head.has_cvar else ()
     kleros.serving.export_onnx(
         model,
         torch.randn(8, 4),
         path,
         summaries=summaries,
         quantiles=levels,
+        upper_cvar=tails,
+        lower_cvar=tails,
         include_params=True,
         noise_input=True,
     )
@@ -510,6 +565,9 @@ def test_onnx_round_trip(name: str, tmp_path) -> None:
         if levels:
             qs = head.quantiles(p_graph, levels)
             expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
+        if tails:
+            expected["upper_cvar90"] = head.upper_cvar(p_graph, 0.9)
+            expected["lower_cvar90"] = head.lower_cvar(p_graph, 0.9)
         expected["sample"] = head.transform_noise(p_graph, noise)
     assert sorted(out) == sorted(expected)
     for key, value in expected.items():

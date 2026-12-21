@@ -10,6 +10,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.dagum import _heavy_lower_tails
 from kleros.layers.heads.weibull import IndependentWeibull, _scaled_exp
 
 __all__ = ["IndependentLogLogistic"]
@@ -204,9 +205,15 @@ class IndependentLogLogistic(DistributionHead):
     tail means are within 1e-14 (float64) and 5e-6 (float32) of the value, and the
     excess within 1e-12 and 1e-4: its worst is just below the median of a concentrated
     distribution, where it is a hundredth of the mean. Where the mean does not exist
-    (:math:`\beta \le 1`), the excess and the upper tail mean are ``inf``; the lower
-    tail mean is finite but needs an incomplete beta function with a negative
-    parameter, not written yet, and is NaN there (design 0031, D2).
+    (:math:`\beta \le 1`), the excess and the upper tail mean are ``inf`` (design
+    0031, D2). The lower tail mean stays finite there:
+    :math:`\alpha \, B_\ell(1 + a, 1 - a) / \ell`, with :math:`B_\ell` the integral
+    itself, whose second parameter :math:`1 - a \le 0` leaves :math:`B(1 + a, 1 - a)`
+    infinite. For :math:`1/2 < \beta \le 1` it is the Dagum head's of ``shape`` 1: the
+    positive series up to 1/2, then a binomial series to the level whose terms are
+    taken from ``expm1(x)/x`` where they would cancel, within 2e-14 (float64) and
+    5e-6 (float32) of mpmath, continuous across :math:`\beta = 1`; below
+    :math:`\beta = 1/2` it is NaN (design 0033).
 
     The evaluation (:ref:`evaluation`) rates the head stable to raw outputs of scale 10:
     at scale 30, one row in a thousand has a gradient that is not finite, where
@@ -422,6 +429,10 @@ class IndependentLogLogistic(DistributionHead):
                 out.append(p["scale"] * below / level)
         tails = torch.stack(out, -1)
         missing = torch.full_like(tails, torch.inf if upper else torch.nan)
+        if not upper:  # the Dagum distribution of shape 1 (design 0033)
+            beta = p["concentration"]
+            one = torch.ones_like(beta)
+            missing = _heavy_lower_tails(p["scale"], beta, one, exists, levels)
         return torch.where(exists[..., None], tails, missing)
 
     def _quantiles(self, p: Params, levels: list[float]) -> Tensor:
