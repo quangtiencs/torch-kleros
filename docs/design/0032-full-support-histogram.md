@@ -198,6 +198,18 @@ Accepted on 2026-12-21, Q1 to Q6 as proposed: "Mình đồng ý các đề xuấ
   stable; float32 errors of the quantiles 2e-7 (6e-7 wide), against 7e-7 and 2e-6
   before; ONNX graph 64 nodes, against 58. Its convergence is unchanged: the code of the
   previous commit, run on the same machine, gives the same curves to every digit.
+- The same evaluation with `tails="gpd"` added to those settings (fixed bounds, so
+  exponential tails; run by patching `SETTINGS`, not stored in the results, on
+  2026-12-22, Darwin arm64, torch 2.15.0, 4 threads): stable, with the same float32
+  errors; convergence slow, the excess at 2000 steps 0.074 as without tails, one seed
+  of three within 250 steps. Serving 1024 rows costs more: ONNX 218 nodes and 1.02 ms,
+  `.pt2` 0.99 ms, AOTInductor 0.94 ms, eager 0.77 ms, against 64 nodes and 0.25 ms
+  without tails, for the gathers and the tail formulas of every summary.
+- Gallery: `examples/plot_histogram_tails.py` compares equal bins (full range and
+  robust), quantile edges with GPD tails and the spline quantile head on noise with
+  infinite variance (Student's t, 2 degrees of freedom). Over three seeds the GPD tails
+  and the spline quantile head score within the noise between seeds in NLL and CRPS;
+  the spline's far quantiles are the more accurate, as in finding 7.
 
 ## References
 

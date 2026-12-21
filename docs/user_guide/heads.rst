@@ -901,6 +901,15 @@ between two predictions are closed form. The standard deviation is infinite for
    solution more accurately than a normal head; with heavy-tailed noise it needs bounds
    at quantiles of the targets (:ref:`sphx_glr_auto_examples_plot_histogram.py`).
 
+.. figure:: /auto_examples/images/sphx_glr_plot_histogram_tails_001.png
+   :target: ../auto_examples/plot_histogram_tails.html
+   :align: center
+
+   On noise with infinite variance, quantile edges with GPD tails give every test target
+   a density and follow the polynomial decay of the true one, where equal bins are too
+   coarse or end the support. The spline quantile head scores about the same, with more
+   accurate far tails (:ref:`sphx_glr_auto_examples_plot_histogram_tails.py`).
+
 **Costs and limits.**
 
 * ``K`` raw values per element: 64 by default, against 2 to 4 for a family.
@@ -912,7 +921,9 @@ between two predictions are closed form. The standard deviation is infinite for
 * The shape of a tail describes all training targets, not the targets given the input:
   where each input has a bound (a positive noise), the tail on that side is too wide.
   It is fitted from about :math:`N / K` targets per side, with an error in :math:`\xi`
-  of about 0.15 at 62 targets (design 0032).
+  of about 0.15 at 62 targets (design 0032). The far quantiles hold somewhat more than
+  their share of the targets: about 1.2 % to 1.35 % lie above the 99 % quantile in the
+  measurements of design 0032.
 * In the head evaluation (:ref:`evaluation`), one of three teachers is learned within
   250 steps and the other two come close; about 0.05 nats remain, the error of
   estimating 32 probabilities per input.
