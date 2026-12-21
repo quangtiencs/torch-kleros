@@ -107,7 +107,7 @@ class IndependentBernoulli(_TemperatureHead):
         ``logits`` = :math:`\operatorname{logit}(p)`.
     temperature : float, default=1.0
         Temperature :math:`T > 0` that divides ``logits``, after the link. Usually left at
-        1 for training and set afterwards by :meth:`fit_temperature_` on held-out data.
+        1 for training and set afterwards by :meth:`fit_calibration_` on held-out data.
 
     Attributes
     ----------
@@ -117,6 +117,9 @@ class IndependentBernoulli(_TemperatureHead):
         Link function name.
     temperature : Tensor of shape ()
         The temperature, a float32 buffer saved in the ``state_dict``.
+    logit_scale, logit_bias : Tensor of shape event_shape
+        Platt scaling of ``logits``, float32 buffers saved in the ``state_dict``; 1 and 0
+        until :meth:`fit_calibration_` sets them with ``method="platt"``.
 
     Raises
     ------
@@ -141,8 +144,10 @@ class IndependentBernoulli(_TemperatureHead):
         p = \operatorname{sigmoid}(\ell)
 
     with :math:`\ell` = ``logits`` (``"logits_sigmoid"``, no role), mapped from
-    the raw output :math:`\eta` through ``link`` [3]_ [4]_ and divided by the
-    temperature: :math:`\ell = \operatorname{logit}(p_\text{link}(\eta)) / T`.
+    the raw output :math:`\eta` through ``link`` [3]_ [4]_ and recalibrated:
+    :math:`\ell = a \operatorname{logit}(p_\text{link}(\eta)) / T + b`, with
+    :math:`T` = ``temperature``, :math:`a` = ``logit_scale`` and :math:`b` =
+    ``logit_bias`` (1, 1 and 0 after construction).
     Targets may have any real, integer
     or bool dtype; values other than 0 and 1 have ``log_prob = -inf``.
     ``log_prob`` is ``-binary_cross_entropy_with_logits``, computed with
@@ -155,12 +160,15 @@ class IndependentBernoulli(_TemperatureHead):
     :math:`-\operatorname{logit}(q)`. The default summary is ``mean``, without
     quantiles. ``rsample`` does not exist, because the outcome is discrete.
     ``init_bias_`` accepts ``probs=`` for ``logits``, inverted through ``link``
-    at the current temperature.
+    through the current recalibration.
 
     Temperature scaling [5]_ maps every predicted probability :math:`p` to
     :math:`\operatorname{sigmoid}(\operatorname{logit}(p) / T)`, the same map for
-    every link. :meth:`fit_temperature_` fits :math:`T` on held-out data; ``export_onnx``
-    records it among the constructor arguments of its metadata.
+    every link; Platt scaling to :math:`\operatorname{sigmoid}(a
+    \operatorname{logit}(p) + b)`, which also moves the base rate.
+    :meth:`fit_calibration_` fits either on held-out data (``calibration_methods`` is
+    ``("temperature", "platt")``); ``export_onnx`` freezes both in the graph and records
+    :math:`T` among the constructor arguments of its metadata.
 
     :meth:`~kleros.layers.DistributionHead.crps` is the Brier score [1]_, the
     CRPS of a binary outcome [2]_: :math:`(y - p)^2` on :math:`\{0, 1\}`,
@@ -206,6 +214,8 @@ class IndependentBernoulli(_TemperatureHead):
             [0.2000],
             [0.2000]])
     """
+
+    _affine_method = "platt"
 
     has_kl = True
     has_crps = True

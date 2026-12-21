@@ -61,14 +61,24 @@ over = kleros.metrics.reliability(head, {"logits": 3 * logits}, y, n_bins=10, ge
 assert over["ece"] > 3 * over["ece_reference"]  # overconfident
 ```
 
-**Temperature scaling** recalibrates an overconfident `IndependentBernoulli` or
-`IndependentCategorical` without retraining: `head.fit_temperature_(raw_val, y_val)` sets the
-buffer `temperature` (constructor `temperature=1.0`), which divides `logits` in `forward` (after
-the link of the Bernoulli head). It takes the **raw output** of the network on **held-out**
-rows, so keep the network without its head as a named module (`body`, then
-`nn.Sequential(body, head)`). The mode never changes; the `state_dict` and the exports keep the
-temperature. It fits the NLL, has no intercept, and cannot fix rare events (base rate far from
-0.5): check `reliability` after the fit.
+**Recalibration** fixes an overconfident head without retraining:
+`head.fit_calibration_(raw_val, y_val, method=None)` fits a map on **held-out** rows by their
+NLL and stores it in buffers of the head, which `forward`, the `state_dict` and the exports
+apply. It takes the **raw output** of the network, so keep the network without its head as a
+named module (`body`, then `nn.Sequential(body, head)`). `head.calibration_methods` lists the
+maps, the default first:
+
+| `method` | Heads | Map (buffers) |
+|---|---|---|
+| `"temperature"` | `IndependentBernoulli`, `IndependentCategorical` (default) | logits `/ T` (`temperature`, also a constructor argument); keeps the mode, but has no intercept and cannot fix rare events |
+| `"platt"` | `IndependentBernoulli` | `a ℓ + b` per element (`logit_scale`, `logit_bias`); moves the base rate |
+| `"vector"` | `IndependentCategorical` | `a_k ℓ_k + b_k` per element and class (same buffers); may change the mode |
+| `"sigma"` | every head with a location and a scale role (default) | every scale-role distribution parameter `× s`, one per element, one per vector of a joint head (`calibration_scale`); `loc` unchanged |
+
+Other heads raise `NotImplementedError`. A fit resets the other maps, and does not depend on
+their current values. Pass the keywords of `forward` (`target_scale=`, known values such as
+`uncensored=`) when the rows need them. Check `reliability` or `coverage` after the fit:
+it minimises the NLL, not a calibration error.
 
 ```python
 import torch
@@ -84,9 +94,19 @@ x_val = torch.randn(4000, 4, generator=g)
 with torch.no_grad():
     body.weight.mul_(4)  # stand-in for an overconfident trained network
     y_val = torch.multinomial(torch.softmax(body(x_val) / 3, -1), 1, generator=g)[:, 0]
-    head.fit_temperature_(body(x_val), y_val)  # held-out rows, never the training rows
+    head.fit_calibration_(body(x_val), y_val)  # held-out rows, never the training rows
     assert 2.5 < float(head.temperature) < 3.5
     params = model(x_val)  # now at the fitted temperature
+
+# A regression head whose scales are too small: sigma-scaling, its only map.
+reg = kleros.layers.IndependentNormal()
+raw = torch.randn(4000, reg.input_size, generator=g)
+with torch.no_grad():
+    p = reg(raw)
+    y = p["loc"] + 3 * p["scale"] * torch.randn(4000, generator=g)
+    reg.fit_calibration_(raw, y)
+assert reg.calibration_methods == ("sigma",)
+assert 2.8 < float(reg.calibration_scale) < 3.2
 ```
 
 Rules:

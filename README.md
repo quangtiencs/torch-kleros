@@ -30,7 +30,7 @@ The library provides:
 - **Tabular embeddings:** periodic and piecewise-linear encodings for continuous numerical features.
 - **Tabular ensembles:** parameter-efficient ensemble backbones pairing per-member distribution heads with a mixture-averaged serving head.
 - **Nested-prefix linear layers:** Matryoshka projections supporting post-training truncation of feature vectors and latent codes.
-- **Evaluation and recalibration:** calibration diagnostics and proper scores for any head on held-out data: randomised PIT, interval coverage and score, quantile, energy and variogram scores, and reliability diagrams with a reference for the calibration error; temperature scaling recalibrates the Bernoulli and categorical heads without retraining.
+- **Evaluation and recalibration:** calibration diagnostics and proper scores for any head on held-out data: randomised PIT, interval coverage and score, quantile, energy and variogram scores, and reliability diagrams with a reference for the calibration error; `fit_calibration_` recalibrates a trained head on held-out rows without retraining: temperature, Platt and vector scaling for the Bernoulli and categorical heads, σ-scaling for every head with a location and a scale.
 
 ## Installation
 
@@ -350,11 +350,13 @@ randomised at atoms so that this holds for counts and labels too; `coverage`,
 `reliability` returns the reliability diagram of a classifier and its expected calibration
 error, next to `ece_reference`, the error a perfectly calibrated classifier would show on
 the same predictions. Every function returns values per element or per row, in the units
-of `y`. When a classifier turns out overconfident, `fit_temperature_` of
-`IndependentBernoulli` and `IndependentCategorical` divides its logits by one temperature
-fitted to the NLL of held-out rows (design 0029, after Guo et al., 2017); the temperature
-is a buffer of the head, so it is saved and exported with the model. It has no
-intercept, so it cannot correct the calibration of rare events.
+of `y`. When a model turns out overconfident, `head.fit_calibration_` recalibrates it on
+held-out rows without retraining, by minimising their NLL (designs 0029 and 0034): a
+classifier's logits divided by one temperature (Guo et al., 2017), or mapped to
+`a ℓ + b` by Platt scaling, which also moves the base rate of rare events, or by vector
+scaling per class; a regression head's scales multiplied by one factor per target,
+σ-scaling (Laves et al., 2020), on every head with a location and a scale. The map is a
+buffer of the head, so it is saved and exported with the model.
 
 ## Numerical design
 

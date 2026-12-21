@@ -446,16 +446,61 @@ TRIGGERS = {
     ): lambda t: kleros.layers.SparseGPRegressionNormal(
         in_features=2, num_inducing=1
     ).init_inducing_(torch.randn(1, 2)),
-    "... fit_temperature_ found that the NLL only decreases as the temperature grows": lambda t: (
-        kleros.layers.IndependentBernoulli().fit_temperature_(
-            torch.tensor([[2.0], [-2.0]]), torch.tensor([0.0, 1.0])
+    (
+        "... has no calibration map: fit_calibration_ covers the heads with a location and a "
+        "scale role"
+    ): lambda t: kleros.layers.IndependentGamma().fit_calibration_(
+        torch.zeros(2, 2), torch.ones(2)
+    ),
+    "....fit_calibration_ takes method in ...": lambda t: kleros.layers.IndependentCategorical(
+        num_categories=2
+    ).fit_calibration_(torch.zeros(2, 2), torch.tensor([0, 1]), method="platt"),
+    (
+        "....fit_calibration_(method='temperature') found that the NLL only decreases as the "
+        "temperature grows"
+    ): lambda t: kleros.layers.IndependentBernoulli().fit_calibration_(
+        torch.tensor([[2.0], [-2.0]]), torch.tensor([0.0, 1.0])
+    ),
+    (
+        "... found that the NLL still decreases at temperature ...: the logits separate these "
+        "targets perfectly"
+    ): lambda t: kleros.layers.IndependentBernoulli().fit_calibration_(
+        torch.tensor([[2.0], [-2.0]]), torch.tensor([1.0, 0.0])
+    ),
+    "... did not converge in 100 Newton steps": lambda t: (
+        kleros.layers.IndependentBernoulli().fit_calibration_(
+            torch.tensor([[2.0], [1.0], [-1.0], [-2.0]]),
+            torch.tensor([1.0, 1.0, 0.0, 0.0]),
+            method="platt",
         )
     ),
     (
-        "... fit_temperature_ found that the NLL still decreases at temperature ...: the logits "
-        "separate these targets perfectly"
-    ): lambda t: kleros.layers.IndependentBernoulli().fit_temperature_(
-        torch.tensor([[2.0], [-2.0]]), torch.tensor([1.0, 0.0])
+        "....fit_calibration_(method='platt') found elements whose observed targets are all 0 "
+        "or all 1"
+    ): lambda t: kleros.layers.IndependentBernoulli().fit_calibration_(
+        torch.tensor([[2.0], [-2.0]]), torch.tensor([1.0, 1.0]), method="platt"
+    ),
+    "....fit_calibration_(method='vector') found classes that no observed target takes": (
+        lambda t: kleros.layers.IndependentCategorical(num_categories=3).fit_calibration_(
+            torch.randn(4, 3), torch.tensor([0, 1, 0, 1]), method="vector"
+        )
+    ),
+    "... found a scale a <= 0 at ...": lambda t: (
+        kleros.layers.IndependentBernoulli().fit_calibration_(
+            torch.tensor([[2.0], [1.0], [-1.0], [-2.0], [0.5], [-0.5]]),
+            torch.tensor([0.0, 0.0, 1.0, 1.0, 1.0, 0.0]),
+            method="platt",
+        )
+    ),
+    (
+        "....fit_calibration_(method='sigma') found the best scale factor at an end of [1e-3, 1e3]"
+    ): lambda t: kleros.layers.IndependentNormal().fit_calibration_(
+        torch.zeros(4, 2), torch.tensor([1e6, -1e6, 2e6, -2e6])
+    ),
+    "....fit_calibration_(method='sigma') found an element without an observed target": (
+        lambda t: kleros.layers.IndependentNormal(event_shape=2).fit_calibration_(
+            torch.zeros(3, 4), torch.zeros(3, 2), torch.tensor([True, False]).expand(3, 2)
+        )
     ),
     "... fit_posterior_ takes batches of (features, y) or (features, y, mask)": lambda t: (
         kleros.layers.VariationalRegressionNormal(in_features=2).fit_posterior_(

@@ -953,19 +953,40 @@ constraint's inverse.
 - **11.10** `zero_weight=True` also zeroes the matching rows of `proj.weight`. For `num_components > 1`, at
   least one passed value must differ across components; otherwise `ValueError`, because identical
   components never separate.
-- **11.11 Temperature scaling** (design 0029), optional, after training: `IndependentBernoulli`
-  and `IndependentCategorical` take `temperature=1.0` (finite, `> 0`, otherwise `ValueError`),
-  a float32 buffer of shape `()` that divides `logits` in `forward`, after the link of the
-  Bernoulli head; `init_bias_` multiplies by it, so that the values passed are those of the
-  params. `head.fit_temperature_(raw, y, mask=None)` under `torch.no_grad()` takes the raw
-  output of the network on held-out rows, `[N..., input_size]`, and their targets, and sets
-  the temperature that minimises the mean NLL of the observed entries (NaN targets are
-  unobserved): Newton's method on `1 / T` in float64, safeguarded by bisection. It does not
-  depend on the current temperature, and returns the head. The wrong shapes, observed targets
-  outside the support, no observed entry, non-finite raw values on observed rows, logits that
-  predict no better than equal probabilities (or the opposite of `y`), and logits that
-  separate the targets (the NLL still decreases at `T = 2⁻³⁰`) raise `ValueError`.
-  `_constructor_kwargs` records the temperature, so the export metadata does (§14.10).
+- **11.11 Calibration after training** (designs 0029, 0034), optional:
+  `head.fit_calibration_(raw, y, mask=None, *, method=None, target_loc=None,
+  target_scale=None, **known)` under `torch.no_grad()` takes the raw output of the network
+  on held-out rows, `[N..., input_size]`, their targets, and the keywords of `forward`, and
+  sets the buffers of one map to minimise the mean NLL of the observed entries (NaN targets
+  are unobserved), in float64. `head.calibration_methods` lists the maps, the default
+  first; `method=None` takes it, another name raises `ValueError`, and a head with none
+  raises `NotImplementedError`. A fit resets the buffers of the other maps to the
+  identity, never depends on their current values, and returns the head.
+  - `IndependentBernoulli` and `IndependentCategorical` serve
+    `logits = logit_scale * ℓ / temperature + logit_bias`, with `ℓ` the logits at
+    temperature 1 (after the link of the Bernoulli head); `init_bias_` inverts the map, so
+    that the values passed are those of the params. `temperature=1.0` is a constructor
+    argument (finite, `> 0`, otherwise `ValueError`), a float32 buffer of shape `()`;
+    `_constructor_kwargs` records it, so the export metadata does (§14.10).
+    `logit_scale` (1) and `logit_bias` (0) are float32 buffers of the shape of `logits`.
+  - `"temperature"` (their default) fits `T` by Newton's method on `1 / T`, safeguarded by
+    bisection. `"platt"` (Bernoulli) fits `logit_scale` and `logit_bias` per element and
+    `"vector"` (categorical) per element and class, by Newton's method with a backtracking
+    line search, the last bias held at 0 and the biases centred afterwards.
+  - `"sigma"` is the map of every head with a location and a scale role: the float32
+    buffer `calibration_scale` of shape `event_shape` (1) multiplies `target_scale` (or the
+    per-row `target_scale`) for the role scale only (§7), and `init_bias_` divides by it,
+    so that the values passed are those of the params. One factor per element, one per
+    vector of a joint head (constant along it); a grid of `log s` over
+    `[log 1e-3, log 1e3]` in steps of 1/8, then golden-section search.
+  - The wrong shapes, observed targets outside the support, no observed entry, non-finite
+    raw values on observed rows, logits that predict no better than equal probabilities
+    (or the opposite of `y`), logits that separate the targets (the NLL still decreases at
+    `T = 2⁻³⁰`, or Newton's method does not converge in 100 steps), a Platt element whose
+    targets are all equal, a class that no target of an element takes (vector scaling), a
+    fitted `logit_scale <= 0`, an element without an observed target and a best factor at
+    an end of the grid (σ) raise `ValueError`.
+  - A `state_dict` without these buffers loads with the identity.
 
 ## 12. Bayesian modules
 

@@ -12,11 +12,15 @@ from torch import Tensor, nn
 from kleros import _math, constraints
 from kleros._typing import Noise, Params
 from kleros.layers.ensemble.linear import LinearEnsemble
+from kleros.layers.heads import _calibration
 from kleros.layers.matryoshka.linear import MatryoshkaLinear
 
 __all__ = ["BoundDistribution", "DistributionHead", "ParamSpec"]
 
 _ROLES = ("location", "scale")
+# Calibration buffers of design 0034 and their identity values. A state_dict saved before a
+# buffer existed loads with the identity (``_identity_calibration``).
+_CALIBRATION_IDENTITY = {"calibration_scale": 1.0, "logit_scale": 1.0, "logit_bias": 0.0}
 _SOURCES = ("raw", "known", "head")
 _FuncT = TypeVar("_FuncT", bound=Callable[..., Any])
 
@@ -124,6 +128,16 @@ def _first_device(args: Iterable[object]) -> str:
                 if isinstance(v, Tensor):
                     return v.device.type
     return "cpu"
+
+
+def _identity_calibration(
+    module: nn.Module, state_dict: dict[str, Tensor], prefix: str, *args: object
+) -> None:
+    """Fill the calibration buffers missing from a state_dict saved before design 0034."""
+    for name, value in _CALIBRATION_IDENTITY.items():
+        buffer = module._buffers.get(name)
+        if buffer is not None and prefix + name not in state_dict:
+            state_dict[prefix + name] = torch.full_like(buffer, value)
 
 
 def _no_autocast(fn: _FuncT) -> _FuncT:
@@ -278,6 +292,7 @@ class DistributionHead(nn.Module):
 
     target_loc: Tensor
     target_scale: Tensor
+    calibration_scale: Tensor
 
     def __init__(
         self,
@@ -341,6 +356,11 @@ class DistributionHead(nn.Module):
                 f"{type(self).__name__} has no distribution parameter with a location or scale "
                 "role, so it takes no target_loc or target_scale; remove them"
             )
+        # σ-scaling (design 0034): a factor of every scale role, on heads with a location.
+        self._scale_calibrated = {"location", "scale"} <= roles
+        if self._scale_calibrated:
+            self.register_buffer("calibration_scale", torch.ones(self.event_shape))
+        self.register_load_state_dict_pre_hook(_identity_calibration)  # type: ignore[no-untyped-call]
 
     # ------------------------------------------------------------------ declaration
 
@@ -734,6 +754,270 @@ class DistributionHead(nn.Module):
             )
         return loc.to(dtype=dtype, device=device), scale.to(dtype=dtype, device=device)
 
+    # ------------------------------------------------------------------ calibration
+
+    @property
+    def calibration_methods(self) -> tuple[str, ...]:
+        """Return the maps that :meth:`fit_calibration_` fits, the default first.
+
+        ``("sigma",)`` for a head with a location and a scale role, ``("temperature",
+        "platt")`` for :class:`IndependentBernoulli`, ``("temperature", "vector")`` for
+        :class:`IndependentCategorical`, and ``()`` for every other head.
+
+        Returns
+        -------
+        tuple of str
+            The names accepted by ``fit_calibration_(method=...)``.
+
+        See Also
+        --------
+        fit_calibration_ : Fit one of these maps on held-out data.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentNormal().calibration_methods
+        ('sigma',)
+        >>> kleros.layers.IndependentGamma().calibration_methods
+        ()
+        """
+        return ("sigma",) if self._scale_calibrated else ()
+
+    @torch.no_grad()
+    def fit_calibration_(
+        self,
+        raw: Tensor,
+        y: Tensor,
+        mask: Tensor | None = None,
+        *,
+        method: str | None = None,
+        target_loc: Tensor | None = None,
+        target_scale: Tensor | None = None,
+        **known: Tensor,
+    ) -> Self:
+        r"""Recalibrate the head on held-out data, keeping the network fixed.
+
+        A network that fits its training rows closely is overconfident on new rows: its
+        probabilities are too close to 0 and 1, its scales too small. This method fits a
+        small map from the predictions to recalibrated predictions, minimising the NLL of
+        held-out targets, and stores it in buffers of the head, so that ``forward``, the
+        ``state_dict`` and the exported graphs all apply it. The fit takes the raw output
+        of the network, so it does not depend on the current calibration, and fitting
+        twice gives the same values.
+
+        Read more in the :ref:`User Guide <calibration-after-training>`.
+
+        Parameters
+        ----------
+        raw : Tensor of shape (*N, input_size)
+            Output of the projection that feeds the head, on held-out rows, never on the
+            training rows, where the network is overconfident by construction.
+        y : Tensor of shape (*N, *event_shape)
+            Targets of the same rows. NaN marks an unobserved entry.
+        mask : Tensor of shape (*N,) or (*N, *event_shape), dtype=bool, default=None
+            ``True`` marks observed entries. ``None`` means all observed.
+        method : str, default=None
+            The map, one of :attr:`calibration_methods`; ``None`` means the first:
+
+            * ``"sigma"`` (heads with a location and a scale role): every distribution
+              parameter of role scale times a factor :math:`s > 0` per element (per
+              vector for a joint head), in the buffer ``calibration_scale``.
+            * ``"temperature"`` (Bernoulli and categorical heads): the logits divided by
+              one :math:`T > 0`, in the buffer ``temperature``.
+            * ``"platt"`` (Bernoulli head): :math:`a \ell + b` per element, in the buffers
+              ``logit_scale`` and ``logit_bias``.
+            * ``"vector"`` (categorical head): :math:`a_k \ell_k + b_k` per element and
+              class, in the same buffers.
+
+            A fit resets the buffers of the other maps to the identity.
+        target_loc, target_scale : Tensor of shape (*N, *event_shape), default=None
+            :term:`Per-row statistics <per-row statistics>` of the rows, as in
+            :meth:`forward`.
+        **known : Tensor of shape (*N, *spec.shape)
+            Known distribution parameters of the rows, as in :meth:`forward`.
+
+        Returns
+        -------
+        Self
+            The head, with its calibration buffers set.
+
+        Raises
+        ------
+        NotImplementedError
+            If the head has no calibration map (:attr:`calibration_methods` is empty).
+        TypeError
+            If ``mask`` is not bool, or ``target_loc``, ``target_scale`` or ``known`` is
+            not accepted by :meth:`forward`.
+        ValueError
+            If ``method`` is not one of :attr:`calibration_methods`; ``raw`` or ``y`` has
+            the wrong shape; ``raw`` is not finite on an observed row; an observed target is
+            outside the support; no entry is observed. For ``"sigma"``: an element without
+            an observed target, or a best factor at an end of :math:`[10^{-3}, 10^3]`. For
+            the classifiers: the logits predict no better than equal probabilities, or the
+            opposite of the targets; they separate the targets; a Platt element whose
+            observed targets are all equal; a class that no observed target of an element
+            takes (vector scaling).
+
+        See Also
+        --------
+        kleros.metrics.reliability : Check the calibration of a classifier.
+        kleros.metrics.pit : Check the calibration of a regression head.
+
+        Notes
+        -----
+        Every fit minimises the mean NLL of the observed entries in float64.
+
+        **Temperature** [1]_: :math:`\ell / T`, with :math:`\ell` the logits at temperature
+        1 (after the link of the Bernoulli head). The NLL is convex in :math:`1 / T`;
+        Newton's method, safeguarded by bisection, finds its minimum. It never changes the
+        most probable class.
+
+        **Platt** [2]_ **and vector scaling** [1]_: :math:`a \ell + b`, with one
+        :math:`(a, b)` per element of the Bernoulli head and per element and class of the
+        categorical head. The NLL is convex in :math:`(a, b)` (a logistic regression on
+        the fixed feature :math:`\ell`); Newton's method with a backtracking line search
+        finds its minimum, for every element at once. The intercept moves the base rate,
+        which a temperature cannot. Vector scaling may change the most probable class.
+
+        **Sigma** [3]_: every distribution parameter of role scale times :math:`s`, the
+        location unchanged. For a location-scale family this scales the predictive
+        distribution around its location; a mixture widens each component around its own
+        location; the log-normal heads scale log ``y``. The NLL is not convex in
+        :math:`\log s` in general, so a grid over :math:`[10^{-3}, 10^3]` in steps of
+        1/8 in :math:`\log s` finds the best point, which golden-section search refines
+        until the interval is below :math:`10^{-10}`; on a flat minimum the rounding of
+        the NLL limits the factor to about :math:`10^{-8}` relative. Each step is one pass
+        of ``log_prob`` over the held-out rows, about 100 in all.
+
+        References
+        ----------
+        .. [1] Guo, C., Pleiss, G., Sun, Y. and Weinberger, K. Q. (2017). On calibration
+           of modern neural networks. In Proceedings of the 34th International Conference
+           on Machine Learning, 1321-1330. :arxiv:`1706.04599`
+        .. [2] Platt, J. C. (1999). Probabilistic outputs for support vector machines and
+           comparisons to regularized likelihood methods. In Advances in Large Margin
+           Classifiers, 61-74. MIT Press.
+        .. [3] Laves, M.-H., Ihler, S., Fast, J. F., Kahrs, L. A. and Ortmaier, T. (2020).
+           Well-calibrated regression uncertainty in medical imaging with deep learning.
+           In Proceedings of the Third Conference on Medical Imaging with Deep Learning,
+           PMLR 121, 393-412.
+
+        Examples
+        --------
+        A regression head that predicts too small a scale:
+
+        >>> import torch
+        >>> import kleros
+        >>> g = torch.Generator().manual_seed(0)
+        >>> head = kleros.layers.IndependentNormal()
+        >>> raw = torch.zeros(20000, head.input_size)
+        >>> head(raw[:1])["scale"].round(decimals=2)
+        tensor([0.6900])
+        >>> y = 2 * torch.randn(20000, generator=g)  # the true scale is 2
+        >>> head.fit_calibration_(raw, y)(raw[:1])["scale"].round(decimals=1)
+        tensor([2.])
+        """
+        name = type(self).__name__
+        methods = self.calibration_methods
+        if not methods:
+            raise NotImplementedError(
+                f"{name} has no calibration map: fit_calibration_ covers the heads with a "
+                "location and a scale role (method 'sigma') and IndependentBernoulli and "
+                "IndependentCategorical (design 0034)"
+            )
+        chosen = methods[0] if method is None else method
+        if chosen not in methods:
+            raise ValueError(
+                f"{name}.fit_calibration_ takes method in {methods} (None means "
+                f"{methods[0]!r}), got {method!r}"
+            )
+        call = f"{name}.fit_calibration_(method={chosen!r})"
+        if raw.ndim < 2 or raw.shape[-1] != self.input_size:
+            raise ValueError(
+                f"{call} expects raw of shape [N..., input_size] = [N..., {self.input_size}] "
+                f"with at least one sample dim, got {_shape_str(raw.shape)}"
+            )
+        batch = tuple(raw.shape[:-1])
+        y64 = self._check_y(y.detach(), batch, torch.float64, "fit_calibration_")
+        observed = ~torch.isnan(y64)
+        if mask is not None:
+            full = tuple(y64.shape)
+            observed = observed & _expand_per_element(mask, full, len(self.event_shape), "mask")
+        y64 = torch.where(observed, y64, torch.zeros_like(y64))
+        if bool((observed & ~self._in_support_observed(y64, observed)).any()):
+            raise ValueError(
+                f"{call} found observed targets outside the support; check y, or mask those entries"
+            )
+        if not bool(observed.any()):
+            raise ValueError(f"{call} found no observed target; check mask")
+        raw64 = raw.detach().to(torch.float64)
+        rows = observed.reshape(batch + (-1,)).any(-1)
+        if not bool(torch.isfinite(raw64[rows]).all()):
+            raise ValueError(
+                f"{call} found non-finite values in raw on observed rows; check the network "
+                "output, or mask those rows"
+            )
+        self._fit_calibration(chosen, call, raw64, y64, observed, target_loc, target_scale, known)
+        return self
+
+    def _fit_calibration(
+        self,
+        method: str,
+        call: str,
+        raw: Tensor,
+        y: Tensor,
+        observed: Tensor,
+        target_loc: Tensor | None,
+        target_scale: Tensor | None,
+        known: dict[str, Tensor],
+    ) -> None:
+        """Fit the checked held-out data with ``method``; ``raw`` and ``y`` are float64.
+
+        ``y`` holds 0 at the unobserved entries. The classifiers override this.
+        """
+        assert method == "sigma"
+        params = self._params_from_raw(raw, target_loc, target_scale, known, calibrated=False)
+        y_safe = torch.where(observed, y, self.safe_value(params).to(y.dtype))
+        joint, nb = self.joint_ndims, raw.ndim - 1
+        problem = self.event_shape[: len(self.event_shape) - joint]
+        any_observed = observed
+        for _ in range(joint):
+            any_observed = any_observed.any(-1)
+        partial = joint > 0 and not bool(observed.all())
+        counts = any_observed.sum(tuple(range(nb))).to(torch.float64)
+        if bool((counts == 0).any()):
+            raise ValueError(
+                f"{call} found an element without an observed target (σ-scaling fits one "
+                "factor per element, per vector for a joint head); check mask"
+            )
+        scaled = [n for n, spec, *_ in self._layout if spec.role == "scale"]
+        specs = self.param_specs()
+        size = math.prod(problem)
+
+        def objective(t: Tensor) -> Tensor:
+            factor = torch.exp(t).reshape(problem + (1,) * joint).expand(self.event_shape)
+            p = dict(params)
+            for n in scaled:
+                p[n] = params[n] * self._to_spec_shape(factor, specs[n])
+            lp = (
+                self._log_prob_observed(p, y_safe, observed)
+                if partial
+                else self.log_prob(p, y_safe)
+            )
+            lp = torch.where(any_observed, lp, torch.zeros_like(lp))
+            return -(lp.sum(tuple(range(nb))) / counts).reshape(size)
+
+        log_s, best = _calibration.minimise_log_scale(objective, size, raw.device)
+        if bool(((best == 0) | (best == len(_calibration._sigma_grid()) - 1)).any()):
+            raise ValueError(
+                f"{call} found the best scale factor at an end of [1e-3, 1e3]: the predicted "
+                "scales are off by more than a factor of 1000, or the NLL does not depend on "
+                "them. Check that raw and y belong to the same rows, and the target_loc and "
+                "target_scale of the head"
+            )
+        factor = torch.exp(log_s).reshape(problem + (1,) * joint).expand(self.event_shape)
+        self.calibration_scale.copy_(factor.to(self.calibration_scale.dtype))
+
     # ------------------------------------------------------------------ forward
 
     @_no_autocast
@@ -809,6 +1093,18 @@ default=None
         >>> head(torch.zeros(3, 1), target_scale=exposure)["rate"]
         tensor([0.5000, 1.0000, 2.0000])
         """
+        return self._params_from_raw(raw, target_loc, target_scale, known, calibrated=True)
+
+    def _params_from_raw(
+        self,
+        raw: Tensor,
+        target_loc: Tensor | None,
+        target_scale: Tensor | None,
+        known: dict[str, Tensor],
+        *,
+        calibrated: bool,
+    ) -> Params:
+        """Return :meth:`forward`; ``calibrated=False`` leaves out ``calibration_scale``."""
         if raw.ndim < 1 or raw.shape[-1] != self.input_size:
             got = raw.shape[-1] if raw.ndim >= 1 else "a 0-dim tensor"
             args = ", ".join(f"{k}={v!r}" for k, v in self._signature_kwargs().items())
@@ -822,6 +1118,11 @@ default=None
         row_loc = self._row_stat(target_loc, "target_loc", batch, dtype)
         row_scale = self._row_stat(target_scale, "target_scale", batch, dtype)
         stats = self._buffers_in(dtype, raw.device) if self._has_buffers else None
+        factor = (
+            self.calibration_scale.to(dtype=dtype, device=raw.device)
+            if calibrated and self._scale_calibrated
+            else None
+        )
         unit = self._unit_params(raw)
         unit.update(self._known_values(known, batch, dtype, raw.device))
         params: Params = {}
@@ -833,6 +1134,8 @@ default=None
                     loc = self._to_spec_shape(row_loc, spec, batch)
                 if row_scale is not None:
                     scale = self._to_spec_shape(row_scale, spec, batch)
+                if factor is not None and spec.role == "scale":
+                    scale = scale * self._to_spec_shape(factor, spec)
                 value = loc + scale * value if spec.role == "location" else scale * value
             params[name] = value
         return params
@@ -2295,7 +2598,10 @@ default=None
         """Set the bias of ``proj`` so that the head starts at given values.
 
         Each value goes through the inverse of its role (to standardised units), then the
-        inverse of its constraint. Distribution parameters not passed keep their bias.
+        inverse of its constraint. Distribution parameters not passed keep their bias. The
+        inverse includes the current calibration (``calibration_scale``, or the
+        temperature and the Platt or vector scaling of a label head), so that the head
+        starts at the values passed.
 
         Parameters
         ----------
@@ -2397,12 +2703,16 @@ default=None
             v = self._init_value(key, value, spec)
             if stats is not None and spec.role is not None:
                 loc, scale = (self._to_spec_shape(s, spec) for s in stats)
+                if spec.role == "scale" and self._scale_calibrated:
+                    factor = self.calibration_scale.to(dtype=torch.float64, device="cpu")
+                    scale = scale * self._to_spec_shape(factor, spec)
                 v = (v - loc) / scale if spec.role == "location" else v / scale
             try:
                 raw = self._raw_from_init(target, v, spec, is_probs=is_probs)
             except ValueError as err:
+                factor_text = " / calibration_scale" if self._scale_calibrated else ""
                 units = (
-                    " (checked in standardised units, value / target_scale)"
+                    f" (checked in standardised units, value / target_scale{factor_text})"
                     if (spec.role == "scale")
                     else ""
                 )

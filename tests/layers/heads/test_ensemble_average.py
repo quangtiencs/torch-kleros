@@ -64,7 +64,11 @@ def test_layout_and_state_are_the_members() -> None:
     assert head.input_size == member.input_size
     assert head.event_shape == (2,)
     assert head.member is member
-    assert set(head.state_dict()) == {"member.target_loc", "member.target_scale"}
+    assert set(head.state_dict()) == {
+        "member.target_loc",
+        "member.target_scale",
+        "member.calibration_scale",
+    }
     assert "ensemble_size=4" in repr(head) and "IndependentNormal" in repr(head)
     p = head(torch.zeros(3, 4, head.input_size))
     assert p["loc"].shape == (3, 4, 2)

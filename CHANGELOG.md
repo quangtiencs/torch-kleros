@@ -34,9 +34,23 @@ affected heads.
   where they were NaN (design 0033).
 - An example of `IndependentHistogram(spacing="quantile", tails="gpd")` on noise with
   infinite variance, against equal bins and the spline quantile head.
+- `head.fit_calibration_(raw, y, mask=None, *, method=None, ...)` recalibrates a trained
+  head on held-out rows by their NLL (design 0034), and `head.calibration_methods` lists
+  its maps, the default first. `"sigma"` multiplies every scale-role distribution
+  parameter by a factor per element (per vector of a joint head), on every head with a
+  location and a scale role, in the new buffer `calibration_scale`. `"platt"`
+  (`IndependentBernoulli`) and `"vector"` (`IndependentCategorical`) map the logits to
+  `a ℓ + b` per element (and per class), in the new buffers `logit_scale` and
+  `logit_bias`. A `state_dict` saved without these buffers still loads, as the identity.
+- An example of σ-scaling on an overfitted regression network, against early stopping;
+  the binary calibration example also compares Platt scaling with the temperature.
 
 ### Changed
 
+- **Breaking:** `fit_temperature_` of `IndependentBernoulli` and `IndependentCategorical`
+  is removed; call `head.fit_calibration_(raw, y)`, whose default for these heads is the
+  same temperature scaling. Its error messages now name
+  `fit_calibration_(method='temperature')`.
 - `IndependentHistogram` keeps its bins in the buffer `edges`, of shape
   `(*event_shape, num_bins + 1)`, instead of `low` and `high`, which are now read-only
   properties (its outer edges). A `state_dict` saved with `low` and `high` still loads: it

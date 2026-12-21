@@ -1,4 +1,4 @@
-"""Temperature scaling of the Bernoulli and categorical heads (design 0029)."""
+"""Temperature scaling of the Bernoulli and categorical heads (designs 0029, 0034)."""
 
 import json
 import math
@@ -87,7 +87,7 @@ def test_init_bias_reaches_the_probabilities_at_any_temperature(
 @pytest.mark.parametrize(("kind", "link"), HEADS)
 def test_state_dict_and_export_kwargs_keep_the_temperature(kind: str, link: str | None) -> None:
     head = _head(kind, link, temperature=1.7)
-    assert set(head.state_dict()) == {"temperature"}
+    assert set(head.state_dict()) == {"temperature", "logit_scale", "logit_bias"}
     fresh = _head(kind, link)
     fresh.load_state_dict(head.state_dict())
     assert float(fresh.temperature) == pytest.approx(1.7)
@@ -106,7 +106,7 @@ def test_fit_finds_the_minimum_of_the_nll(kind: str, link: str | None) -> None:
     head = _head(kind, link)
     raw, y = _data(head, 2000, temperature=1.8)
     mask = torch.rand(y.shape, generator=torch.Generator().manual_seed(1)) < 0.9
-    head.fit_temperature_(raw, y, mask)
+    head.fit_calibration_(raw, y, mask)
     logits = head._untempered_logits(raw)[mask]  # type: ignore[operator]
 
     def nll(log_t: float) -> float:
@@ -125,7 +125,7 @@ def test_fit_recovers_the_temperature_of_the_data(
 ) -> None:
     head = _head(kind, link)
     raw, y = _data(head, 10_000, temperature=true_temperature, seed=3)
-    head.fit_temperature_(raw, y)
+    head.fit_calibration_(raw, y)
     b = 1 / float(head.temperature)
     logits = head._untempered_logits(raw).flatten(0, 1)  # type: ignore[operator]
     # Standard error of the maximum-likelihood b: 1 / sqrt(n f''(b)).
@@ -137,11 +137,11 @@ def test_fit_recovers_the_temperature_of_the_data(
 @pytest.mark.parametrize(("kind", "link"), HEADS)
 def test_fit_does_not_depend_on_the_current_temperature(kind: str, link: str | None) -> None:
     raw, y = _data(_head(kind, link), 1000, temperature=1.5)
-    first = float(_head(kind, link).fit_temperature_(raw, y).temperature)
+    first = float(_head(kind, link).fit_calibration_(raw, y).temperature)
     head = _head(kind, link, temperature=0.2)
-    head.fit_temperature_(raw, y)
+    head.fit_calibration_(raw, y)
     assert float(head.temperature) == pytest.approx(first, rel=1e-6)
-    head.fit_temperature_(raw.float(), y)  # float32 raw gives the same value to its rounding
+    head.fit_calibration_(raw.float(), y)  # float32 raw gives the same value to its rounding
     assert float(head.temperature) == pytest.approx(first, rel=1e-5)
 
 
@@ -150,8 +150,8 @@ def test_fit_ignores_nan_targets() -> None:
     raw, y = _data(head, 500, temperature=2.0)
     nan_y = y.clone()
     nan_y[:50] = math.nan
-    a = float(head.fit_temperature_(raw, nan_y).temperature)
-    b = float(head.fit_temperature_(raw[50:], y[50:]).temperature)
+    a = float(head.fit_calibration_(raw, nan_y).temperature)
+    b = float(head.fit_calibration_(raw[50:], y[50:]).temperature)
     assert a == pytest.approx(b, rel=1e-6)
 
 
@@ -163,24 +163,24 @@ def test_fit_errors(kind: str, link: str | None) -> None:
     head = _head(kind, link)
     raw, y = _data(head, 200, temperature=1.0)
     with pytest.raises(ValueError, match=r"expects raw of shape \[N\.\.\., input_size\]"):
-        head.fit_temperature_(raw[:, :-1], y)
+        head.fit_calibration_(raw[:, :-1], y)
     with pytest.raises(ValueError, match=r"expects raw of shape"):
-        head.fit_temperature_(raw[0], y[0])
-    with pytest.raises(ValueError, match=r"fit_temperature_ expects y of shape"):
-        head.fit_temperature_(raw, y[:, 0])
+        head.fit_calibration_(raw[0], y[0])
+    with pytest.raises(ValueError, match=r"fit_calibration_ expects y of shape"):
+        head.fit_calibration_(raw, y[:, 0])
     bad = y.clone()
     bad[0, 0] = 7.0
     with pytest.raises(ValueError, match="observed targets outside the support"):
-        head.fit_temperature_(raw, bad)
+        head.fit_calibration_(raw, bad)
     mask = torch.zeros(y.shape[0], dtype=torch.bool)
     with pytest.raises(ValueError, match="found no observed target"):
-        head.fit_temperature_(raw, y, mask)
+        head.fit_calibration_(raw, y, mask)
     with pytest.raises(TypeError, match="mask must be a bool tensor"):
-        head.fit_temperature_(raw, y, mask.float())
+        head.fit_calibration_(raw, y, mask.float())
     inf_raw = raw.clone()
     inf_raw[0] = math.nan
     with pytest.raises(ValueError, match="non-finite values in raw"):
-        head.fit_temperature_(inf_raw, y)
+        head.fit_calibration_(inf_raw, y)
     assert float(head.temperature) == 1.0  # a failed fit leaves the temperature
 
 
@@ -191,12 +191,12 @@ def test_fit_rejects_uninformative_and_separating_logits(kind: str, link: str | 
     # Labels that follow the opposite of the logits: no finite temperature helps.
     with pytest.raises(ValueError, match="only decreases as the temperature grows"):
         if kind == "bernoulli":
-            head.fit_temperature_(raw, (head._untempered_logits(raw) < 0).double())  # type: ignore[operator]
+            head.fit_calibration_(raw, (head._untempered_logits(raw) < 0).double())  # type: ignore[operator]
         else:
-            head.fit_temperature_(raw, head._untempered_logits(raw).argmin(-1).double())  # type: ignore[operator]
+            head.fit_calibration_(raw, head._untempered_logits(raw).argmin(-1).double())  # type: ignore[operator]
     # Labels that the logits predict perfectly: the NLL decreases down to T = 0.
     with pytest.raises(ValueError, match="separate these targets perfectly"):
         if kind == "bernoulli":
-            head.fit_temperature_(raw, (head._untempered_logits(raw) > 0).double())  # type: ignore[operator]
+            head.fit_calibration_(raw, (head._untempered_logits(raw) > 0).double())  # type: ignore[operator]
         else:
-            head.fit_temperature_(raw, head._untempered_logits(raw).argmax(-1).double())  # type: ignore[operator]
+            head.fit_calibration_(raw, head._untempered_logits(raw).argmax(-1).double())  # type: ignore[operator]

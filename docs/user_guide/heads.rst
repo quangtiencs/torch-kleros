@@ -522,8 +522,9 @@ on imbalanced data:
 
 The served summary is ``mean``, the probability. Probabilities are computed as
 ``exp(-softplus(-logits))``, which keeps relative accuracy for rare events in ONNX.
-``temperature=`` divides the logits after the link; ``fit_temperature_`` fits it on
-held-out rows when the trained network is overconfident (:ref:`temperature-scaling`).
+``temperature=`` divides the logits after the link; ``fit_calibration_`` fits it, or
+with ``method="platt"`` a scale and an intercept, on held-out rows when the trained
+network is overconfident (:ref:`calibration-after-training`).
 
 .. figure:: /auto_examples/images/sphx_glr_plot_binary_calibration_001.png
    :target: ../auto_examples/plot_binary_calibration.html
@@ -549,8 +550,9 @@ instead:
     kleros.serving.export_onnx(model, x[:8], "classifier.onnx", summaries=("probs", "mode"))
 
 :func:`kleros.metrics.reliability` checks that the predicted probabilities match the
-observed frequencies, and ``fit_temperature_`` recalibrates an overconfident network on
-held-out rows without changing ``mode`` (:ref:`temperature-scaling`). When the classes
+observed frequencies, and ``fit_calibration_`` recalibrates an overconfident network on
+held-out rows, by default with a temperature, which never changes ``mode``
+(:ref:`calibration-after-training`). When the classes
 have an order, the ordinal head below needs one output where this head needs one per
 class; on few labels the difference is large
 (:ref:`sphx_glr_auto_examples_plot_ordered_classes.py`).

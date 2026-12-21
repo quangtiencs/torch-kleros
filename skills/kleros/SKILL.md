@@ -29,8 +29,8 @@ pip install "torch-kleros[export]"  # adds onnx, onnxscript, onnxruntime for exp
    `kleros.serving.export_pt2` (PyTorch, optionally compiled by AOTInductor): see
    [serving.md](references/serving.md).
 7. **Evaluate** calibration and proper scores on held-out data with `kleros.metrics`
-   (`pit`, `coverage`, `reliability`, ...), and recalibrate an overconfident Bernoulli or
-   categorical head with `head.fit_temperature_(raw_val, y_val)`: see
+   (`pit`, `coverage`, `reliability`, ...), and recalibrate an overconfident head with
+   `head.fit_calibration_(raw_val, y_val)`: see
    [evaluating.md](references/evaluating.md).
 
 When an error appears, look it up in [errors.md](references/errors.md): every message says what

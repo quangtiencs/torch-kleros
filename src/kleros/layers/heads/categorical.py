@@ -29,7 +29,7 @@ class IndependentCategorical(_TemperatureHead):
         Shape of one target. ``()`` means one class label per sample.
     temperature : float, default=1.0
         Temperature :math:`T > 0` that divides ``logits``. Usually left at 1 for training
-        and set afterwards by :meth:`fit_temperature_` on held-out data.
+        and set afterwards by :meth:`fit_calibration_` on held-out data.
 
     Attributes
     ----------
@@ -39,6 +39,9 @@ class IndependentCategorical(_TemperatureHead):
         Number of raw features the head expects, ``K * prod(event_shape)``.
     temperature : Tensor of shape ()
         The temperature, a float32 buffer saved in the ``state_dict``.
+    logit_scale, logit_bias : Tensor of shape (*event_shape, K)
+        Vector scaling of ``logits``, float32 buffers saved in the ``state_dict``; 1 and
+        0 until :meth:`fit_calibration_` sets them with ``method="vector"``.
 
     Raises
     ------
@@ -63,12 +66,16 @@ class IndependentCategorical(_TemperatureHead):
     Samples are class indices drawn from ``U(0, 1)`` noise through the cumulative
     probabilities, in the compute dtype. ``rsample`` does not exist. ``init_bias_``
     accepts ``probs=`` for ``logits``, e.g. the class frequencies of the training data,
-    at the current temperature.
+    through the current recalibration.
 
-    ``logits`` is the raw output divided by the temperature :math:`T`. Temperature
-    scaling [1]_ fits :math:`T` on held-out data with :meth:`fit_temperature_`, which
-    softens overconfident probabilities (:math:`T > 1`) without changing :meth:`mode`;
-    ``export_onnx`` records it among the constructor arguments of its metadata.
+    ``logits`` is the raw output :math:`\eta` recalibrated, :math:`a_k \eta_k / T + b_k`
+    with :math:`T` = ``temperature``, :math:`a` = ``logit_scale`` and :math:`b` =
+    ``logit_bias`` (1, 1 and 0 after construction). :meth:`fit_calibration_` fits them
+    on held-out data (``calibration_methods`` is ``("temperature", "vector")``):
+    temperature scaling [1]_ softens overconfident probabilities (:math:`T > 1`) without
+    changing :meth:`mode`; vector scaling [1]_ fits a scale and a bias per class, which
+    may change it. ``export_onnx`` freezes them in the graph and records :math:`T` among
+    the constructor arguments of its metadata.
 
     :meth:`~kleros.layers.DistributionHead.kl_divergence` has a closed form between two
     parameter sets of this head, centred so that it stays accurate when they are close.
@@ -97,6 +104,8 @@ class IndependentCategorical(_TemperatureHead):
     >>> head.mode(params)
     tensor([2, 2])
     """
+
+    _affine_method = "vector"
 
     has_kl = True
     has_entropy = True

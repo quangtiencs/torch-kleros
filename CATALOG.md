@@ -238,8 +238,9 @@ Notes:
   `p = exp(−softplus(−logits))` and `1 − p` likewise, so rare events keep relative
   accuracy in ONNX. The cdf is a step. `crps` is the Brier score `(y − p)²` on `{0, 1}`
   (`t(1 − p)² + (1 − t)p² + max(−y, 0) + max(y − 1, 0)` with `t = clamp(y, 0, 1)`).
-  `temperature` (a buffer, shape `()`) divides `logits` after the link;
-  `fit_temperature_(raw, y)` fits it on held-out rows (SPEC §11.11, design 0029).
+  `logits = logit_scale * ℓ / temperature + logit_bias` after the link (buffers, the
+  identity after construction); `fit_calibration_(raw, y)` fits the temperature on held-out
+  rows, `method="platt"` the scale and bias per element (SPEC §11.11, designs 0029, 0034).
   `safe_value` is 0. `init_bias_(proj, probs=...)` works through the alias, inverted
   through `link`.
 - **`IndependentWeibull`**: `y > 0`, scale-only standardisation. The cdf is
@@ -329,8 +330,9 @@ Notes:
   dtype; other values have `log_prob = −inf`. No standardisation. `cdf`, `cdf_below` and `quantiles`
   raise `NotImplementedError`; `mean` and `stddev` do not exist. Summaries `probs` (`[B..., *E, K]`)
   and `mode` (`argmax`, `int64`), both head methods; the default is `probs`. `safe_value` is 0.
-  `temperature` (a buffer, shape `()`) divides `logits`; `fit_temperature_(raw, y)` fits it
-  on held-out rows (SPEC §11.11, design 0029).
+  `logits = logit_scale * ℓ / temperature + logit_bias` (buffers, the identity after
+  construction); `fit_calibration_(raw, y)` fits the temperature on held-out rows,
+  `method="vector"` a scale and bias per element and class (SPEC §11.11, designs 0029, 0034).
 - **`IndependentTruncatedNormal`**: `low`, `high` are Python floats in original units (at least
   one; `None` for an open side; `low < high`). `α = (low − loc)/scale`, `β = (high − loc)/scale`,
   `Z = Φ(β) − Φ(α)` in one of three forms (both bounds below the median, both above, across),

@@ -110,6 +110,10 @@ Role                    Original units
 none (unitless)         ``v``, unchanged
 ======================  ====================================
 
+A head with both roles also has the buffer ``calibration_scale`` (1 after construction),
+which multiplies ``target_scale`` for the ``"scale"`` role only; ``fit_calibration_`` sets
+it on held-out rows (:ref:`calibration-after-training`).
+
 The NLL in original units equals the standardised NLL plus ``sum(log target_scale)`` over
 observed elements, plus the log-Jacobian of the head's own transform (``sum(log y)`` for the
 log-normal head). Gradients are the same up to rounding.

@@ -123,7 +123,10 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Energy score, unbiased estimator | A proper score of the joint distribution of a target vector, estimated from samples with pair sums divided by `m(m − 1)` | Gneiting et al. (2008) | `kleros.metrics.energy_score` | 0025 |
 | Variogram score | A proper score of the differences between the elements of a target vector, proposed because the energy score discriminates poorly between correlations | Scheuerer and Hamill (2015) | `kleros.metrics.variogram_score` | 0025 |
 | Reliability diagram and expected calibration error | Whether a classifier's probabilities match the frequencies observed, by bins of predicted probability | Guo et al. (2017) | `kleros.metrics.reliability` | 0025 |
-| Temperature scaling | Recalibrate an overconfident classifier without retraining it: divide its logits by one scalar `T` fitted to the NLL of held-out rows, which keeps the most probable class | Guo et al. (2017) | `fit_temperature_` and `temperature=` of `kleros.layers.IndependentBernoulli` and `kleros.layers.IndependentCategorical` | 0029 |
+| Temperature scaling | Recalibrate an overconfident classifier without retraining it: divide its logits by one scalar `T` fitted to the NLL of held-out rows, which keeps the most probable class | Guo et al. (2017) | `fit_calibration_` (`method="temperature"`) and `temperature=` of `kleros.layers.IndependentBernoulli` and `kleros.layers.IndependentCategorical` | 0029, 0034 |
+| Platt scaling | Recalibrate a binary classifier with a scale and an intercept of its logits, which also moves the base rate of rare events, as a logistic regression on held-out rows | Platt (1999) | `fit_calibration_(method="platt")` of `kleros.layers.IndependentBernoulli` | 0034 |
+| Vector scaling | Recalibrate a multiclass classifier with a scale and a bias per class of its logits, fitted on held-out rows | Guo et al. (2017) | `fit_calibration_(method="vector")` of `kleros.layers.IndependentCategorical` | 0034 |
+| σ-scaling | Recalibrate an overconfident regression head without retraining it: multiply its predicted scales by one factor per target, fitted to the NLL of held-out rows | Laves et al. (2020) | `kleros.layers.DistributionHead.fit_calibration_` (`method="sigma"`) of every head with a location and a scale role | 0034 |
 | Consistency resampling | The binned calibration error a perfectly calibrated classifier would show on the same predictions, from labels drawn from the predicted probabilities | Bröcker and Smith (2007) | `ece_reference` of `kleros.metrics.reliability` | 0025 |
 | Conditional value at risk by the formula of Rockafellar and Uryasev | The mean of a tail beyond a quantile (expected shortfall), for counts and labels as for densities: `Q(α) + E[(Y − Q(α))⁺]/(1 − α)` from the closed-form expected excess, with the constants of a location-scale family computed once in Python | Rockafellar and Uryasev (2002) | `kleros.layers.DistributionHead.upper_cvar`, `lower_cvar`, `expected_excess`; `upper_cvar=` and `lower_cvar=` of `kleros.serving.export_onnx` | 0027 |
 
@@ -300,6 +303,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Lange, K. L., Little, R. J. A. and Taylor, J. M. G. (1989). Robust statistical modeling
   using the t distribution. *Journal of the American Statistical Association* 84(408),
   881–896. doi:10.1080/01621459.1989.10478852
+- Laves, M.-H., Ihler, S., Fast, J. F., Kahrs, L. A. and Ortmaier, T. (2020). Well-calibrated
+  regression uncertainty in medical imaging with deep learning. *Proceedings of the Third
+  Conference on Medical Imaging with Deep Learning*, PMLR 121, 393–412.
 - Lázaro-Gredilla, M., Quiñonero-Candela, J., Rasmussen, C. E. and Figueiras-Vidal, A. R.
   (2010). Sparse spectrum Gaussian process regression. *Journal of Machine Learning
   Research* 11, 1865–1881.
@@ -340,6 +346,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   *Annals of Mathematical Statistics* 13(2), 233–235. doi:10.1214/aoms/1177731608
 - Pickands, J. (1975). Statistical inference using extreme order statistics. *The Annals of
   Statistics* 3(1), 119–131.
+- Platt, J. C. (1999). Probabilistic outputs for support vector machines and comparisons to
+  regularized likelihood methods. In *Advances in Large Margin Classifiers*, 61–74. MIT Press.
 - Prach, B. and Lampert, C. H. (2022). Almost-orthogonal layers for efficient
   general-purpose Lipschitz networks. *ECCV*. arXiv:2208.03160
 - Press, W. H., Teukolsky, S. A., Vetterling, W. T. and Flannery, B. P. (2007). *Numerical

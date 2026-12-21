@@ -1,6 +1,7 @@
 # 0029 — Temperature scaling of the Bernoulli and categorical heads
 
-- **Status**: accepted, implemented
+- **Status**: accepted, implemented; amended by design 0034, which replaces
+  `fit_temperature_` by `fit_calibration_` and adds Platt, vector and σ-scaling
 - **Date**: proposed and accepted 2026-12-16
 - **Source**: temperature scaling of Guo, Pleiss, Sun and Weinberger [1]. No code is taken
   from another library

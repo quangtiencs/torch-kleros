@@ -2723,19 +2723,20 @@
    "rsample": false,
    "summaries": [
     "probs",
-    "mode"
+    "mode",
+    "entropy"
    ],
    "served": [
     "probs"
    ],
-   "eager_ms": 0.09806250091060065,
-   "onnx_export_s": 0.7422573750009178,
-   "onnx_nodes": 6,
-   "onnx_kb": 9.568,
-   "onnx_ms": 0.03714599915838335,
-   "pt2_ms": 0.24508299975423142,
-   "aoti_compile_s": 2.030904916999134,
-   "aoti_ms": 0.1184584998554783
+   "eager_ms": 0.14564601588062942,
+   "onnx_export_s": 1.1413152500172146,
+   "onnx_nodes": 8,
+   "onnx_kb": 12.412,
+   "onnx_ms": 0.0541869958397001,
+   "pt2_ms": 0.2038750099018216,
+   "aoti_compile_s": 3.059299332962837,
+   "aoti_ms": 0.27897898689843714
   }
  },
  "IndependentCauchy": {

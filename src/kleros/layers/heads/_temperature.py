@@ -1,14 +1,16 @@
-"""Private base of the label heads with temperature scaling (design 0029)."""
+"""Private base of the label heads with temperature, Platt and vector scaling (0029, 0034)."""
 
 import math
 from collections.abc import Callable, Sequence
-from typing import Self
+from typing import ClassVar
 
 import torch
+import torch.nn.functional as F
 from torch import Tensor
 
 from kleros._typing import Params
-from kleros.layers.heads._base import DistributionHead, ParamSpec, _expand_per_element, _shape_str
+from kleros.layers.heads import _calibration
+from kleros.layers.heads._base import DistributionHead, ParamSpec
 
 # The fit doubles 1 / T from 1 while the NLL still decreases; past this value (T below
 # 2**-30, about 1e-9) the logits separate the targets and the NLL has no minimum.
@@ -25,12 +27,12 @@ def _temperature_buffer(value: float, head: str) -> Tensor:
     if not (math.isfinite(t) and t > 0):
         raise ValueError(
             f"{head} needs a finite temperature > 0, got {value!r}; pass 1.0 for no scaling, "
-            "or fit it on held-out data with fit_temperature_"
+            "or fit it on held-out data with fit_calibration_"
         )
     return torch.tensor(t, dtype=torch.float32)
 
 
-def _inverse_temperature(derivatives: Callable[[float], tuple[float, float]], head: str) -> float:
+def _inverse_temperature(derivatives: Callable[[float], tuple[float, float]], call: str) -> float:
     """Return the minimiser ``b > 0`` of a convex NLL in ``b = 1 / T``.
 
     ``derivatives(b)`` returns the first and second derivative of the mean NLL at ``b``. The
@@ -40,10 +42,9 @@ def _inverse_temperature(derivatives: Callable[[float], tuple[float, float]], he
     g0, _ = derivatives(0.0)
     if not g0 < 0:
         raise ValueError(
-            f"{head}.fit_temperature_ found that the NLL only decreases as the temperature "
-            "grows: on these targets the logits predict no better than equal probabilities, "
-            "or predict the opposite of y. Check that raw and y belong to the same rows of "
-            "held-out data"
+            f"{call} found that the NLL only decreases as the temperature grows: on these "
+            "targets the logits predict no better than equal probabilities, or predict the "
+            "opposite of y. Check that raw and y belong to the same rows of held-out data"
         )
     lo, hi = 0.0, 1.0
     g, _ = derivatives(hi)
@@ -51,7 +52,7 @@ def _inverse_temperature(derivatives: Callable[[float], tuple[float, float]], he
         lo, hi = hi, 2 * hi
         if hi > _MAX_INVERSE_TEMPERATURE:
             raise ValueError(
-                f"{head}.fit_temperature_ found that the NLL still decreases at temperature "
+                f"{call} found that the NLL still decreases at temperature "
                 f"{1 / _MAX_INVERSE_TEMPERATURE:.1e}: the logits separate these targets "
                 "perfectly, so the fit would set every probability to 0 or 1. Fit on more "
                 "held-out data, or pass temperature= to the constructor"
@@ -75,18 +76,143 @@ def _inverse_temperature(derivatives: Callable[[float], tuple[float, float]], he
     return b
 
 
-class _TemperatureHead(DistributionHead):
-    """A head whose one distribution parameter ``logits`` is divided by ``temperature``.
+def _not_converged(call: str) -> ValueError:
+    return ValueError(
+        f"{call} did not converge in 100 Newton steps: on a convex NLL this means that the "
+        "logits separate these targets, so the fit would set probabilities to 0 or 1. Fit "
+        "on more held-out data, or use method='temperature'"
+    )
 
-    Subclasses compute the logits at temperature 1 in ``_untempered_logits`` and the
-    derivatives of their mean NLL in ``1 / T`` in ``_nll_derivatives``.
+
+def _opposite(call: str, where: list[tuple[int, ...]]) -> ValueError:
+    return ValueError(
+        f"{call} found a scale a <= 0 at {where[:5]} (indices of logit_scale): the logits "
+        "there predict the opposite of the targets, so the map would reverse their order. "
+        "Check that raw and y belong to the same rows of held-out data, or use "
+        "method='temperature'"
+    )
+
+
+def _platt(logits: Tensor, y: Tensor, w: Tensor, call: str) -> tuple[Tensor, Tensor]:
+    """Fit ``a l + b`` of every column of ``logits`` (shape ``(n, P)``) by Newton's method."""
+    count = w.sum(0)
+    positive = (w * y).sum(0)
+    flat = ((positive == 0) | (positive == count)).nonzero()[:, 0].tolist()
+    if flat:
+        raise ValueError(
+            f"{call} found elements whose observed targets are all 0 or all 1, at flat indices "
+            f"{flat[:5]} of event_shape: their bias would go to -inf or inf. Fit on more "
+            "held-out rows, or use method='temperature'"
+        )
+
+    def objective(theta: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        a, b = theta[:, 0], theta[:, 1]
+        z = a * logits + b
+        f = (w * (F.softplus(z) - y * z)).sum(0) / count
+        r = w * (torch.sigmoid(z) - y)
+        g = torch.stack([(r * logits).sum(0), r.sum(0)], -1) / count[:, None]
+        v = w * torch.sigmoid(z) * torch.sigmoid(-z)
+        haa, hab, hbb = (v * logits**2).sum(0), (v * logits).sum(0), v.sum(0)
+        h = torch.stack([torch.stack([haa, hab], -1), torch.stack([hab, hbb], -1)], -2)
+        return f, g, h / count[:, None, None]
+
+    start = torch.tensor([1.0, 0.0], dtype=logits.dtype, device=logits.device)
+    start = start.expand(logits.shape[1], 2)
+    theta, converged = _calibration.newton(objective, start)
+    if not converged:
+        raise _not_converged(call)
+    return theta[:, 0], theta[:, 1]
+
+
+def _vector(logits: Tensor, y: Tensor, w: Tensor, call: str) -> tuple[Tensor, Tensor]:
+    """Fit ``a_k l_k + b_k`` of logits of shape ``(n, P, K)`` by Newton's method."""
+    n, p, k = logits.shape
+    onehot = F.one_hot(y.long(), k).to(logits.dtype)
+    count = w.sum(0)
+    seen = (w[..., None] * onehot).sum(0)
+    missing = (seen == 0).nonzero().tolist()
+    if missing:
+        raise ValueError(
+            f"{call} found classes that no observed target takes, at (flat element, class) "
+            f"{[tuple(m) for m in missing[:5]]}: their bias would go to -inf. Fit on more "
+            "held-out rows, or use method='temperature'"
+        )
+    pad = logits.new_zeros(p, 1)
+
+    def objective(theta: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        a, b = theta[:, :k], torch.cat([theta[:, k:], pad], -1)
+        z = a * logits + b
+        lse = torch.logsumexp(z, -1)
+        f = (w * (lse - (z * onehot).sum(-1))).sum(0) / count
+        prob = torch.exp(z - lse[..., None])
+        r = w[..., None] * (prob - onehot)
+        g = torch.cat([(r * logits).sum(0), r.sum(0)[:, : k - 1]], -1) / count[:, None]
+        wp = w[..., None] * prob
+        diag = torch.cat([(wp * logits**2).sum(0), wp.sum(0)[:, : k - 1]], -1)
+        h = torch.diag_embed(diag)
+        cross = (wp * logits).sum(0)[:, : k - 1]
+        idx = torch.arange(k - 1, device=logits.device)
+        h[:, idx, k + idx] = cross
+        h[:, k + idx, idx] = cross
+        v = torch.cat([prob * logits, prob[..., : k - 1]], -1)  # (n, P, 2K - 1)
+        vw = v * w[..., None]
+        h = h - torch.einsum("npi,npj->pij", vw, v)
+        return f, g, h / count[:, None, None]
+
+    start = torch.cat([logits.new_ones(p, k), logits.new_zeros(p, k - 1)], -1)
+    theta, converged = _calibration.newton(objective, start)
+    if not converged:
+        raise _not_converged(call)
+    b = torch.cat([theta[:, k:], pad], -1)
+    return theta[:, :k], b - b.mean(-1, keepdim=True)
+
+
+class _TemperatureHead(DistributionHead):
+    """A head whose one distribution parameter ``logits`` is recalibrated after training.
+
+    The served logits are ``logit_scale * l / temperature + logit_bias``, with ``l`` the
+    logits at temperature 1. Subclasses compute ``l`` in ``_untempered_logits``, the
+    derivatives of their mean NLL in ``1 / T`` in ``_nll_derivatives``, and name their
+    affine map (``"platt"`` or ``"vector"``) in ``_affine_method``.
     """
 
     temperature: Tensor
+    logit_scale: Tensor
+    logit_bias: Tensor
+    _affine_method: ClassVar[str]
 
     def __init__(self, *, event_shape: int | Sequence[int] = (), temperature: float = 1.0) -> None:
         super().__init__(event_shape=event_shape)
         self.register_buffer("temperature", _temperature_buffer(temperature, type(self).__name__))
+        shape = self.param_specs()["logits"].shape
+        self.register_buffer("logit_scale", torch.ones(shape))
+        self.register_buffer("logit_bias", torch.zeros(shape))
+
+    @property
+    def calibration_methods(self) -> tuple[str, ...]:
+        """Return ``("temperature", "platt")`` or ``("temperature", "vector")``.
+
+        Temperature scaling is the default; the second map adds a scale and a bias per
+        element (Bernoulli) or per element and class (categorical).
+
+        Returns
+        -------
+        tuple of str
+            The names accepted by ``fit_calibration_(method=...)``.
+
+        See Also
+        --------
+        fit_calibration_ : Fit one of these maps on held-out data.
+
+        Examples
+        --------
+        >>> import kleros
+        >>> kleros.layers.IndependentBernoulli().calibration_methods
+        ('temperature', 'platt')
+        >>> kleros.layers.IndependentCategorical(num_categories=3).calibration_methods
+        ('temperature', 'vector')
+        """
+        return ("temperature", self._affine_method)
 
     def _untempered_logits(self, raw: Tensor) -> Tensor:
         """Return ``logits`` at temperature 1: the constraint step, and a link if any."""
@@ -94,13 +220,24 @@ class _TemperatureHead(DistributionHead):
 
     def _unit_params(self, raw: Tensor) -> Params:
         logits = self._untempered_logits(raw)
-        return {"logits": logits / self.temperature.to(dtype=logits.dtype, device=logits.device)}
+        scale, bias = self._affine(logits)
+        return {"logits": logits * scale + bias}
+
+    def _affine(self, like: Tensor) -> tuple[Tensor, Tensor]:
+        """Return ``logit_scale / temperature`` and ``logit_bias`` in the dtype of ``like``."""
+        a, b, t = (x.to(dtype=like.dtype, device=like.device) for x in self._calibration())
+        return a / t, b
+
+    def _calibration(self) -> tuple[Tensor, Tensor, Tensor]:
+        """Return the buffers ``logit_scale``, ``logit_bias`` and ``temperature``."""
+        return self.logit_scale, self.logit_bias, self.temperature
 
     def _raw_from_init(
         self, name: str, value: Tensor, spec: ParamSpec, *, is_probs: bool
     ) -> Tensor:
         logits = super()._raw_from_init(name, value, spec, is_probs=is_probs)
-        return logits * self.temperature.to(dtype=logits.dtype, device=logits.device)
+        scale, bias = self._affine(logits)
+        return (logits - bias) / scale
 
     def _nll_derivatives(self, logits: Tensor, y: Tensor) -> Callable[[float], tuple[float, float]]:
         """Return ``b -> (d/db, d²/db²)`` of the mean NLL of ``y`` under ``b * logits``.
@@ -110,110 +247,40 @@ class _TemperatureHead(DistributionHead):
         """
         raise NotImplementedError
 
-    @torch.no_grad()
-    def fit_temperature_(self, raw: Tensor, y: Tensor, mask: Tensor | None = None) -> Self:
-        r"""Set ``temperature`` to minimise the NLL of held-out targets.
-
-        Temperature scaling [1]_ recalibrates a trained classifier: the logits are divided
-        by one scalar :math:`T > 0`, fitted on held-out data while the network stays fixed.
-        :math:`T > 1` softens overconfident probabilities and :math:`T < 1` sharpens
-        underconfident ones. The order of the classes, and so the most probable class, does
-        not change. The fit takes the raw network output, so it does not depend on the
-        current ``temperature``, and fitting twice gives the same value.
-
-        Read more in the :ref:`User Guide <temperature-scaling>`.
-
-        Parameters
-        ----------
-        raw : Tensor of shape (*N, input_size)
-            Output of the projection that feeds the head, on held-out rows, never on the
-            training rows, where the network is overconfident by construction.
-        y : Tensor of shape (*N, *event_shape)
-            Targets of the same rows. NaN marks an unobserved entry.
-        mask : Tensor of shape (*N,) or (*N, *event_shape), dtype=bool, default=None
-            ``True`` marks observed entries. ``None`` means all observed.
-
-        Returns
-        -------
-        Self
-            The head, with its ``temperature`` buffer set.
-
-        Raises
-        ------
-        TypeError
-            If ``mask`` is not bool.
-        ValueError
-            If ``raw`` or ``y`` has the wrong shape, ``raw`` is not finite on an observed
-            entry, an observed target is outside the support, no entry is observed, the
-            logits predict no better than equal probabilities (no finite temperature
-            minimises the NLL), or they separate the targets perfectly (the NLL decreases
-            down to temperature 1e-9).
-
-        See Also
-        --------
-        kleros.metrics.reliability : Check the calibration before and after the fit.
-
-        Notes
-        -----
-        With :math:`\ell_i` the logits at temperature 1 of the :math:`n` observed elements
-        and :math:`b = 1 / T`, the fit minimises the mean NLL
-
-        .. math::
-
-            f(b) = -\frac{1}{n} \sum_i \log p(y_i \mid b \, \ell_i),
-
-        which is convex in :math:`b`: its second derivative is the mean variance of
-        :math:`\ell_i` under the predicted distribution. The root of :math:`f'` is
-        bracketed by doubling :math:`b` from 1, then found by Newton's method in float64,
-        with a bisection step whenever Newton leaves the bracket, until a step changes
-        :math:`b` by less than :math:`10^{-12} b`. Every step is one pass over the data.
-        For the Bernoulli head the temperature divides ``logits``, after the link, so
-        that the fit is convex for every link.
-
-        References
-        ----------
-        .. [1] Guo, C., Pleiss, G., Sun, Y. and Weinberger, K. Q. (2017). On calibration
-           of modern neural networks. In Proceedings of the 34th International Conference
-           on Machine Learning, 1321-1330. :arxiv:`1706.04599`
-
-        Examples
-        --------
-        >>> import torch
-        >>> import kleros
-        >>> g = torch.Generator().manual_seed(0)
-        >>> head = kleros.layers.IndependentCategorical(num_categories=3)
-        >>> raw = 3 * torch.randn(5000, 3, generator=g)  # overconfident logits
-        >>> y = torch.multinomial(torch.softmax(raw / 2, -1), 1, generator=g)[:, 0]
-        >>> head.fit_temperature_(raw, y).temperature.round(decimals=1)
-        tensor(2.)
-        """
-        name = type(self).__name__
-        if raw.ndim < 2 or raw.shape[-1] != self.input_size:
-            raise ValueError(
-                f"{name}.fit_temperature_ expects raw of shape [N..., input_size] = "
-                f"[N..., {self.input_size}] with at least one sample dim, got "
-                f"{_shape_str(raw.shape)}"
-            )
+    def _fit_calibration(
+        self,
+        method: str,
+        call: str,
+        raw: Tensor,
+        y: Tensor,
+        observed: Tensor,
+        target_loc: Tensor | None,
+        target_scale: Tensor | None,
+        known: dict[str, Tensor],
+    ) -> None:
+        # The keywords of forward: a label head takes none, so these raise their TypeError.
         batch = tuple(raw.shape[:-1])
-        y64 = self._check_y(y.detach(), batch, torch.float64, "fit_temperature_")
-        e = len(self.event_shape)
-        observed = ~torch.isnan(y64)
-        if mask is not None:
-            observed = observed & _expand_per_element(mask, tuple(y64.shape), e, "mask")
-        y64 = torch.where(observed, y64, torch.zeros_like(y64))
-        if bool((observed & ~self._in_support(y64)).any()):
-            raise ValueError(
-                f"{name}.fit_temperature_ found observed targets outside the support; check y, "
-                "or mask those entries"
-            )
-        if not bool(observed.any()):
-            raise ValueError(f"{name}.fit_temperature_ found no observed target; check mask")
-        logits = self._untempered_logits(raw.detach().to(torch.float64))[observed]
-        if not bool(torch.isfinite(logits).all()):
-            raise ValueError(
-                f"{name}.fit_temperature_ found non-finite values in raw on observed rows; "
-                "check the network output, or mask those rows"
-            )
-        b = _inverse_temperature(self._nll_derivatives(logits, y64[observed]), name)
-        self.temperature.fill_(1 / b)
-        return self
+        self._known_values(known, batch, raw.dtype, raw.device)
+        self._row_stat(target_loc, "target_loc", batch, raw.dtype)
+        self._row_stat(target_scale, "target_scale", batch, raw.dtype)
+        logits = self._untempered_logits(raw)
+        if method == "temperature":
+            b = _inverse_temperature(self._nll_derivatives(logits[observed], y[observed]), call)
+            self.temperature.fill_(1 / b)
+            self.logit_scale.fill_(1.0)
+            self.logit_bias.fill_(0.0)
+            return
+        n = math.prod(batch)
+        shape = self.logit_scale.shape
+        w = observed.reshape(n, -1).to(logits.dtype)
+        if method == "platt":
+            a, b0 = _platt(logits.reshape(n, -1), y.reshape(n, -1), w, call)
+        else:
+            k = shape[-1]
+            a, b0 = _vector(logits.reshape(n, -1, k), y.reshape(n, -1), w, call)
+        if bool((a <= 0).any()):
+            where = [tuple(i) for i in (a.reshape(shape) <= 0).nonzero().tolist()]
+            raise _opposite(call, where)
+        self.temperature.fill_(1.0)
+        self.logit_scale.copy_(a.reshape(shape).to(self.logit_scale.dtype))
+        self.logit_bias.copy_(b0.reshape(shape).to(self.logit_bias.dtype))
