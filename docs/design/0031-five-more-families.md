@@ -90,22 +90,56 @@ in the library.
 
 - **D4. Dagum.** `F = sigmoid(t)^p`, the log-logistic's cdf to the power `p` = `shape`,
   `t = a log(y/b)`, `a` = `concentration`, `b` = `scale`, `c = 1/a`:
-  - `log p = log(ap) − log y − p·softplus(−t) − softplus(t)`; `1 − F =
-    −expm1(−p·softplus(−t))`;
-  - quantile `b·exp(t_q/a)`, `t_q = log s − log(−expm1(log s))`, `log s = log(q)/p`;
-    exact tier; uniform noise through the quantile, so `rsample` exists;
-  - `mean = b·Γ(p + c)Γ(1 − c)/Γ(p)` for `a > 1`; `stddev = mean·√expm1(D)` for `a > 2`,
-    `D = K(2c) − 2K(c)` with `K(c) = log Γ(p + c) − log Γ(p) + log Γ(1 − c)`, written as
-    second differences of `log Γ` that cancel nothing: `log1p(−(u/(1 + u))²)` per step
-    of the recurrence and the positive series `Σ ζ(k)(2^k − 2)c^k/k` near 1;
+  - `log p = log(ap) − log y + p·logsigmoid(t) + logsigmoid(−t)`; `F = exp(p·logsigmoid(t))`;
+  - quantile `b·exp(t_q/a)`, `t_q = log s − log1mexp(log s)`, `log s = log(q)/p`; noise is
+    `log U`, transformed by the quantile, so `rsample` exists; the statistic is the
+    geometric mean of `y`, as for the log-logistic head;
+  - `mean = b·Γ(p + c)Γ(1 − c)/Γ(p)` for `a > 1`, with `lgamma(p + c) − lgamma(p)` from
+    Stirling's formula, `(p − ½)log1p(c/p) + c log(p + c) − c` plus the difference of the
+    remainders, so that no `lgamma` of size `p log p` cancels;
+  - `stddev = mean·√expm1(D)` for `a > 2`, `D` the second differences of `log Γ` with
+    step `c` at `p` and at `1 − 2c = (a − 2)/a`. Each is
+    `Σ_k −log1p(−u_k²)`, `u_k = c/(x + c + k)`, a sum of positive terms: ten terms
+    directly, then `Σ_j c^{2j} ζ(2j, x + c + 10)/j` with the Hurwitz zeta function from
+    Euler–Maclaurin (six powers, seven Bernoulli corrections);
   - entropy `log(b/(ap)) + 1 + (1 + c)(ψ(p + 1) + γ) − c/p` (checked against mpmath:
     1e-40);
-  - with `s = sigmoid(t)`, the upper tail of the quantile function is
-    `∫_s^1 Q = b·p·B(p + c, 1 − c)·I_{1−s}(1 − c, p + c)`, so the tail means are one
-    positive term each, and `expected_excess(k) = ∫_{F(k)}^1 Q − k(1 − F(k))`
-    (Rockafellar and Uryasev), whose two terms cancel by a factor of about `a` far in the
-    upper tail: its accuracy is measured and stated in the Notes;
+  - the integrals of the quantile function over each tail are
+    `mean·I_v(p + c, 1 − c)` and `mean·I_{1−v}(1 − c, p + c)`, `v = ℓ^{1/p}`. Below
+    `p = 10`, the positive series of the incomplete beta function on the side where it
+    converges, `v <= (A + 1)/(A + B + 2)` or its mirror, in log space, with the terms
+    left out as a geometric series and the first term from `log x` below `e^{−60}`. The
+    series needs about `p/L` terms, `L = −log ℓ`: measured against mpmath, the error
+    was 8e-3 at `p = 1000` and 5e-2 at `p = 1e4`. So from `p = 10`, in `w = −log u`,
+    `∫ Q = b ∫ expm1(w/p)^{−c} e^{−w} dw`, and with
+    `expm1(z)^{−c} = z^{−c} e^{−cz/2} exp(−c ψ(z))`, `ψ(z) = log(expm1(z)/z) − z/2`
+    `= Σ_k B_{2k} z^{2k}/(2k (2k)!)`, each tail is
+    `b p^c Σ_k e_k p^{−2k} λ^{c−1−2k} Γ(2k + 1 − c) {Q, P}(2k + 1 − c, λL)`,
+    `λ = 1 + c/(2p)`, `e_k` the coefficients of `exp(−c ψ)`. Its terms shrink as
+    `(2k/(2πp))²`; with eleven terms it is within 3e-11 of mpmath at `p = 10` and 3e-13
+    from `p = 20` to `1e8`, in one call of `log_gammainc_pair` on the stacked orders;
+  - `expected_excess(k) = ∫_{F(k)}^1 Q − k(1 − F(k))` (Rockafellar and Uryasev), with
+    `v = sigmoid(t)` and `L = −p·logsigmoid(t)` exact. Its two terms cancel by a factor
+    of about `a` far above the median: no one-term form was found, as `1 − s^p` is not a
+    beta kernel unless `p = 1`;
+  - measured against mpmath (`tests/layers/heads/test_dagum.py`) for `concentration`
+    1.01 to 100 and `shape` 1e-4 to 1e6 with `shape + 1/concentration >= 0.01`, levels
+    1e-6 to `1 − 1e-6`: mean and stddev 8e-13 (float64) and 1.1e-6 (float32), entropy
+    1.6e-15 and 7.8e-7, tail means 1e-10 and 7.2e-5, excess 5.5e-11 and 1.4e-4. Outside,
+    the incomplete beta function is near 1 and its complement loses digits: the lower
+    tail beyond the median as `1/(a − 1)` (float32 7.7e-3 at `a = 1.0001`; the
+    log-logistic head avoids it with a binomial series from ½, which `(1 − u)^{A−1}` with
+    `A` up to 11 would cancel), every tail as `1/(p + c)` (float32 0.37 for the excess at
+    `p = 1e-4`, `a = 1e4`), and the excess also as `a`;
+  - ONNX has no `Log1p`: the exporter's `log(1 + x)` cost the standard deviation 1e-3 at
+    `shape = 1000`; the head uses `_math.log1p`;
   - no KL, no CRPS (no closed form known).
+  - Found with this head: `IndependentWeibull._log_ratio`, shared with the Weibull,
+    right-censored Weibull and log-logistic heads, passed NaN or `inf` to the gradient
+    of `scale` where `y/scale` overflows float32 (`0·inf`) or is so small that `1/ratio`
+    times the upstream gradient overflows. The evaluation trained the Dagum head into
+    NaN on such targets. The value is now the log of the ratio and the gradient that of
+    `log y − log scale`.
 
 - **D5. Kumaraswamy.** `F = 1 − (1 − y^a)^b`, `a` = `concentration1`, `b` =
   `concentration0`, `c = 1/a`:

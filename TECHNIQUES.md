@@ -24,6 +24,7 @@ numerical methods. A method that is removed loses its row.
 | Student's t with estimated degrees of freedom | Tails whose weight is not known in advance: the degrees of freedom are fitted by maximum likelihood with the location and scale | Lange, Little and Taylor (1989) | `kleros.layers.IndependentStudentTLearnedDf` | 0013 |
 | α-stable distribution in the S0 parameterisation | Power tails, possibly skewed, as heavy as the data demand, the variance or the mean need not exist: the limits of sums of independent shocks, with a learned tail index and skewness, in a parameterisation where `loc` and `scale` stay a location and a scale through `α = 1` | Nolan (2020) | `kleros.layers.IndependentStable` | 0028 |
 | McCulloch's quantile estimator | A start for the tail index and skewness from ratios of five sample quantiles, which the location and scale do not change | McCulloch (1986) | `kleros.layers.IndependentStable.estimate_alpha_beta_` | 0028 |
+| Dagum distribution | Incomes and sizes whose two tails differ: the log-logistic cdf to a power, a power upper tail and a separate lower one | Dagum (1977); Kleiber (2008) | `kleros.layers.IndependentDagum` | 0031 |
 | Asymmetric discrete Laplace distribution | Signed integer targets as the difference of two geometric variables | Kozubowski and Inusah (2006) | `kleros.layers.IndependentDiscreteLaplace` | — |
 | Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
 | Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
@@ -194,6 +195,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   A* 147(2), 278–292. doi:10.2307/2981683
 - Epstein, E. S. (1969). A scoring system for probability forecasts of ranked categories.
   *Journal of Applied Meteorology* 8(6), 985–987.
+- Dagum, C. (1977). A new model of personal income distribution: specification and
+  estimation. *Economie Appliquée* 30(3), 413–437.
 - De Cao, N. and Aziz, W. (2020). The power spherical distribution. arXiv:2006.04437
 - Demarta, S. and McNeil, A. J. (2005). The t copula and related copulas. *International
   Statistical Review* 73(1), 111–129. doi:10.1111/j.1751-5823.2005.tb00254.x
@@ -260,6 +263,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   Time Data*, 2nd edition. Wiley. doi:10.1002/9781118032985
 - Kingma, D. P., Salimans, T. and Welling, M. (2015). Variational dropout and the local
   reparameterization trick. *NeurIPS*. arXiv:1506.02557
+- Kleiber, C. (2008). A guide to the Dagum distributions. In *Modeling Income Distributions
+  and Lorenz Curves*, 97–117. Springer. doi:10.1007/978-0-387-72796-7_6
 - Knowles, D. A. and Minka, T. (2011). Non-conjugate variational message passing for
   multinomial and binary regression. *Advances in Neural Information Processing Systems* 24.
 - Koenker, R. and Bassett, G. (1978). Regression quantiles. *Econometrica* 46(1), 33–50.

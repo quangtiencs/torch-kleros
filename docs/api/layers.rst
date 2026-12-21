@@ -46,6 +46,7 @@ Distribution heads
    IndependentWeibull
    IndependentLevy
    IndependentLogLogistic
+   IndependentDagum
    IndependentVonMises
    VonMisesFisher
    PowerSpherical

@@ -289,16 +289,17 @@ per element, with the shapes above. Elementwise heads have `joint_ndims = 0`.
 | Kind | When | Buffers | `estimate_target_stats_(y)` |
 |---|---|---|---|
 | affine | some distribution parameter has role `location` | `target_loc`, `target_scale` | population mean and std (`IndependentStable`: the median and half the interquartile range, §7.2) |
-| scale-only | role `scale` but no `location` (positive supports, counts) | `target_scale` | mean of `y` over observed entries (`IndependentLevy`: the harmonic mean; `IndependentLogLogistic`: the geometric mean, §7.2); needs mean `> 0` |
+| scale-only | role `scale` but no `location` (positive supports, counts) | `target_scale` | mean of `y` over observed entries (`IndependentLevy`: the harmonic mean; `IndependentLogLogistic`, `IndependentDagum`: the geometric mean, §7.2); needs mean `> 0` |
 | none | no role | none | `TypeError` |
 
 **7.2** Shifting `y` would leave a positive support, hence scale-only. Its statistic is the mean, not
 the std or the median: it is defined for data with zeros and for constant data (design 0001,
 Q2). `IndependentLevy`, whose mean does not exist (the mean of `n` targets grows with `n`), uses
 the harmonic mean `n / Σ 1/y`, its maximum-likelihood scale, here and in the check of §10.8.
-`IndependentLogLogistic`, whose mean exists only where the network makes `concentration > 1`,
-uses the geometric mean `exp(Σ log y / n)`: `log y` is logistic, so it estimates the median
-`scale` for every `concentration` (design 0031).
+`IndependentLogLogistic` and `IndependentDagum`, whose mean exists only where the network makes
+`concentration > 1`, use the geometric mean `exp(Σ log y / n)`, which exists for every
+`concentration`: for the log-logistic head `log y` is logistic, so it estimates the median
+`scale` (design 0031).
 `IndependentStable` is affine, but neither its variance (`α < 2`) nor its mean (`α ≤ 1`) need
 exist: it uses the median and half the interquartile range, which is the S0 scale for the
 Cauchy distribution and between 0.95 and 2.6 times it for `β = 0` and `¼ ≤ α ≤ 2`, here, with `robust=True` alike, and in the check of §10.8.
@@ -537,7 +538,8 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
     `β > ½`. The head has no `has_crps` until it is written (design 0031, D3).
   - **No closed form here**: no closed form is known for `IndependentJohnsonSU`, the
     mixtures of logistic or Student's t components, `IndependentStudentTLearnedDf`
-    (design 0013) and `IndependentStable` (design 0028; infinite for `α ≤ 1`), nor for the right-censored heads, whose score would need the
+    (design 0013), `IndependentStable` (design 0028; infinite for `α ≤ 1`) and
+    `IndependentDagum` (design 0031), nor for the right-censored heads, whose score would need the
     censoring distribution. The CRPS is a score of one real variable: joint and nominal
     heads have none by definition, and of the directional heads only
     `IndependentVonMises` has one, the circular score above.
@@ -651,6 +653,7 @@ inside compiled or exported code, call the head methods directly.
   | `IndependentSkewStudentT(df=ν)` | `log scale + log((1 + γ²)/(2γ)) + H(ν)`, `H` of the Student's t, the middle term `softplus(2 log γ) − log 2γ` |
   | `IndependentWeibull` | `γ(1 − 1/k) + log(scale/k) + 1` |
   | `IndependentLogLogistic` | `log(scale/β) + 2`, `β` = `concentration` |
+  | `IndependentDagum` | `log(b/(ap)) + 1 + (1 + c)(ψ(p + 1) + γ) − c/p`, `b` = `scale`, `a` = `concentration`, `p` = `shape`, `c = 1/a` |
   | `IndependentLevy` | `log scale + ½(1 + 3γ + log 16π)` |
   | `IndependentGamma` | `log scale + ½(1 + log 2πk) + rem(k) − 1/(2k) + (1 − k)·rem′(k)`, the exact `k + log Γ(k) + (1 − k)ψ(k) + log scale` with the terms of size `k log k` cancelled by hand |
   | `IndependentBeta`, `Dirichlet` | `log B(α) + (α₀ − K)ψ(α₀) − Σ(αᵢ − 1)ψ(αᵢ)`, `α₀ = Σαᵢ`, `K = 2` for the beta head (`α = μφ`, `β = (1 − μ)φ`, `α₀ = φ`), written with Stirling's formula as `½Σ log αᵢ + (½ − K) log α₀ + (K − 1)(½ + log √2π) + K/(2α₀) − Σ 1/(2αᵢ) + Σ rem(αᵢ) − rem(α₀) + (α₀ − K)·rem′(α₀) − Σ(αᵢ − 1)·rem′(αᵢ)`: the terms of size `α log α` cancelled by hand |
@@ -690,7 +693,8 @@ inside compiled or exported code, call the head methods directly.
     `expected_excess` and `upper_cvar`, while its `lower_cvar` is finite, its support being
     positive); `IndependentCauchy` has no `has_cvar`. Where the existence of the mean
     depends on a distribution parameter that the network sets, no error can be raised
-    without reading tensor values (§8.6): `IndependentLogLogistic` returns `inf` for the
+    without reading tensor values (§8.6): `IndependentLogLogistic` and `IndependentDagum`
+    return `inf` for the
     excess and the upper value, and NaN for the lower value, element by element where
     `concentration <= 1` (design 0031, D2).
   - **Served**: `export_onnx(upper_cvar=..., lower_cvar=...)` (§14).
@@ -706,6 +710,7 @@ inside compiled or exported code, call the head methods directly.
     | `IndependentLogNormal` | with `w = (log k − loc)/scale`, `M(x)` the Mills ratio and `T₁`: `kφ(w)(s + T₁(w) − T₁(w − s))/(M(w)⁻¹M(w − s)⁻¹)` for `w ≥ s`; `mean·(1 − e^{−x})`, `x = s(s/2 − w)`, plus the deficit in the same form for `w ≤ 0`; `s + T₁(·) − T₁(·)` as the integral of `M⁻¹T₁ > 0`, by quadrature below `s = ½`; between, below `s = 1`, `k(expm1(x)Φ(s − w) + Φ(s − w) − Φ(−w))` with the mass by quadrature below `s = ½`, and from `s = 1` the difference `mean·Φ(s − w) − kΦ(−w)` itself (its second term is at most 0.53 of the first there, the largest ratio of the Mills ratios over the band from `s = 1`); `k <= 0`: `mean − k` | `exp(loc + s²/2 + log Φ(s − z_α) − log(1 − α))` and `exp(… + log Φ(z_α − s) − log α)` (`log_ndtr_safe`) |
     | `IndependentWeibull` | `λ Γ(1 + a) Q(a, u)` with `λ` = `scale`, `a = 1/c`, `c` = `concentration`, `u = (k/λ)^c`: one positive term, in log space (`log_gammainc_pair`); `k <= 0`: `mean − k` | `λ Γ(1 + a) Q(1 + a, u_α)/(1 − α)` and `λ Γ(1 + a) P(1 + a, u_α)/α`, `u_α = −log(1 − α)` in Python |
     | `IndependentLogLogistic` | with `a = 1/β`, `mean = scale·πa/sin(πa)`, `t = β log(k/scale)`: `mean·I_{1−F}(1 − a, a)`, `B(1 − a, a) = π/sin(πa)`, one positive term from `log(1 − F) = logsigmoid(−t)`, the incomplete beta function from the side below ½ (`log_betainc_lower`) and below `e^{−60}` its first term from the log of its argument; `1 − a` as `(β − 1)/β`; `k <= 0`: `mean − k`; `inf` for `β <= 1` | `mean·I_{1−α}(1 − a, 1 + a)/(1 − α)` and `mean·I_α(1 + a, 1 − a)/α`, in log space; beyond `α = ½` the lower one is the integral to ½ plus the binomial series of `(1 − v)^a` over `v ∈ [1 − α, ½]`, which stays finite as `β → 1`; `inf` and NaN for `β <= 1` |
+    | `IndependentDagum` | with `c = 1/a`, `t = a log(k/b)`, `v = sigmoid(t) = F(k)^{1/p}`: the integral of the quantile function above `F(k)` minus `k(1 − F(k))` (Rockafellar and Uryasev), which cancels by a factor of about `a` far above the median; `k <= 0`: `mean − k`; `inf` for `a <= 1` | `∫` of the quantile function over each tail, `mean·I_{1−v}(1 − c, p + c)` and `mean·I_v(p + c, 1 − c)` with `v = α^{1/p}`, by the positive series on the side where it converges for `p < 10`; from `p = 10` the expansion `b p^c Σ_k e_k p^{−2k} λ^{c−1−2k} Γ(2k + 1 − c, λL)`, `λ = 1 + c/(2p)`, `L = −log α`, eleven terms (design 0031, D4); `inf` and NaN for `a <= 1` |
     | `IndependentGamma` | with `x = k/θ`, `θ` = `scale`, `a` = `concentration`: `θ (x f(x) + (a − x) Q(a, x))`, two positive terms up to the mean, the same form up to `a + c√a + 1` (`c = 1` below `a = 300`, 2.5 from there); beyond, `θ Q(a, x)(1 − δ)`, `δ = (1 − a)/D₁` from Legendre's continued fraction `Γ(a, x) = x^a e^{−x}/D₀`, evaluated from the bottom; `k <= 0`: `mean − k` | Rockafellar–Uryasev at the quantile `q`, written `θ a Q(a + 1, x)/(1 − α) − q expm1(log Q(a, x) − log(1 − α))`, `x = q/θ`, and the mirror with `P` and `α`: a positive term and a correction of the order of the error of `q` |
     | `IndependentTruncatedNormal` | `scale·∫_c^β (z − c)φ(z)dz/Z` with `c` the clamped standardised threshold, plus `low − k` below `low`: in pieces from the bound nearest the median, `Q(c)·(T₁(c) − r(L + T₁(c + L)))`, `r` the ratio of the densities at the ends of a piece of length `L` (by Gauss–Legendre for a short piece), and the piece's share of `Q` instead of `log Z`; the distances to the bounds and the width from original units; quadrature in shifted coordinates for a narrow interval; the deficit is the mirror | Rockafellar–Uryasev at the bisected quantile |
     | `IndependentCensoredNormal` | `scale·∫_c^β Q(t)dt` of the latent normal, `c` the standardised `max(k, low)`, plus `low − k` below `low`: `Q(c)·(U + L·Q(β)/Q(c))` above the median, two positive terms (`U` the truncated normal's), `L − ∫Φ` below it, the two pieces from 0 across it; the deficit is the mirror | Rockafellar–Uryasev at the closed-form quantile |
@@ -734,8 +739,8 @@ inside compiled or exported code, call the head methods directly.
   never mistaken for one that does not exist:
   - **Entropy, closed form, not yet**: `IndependentBetaBinomial` and `IndependentBinomial`
     (finite sums over `total_count + 1` values, which varies by element).
-  - **Lower CVaR, closed form, not yet**: `IndependentLogLogistic` where
-    `concentration <= 1` (no mean; an incomplete beta function with a negative parameter,
+  - **Lower CVaR, closed form, not yet**: `IndependentLogLogistic` and `IndependentDagum`
+    where `concentration <= 1` (no mean; an incomplete beta function with a negative parameter,
     design 0031, D2): NaN there.
   - **Expected excess and CVaR, closed form, not yet**: `IndependentNegativeBinomial`,
     `IndependentBinomial` and `IndependentBetaBinomial` (the incomplete beta function),
@@ -788,7 +793,7 @@ loss = loss_fn(params, y, weight=None, mask=None)
   spread is outside `[1e-3, 1e3]` or an affine head's mean exceeds `1e3` in absolute value.
   The spread is the std for affine heads (judged with at least 8 observed values) and the
   mean for scale-only heads (the harmonic mean for `IndependentLevy` and the geometric mean
-  for `IndependentLogLogistic`, §7.2; for
+  for `IndependentLogLogistic` and `IndependentDagum`, §7.2; for
   `IndependentStable` the median and half the interquartile range); zero spreads are
   not judged. The message names the element and
   the statistics, and says to call `estimate_target_stats_` or pass the statistics. Heads

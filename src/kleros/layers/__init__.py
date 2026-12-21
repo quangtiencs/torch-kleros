@@ -26,6 +26,7 @@ from kleros.layers.heads.binomial import IndependentBinomial
 from kleros.layers.heads.categorical import IndependentCategorical
 from kleros.layers.heads.cauchy import IndependentCauchy
 from kleros.layers.heads.censored_normal import IndependentCensoredNormal
+from kleros.layers.heads.dagum import IndependentDagum
 from kleros.layers.heads.dirichlet import Dirichlet
 from kleros.layers.heads.discrete_laplace import IndependentDiscreteLaplace
 from kleros.layers.heads.ensemble_average import EnsembleAverageDistribution
@@ -130,6 +131,7 @@ __all__ = [
     "IndependentLaplace",
     "IndependentLevy",
     "IndependentLogLogistic",
+    "IndependentDagum",
     "IndependentLogNormal",
     "IndependentLogistic",
     "IndependentMixtureLaplace",

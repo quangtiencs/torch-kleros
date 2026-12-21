@@ -44,6 +44,7 @@ is `logits_softmax` with no role.
 | `IndependentBernoulli(link="logit", temperature=1.0)` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentLogLogistic` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(logit(q)/β)`, `logit q` in Python | `L = log u − log1p(−u)`, `u ~ U(0,1)`; `scale·exp(L/β)` | yes |
+| `IndependentDagum` | `scale`, `concentration`, `shape` (E; `concentration` and `shape` are `positive_exp`, no role) | closed form, `scale·exp(t_q/a)`, `t_q = log s − log1mexp(log s)`, `log s = log(q)/p` | `log U`, `U ~ U(0,1)`, then the quantile at that level | yes |
 | `IndependentLevy` | `scale` (E) | closed form, `scale/a_q²`, `a_q = −Φ⁻¹(q/2)` in Python (`statistics.NormalDist`) | `Z ~ N(0,1)`; `scale/Z²` | yes |
 | `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start; above the median, the root of the right-tail asymptote `x^{k−1}e^{−x}(1 + (k − 1)/x + (k − 1)(k − 2)/x²)/Γ(k)` where it lies beyond `2(k + 1)`, or for `k < 1` beyond Wilson–Hilferty), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 | `IndependentBeta` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | safeguarded Halley in `logit y` (7 steps, `invbetai` start), bracket from the dtype's least subnormal to its mirror, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
@@ -222,7 +223,18 @@ Notes:
   `upper_cvar` are `inf` where the mean is, and `lower_cvar` is NaN there (a closed form
   not written yet, SPEC §9.17). No KL divergence; the CRPS is not written yet.
   `safe_value` is `scale`.
-- **`IndependentLevy`**: `y > 0`, the Lévy distribution with location 0 (the stable
+- **`IndependentDagum`**: `y > 0`, the Dagum (Burr III) distribution, `F = sigmoid(t)^p` with
+  `t = a·log(y/scale)`, `a` = `concentration` (the upper tail index), `p` = `shape` (the
+  lower tail decays as `y^(a·p)`); `shape = 1` is the log-logistic head. Scale-only
+  standardisation with the geometric mean, as the log-logistic head. `log_prob` is
+  `log(a·p) − log y + p·logsigmoid(t) + logsigmoid(−t)`. `mean` (`a > 1`) from
+  `lgamma(p + c) − lgamma(p)` centred with Stirling's formula, `stddev` (`a > 2`) from
+  second differences of `lgamma` summed as positive series; both `inf` elsewhere, so the
+  default summaries are none. The tail integrals are incomplete beta functions for
+  `shape < 10` and an expansion in incomplete gamma functions from there; the excess is
+  their Rockafellar–Uryasev form. Accuracy and its corners in the Notes (design 0031,
+  D4). No KL divergence, no closed-form CRPS. `safe_value` is `scale`.
+ with location 0 (the stable
   distribution with `α = ½`, `β = 1`; the inverse gamma with shape ½ and scale `scale/2`,
   which `to_torch` returns). Scale-only standardisation, whose statistic is the harmonic mean
   `n/Σ(1/y)`, the maximum-likelihood scale, not the mean of `y`, which does not exist

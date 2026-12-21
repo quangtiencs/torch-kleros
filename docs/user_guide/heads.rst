@@ -46,7 +46,7 @@ real, skewed to the right (maxima)      :class:`~kleros.layers.IndependentGumbel
 real, skewed                            :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
 binary, 0 or 1                          :class:`~kleros.layers.IndependentBernoulli`
 positive, lifetimes and waiting times   :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
-positive, power upper tail (incomes)    :class:`~kleros.layers.IndependentLogLogistic`
+positive, power upper tail (incomes)    :class:`~kleros.layers.IndependentLogLogistic`, :class:`~kleros.layers.IndependentDagum`
 positive, no mean (hitting times)       :class:`~kleros.layers.IndependentLevy`
 proportions in (0, 1)                   :class:`~kleros.layers.IndependentBeta`
 counts                                  :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
@@ -320,6 +320,39 @@ is not computed yet and is NaN.
     params = head(proj(features))
     head.quantiles(params, (0.5, 0.9, 0.99))
     head.upper_cvar(params, 0.99)  # inf where concentration <= 1
+
+
+.. _heads-dagum:
+
+Dagum
+-----
+
+:class:`~kleros.layers.IndependentDagum` adds a second shape to the log-logistic head:
+its cdf is the log-logistic cdf to the power ``shape``, so the upper tail keeps its
+power decay, set by ``concentration``, while the lower tail decays as
+:math:`y^{\mathrm{concentration} \cdot \mathrm{shape}}`. It is the standard model of
+personal incomes and wealth, whose two tails differ, and of other sizes. With
+``shape = 1`` it is the log-logistic head; raw outputs of 0 give exactly that.
+
+The cdf, quantiles and samples are closed form, so ``rsample`` exists. As for the
+log-logistic head, the moments exist only where ``concentration`` allows (the mean above
+1, the standard deviation above 2) and are ``inf`` elsewhere, so the head serves
+``p50`` and ``p90`` by default, and its statistic is the geometric mean of ``y``. The
+entropy is closed form, and so is the tail risk: the integrals of the quantile function
+over each tail are incomplete beta functions for ``shape`` below 10, and from there an
+expansion in incomplete gamma functions, since the beta series would need about
+``shape`` terms. Both keep a small tail accurate; the Notes of the class give the
+accuracy and the corners where it degrades (``concentration`` near 1, or both
+``shape`` and ``1 / concentration`` small). There is no closed-form CRPS: train it with
+the NLL.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentDagum(event_shape=1)
+    head.estimate_target_stats_(y_train)  # target_scale = geometric mean of y_train
+    params = head(proj(features))
+    head.quantiles(params, (0.1, 0.5, 0.9))
+    head.lower_cvar(params, 0.2)  # mean income of the poorest fifth
 
 
 .. _heads-levy:

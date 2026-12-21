@@ -13,6 +13,13 @@ affected heads.
 
 ### Added
 
+- `IndependentDagum`, the Dagum (Burr III) distribution on `y > 0` (design 0031): the
+  log-logistic cdf to the power `shape`, so that the lower tail has its own shape while
+  the upper tail keeps the power decay of `concentration`; the model of incomes and
+  wealth. The cdf, quantiles, sampling (`rsample` too), entropy and tail risk are closed
+  form; the tail integrals are incomplete beta functions below `shape = 10` and an
+  expansion in incomplete gamma functions from there. Moments, defaults and the
+  geometric-mean statistic are those of `IndependentLogLogistic`.
 - `IndependentLogLogistic`, the log-logistic distribution on `y > 0` (design 0031): `log y`
   is logistic, `scale` is the median and `concentration` the tail index of an upper tail
   that decays as a power. The third standard family of accelerated failure-time models,
@@ -71,10 +78,10 @@ affected heads.
 
 ### Fixed
 
-- The gradient of `scale` in `IndependentWeibull`, `IndependentRightCensoredWeibull` and
-  `IndependentLogLogistic` is finite where `y / scale` leaves the float range or is so
-  small that its reciprocal does: it was NaN or infinite although the log density and its
-  gradient were finite.
+- The gradient of `scale` in `IndependentWeibull`, `IndependentRightCensoredWeibull`,
+  `IndependentLogLogistic` and `IndependentDagum` is finite where `y / scale` leaves the
+  float range or is so small that its reciprocal does: it was NaN or infinite although
+  the log density and its gradient were finite.
 - Gradients through `_math.betainc` and `_math.gammainc` are finite where an argument or
   a quantile lies below the smallest normal float. The quantiles of `IndependentBeta`
   (in float32 and float64) and of `IndependentGamma` (float32, concentration up to

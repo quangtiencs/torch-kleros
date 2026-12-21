@@ -63,8 +63,8 @@ so is the lower one unless the support is bounded below: the Cauchy head has no
 ``has_cvar``, the Student's t head raises ``ValueError`` for all three when ``df <= 1``, and
 the Lévy head (:ref:`heads-levy`) raises it for ``expected_excess`` and ``upper_cvar``
 only, since its targets are positive and its ``lower_cvar`` is finite. Where the network
-sets the tail, the head cannot raise without reading tensor values: the log-logistic head
-(:ref:`heads-loglogistic`) returns ``inf`` for the excess and the upper tail mean of the
+sets the tail, the head cannot raise without reading tensor values: the log-logistic and
+Dagum heads (:ref:`heads-loglogistic`, :ref:`heads-dagum`) return ``inf`` for the excess and the upper tail mean of the
 rows whose ``concentration`` is at most 1, and NaN for their lower tail mean, finite but
 not computed yet.
 

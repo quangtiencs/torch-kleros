@@ -694,6 +694,26 @@ def _cases() -> list[Case]:
                 scale_statistic="geometric",
             ),
             Case(
+                kleros.layers.IndependentDagum,
+                {"event_shape": e},
+                lambda p: InfiniteMomentsReference(
+                    stats.burr(_np(p)["concentration"], _np(p)["shape"], scale=_np(p)["scale"])
+                ),
+                lambda p, y: stats.burr.cdf(y, p["concentration"], p["shape"], scale=p["scale"]),
+                lambda p, q: stats.burr.ppf(q, p["concentration"], p["shape"], scale=p["scale"]),
+                True,
+                positive_support=True,
+                # 1 - (1 + z^-a)^-p from its logs: scipy's sf rounds to 0 in the far tail.
+                ref_sf=lambda p, y: (
+                    -np.expm1(
+                        -p["shape"]
+                        * np.logaddexp(0.0, -p["concentration"] * np.log(y / p["scale"]))
+                    )
+                ),
+                mean_exists=lambda p: p["concentration"] > 1,
+                scale_statistic="geometric",
+            ),
+            Case(
                 kleros.layers.IndependentGamma,
                 {"event_shape": e},
                 lambda p: td.Gamma(p["concentration"], 1 / p["scale"]),

@@ -142,6 +142,7 @@ class IndependentLogLogistic(DistributionHead):
 
     See Also
     --------
+    IndependentDagum : A second shape for the lower tail; this head is its ``shape = 1``.
     IndependentWeibull : Lighter, stretched-exponential upper tail.
     IndependentLogNormal : ``log y`` normal instead of logistic; lighter upper tail.
 

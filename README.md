@@ -21,7 +21,7 @@
 
 The library provides:
 
-- **61 distribution heads** spanning continuous, bounded/survival, count and signed-integer, categorical/ordinal, directional, compositional, symmetric positive-definite matrix, and correlated multivariate or multimodal targets—plus two non-parametric heads and an ensemble-averaging head.
+- **62 distribution heads** spanning continuous, bounded/survival, count and signed-integer, categorical/ordinal, directional, compositional, symmetric positive-definite matrix, and correlated multivariate or multimodal targets—plus two non-parametric heads and an ensemble-averaging head.
 - **Numerical stability:** centred, overflow-safe parameterisations accurate in both `float32` and `float64`.
 - **Deterministic serving:** verified export to ONNX and `.pt2` for every head, with optional AOTInductor compilation.
 - **Bayesian & variational last layers:** weight posteriors at any depth, and closed-form posterior marginalisation at the last layer—returning aleatoric and epistemic uncertainty (plus an OOD score for GP last layers) in a single forward pass.
@@ -138,7 +138,7 @@ kleros models each term with its own component:
 
 | Term | Model | kleros |
 |---|---|---|
-| aleatoric | `p(y \| x, θ)`, a distribution family | 61 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
+| aleatoric | `p(y \| x, θ)`, a distribution family | 62 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
 | epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
 | epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
 | epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` and `ood_rank` exported |
@@ -183,13 +183,13 @@ alone. That is maximum likelihood, and enough when the model is well determined.
 
 ## Components
 
-**Distribution heads (61).** Each head declares its distribution parameters and maps
+**Distribution heads (62).** Each head declares its distribution parameters and maps
 unconstrained raw outputs to valid values, in the units of `y`:
 
 | Target | Heads |
 |---|---|
 | Real values | `IndependentNormal`, `IndependentStudentT`, `IndependentStudentTLearnedDf`, `IndependentSkewStudentT`, `IndependentLaplace`, `IndependentLogistic`, `IndependentCauchy`, `IndependentGumbel`, `IndependentAsymmetricLaplace`, `IndependentJohnsonSU`, `IndependentStable` |
-| Positive values | `IndependentLogNormal`, `IndependentGamma`, `IndependentWeibull`, `IndependentLogLogistic`, `IndependentLevy` |
+| Positive values | `IndependentLogNormal`, `IndependentGamma`, `IndependentWeibull`, `IndependentLogLogistic`, `IndependentDagum`, `IndependentLevy` |
 | Survival times (right-censored) | `IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` |
 | Bounded or censored | `IndependentTruncatedNormal`, `IndependentCensoredNormal`, `IndependentBeta`, `IndependentZeroOneInflatedBeta` |
 | Zeros and positive values | `IndependentHurdleGamma`, `IndependentHurdleLogNormal` |
@@ -214,15 +214,15 @@ unconstrained raw outputs to valid values, in the units of `y`:
 - `crps`, the continuous ranked probability score, in closed form for 32 heads: every
   `Independent*` head of a real, positive, bounded, count or ordinal target except the
   Johnson S_U head, the learned-df Student's t, the α-stable head, the log-logistic head
-  (a closed form not written yet), the mixtures of logistic and Student's t components and
+  (a closed form not written yet), the Dagum head, the mixtures of logistic and Student's t components and
   the right-censored heads; the ranked probability score for counts and ordered classes, and
   the circular score for the von Mises head;
-- `entropy` in closed form for 40 heads, also served as the summary `"entropy"`; and for
+- `entropy` in closed form for 41 heads, also served as the summary `"entropy"`; and for
   risk, `upper_cvar` and `lower_cvar`, the conditional value at risk of each tail, with
-  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 40 heads: the normal, Laplace,
+  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 41 heads: the normal, Laplace,
   logistic, Gumbel, Student's t, skew Student's t, asymmetric Laplace, log-normal,
-  truncated and censored normal, Weibull, log-logistic (`inf` where its mean does not
-  exist, and a lower tail not written yet there), gamma, beta, zero-one-inflated beta, spline
+  truncated and censored normal, Weibull, log-logistic and Dagum (`inf` where their mean
+  does not exist, and a lower tail not written yet there), gamma, beta, zero-one-inflated beta, spline
   quantile and histogram heads; the Bernoulli, Poisson and discrete Laplace heads; the
   mixtures, whose quantile is bisected; the hurdle heads and the zero-inflated Poisson
   head; the latent times of the right-censored heads; the marginals of the Dirichlet,
@@ -394,13 +394,13 @@ the repository is in
   - the steps needed to converge;
   - latency in each serving format.
 
-  The table is part of the documentation. Of the 61 heads:
+  The table is part of the documentation. Of the 62 heads:
   - 45 keep finite losses and gradients at scale 30;
-  - 47 converge within 500 steps.
+  - 49 converge within 500 steps.
 
   Log densities are in closed form for every head but the α-stable head, which integrates
   Nolan's formula numerically, accurate to 3·10⁻¹¹ in float64 against mpmath. Quantiles are
-  in closed form for 30 heads, and the two copulas take those of their marginal head. The
+  in closed form for 31 heads, and the two copulas take those of their marginal head. The
   α-stable head bisects its numerical cdf in float64, in Python, for its current `alpha`
   and `beta`, and the exporters freeze the result. 19 heads find the root of
   their cdf, with an implicit gradient: safeguarded Newton for the gamma family and the

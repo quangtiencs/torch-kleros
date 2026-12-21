@@ -48,8 +48,9 @@ instead of 8 to 26; for the normal, Student's t and log-normal heads it changes 
 Scale-only heads take no ``robust=``: they only divide, and the mean keeps their
 standardised mean at 1. :class:`~kleros.layers.IndependentLevy`, whose mean does not exist,
 uses the harmonic mean, its maximum-likelihood scale (:ref:`heads-levy`), and
-:class:`~kleros.layers.IndependentLogLogistic`, whose mean may not exist, the geometric
-mean, an estimate of its median (:ref:`heads-loglogistic`).
+:class:`~kleros.layers.IndependentLogLogistic` and :class:`~kleros.layers.IndependentDagum`,
+whose mean may not exist, the geometric mean, which always does
+(:ref:`heads-loglogistic`).
 :class:`~kleros.layers.IndependentStable` always uses the median and half the interquartile
 range, with or without ``robust=True``, because its mean and variance need not exist
 (:ref:`heads-stable`). :class:`~kleros.layers.IndependentHistogram` has no

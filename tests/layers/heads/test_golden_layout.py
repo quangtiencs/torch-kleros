@@ -120,6 +120,13 @@ def test_loglogistic_layout() -> None:
     assert not hasattr(head, "target_loc")
 
 
+def test_dagum_layout() -> None:
+    head = kleros.layers.IndependentDagum(event_shape=2)
+    assert list(head.param_specs()) == ["scale", "concentration", "shape"]
+    assert _positions(head) == {"scale": [0, 1], "concentration": [2, 3], "shape": [4, 5]}
+    assert not hasattr(head, "target_loc")
+
+
 def test_levy_layout() -> None:
     head = kleros.layers.IndependentLevy(event_shape=2)
     assert list(head.param_specs()) == ["scale"]

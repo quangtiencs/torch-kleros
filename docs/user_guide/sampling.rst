@@ -46,6 +46,7 @@ Head                                                             Noise          
 :class:`~kleros.layers.IndependentBernoulli`                     ``U(0, 1)``                                                                       no
 :class:`~kleros.layers.IndependentWeibull`                       standard exponential ``E``, then ``scale * E**(1 / k)``                           yes
 :class:`~kleros.layers.IndependentLogLogistic`                   standard logistic ``L``, then ``scale * exp(L / concentration)``                  yes
+:class:`~kleros.layers.IndependentDagum`                         ``log U``, ``U ~ U(0, 1)``, then the quantile at that level                       yes
 :class:`~kleros.layers.IndependentLevy`                          standard normal ``Z``, then ``scale / Z**2``                                      yes
 :class:`~kleros.layers.IndependentStable`                        standard S0 stable of the head's ``alpha``, ``beta`` (Chambers–Mallows–Stuck)     yes
 :class:`~kleros.layers.IndependentGamma`                         ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly     yes (implicit)

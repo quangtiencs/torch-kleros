@@ -39,11 +39,14 @@ def test_log_ratio_gradient_is_finite_where_the_ratio_is_not() -> None:
     heads = (
         (kleros.layers.IndependentWeibull(event_shape=1), {}),
         (kleros.layers.IndependentLogLogistic(event_shape=1), {}),
+        (kleros.layers.IndependentDagum(event_shape=1), {"shape": 1e3}),
     )
     for head, extra in heads:
         scale = torch.full((4, 1), 0.8, requires_grad=True)
         p = {"scale": scale, "concentration": torch.full((4, 1), 0.9)}
         p.update({k: torch.full((4, 1), v) for k, v in extra.items()})
+        if isinstance(head, kleros.layers.IndependentDagum):
+            p["concentration"] = torch.tensor([[0.9], [0.9], [1e16], [0.9]])
         lp = head.log_prob(p, y)
         finite = torch.isfinite(lp)
         (grad,) = torch.autograd.grad(torch.where(finite, lp, 0.0).sum(), scale)

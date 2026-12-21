@@ -1,0 +1,206 @@
+"""IndependentDagum: the formulas specific to the head, against mpmath.
+
+``test_contract.py`` compares the head with scipy's ``burr`` at ordinary values; this file
+checks tail indices from 1.01 to 100 and shapes from 1e-4 to 1e6 (both sides of the switch
+of the tails at shape 10), float32, the case ``shape = 1``, which is the log-logistic
+head, and the elements whose moments do not exist (design 0031, D2 and D4).
+"""
+
+import itertools
+import math
+import warnings
+
+import mpmath
+import pytest
+import torch
+
+import kleros
+
+L = kleros.layers
+F32, F64 = torch.float32, torch.float64
+
+CONCENTRATIONS = (1.01, 1.5, 2.01, 3.0, 10.0, 100.0)
+SHAPES = (1e-4, 0.01, 0.3, 1.0, 3.0, 9.99, 10.0, 30.0, 1e3, 1e6)
+LEVELS = (1e-6, 1e-3, 0.1, 0.5, 0.9, 0.999, 1 - 1e-6)
+# Relative error against mpmath where shape + 1/concentration >= 0.01 (Notes of the head).
+TOLERANCES = {
+    F64: {"mean": 2e-12, "stddev": 2e-12, "entropy": 4e-15, "tail": 3e-10, "excess": 2e-10},
+    F32: {"mean": 4e-6, "stddev": 4e-6, "entropy": 2e-6, "tail": 2e-4, "excess": 3e-4},
+}
+
+
+def _params(a: float, p: float, dtype: torch.dtype) -> dict[str, torch.Tensor]:
+    return {
+        "scale": torch.ones(1, dtype=dtype),
+        "concentration": torch.tensor([a], dtype=dtype),
+        "shape": torch.tensor([p], dtype=dtype),
+    }
+
+
+def _references(a: float, p: float) -> dict[object, mpmath.mpf]:
+    """Moments, entropy, tail means and the excess at each quantile, for scale 1."""
+    a, p = mpmath.mpf(a), mpmath.mpf(p)
+    c = 1 / a
+    big_a, big_b = p + c, 1 - c
+    mean = mpmath.gamma(big_a) * mpmath.gamma(big_b) / mpmath.gamma(p)
+    second = mpmath.gamma(p + 2 * c) * mpmath.gamma(1 - 2 * c) / mpmath.gamma(p)
+    out: dict[object, mpmath.mpf] = {
+        "mean": mean,
+        "entropy": -mpmath.log(a * p)
+        + 1
+        + (1 + c) * (mpmath.digamma(p + 1) + mpmath.euler)
+        - c / p,
+    }
+    if a > 2:
+        out["stddev"] = mpmath.sqrt(second - mean**2)
+    for level in LEVELS:
+        lv = mpmath.mpf(level)
+        v = lv ** (1 / p)
+        lower = mean * mpmath.betainc(big_a, big_b, 0, v, regularized=True)
+        if v < 0.5:  # 1 - v may round to 1: the complement of the lower part instead
+            upper = mean - lower
+        else:
+            upper = mean * mpmath.betainc(big_b, big_a, 0, 1 - v, regularized=True)
+        out[("upper", level)] = upper / (1 - lv)
+        out[("lower", level)] = lower / lv
+        quantile = (1 / v - 1) ** (-c)
+        out[("excess", level)] = upper - quantile * (1 - lv)
+    return out
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_against_mpmath(dtype: torch.dtype) -> None:
+    """The references take the float values of the inputs: this measures the formulas."""
+    head = L.IndependentDagum()
+    tol = TOLERANCES[dtype]
+    worst: dict[str, float] = {}
+    with mpmath.workdps(50):
+        for a0, p0 in itertools.product(CONCENTRATIONS, SHAPES):
+            prm = _params(a0, p0, dtype)
+            a, p = float(prm["concentration"][0]), float(prm["shape"][0])
+            ref = _references(a, p)
+            p64 = {k: v.double() for k, v in prm.items()}
+            got: dict[object, torch.Tensor] = {
+                "mean": head.mean(prm),
+                "entropy": head.entropy(prm),
+            }
+            if "stddev" in ref:
+                got["stddev"] = head.stddev(prm)
+            for level in LEVELS:
+                got[("upper", level)] = head.upper_cvar(prm, level)
+                got[("lower", level)] = head.lower_cvar(prm, level)
+                k = head.quantile(p64, level)  # the threshold of the reference, exactly
+                got[("excess", level)] = head.expected_excess(prm, k.to(dtype))
+                ref[("excess", level)] = _excess_at(a, p, float(k.to(dtype)))
+            for key, value in got.items():
+                r = ref[key]
+                if abs(r) < (1e-300 if dtype == F64 else 1e-37):  # below the float range
+                    continue
+                kind = key if isinstance(key, str) else key[0]
+                kind = "tail" if kind in ("upper", "lower") else kind
+                if kind == "entropy":
+                    err = abs(float(value) - float(r)) / max(1.0, abs(float(r)))
+                else:
+                    err = float(abs(mpmath.mpf(float(value)) / r - 1))
+                worst[kind] = max(worst.get(kind, 0.0), err)
+                assert err < tol[kind], (kind, a0, p0, key, err)
+    assert set(worst) == set(tol)
+
+
+def _excess_at(a: float, p: float, k: float) -> mpmath.mpf:
+    """E[(Y - k)+] for scale 1: the integral of the quantile function above F(k), minus
+    k (1 - F(k)), at 50 digits; the mean where k rounds to 0."""
+    a, p, k = mpmath.mpf(a), mpmath.mpf(p), mpmath.mpf(k)
+    c = 1 / a
+    big_a, big_b = p + c, 1 - c
+    mean = mpmath.gamma(big_a) * mpmath.gamma(big_b) / mpmath.gamma(p)
+    if k == 0:
+        return mean
+    v = 1 / (1 + k ** (-a))  # F(k)^(1/p)
+    if v < 0.5:
+        upper = mean * (1 - mpmath.betainc(big_a, big_b, 0, v, regularized=True))
+    else:
+        upper = mean * mpmath.betainc(big_b, big_a, 0, 1 / (1 + k**a), regularized=True)
+    return upper + k * mpmath.expm1(p * mpmath.log(v))
+
+
+def test_shape_one_is_the_log_logistic() -> None:
+    dagum, ll = L.IndependentDagum(event_shape=1), L.IndependentLogLogistic(event_shape=1)
+    a = torch.tensor([[0.7], [1.5], [2.5], [40.0]], dtype=F64)
+    p = {"scale": torch.full_like(a, 3.0), "concentration": a, "shape": torch.ones_like(a)}
+    q = {"scale": p["scale"], "concentration": a}
+    y = torch.tensor([[0.01], [1.0], [3.0], [1e4]], dtype=F64)
+    torch.testing.assert_close(dagum.log_prob(p, y), ll.log_prob(q, y), rtol=1e-12, atol=0)
+    torch.testing.assert_close(dagum.cdf(p, y), ll.cdf(q, y), rtol=1e-12, atol=0)
+    torch.testing.assert_close(dagum.entropy(p), ll.entropy(q), rtol=1e-12, atol=1e-14)
+    torch.testing.assert_close(dagum.mean(p), ll.mean(q), rtol=1e-12, atol=0)
+    torch.testing.assert_close(dagum.stddev(p), ll.stddev(q), rtol=1e-12, atol=0)
+    levels = (0.01, 0.5, 0.99)
+    torch.testing.assert_close(
+        dagum.quantiles(p, levels), ll.quantiles(q, levels), rtol=1e-12, atol=0
+    )
+    for level in (0.1, 0.9):
+        torch.testing.assert_close(
+            dagum.upper_cvar(p, level), ll.upper_cvar(q, level), rtol=1e-10, atol=0
+        )
+
+
+def test_tails_are_continuous_at_the_switch() -> None:
+    """The series below shape 10 and the expansion from it agree across the switch."""
+    head = L.IndependentDagum()
+    shapes = torch.tensor([10.0 - 1e-9, 10.0], dtype=F64)
+    p = {"scale": torch.ones(2, dtype=F64), "concentration": torch.full_like(shapes, 3.0)}
+    p["shape"] = shapes
+    for level in LEVELS:
+        for fn in (head.upper_cvar, head.lower_cvar):
+            v = fn(p, level)
+            assert abs(float(v[0] / v[1]) - 1) < 1e-9, (fn.__name__, level)
+
+
+def test_moments_that_do_not_exist() -> None:
+    head = L.IndependentDagum()
+    a = torch.tensor([0.5, 1.0, 1.5, 2.0, 3.0], requires_grad=True)
+    p = {"scale": torch.ones(5), "concentration": a, "shape": torch.full((5,), 2.0)}
+    mean, sd = head.mean(p), head.stddev(p)
+    assert torch.isinf(mean[:2]).all() and torch.isfinite(mean[2:]).all()
+    assert torch.isinf(sd[:4]).all() and torch.isfinite(sd[4:]).all()
+    upper, lower = head.upper_cvar(p, 0.9), head.lower_cvar(p, 0.1)
+    assert torch.isinf(upper[:2]).all() and torch.isnan(lower[:2]).all()
+    excess = head.expected_excess(p, torch.ones(5))
+    assert torch.isinf(excess[:2]).all() and torch.isfinite(excess[2:]).all()
+    # The gradient of the finite elements is finite, and 0 for the others.
+    (grad,) = torch.autograd.grad(
+        (mean[2:].sum() + sd[4:].sum() + upper[2:].sum() + lower[2:].sum()), a
+    )
+    assert torch.isfinite(grad).all() and (grad[:2] == 0).all()
+
+
+def test_quantiles_in_both_tails() -> None:
+    head = L.IndependentDagum()
+    p = {k: v.expand(4) for k, v in _params(2.0, 0.05, F64).items()}
+    levels = (1e-12, 1e-3, 0.5, 1 - 1e-9)
+    got = torch.diagonal(head.quantiles(p, levels))
+    with mpmath.workdps(40):
+        for g, q in zip(got.tolist(), levels, strict=True):
+            v = mpmath.mpf(q) ** (1 / mpmath.mpf(0.05))
+            want = (1 / v - 1) ** (-mpmath.mpf(0.5))
+            assert abs(g / float(want) - 1) < 1e-13, q
+    # And the cdf at them, relative in both tails.
+    cdf = head.cdf(p, got)
+    torch.testing.assert_close(cdf, torch.tensor(levels, dtype=F64), rtol=1e-12, atol=0)
+
+
+def test_geometric_mean_is_the_scale_statistic() -> None:
+    g = torch.Generator().manual_seed(0)
+    head = L.IndependentDagum(event_shape=1)
+    p = {"scale": torch.full((20000, 1), 3.0, dtype=F64)}
+    p["concentration"] = torch.full_like(p["scale"], 0.7)  # no mean
+    p["shape"] = torch.full_like(p["scale"], 2.0)
+    y = head.sample(p, generator=g)
+    head.estimate_target_stats_(y)
+    torch.testing.assert_close(head.target_scale, y.log().mean().exp().float().reshape(1))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        params = head(torch.zeros(20000, head.input_size))
+        kleros.losses.NLLLoss(head)(params, y.float())
+    assert math.isfinite(float(head.target_scale))
