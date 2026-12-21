@@ -237,7 +237,7 @@ Notes:
   `−log ℓ = shape` (a series in `−log ℓ / shape`, convergent below 2π); the excess is
   their Rockafellar–Uryasev form. Accuracy and its corners in the Notes (design 0031,
   D4). No KL divergence, no closed-form CRPS. `safe_value` is `scale`.
- with location 0 (the stable
+- **`IndependentLevy`**: `y > 0`, the Lévy distribution with location 0 (the stable
   distribution with `α = ½`, `β = 1`; the inverse gamma with shape ½ and scale `scale/2`,
   which `to_torch` returns). Scale-only standardisation, whose statistic is the harmonic mean
   `n/Σ(1/y)`, the maximum-likelihood scale, not the mean of `y`, which does not exist
