@@ -144,6 +144,20 @@ class InfiniteMomentsReference(ScipyReference):
         return torch.nan_to_num(super().stddev, nan=math.inf)
 
 
+class KumaraswamyReference(td.Kumaraswamy):
+    """torch's Kumaraswamy with the log density in closed form.
+
+    torch composes transforms, whose log density is off by 1e-6 near ``y = 1`` in
+    float64; ``log(ab) + (a - 1) log y + (b - 1) log(1 - y^a)``, with
+    ``log(1 - y^a) = log(-expm1(a log y))``, is exact there.
+    """
+
+    def log_prob(self, value: torch.Tensor) -> torch.Tensor:
+        a, b = self.concentration1, self.concentration0
+        log_y = torch.log(value)
+        return torch.log(a * b) + (a - 1) * log_y + (b - 1) * torch.log(-torch.expm1(a * log_y))
+
+
 class JohnsonSUReference(ScipyReference):
     """scipy's Johnson SU with moments from mpmath: scipy forms the variance in float64
     and overflows where the standard deviation is still finite (tailweight < 0.05)."""
@@ -726,6 +740,26 @@ def _cases() -> list[Case]:
                 # Beyond a concentration of 1e12 one float32 ulp of the mean is a sizeable
                 # part of the spread: no method resolves the distribution (Notes).
                 float32_valid=lambda p: p["concentration"] <= 1e12,
+            ),
+            Case(
+                kleros.layers.IndependentKumaraswamy,
+                {"event_shape": e},
+                lambda p: KumaraswamyReference(p["concentration1"], p["concentration0"]),
+                lambda p, y: -np.expm1(p["concentration0"] * np.log1p(-(y ** p["concentration1"]))),
+                lambda p, q: (
+                    (-np.expm1(np.log1p(-q) / p["concentration0"])) ** (1 / p["concentration1"])
+                ),
+                True,
+                positive_support=True,
+                support_end=1.0,
+                ref_sf=lambda p, y: np.exp(
+                    p["concentration0"] * np.log1p(-(y ** p["concentration1"]))
+                ),
+                # A small concentration0 puts mass within 2^-52 of 1, where float64 rounds
+                # the draws: P(Y > 1 - 2^-52) is about (concentration1 2^-52)^concentration0.
+                mc_valid=lambda p: (
+                    p["concentration0"] * np.log(p["concentration1"] * 2.0**-52) < np.log(1e-4)
+                ),
             ),
             Case(
                 kleros.layers.IndependentBeta,

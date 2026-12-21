@@ -38,6 +38,7 @@ from kleros.layers.heads.hurdle_gamma import IndependentHurdleGamma
 from kleros.layers.heads.hurdle_lognormal import IndependentHurdleLogNormal
 from kleros.layers.heads.inverse_wishart import InverseWishart
 from kleros.layers.heads.johnson_su import IndependentJohnsonSU
+from kleros.layers.heads.kumaraswamy import IndependentKumaraswamy
 from kleros.layers.heads.laplace import IndependentLaplace
 from kleros.layers.heads.levy import IndependentLevy
 from kleros.layers.heads.logistic import IndependentLogistic
@@ -132,6 +133,7 @@ __all__ = [
     "IndependentLevy",
     "IndependentLogLogistic",
     "IndependentDagum",
+    "IndependentKumaraswamy",
     "IndependentLogNormal",
     "IndependentLogistic",
     "IndependentMixtureLaplace",

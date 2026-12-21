@@ -94,8 +94,8 @@ def _lgamma_second_difference(x: Tensor, c: Tensor) -> Tensor:
 
 # Below shape _GAMMA_FROM the incomplete beta series; from it, the expansion in 1/p.
 _GAMMA_FROM = 10.0
-# Terms e_k p^-2k Gamma(2k + 1 - c, lam L) of the expansion: from p = 10 the terms shrink
-# by about (2k / (2 pi p))^2, so 11 of them reach 1e-13 of the value (design 0031, D4).
+# Terms of _gamma_expansion: for the Dagum head, from p = 10 they shrink by about
+# (2k / (2 pi p))^2, so 11 of them reach 1e-13 of the value (design 0031, D4).
 _GAMMA_TERMS = 11
 # psi(z) = log(expm1(z) / z) - z / 2 = sum_k d_k z^2k, d_k = B_2k / (2k (2k)!).
 _PSI_COEFFS = tuple(
@@ -160,34 +160,34 @@ def _beta_tails(
     return lower, upper
 
 
-def _gamma_tails(p: Tensor, c: Tensor, big_l: Tensor) -> tuple[Tensor, Tensor]:
-    """Return the logs of ``int_L^inf`` and ``int_0^L`` of ``expm1(w/p)^-c e^-w dw``.
+def _gamma_expansion(p: Tensor, sigma: Tensor, tau: Tensor, big_l: Tensor) -> tuple[Tensor, Tensor]:
+    """Return the logs of ``int_L^inf`` and ``int_0^L`` of ``g(w/p) e^(-w (1 + tau/p))``.
 
-    In ``w = -log u``, these are the integrals of the quantile function over
-    ``u < e^-L`` and ``u > e^-L``, over the scale. With ``expm1(z)^-c =
-    z^-c e^(-c z/2) exp(-c psi(z))`` and ``exp(-c psi(z)) = sum_k e_k z^2k``, each is
-    ``p^c sum_k e_k p^-2k lam^(c - 1 - 2k) Gamma(s_k) {Q, P}(s_k, lam L)``,
-    ``s_k = 2k + 1 - c``,
-    ``lam = 1 + c/(2p)``: one call of :func:`kleros._math.log_gammainc_pair` on the
-    stacked orders, every term relative to the first.
+    ``g(z) = (expm1(z) e^(-z/2))^sigma = z^sigma exp(sigma psi(z))``, with
+    ``psi(z) = log(expm1(z)/z) - z/2`` even. With ``exp(sigma psi(z)) = sum_k e_k z^2k``,
+    each integral is ``p^-sigma sum_k e_k p^-2k lam^-s_k Gamma(s_k) {Q, P}(s_k, lam L)``,
+    ``s_k = sigma + 2k + 1 > 0``, ``lam = 1 + tau/p``: one call of
+    :func:`kleros._math.log_gammainc_pair` on the stacked orders, every term relative to
+    the first. The terms shrink as ``(s_k / (2 pi p))^2``, so ``p`` must be large
+    against ``sigma`` (design 0031, D4 and D5).
     """
-    # e_n of exp(-c sum_k d_k z^2k), by the recurrence of the exponential of a series.
-    e = [torch.ones_like(c)]
+    # e_n of exp(sigma sum_k d_k z^2k), by the recurrence of the exponential of a series.
+    e = [torch.ones_like(sigma)]
     for n in range(1, _GAMMA_TERMS):
-        acc = torch.zeros_like(c)
+        acc = torch.zeros_like(sigma)
         for j in range(1, n + 1):
             acc = acc + j * _PSI_COEFFS[j - 1] * e[n - j]
-        e.append(-c * acc / n)
+        e.append(sigma * acc / n)
     coeff = torch.stack(e, -1)
     k = torch.arange(_GAMMA_TERMS, dtype=p.dtype, device=p.device)
-    order = 2 * k + 1 - c[..., None]
-    log_lam = _math.log1p(c / (2 * p))
+    order = sigma[..., None] + 2 * k + 1
+    log_lam = _math.log1p(tau / p)
     tiny = torch.finfo(p.dtype).tiny
     x = (torch.exp(log_lam) * big_l.clamp(min=tiny, max=1e6))[..., None].expand_as(order)
     log_p_inc, log_q_inc = _math.log_gammainc_pair(order, x)
     log_base = (
-        (c[..., None] - 2 * k) * torch.log(p)[..., None]
-        + (c[..., None] - 1 - 2 * k) * log_lam[..., None]
+        -(sigma[..., None] + 2 * k) * torch.log(p)[..., None]
+        - order * log_lam[..., None]
         + _math.lgamma(order)
     )
 
@@ -306,6 +306,13 @@ class IndependentDagum(DistributionHead):
     is near 1 and its complement loses digits: the lower tail mean beyond the median as
     :math:`1 / (a - 1)` (float32: 1e-2 at ``concentration`` 1.0001), and every tail as
     :math:`1 / (p + c)` where both are small; the excess also as :math:`a`.
+
+    The evaluation (:ref:`evaluation`) rates the head stable to raw outputs of scale 10.
+    At scale 30, one loss in a hundred exceeds the range of float32, where ``shape`` or
+    ``concentration`` reaches 1e26 to 1e34 and :math:`p \log \sigma(t)` is beyond
+    3e38; and one gradient in a thousand is not finite, where ``concentration`` reaches
+    1e34 next to a ``scale`` of 1e-6, so that the gradient with respect to ``scale``,
+    about :math:`a / b`, is beyond float32 too.
 
     The head has no closed-form KL divergence or CRPS.
 
@@ -498,7 +505,10 @@ class IndependentDagum(DistributionHead):
         half = torch.full_like(log_v, -math.log(2.0))
         lv, lw = torch.where(big, half, log_v), torch.where(big, half, log_w)
         lower_i, upper_i = _beta_tails(s_beta + c, cc, log_beta, lv, lw)
-        lower_g, upper_g = _gamma_tails(s_gamma, c, torch.where(big, big_l, torch.ones_like(s)))
+        # expm1(w/p)^-c e^-w = g(w/p) e^(-w (1 + c/(2p))) with sigma = -c.
+        lower_g, upper_g = _gamma_expansion(
+            s_gamma, -c, c / 2, torch.where(big, big_l, torch.ones_like(s))
+        )
         lower = torch.where(big, lower_g, log_ratio + lower_i)
         upper = torch.where(big, upper_g, log_ratio + upper_i)
         return lower, upper

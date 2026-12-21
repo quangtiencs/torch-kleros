@@ -52,6 +52,7 @@ Distribution heads
    PowerSpherical
    IndependentGamma
    IndependentBeta
+   IndependentKumaraswamy
    IndependentPoisson
    IndependentNegativeBinomial
    IndependentStudentT

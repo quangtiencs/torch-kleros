@@ -13,6 +13,12 @@ affected heads.
 
 ### Added
 
+- `IndependentKumaraswamy`, the Kumaraswamy distribution on `(0, 1)` (design 0031), with
+  `concentration1` and `concentration0` as `torch.distributions.Kumaraswamy`: the shapes
+  of the beta distribution with a closed-form cdf and quantile function, so quantiles,
+  sampling and `rsample` need no root finding. The mean, standard deviation, entropy and
+  tail risk are closed form; its CRPS has a closed form that is not written yet. Raw
+  outputs of 0 give the uniform distribution.
 - `IndependentDagum`, the Dagum (Burr III) distribution on `y > 0` (design 0031): the
   log-logistic cdf to the power `shape`, so that the lower tail has its own shape while
   the upper tail keeps the power decay of `concentration`; the model of incomes and

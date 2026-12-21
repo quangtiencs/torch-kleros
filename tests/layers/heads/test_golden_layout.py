@@ -127,6 +127,13 @@ def test_dagum_layout() -> None:
     assert not hasattr(head, "target_loc")
 
 
+def test_kumaraswamy_layout() -> None:
+    head = kleros.layers.IndependentKumaraswamy(event_shape=2)
+    assert list(head.param_specs()) == ["concentration1", "concentration0"]
+    assert _positions(head) == {"concentration1": [0, 1], "concentration0": [2, 3]}
+    assert not hasattr(head, "target_scale")
+
+
 def test_levy_layout() -> None:
     head = kleros.layers.IndependentLevy(event_shape=2)
     assert list(head.param_specs()) == ["scale"]

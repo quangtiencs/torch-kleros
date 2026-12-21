@@ -27,7 +27,7 @@ of one target; `()` means a scalar per sample.
 | classes 0, ..., K - 1 | `IndependentCategorical` | |
 | ordered classes (ratings, grades) | `IndependentOrdinalLogistic` | |
 | successes out of a known number of trials | `IndependentBinomial` | `IndependentBetaBinomial` (overdispersed) |
-| proportion in (0, 1) | `IndependentBeta` | |
+| proportion in (0, 1) | `IndependentBeta` | `IndependentKumaraswamy` (shapes, not a mean; closed-form quantiles and sampling) |
 | proportion in [0, 1] with exact 0s or 1s | `IndependentZeroOneInflatedBeta` | |
 | shares that sum to 1 | `Dirichlet` | |
 | symmetric positive-definite matrices | `Wishart` | `InverseWishart` (conjugate covariance prior) |
@@ -149,6 +149,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentRightCensoredLogNormal` | | `loc`, `scale` (of `log y`), `uncensored` | affine on `log y` | mean, stddev, entropy | yes | yes | no | yes |
 | `IndependentGamma` | | `concentration`, `scale` | scale-only | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentBeta` | | `proportion` (mean), `concentration` | none | mean, stddev, entropy | yes | yes | yes | yes |
+| `IndependentKumaraswamy` | | `concentration1`, `concentration0` | none | mean, stddev, entropy | yes | no | no | yes |
 | `IndependentZeroOneInflatedBeta` | | `gate_logits` (E, 3), `proportion`, `concentration` | none | mean, stddev | no | no | yes | yes |
 | `IndependentDiscreteLaplace` | | `rate_pos`, `rate_neg` | none | mean, stddev, entropy | no | no | yes | yes |
 | `IndependentHistogram` | `bounds` | `logits` (E, K) | none | mean, stddev, entropy | no | yes | yes | yes |

@@ -51,6 +51,7 @@ Head                                                             Noise          
 :class:`~kleros.layers.IndependentStable`                        standard S0 stable of the head's ``alpha``, ``beta`` (Chambers–Mallows–Stuck)     yes
 :class:`~kleros.layers.IndependentGamma`                         ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly     yes (implicit)
 :class:`~kleros.layers.IndependentBeta`                          ``U(0, 1)`` for ``transform_noise``; ``sample`` and ``rsample`` draw directly     yes (implicit)
+:class:`~kleros.layers.IndependentKumaraswamy`                   ``log U``, ``U ~ U(0, 1)``, as ``log(1 - q)`` of the quantile                     yes
 :class:`~kleros.layers.IndependentPoisson`                       ``U(0, 1)`` for ``transform_noise``; ``sample`` uses ``torch.poisson``            no
 :class:`~kleros.layers.IndependentNegativeBinomial`              ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gamma, then Poisson         no
 :class:`~kleros.layers.IndependentCategorical`                   ``U(0, 1)``, through the cumulative probabilities                                 no

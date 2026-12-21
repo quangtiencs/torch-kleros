@@ -84,6 +84,10 @@
      - **stable to raw x10**. Finite gradients at raw x30: 98.4%. log_prob 2e-07 (wide 5e-07); quantiles 7e-07 (wide 5e-05)
      - **slow**. Steps to remove 90% of the excess NLL: > 2000. Excess at start 18.26, at 2000 steps 13.437
      - Quantiles: closed form; rsample: yes. Eager 0.17 ms; ONNX 0.24 ms (118 nodes); .pt2 0.24 ms; AOTI 0.23 ms
+   * - :class:`~kleros.layers.IndependentKumaraswamy`
+     - **stable to raw x10**. Finite gradients at raw x30: 99.9%. log_prob 3e-07 (wide 2e-06); quantiles 5e-05 (wide 5e-05)
+     - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 2.55, at 2000 steps 0.019
+     - Quantiles: closed form; rsample: yes. Eager 0.98 ms; ONNX 2.83 ms (685 nodes); .pt2 1.41 ms; AOTI 0.36 ms
    * - :class:`~kleros.layers.IndependentLaplace`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 1e-07 (wide 2e-07); quantiles 1e-07 (wide 5e-05)
      - **moderate**. Steps to remove 90% of the excess NLL: 525. Excess at start 0.63, at 2000 steps 0.023

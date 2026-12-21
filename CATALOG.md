@@ -48,6 +48,7 @@ is `logits_softmax` with no role.
 | `IndependentLevy` | `scale` (E) | closed form, `scale/a_q²`, `a_q = −Φ⁻¹(q/2)` in Python (`statistics.NormalDist`) | `Z ~ N(0,1)`; `scale/Z²` | yes |
 | `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start; above the median, the root of the right-tail asymptote `x^{k−1}e^{−x}(1 + (k − 1)/x + (k − 1)(k − 2)/x²)/Γ(k)` where it lies beyond `2(k + 1)`, or for `k < 1` beyond Wilson–Hilferty), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 | `IndependentBeta` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | safeguarded Halley in `logit y` (7 steps, `invbetai` start), bracket from the dtype's least subnormal to its mirror, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
+| `IndependentKumaraswamy` | `concentration1`, `concentration0` (E, `positive_exp`); no roles | closed form, `exp(log1mexp(log1p(−q)/b)/a)`, `log1p(−q)` in Python | `log U`, `U ~ U(0,1)`, as the log survival level of the quantile | yes |
 | `IndependentPoisson` | `rate` (E, `positive_exp`, `scale`) | the root `x` of `G(x) = Φ⁻¹(q)`, `G(x) = sgn(x − λ)√(2(x log(x/λ) − x + λ))`, by 4 safeguarded Newton steps in `√x` and one in `x − λ`, then 2 steps of integer bisection on `(⌈x − ½⌉ − 2, ⌈x + ½⌉]` (design 0024) | `u ~ U(0,1)`; inverse cdf. `sample` uses `torch.poisson` | no |
 | `IndependentNegativeBinomial` | `rate` (E, `positive_exp`, `scale`), `concentration` (E, `positive_exp`) | the gamma quantile `x_q` (shape `r`, mean `μ`), then the root `m` of `G(m) = G_Γ(x_q)` for the signed roots of twice the divergences, by 4 safeguarded Newton steps in `√m`, then 2 steps of integer bisection on `(⌈m − ½⌉ − 2, ⌈m + ½⌉]` (design 0024) | `u ~ U(0,1)`; inverse cdf. `sample` draws `Gamma(r, r/μ)`, then Poisson | no |
 | `IndependentCategorical(num_categories=K, temperature=1.0)` | `logits` (E, K) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)`; `min(Σ_j [cumsum(probs)_j < u], K − 1)` | no |
@@ -257,6 +258,21 @@ Notes:
   1 has `log_prob = −inf`. Quantiles meet the special tier; float32 cannot resolve `y` within
   `6e-8` of 1. Log-space gamma draws, `log G(a) = log G(a + 1) + log(U)/a`, neither underflow
   for small concentrations nor lose `generator=`. `safe_value` is `proportion`.
+- **`IndependentKumaraswamy`**: `0 < y < 1`, `F = 1 − (1 − y^a)^b` with `a` =
+  `concentration1` and `b` = `concentration0`, the names and order of
+  `torch.distributions.Kumaraswamy`; raw 0 gives the uniform distribution. No
+  standardisation. The beta distribution's shapes with a closed-form cdf, quantiles and
+  `rsample`: no root finding. `log_prob` is `log(ab) + (a − 1)log y + (b − 1)log(1 − y^a)`,
+  `log(1 − y^a) = log1mexp(a·log y)`, so both tails keep their relative accuracy; `y` equal
+  to 0 or 1 has `log_prob = −inf`. With `c = 1/a`, `mean = Γ(1 + c)Γ(1 + b)/Γ(1 + b + c)`
+  (`log B` centred with Stirling's formula); `stddev` from the second differences of
+  `lgamma` summed as positive terms up to `c = 2`, the logs of the moments above it, and a
+  series in `b` below `b = 0.1`, where those cancel. Entropy in closed form. The excess is
+  one positive term, `mean·I_{1−k^a}(b + 1, c)`; the tail means are incomplete beta
+  functions below `concentration0 = 10` and the expansion in incomplete gamma functions of
+  `IndependentDagum` from there, while `c ≤ b^(2/3)`. Accuracy and its corners in the Notes
+  (design 0031, D5). No KL divergence; the CRPS has a closed form not written yet.
+  `safe_value` is the median.
 - **`IndependentPoisson`**: counts in any dtype; non-integer or negative `y` has
   `log_prob = −inf`. Scale-only on `rate`: `y` is never transformed and there is no NLL offset
   (a mass has no Jacobian). `log_prob` is centred, `−k·φ(λ/k) − ½log(2πk) − r(k)` for `k ≥ 1`

@@ -48,7 +48,7 @@ binary, 0 or 1                          :class:`~kleros.layers.IndependentBernou
 positive, lifetimes and waiting times   :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
 positive, power upper tail (incomes)    :class:`~kleros.layers.IndependentLogLogistic`, :class:`~kleros.layers.IndependentDagum`
 positive, no mean (hitting times)       :class:`~kleros.layers.IndependentLevy`
-proportions in (0, 1)                   :class:`~kleros.layers.IndependentBeta`
+proportions in (0, 1)                   :class:`~kleros.layers.IndependentBeta`, :class:`~kleros.layers.IndependentKumaraswamy`
 counts                                  :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
 classes 0, ..., K - 1                   :class:`~kleros.layers.IndependentCategorical`
 ordered classes (ratings, grades)       :class:`~kleros.layers.IndependentOrdinalLogistic`
@@ -430,6 +430,36 @@ e.g. ``(y * (n - 1) + 0.5) / n``.
 
    The log link for ``concentration`` against a softplus link
    (:ref:`sphx_glr_auto_examples_plot_beta_regression.py`).
+
+
+.. _heads-kumaraswamy:
+
+Kumaraswamy
+-----------
+
+:class:`~kleros.layers.IndependentKumaraswamy` takes the shapes of the beta distribution
+on ``(0, 1)``, U-shaped, J-shaped or with one mode, with a cdf, quantiles and samples in
+closed form: :math:`F(y) = 1 - (1 - y^a)^b`, with :math:`a` = ``concentration1`` and
+:math:`b` = ``concentration0``, the names of :class:`torch.distributions.Kumaraswamy`.
+Where the beta head finds its quantiles by Halley's method, this head needs no root
+finding, so its quantiles, samples and ``rsample`` cost a few operations and export to
+small graphs. Raw outputs of 0 give the uniform distribution; there is no
+standardisation, and targets equal to 0 or 1 have ``log_prob = -inf``, as for the beta
+head.
+
+It predicts shapes, not a mean and a precision: use :class:`~kleros.layers.IndependentBeta`
+for beta regression of a mean proportion. The mean, standard deviation, entropy and tail
+risk are closed form, in gamma and incomplete beta functions; from ``concentration0`` 10
+on, the tails switch to the expansion in incomplete gamma functions of the Dagum head.
+The Notes of the class give their accuracy, and the one corner where float32 loses
+digits (the expected excess for ``concentration1`` above 100). The CRPS has a closed
+form that is not written yet: train it with the NLL.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentKumaraswamy(event_shape=1)
+    params = head(proj(features))
+    head.quantiles(params, (0.05, 0.5, 0.95))  # closed form, no root finding
 
 
 .. _heads-poisson:

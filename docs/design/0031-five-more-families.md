@@ -142,17 +142,48 @@ in the library.
     `log y − log scale`.
 
 - **D5. Kumaraswamy.** `F = 1 − (1 − y^a)^b`, `a` = `concentration1`, `b` =
-  `concentration0`, `c = 1/a`:
+  `concentration0`, `c = 1/a`, both `positive_exp` with no role, so no standardisation
+  and raw 0 is the uniform distribution:
   - `log p = log(ab) + (a − 1) log y + (b − 1)·log1mexp(a log y)`, the cdf as
-    `−expm1(b·log1mexp(a log y))` and the survival function as `exp(b·log1mexp(a log y))`;
-  - quantile `exp(log(−expm1(log1p(−q)/b))/a)`, exact tier; uniform noise through the
-    quantile, `rsample`;
-  - `mean = b·B(1 + c, b)`; `stddev = mean·√expm1(D)`, `D = Δ²(1) − Δ²(1 + b)`, `Δ²(x)`
-    the second difference of `log Γ` at `x` with step `c`, the difference of the two
-    written term by term so that nothing cancels when `b` or `c` is small;
+    `−expm1(b·log1mexp(a log y))` and the survival function as `exp(b·log1mexp(a log y))`.
+    torch's `Kumaraswamy.log_prob` composes transforms and is off by 1e-6 near `y = 1`
+    in float64, so the tests compare with this closed form;
+  - quantile `exp(log1mexp(log1p(−q)/b)/a)`, exact tier; the noise is `log U`, the log
+    survival level, through the same formula, so `rsample` exists and `safe_value` is
+    the median;
+  - `mean = Γ(1 + c)Γ(1 + b)/Γ(1 + b + c) = (cb/(c + b))·B(c, b)`, `log B` centred with
+    Stirling's formula and `a log(a/s)` as `−a log1p(b/a)`, so a tiny `b` or `c` loses
+    nothing;
+  - `stddev = mean·√expm1(D)`, `D = g(0) − g(b)`,
+    `g(x) = log Γ(1 + x + 2c) − 2 log Γ(1 + x + c) + log Γ(1 + x)`. Up to `c = 2`,
+    `Σ_k log1p(P_k)` with `P_k` a product of positive factors, ten terms directly and the
+    rest as `Σ_j c^{2j}(ζ(2j, X) − ζ(2j, X + b))/j`, each power difference
+    `X^{−m}·(−expm1(−m log1p(b/X)))`. Above `c = 2` the logs of the moments, which
+    cancel as `b` vanishes: float32 lost everything at `a = 0.4`, `b = 1e-8` (a factor
+    of 12). So below `b = 0.1` the series
+    `D = −b g′(0) − Σ_{n≥2} (−b)^n/n (ζ(n) − 2ζ(n, 1 + c) + ζ(n, 1 + 2c))`, sixteen
+    terms, measured within 2e-6 (float32) and 3e-13 (float64) over `a` from 1e-4 to ½
+    and `b` from 1e-8 to 1;
   - entropy `(1 − 1/b) + (1 − c)(ψ(b + 1) + γ) − log(ab)` [3];
-  - `expected_excess(k) = mean·I_{1−k^a}(b + 1, c)`; tail means
-    `mean·I_v(b, 1 + c)/(1 − L)` and `mean·I_{1−v}(1 + c, b)/L`, `v = (1 − L)^{1/b}`;
+  - `expected_excess(k) = mean·I_{1−k^a}(b + 1, c)`, one positive term; tail means
+    `mean·I_v(b, 1 + c)/(1 − ℓ)` and `mean·I_{1−v}(1 + c, b)/ℓ`, `v = (1 − ℓ)^{1/b}`, by
+    the incomplete beta series of the Dagum head (D4);
+  - from `b = 10` the series needs about `b` terms, so, as for the Dagum head, in
+    `w = −log(1 − u)`: `(−expm1(−w/b))^c e^{−w} = g(w/b) e^{−w(1 + c/(2b))}` with
+    `g(z) = (expm1(z) e^{−z/2})^σ = z^σ exp(σψ(z))`, `σ = c`. `_gamma_expansion(p, σ, τ, L)`
+    is the shared form, `p^{−σ} Σ_k e_k(σ) p^{−2k} λ^{−s_k} Γ(s_k){Q, P}(s_k, λL)`,
+    `s_k = σ + 2k + 1`, `λ = 1 + τ/p`: Dagum is `σ = −c`, `τ = c/2`, the Kumaraswamy
+    tails `σ = c`, `τ = c/2` at `L = −log(1 − ℓ)`, and its excess, in
+    `t = −b log(1 − s)`, `(c/b)` times `σ = c − 1`, `τ = (c + 1)/2` above
+    `T = −b log(1 − k^a)`. The terms shrink as `c(c + 2k)²/(24b²k)` for large `c`, so
+    the expansion is used only while `c ≤ b^{2/3}`, the series elsewhere;
+  - measured against mpmath (`tests/layers/heads/test_kumaraswamy.py`) for both
+    concentrations from 0.01 to 1e4, levels 1e-6 to `1 − 1e-6`: mean 1.6e-12 (float64)
+    and 4.4e-6 (float32), stddev 8.3e-13 and 3.3e-6, entropy 4.6e-16 and 1.4e-6, tail
+    means 2.5e-12 and 1.7e-5, excess 2.3e-11 and, for `concentration1` up to 100,
+    3.2e-5. Above it the float32 excess grows with `a` (5.8e-4 at `a = 1000`, 3.4e-2 at
+    1e4): with `c` small and `1 − k^a` near 1, `I` is the complement of a value near 1,
+    and the series on the other side has a second parameter `b + 1 > 1`;
   - no closed-form KL within the family; the CRPS is closed form in incomplete beta
     functions and is not written yet (§9.5).
 

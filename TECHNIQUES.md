@@ -25,6 +25,7 @@ numerical methods. A method that is removed loses its row.
 | α-stable distribution in the S0 parameterisation | Power tails, possibly skewed, as heavy as the data demand, the variance or the mean need not exist: the limits of sums of independent shocks, with a learned tail index and skewness, in a parameterisation where `loc` and `scale` stay a location and a scale through `α = 1` | Nolan (2020) | `kleros.layers.IndependentStable` | 0028 |
 | McCulloch's quantile estimator | A start for the tail index and skewness from ratios of five sample quantiles, which the location and scale do not change | McCulloch (1986) | `kleros.layers.IndependentStable.estimate_alpha_beta_` | 0028 |
 | Dagum distribution | Incomes and sizes whose two tails differ: the log-logistic cdf to a power, a power upper tail and a separate lower one | Dagum (1977); Kleiber (2008) | `kleros.layers.IndependentDagum` | 0031 |
+| Kumaraswamy distribution | Targets in (0, 1) with the shapes of the beta distribution, but a closed-form cdf and quantile function, so that quantiles and samples need no root finding | Kumaraswamy (1980); Jones (2009) | `kleros.layers.IndependentKumaraswamy` | 0031 |
 | Asymmetric discrete Laplace distribution | Signed integer targets as the difference of two geometric variables | Kozubowski and Inusah (2006) | `kleros.layers.IndependentDiscreteLaplace` | — |
 | Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
 | Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
@@ -255,6 +256,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   doi:10.1145/355744.355753
 - Hunter, D. R. and Lange, K. (2004). A tutorial on MM algorithms. *The American
   Statistician* 58(1), 30–37. doi:10.1198/0003130042836
+- Jones, M. C. (2009). Kumaraswamy's distribution: a beta-type distribution with some
+  tractability advantages. *Statistical Methodology* 6(1), 70–81.
+  doi:10.1016/j.stamet.2008.04.001
 - Jordan, A., Krüger, F. and Lerch, S. (2019). Evaluating probabilistic forecasts with
   scoringRules. *Journal of Statistical Software* 90(12). doi:10.18637/jss.v090.i12
 - Imani, E. and White, M. (2018). Improving regression performance with distributional
@@ -278,6 +282,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   multinomial logistic regression: fast algorithms and generalization bounds. *IEEE
   Transactions on Pattern Analysis and Machine Intelligence* 27(6), 957–968.
   doi:10.1109/TPAMI.2005.127
+- Kumaraswamy, P. (1980). A generalized probability density function for double-bounded
+  random processes. *Journal of Hydrology* 46(1–2), 79–88.
+  doi:10.1016/0022-1694(80)90036-0
 - Kusupati, A., Bhatt, G., Rege, A., Wallingford, M., Sinha, A., Ramanujan, V.,
   Howard-Snyder, W., Chen, K., Kakade, S., Jain, P. and Farhadi, A. (2022). Matryoshka
   representation learning. *NeurIPS*. arXiv:2205.13147

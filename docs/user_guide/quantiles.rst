@@ -77,6 +77,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.IndependentLevy`                                     closed form        ``scale / a**2``, ``a = -Phi^-1(q / 2)`` from :class:`statistics.NormalDist`
 :class:`~kleros.layers.IndependentGamma`                                    Newton             in ``log y``; bracket from ``P(k, x) <= x**k / Gamma(k + 1)`` and Cantelli; special tier
 :class:`~kleros.layers.IndependentBeta`                                     Halley             in ``logit y`` down to the smallest subnormal; special tier
+:class:`~kleros.layers.IndependentKumaraswamy`                              closed form        ``(1 - (1 - q)**(1 / concentration0))**(1 / concentration1)``, ``log(1 - q)`` from Python
 :class:`~kleros.layers.IndependentPoisson`                                  signed root        Newton on ``G(x) = ndtri(q)``, then two integer bisection steps
 :class:`~kleros.layers.IndependentNegativeBinomial`                         signed root        from the gamma quantile, Newton on ``G(m) = G_gamma(x_q)``, then two integer bisection steps
 :class:`~kleros.layers.IndependentCategorical`                              none               labels have no order: ``NotImplementedError``
