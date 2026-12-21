@@ -32,9 +32,10 @@ affected heads.
   the upper tail keeps the power decay of `concentration`; the model of incomes and
   wealth. The cdf, quantiles, sampling (`rsample` too), entropy and tail risk are closed
   form; the tail integrals are incomplete beta functions below `shape = 10` (and far in
-  the lower tail) and an
-  expansion in incomplete gamma functions from there. Moments, defaults and the
-  geometric-mean statistic are those of `IndependentLogLogistic`.
+  the lower tail) and an expansion in incomplete gamma functions from there. Moments,
+  defaults and the geometric-mean statistic are those of `IndependentLogLogistic`, and
+  so are the tails where `concentration <= 1`: `expected_excess` and `upper_cvar` are
+  `inf` and `lower_cvar` is NaN (not written yet, `SPEC.md` §9.17).
 - `IndependentLogLogistic`, the log-logistic distribution on `y > 0` (design 0031): `log y`
   is logistic, `scale` is the median and `concentration` the tail index of an upper tail
   that decays as a power. The third standard family of accelerated failure-time models,
@@ -53,8 +54,8 @@ affected heads.
   its tail means refine the quantile by two Newton steps on the log of the tail mass
   first, since the quantile alone can miss a tail of mass 1e-6 in float32. Both
   serve tails with relative accuracy from levels 1e-6 to `1 - 1e-6` (Notes of each
-  head). Serving a gamma tail adds 5 400 (upper) or 6 400 (lower) ONNX nodes
-  (design 0027).
+  head). Next to a served quantile, the upper tail of a gamma head adds 5 400 ONNX
+  nodes and both tails 11 800 (design 0027).
 - `entropy` in closed form for `IndependentBeta`, `Dirichlet`, `MultivariateNormalTriL` and
   `MultivariateNormalLowRank` (`has_entropy`, design 0027), also served as the summary
   `"entropy"`. The beta and Dirichlet entropies cancel their large terms with Stirling's
