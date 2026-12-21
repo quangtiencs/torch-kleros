@@ -23,7 +23,8 @@ affected heads.
   log-logistic cdf to the power `shape`, so that the lower tail has its own shape while
   the upper tail keeps the power decay of `concentration`; the model of incomes and
   wealth. The cdf, quantiles, sampling (`rsample` too), entropy and tail risk are closed
-  form; the tail integrals are incomplete beta functions below `shape = 10` and an
+  form; the tail integrals are incomplete beta functions below `shape = 10` (and far in
+  the lower tail) and an
   expansion in incomplete gamma functions from there. Moments, defaults and the
   geometric-mean statistic are those of `IndependentLogLogistic`.
 - `IndependentLogLogistic`, the log-logistic distribution on `y > 0` (design 0031): `log y`

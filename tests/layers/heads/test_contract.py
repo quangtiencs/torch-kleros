@@ -863,7 +863,7 @@ def test_estimate_target_stats(case: Case) -> None:
     t = torch.log(y[2:]) if case.log_target else y[2:]
     if _scale_only(case):
         # The harmonic mean for the Lévy head, whose mean does not exist, and the geometric
-        # mean for the log-logistic head, whose mean may not exist (SPEC §7.2).
+        # mean for the log-logistic and Dagum heads, whose mean may not exist (SPEC §7.2).
         want = {
             "mean": lambda: t.mean(0),
             "harmonic": lambda: 1 / (1 / t).mean(0),

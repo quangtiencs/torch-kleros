@@ -7,6 +7,7 @@ tails at ``concentration0 = 10``, float32, and the cases that are beta distribut
 """
 
 import itertools
+import math
 
 import mpmath
 import pytest
@@ -19,11 +20,12 @@ L = kleros.layers
 F32, F64 = torch.float32, torch.float64
 
 CONCENTRATIONS1 = (0.01, 0.5, 3.0, 100.0, 1e4)
-CONCENTRATIONS0 = (0.01, 1.0, 9.99, 10.0, 1e3)
+CONCENTRATIONS0 = (0.01, 1.0, 9.99, 10.0, 1e3, 1e4)
 LEVELS = (1e-6, 0.1, 0.5, 0.9, 1 - 1e-6)
-# Relative error against mpmath (the entropy: relative to max(1, |H|)); in float32 for
-# concentration1 up to 100: from 1e4 the excess, I_{1 - k^a}(b + 1, c) with c = 1e-4 and
-# 1 - k^a near 1, comes from the complement of a value near 1 (Notes of the head).
+# Relative error against mpmath (the entropy: relative to max(1, |H|)): the bounds of the
+# Notes of the head. The float32 excess only for concentration1 up to 100: above,
+# I_{1 - k^a}(b + 1, c) with c small and 1 - k^a near 1 comes from the complement of a
+# value near 1, and loses up to 4e-6 * concentration1.
 TOLERANCES = {
     F64: {"mean": 5e-12, "stddev": 5e-12, "entropy": 2e-15, "tail": 1e-11, "excess": 3e-11},
     F32: {"mean": 2e-5, "stddev": 2e-5, "entropy": 4e-6, "tail": 6e-5, "excess": 1e-4},
@@ -85,8 +87,6 @@ def test_against_mpmath(dtype: torch.dtype) -> None:
     seen: set[str] = set()
     with mpmath.workdps(50):
         for a0, b0 in itertools.product(CONCENTRATIONS1, CONCENTRATIONS0):
-            if dtype == F32 and a0 > 100:
-                continue
             prm = _params(a0, b0, dtype)
             a, b = float(prm["concentration1"][0]), float(prm["concentration0"][0])
             ref = _references(a, b)
@@ -100,7 +100,7 @@ def test_against_mpmath(dtype: torch.dtype) -> None:
                 got[("upper", level)] = head.upper_cvar(prm, level)
                 got[("lower", level)] = head.lower_cvar(prm, level)
                 k = head.quantile(p64, level).to(dtype)
-                if 0 < float(k) < 1:
+                if 0 < float(k) < 1 and (dtype == F64 or a0 <= 100):
                     got[("excess", level)] = head.expected_excess(prm, k)
                     ref[("excess", level)] = _excess(a, b, float(k))
             for key, value in got.items():
@@ -137,6 +137,25 @@ def test_beta_cases(a: float, b: float) -> None:
     levels = (1e-6, 0.3, 1 - 1e-6)
     want = torch.tensor([[ref.ppf(q) for q in levels]], dtype=F64)[:, None]
     torch.testing.assert_close(head.quantiles(p, levels), want, rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize(("a", "b"), [(2.0, 20.0), (0.5, 10.0), (5.0, 100.0)])
+def test_excess_far_above_the_bulk(a: float, b: float) -> None:
+    """Thresholds with -log(1 - k^a) from 2 to 30: the beta series, not the expansion.
+
+    The expansion is a series in that log, which converges only below 2 pi: at 6 it lost
+    10 % and at 8.5 a factor of 200 before the switch at 1.
+    """
+    head = L.IndependentKumaraswamy()
+    p = _params(a, b, F64)
+    with mpmath.workdps(80):
+        for t in (2.0, 4.0, 6.0, 10.0, 30.0):
+            k = (-math.expm1(-t)) ** (1 / a)
+            want = _excess(a, b, k)
+            if k >= 1 or want < mpmath.mpf(10) ** -300:  # below the float range
+                continue
+            got = head.expected_excess(p, torch.tensor([k], dtype=F64))[0]
+            assert abs(float(got) / float(want) - 1) < 1e-12, t
 
 
 def test_quantiles_and_cdf_in_both_tails() -> None:

@@ -117,7 +117,13 @@ in the library.
     `b p^c Σ_k e_k p^{−2k} λ^{c−1−2k} Γ(2k + 1 − c) {Q, P}(2k + 1 − c, λL)`,
     `λ = 1 + c/(2p)`, `e_k` the coefficients of `exp(−c ψ)`. Its terms shrink as
     `(2k/(2πp))²`; with eleven terms it is within 3e-11 of mpmath at `p = 10` and 3e-13
-    from `p = 20` to `1e8`, in one call of `log_gammainc_pair` on the stacked orders;
+    from `p = 20` to `1e8`, in one call of `log_gammainc_pair` on the stacked orders.
+    It is a series in `L/p`, and the coefficients of `ψ` decay as `(2π)^{−2k}` (its
+    poles at `±2πi`), so it converges only for `L/p < 2π`: found in review, the lower
+    tail at `p = 10` lost 4e-7 at level 1e-15, 20 % at 1e-28 and a factor of 1e6 at
+    1e-60. It now serves only where `L ≤ p` (`log v ≥ −1`, 1e-14 there); beyond,
+    `v ≤ 1/e` and the beta series converges with ratios below about ½, down to 1e-200
+    within 1e-13;
   - `expected_excess(k) = ∫_{F(k)}^1 Q − k(1 − F(k))` (Rockafellar and Uryasev), with
     `v = sigmoid(t)` and `L = −p·logsigmoid(t)` exact. Its two terms cancel by a factor
     of about `a` far above the median: no one-term form was found, as `1 − s^p` is not a
@@ -176,7 +182,11 @@ in the library.
     tails `σ = c`, `τ = c/2` at `L = −log(1 − ℓ)`, and its excess, in
     `t = −b log(1 − s)`, `(c/b)` times `σ = c − 1`, `τ = (c + 1)/2` above
     `T = −b log(1 − k^a)`. The terms shrink as `c(c + 2k)²/(24b²k)` for large `c`, so
-    the expansion is used only while `c ≤ b^{2/3}`, the series elsewhere;
+    the expansion is used only while `c ≤ b^{2/3}`, the series elsewhere. And, as for
+    the Dagum head, only where `−log v ≤ 1` (the excess: `T/b = −log(1 − k^a) ≤ 1`):
+    found in review, the excess at `a = 2`, `b = 20` lost 3e-8 at `T/b = 3` and 10 %
+    at 6, thresholds above the quantile at `1 − 1e-6`. Beyond, `1 − k^a ≤ 1/e` and the
+    beta series converges fast (1e-13 up to `T/b = 30`);
   - measured against mpmath (`tests/layers/heads/test_kumaraswamy.py`) for both
     concentrations from 0.01 to 1e4, levels 1e-6 to `1 − 1e-6`: mean 1.6e-12 (float64)
     and 4.4e-6 (float32), stddev 8.3e-13 and 3.3e-6, entropy 4.6e-16 and 1.4e-6, tail

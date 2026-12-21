@@ -94,8 +94,13 @@ def _lgamma_second_difference(x: Tensor, c: Tensor) -> Tensor:
 
 # Below shape _GAMMA_FROM the incomplete beta series; from it, the expansion in 1/p.
 _GAMMA_FROM = 10.0
-# Terms of _gamma_expansion: for the Dagum head, from p = 10 they shrink by about
-# (2k / (2 pi p))^2, so 11 of them reach 1e-13 of the value (design 0031, D4).
+# The expansion is a series in L/p, which converges only for L/p < 2 pi (the poles of
+# psi at 2 pi i): at L/p = 3 it lost 4e-7, at 6, 20 %. Up to L/p = 1, that is
+# log v >= _GAMMA_LOG_V_MIN, it keeps 1e-14; beyond, v <= 1/e and the beta series
+# converges in a few dozen terms however large p is (design 0031, D4).
+_GAMMA_LOG_V_MIN = -1.0
+# Terms of _gamma_expansion: for the Dagum head, from p = 10 and up to L = p they shrink
+# by about (2k / (2 pi p))^2, so 11 of them reach 1e-13 of the value (design 0031, D4).
 _GAMMA_TERMS = 11
 # psi(z) = log(expm1(z) / z) - z / 2 = sum_k d_k z^2k, d_k = B_2k / (2k (2k)!).
 _PSI_COEFFS = tuple(
@@ -289,7 +294,10 @@ class IndependentDagum(DistributionHead):
     the quantile function, in :math:`w = -\log u`, are the expansion
     :math:`b \, p^c \sum_k e_k p^{-2k} \lambda^{c - 1 - 2k}
     \Gamma(2k + 1 - c, \lambda L)`, :math:`\lambda = 1 + c / (2p)`,
-    :math:`L = -\log \ell`, with eleven terms (design 0031, D4).
+    :math:`L = -\log \ell`, with eleven terms (design 0031, D4). It is a series in
+    :math:`L / p`, which converges only below :math:`2\pi`, so it serves where
+    :math:`L \le p`; beyond, :math:`v \le 1/e` and the beta series converges in a few
+    dozen terms, down to levels of 1e-200.
     :meth:`~kleros.layers.DistributionHead.expected_excess` over :math:`k > 0` is the
     integral of the quantile function above :math:`F(k)` minus
     :math:`k (1 - F(k))` (Rockafellar and Uryasev), whose two terms cancel by a factor
@@ -301,7 +309,7 @@ class IndependentDagum(DistributionHead):
     with ``shape + 1/concentration >= 0.01``, and levels from 1e-6 to
     :math:`1 - 10^{-6}`, the mean and the standard deviation are within 1e-12 (float64)
     and 2e-6 (float32) of the value, the entropy within 2e-15 and 1e-6 (relative to
-    :math:`\max(1, |H|)`), the tail means within 1e-10 and 1e-4, and the excess at the
+    :math:`\max(1, |H|)`), the tail means within 2e-10 and 1e-4, and the excess at the
     quantiles within 1e-10 and 2e-4. Outside that range the incomplete beta function
     is near 1 and its complement loses digits: the lower tail mean beyond the median as
     :math:`1 / (a - 1)` (float32: 1e-2 at ``concentration`` 1.0001), and every tail as
@@ -496,7 +504,7 @@ class IndependentDagum(DistributionHead):
         ``log v``, ``log w = log(1 - v)`` and ``L = -log l``.
         """
         s = p["shape"]
-        big = s >= _GAMMA_FROM
+        big = (s >= _GAMMA_FROM) & (log_v >= _GAMMA_LOG_V_MIN)
         # Each branch gets a shape on its own side, so that neither can reach a gradient.
         s_beta = torch.where(big, torch.ones_like(s), s)
         s_gamma = torch.where(big, s, torch.full_like(s, _GAMMA_FROM))

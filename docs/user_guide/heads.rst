@@ -339,9 +339,9 @@ log-logistic head, the moments exist only where ``concentration`` allows (the me
 1, the standard deviation above 2) and are ``inf`` elsewhere, so the head serves
 ``p50`` and ``p90`` by default, and its statistic is the geometric mean of ``y``. The
 entropy is closed form, and so is the tail risk: the integrals of the quantile function
-over each tail are incomplete beta functions for ``shape`` below 10, and from there an
-expansion in incomplete gamma functions, since the beta series would need about
-``shape`` terms. Both keep a small tail accurate; the Notes of the class give the
+over each tail are incomplete beta functions for ``shape`` below 10, and from there,
+except for levels far in the lower tail, an expansion in incomplete gamma functions,
+since the beta series would need about ``shape`` terms. Both keep a small tail accurate; the Notes of the class give the
 accuracy and the corners where it degrades (``concentration`` near 1, or both
 ``shape`` and ``1 / concentration`` small). There is no closed-form CRPS: train it with
 the NLL.
@@ -450,7 +450,8 @@ head.
 It predicts shapes, not a mean and a precision: use :class:`~kleros.layers.IndependentBeta`
 for beta regression of a mean proportion. The mean, standard deviation, entropy and tail
 risk are closed form, in gamma and incomplete beta functions; from ``concentration0`` 10
-on, the tails switch to the expansion in incomplete gamma functions of the Dagum head.
+on, the tails switch to the expansion in incomplete gamma functions of the Dagum head,
+except far in a tail, where the beta series converges fast.
 The Notes of the class give their accuracy, and the one corner where float32 loses
 digits (the expected excess for ``concentration1`` above 100). The CRPS has a closed
 form that is not written yet: train it with the NLL.

@@ -161,12 +161,12 @@ class IndependentLogLogistic(DistributionHead):
     which :meth:`~kleros.layers.DistributionHead.estimate_target_stats_` sets to the
     geometric mean of ``y``: ``log y`` is logistic, so its mean estimates
     :math:`\log \alpha`, whatever :math:`\beta`, where the mean of ``y`` may not exist.
-    With :math:`t = \beta \log z`, the cdf is :math:`\mathrm{sigmoid}(t)` and the log
-    density :math:`\log \beta - \log y + \log \mathrm{sigmoid}(t) +
-    \log \mathrm{sigmoid}(-t)`, both relative in either tail. Quantiles are closed
-    form, :math:`\alpha \, (q / (1 - q))^{1/\beta}`, with the log-odds in Python. Samples are
-    :math:`\alpha e^{L / \beta}` with a standard logistic :math:`L`, so ``rsample`` is
-    available.
+    With :math:`t = \beta \log z`, the cdf is :math:`\mathrm{sigmoid}(t)`, relative in
+    its lower tail, and the log density :math:`\log \beta - \log y +
+    \log \mathrm{sigmoid}(t) + \log \mathrm{sigmoid}(-t)`, relative in either tail.
+    Quantiles are closed form, :math:`\alpha \, (q / (1 - q))^{1/\beta}`, with the
+    log-odds in Python. Samples are :math:`\alpha e^{L / \beta}` with a standard
+    logistic :math:`L`, so ``rsample`` is available.
 
     With :math:`a = 1/\beta`, the mean :math:`\alpha \pi a / \sin(\pi a)` exists for
     :math:`\beta > 1` and the standard deviation

@@ -232,7 +232,8 @@ Notes:
   `lgamma(p + c) − lgamma(p)` centred with Stirling's formula, `stddev` (`a > 2`) from
   second differences of `lgamma` summed as positive series; both `inf` elsewhere, so the
   default summaries are none. The tail integrals are incomplete beta functions for
-  `shape < 10` and an expansion in incomplete gamma functions from there; the excess is
+  `shape < 10` and an expansion in incomplete gamma functions from there, up to
+  `−log ℓ = shape` (a series in `−log ℓ / shape`, convergent below 2π); the excess is
   their Rockafellar–Uryasev form. Accuracy and its corners in the Notes (design 0031,
   D4). No KL divergence, no closed-form CRPS. `safe_value` is `scale`.
  with location 0 (the stable
@@ -270,7 +271,7 @@ Notes:
   series in `b` below `b = 0.1`, where those cancel. Entropy in closed form. The excess is
   one positive term, `mean·I_{1−k^a}(b + 1, c)`; the tail means are incomplete beta
   functions below `concentration0 = 10` and the expansion in incomplete gamma functions of
-  `IndependentDagum` from there, while `c ≤ b^(2/3)`. Accuracy and its corners in the Notes
+  `IndependentDagum` from there, while `c ≤ b^(2/3)` and `−log v ≤ 1` (the series beyond). Accuracy and its corners in the Notes
   (design 0031, D5). No KL divergence; the CRPS has a closed form not written yet.
   `safe_value` is the median.
 - **`IndependentPoisson`**: counts in any dtype; non-integer or negative `y` has

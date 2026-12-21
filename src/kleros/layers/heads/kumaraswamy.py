@@ -11,6 +11,7 @@ from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.dagum import (
     _BERNOULLI_OVER_FACTORIAL,
+    _GAMMA_LOG_V_MIN,
     _beta_tails,
     _gamma_expansion,
     _hurwitz_zeta,
@@ -70,7 +71,7 @@ def _power_difference(n: int, x: Tensor, ratio: Tensor) -> Tensor:
 
 
 def _hurwitz_zeta_difference(s: int, x: Tensor, b: Tensor) -> Tensor:
-    """Return ``zeta(s, x) - zeta(s, x + b) = sum_{k<...}`` for ``x >= 11``, ``b > 0``.
+    """Return ``zeta(s, x) - zeta(s, x + b)`` for ``x >= 11``, ``b > 0``.
 
     Euler-Maclaurin for each, the two expansions subtracted power by power with
     :func:`_power_difference`, so that nothing cancels when ``b`` is small.
@@ -161,13 +162,15 @@ def _log_variance_ratio(b: Tensor, c: Tensor) -> Tensor:
 _GAMMA_FROM = 10.0
 
 
-def _expansion_valid(b: Tensor, c: Tensor) -> Tensor:
-    """Where the expansion in ``1/b`` converges fast: ``b >= 10`` and ``c <= b^(2/3)``.
+def _expansion_valid(b: Tensor, c: Tensor, log_v: Tensor) -> Tensor:
+    """Where the expansion in ``1/b`` converges fast: ``b >= 10``, ``c <= b^(2/3)``.
 
     Its terms shrink as ``c (c + 2k)^2 / (24 b^2 k)`` for large ``c``, so ``c`` must
-    stay below ``b^(2/3)`` (design 0031, D5).
+    stay below ``b^(2/3)``; and it is a series in ``L/b = -log v``, so ``log v >= -1``,
+    as for the Dagum head (design 0031, D5). ``v`` is ``(1 - l)^(1/b)`` for the tails
+    and ``1 - k^a`` for the excess; beyond, the beta series converges fast.
     """
-    return (b >= _GAMMA_FROM) & (c <= b ** (2.0 / 3.0))
+    return (b >= _GAMMA_FROM) & (c <= b ** (2.0 / 3.0)) & (log_v >= _GAMMA_LOG_V_MIN)
 
 
 class IndependentKumaraswamy(DistributionHead):
@@ -242,9 +245,12 @@ class IndependentKumaraswamy(DistributionHead):
 
     with :math:`I` the regularised incomplete beta function by its positive series in
     log space, on the side where it converges. From ``concentration0 = 10``, where the
-    series would need about :math:`b` terms, and while :math:`c \le b^{2/3}`, the same
+    series would need about :math:`b` terms, while :math:`c \le b^{2/3}` and
+    :math:`-\log v \le 1` (for the excess, :math:`-\log(1 - k^a) \le 1`), the same
     integrals in :math:`w = -\log(1 - u)` are an expansion in incomplete gamma
-    functions, as for :class:`IndependentDagum` (design 0031, D5).
+    functions, as for :class:`IndependentDagum`: a series in :math:`-\log v` that
+    converges only below :math:`2\pi`, so the beta series, fast there, serves beyond
+    (design 0031, D5).
 
     Over ``concentration1`` and ``concentration0`` from 0.01 to 1e4 and levels from
     1e-6 to :math:`1 - 10^{-6}`, the mean and the standard deviation are within 5e-12
@@ -365,7 +371,7 @@ class IndependentKumaraswamy(DistributionHead):
         From ``log v``, ``log w = log(1 - v)`` and ``L = -log(1 - l) = -b log v``.
         """
         b, c = p["concentration0"], 1 / p["concentration1"]
-        big = _expansion_valid(b, c)
+        big = _expansion_valid(b, c, log_v)
         one = torch.ones_like(b)
         # Each branch gets parameters on its own side, so that neither reaches a gradient.
         bs, cs = torch.where(big, one, b), torch.where(big, one, c)
@@ -389,7 +395,7 @@ class IndependentKumaraswamy(DistributionHead):
         log_k, inside = self._log_y(k)
         log_ka = a * log_k  # log(k^a); log(1 - k^a) = log1mexp
         log_x = _math.log1mexp(log_ka)
-        big = _expansion_valid(b, c)
+        big = _expansion_valid(b, c, log_x)
         one = torch.ones_like(b)
         bs, cs = torch.where(big, one, b), torch.where(big, one, c)
         half = torch.full_like(log_x, -math.log(2.0))

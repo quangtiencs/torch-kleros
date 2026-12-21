@@ -22,10 +22,11 @@ F32, F64 = torch.float32, torch.float64
 CONCENTRATIONS = (1.01, 1.5, 2.01, 3.0, 10.0, 100.0)
 SHAPES = (1e-4, 0.01, 0.3, 1.0, 3.0, 9.99, 10.0, 30.0, 1e3, 1e6)
 LEVELS = (1e-6, 1e-3, 0.1, 0.5, 0.9, 0.999, 1 - 1e-6)
-# Relative error against mpmath where shape + 1/concentration >= 0.01 (Notes of the head).
+# Relative error against mpmath where shape + 1/concentration >= 0.01: the bounds of the
+# Notes of the head.
 TOLERANCES = {
-    F64: {"mean": 2e-12, "stddev": 2e-12, "entropy": 4e-15, "tail": 3e-10, "excess": 2e-10},
-    F32: {"mean": 4e-6, "stddev": 4e-6, "entropy": 2e-6, "tail": 2e-4, "excess": 3e-4},
+    F64: {"mean": 1e-12, "stddev": 1e-12, "entropy": 2e-15, "tail": 2e-10, "excess": 1e-10},
+    F32: {"mean": 2e-6, "stddev": 2e-6, "entropy": 1e-6, "tail": 1e-4, "excess": 2e-4},
 }
 
 
@@ -155,6 +156,27 @@ def test_tails_are_continuous_at_the_switch() -> None:
         for fn in (head.upper_cvar, head.lower_cvar):
             v = fn(p, level)
             assert abs(float(v[0] / v[1]) - 1) < 1e-9, (fn.__name__, level)
+
+
+@pytest.mark.parametrize("shape", [10.0, 30.0, 1e3])
+def test_lower_tail_far_out(shape: float) -> None:
+    """Levels far below 1e-6, where L/p exceeds 1: the beta series, not the expansion.
+
+    The expansion in L/p converges only below 2 pi: at shape 10 it lost 20 % at level
+    1e-28 and a factor of 1e6 at 1e-60 before the switch on L/p.
+    """
+    head = L.IndependentDagum()
+    p = {k: v.double() for k, v in _params(3.0, shape, F32).items()}
+    with mpmath.workdps(60):
+        a, s = mpmath.mpf(3), mpmath.mpf(shape)
+        c = 1 / a
+        mean = mpmath.gamma(s + c) * mpmath.gamma(1 - c) / mpmath.gamma(s)
+        for level in (1e-15, 1e-28, 1e-60, 1e-200):
+            lv = mpmath.mpf(level)
+            v = lv ** (1 / s)
+            want = mean * mpmath.betainc(s + c, 1 - c, 0, v, regularized=True) / lv
+            got = head.lower_cvar(p, level)[0]
+            assert abs(float(got) / float(want) - 1) < 1e-12, level
 
 
 def test_moments_that_do_not_exist() -> None:
