@@ -40,7 +40,7 @@ is `logits_softmax` with no role.
 | `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E; `asymmetry` is `positive_exp`, no role) | closed form, piecewise around `p₀ = κ²/(1 + κ²)` | `{"neg": Exp(1), "pos": Exp(1)}`; `loc + scale·(pos/κ − κ·neg)` | yes |
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
 | `IndependentSplineQuantile(num_knots=19, levels=None)` | `loc` (E), `gaps` (E, K − 1; `positive`, `scale`), `left_scale`, `right_scale` (E; `positive`, `scale`) | closed form: the piece of each level is found in Python, `loc + offset_i + gaps_i·share`, or a tail with the logarithm of a constant | `u ~ U(0,1)` kept in the open interval; `Q(u)`, every piece adding its clamped share | yes |
-| `IndependentHistogram(bounds=, num_bins=64)` | `logits` (E, K) | closed form: the first bin whose cumulative mass reaches `q`, found with a comparison and a sum, then linear within it | `u ~ U(0,1)` kept in the open interval; `Q(u)` | no |
+| `IndependentHistogram(bounds=, num_bins=64, spacing="uniform", tails=None)` | `logits` (E, K) | closed form: the first bin whose cumulative mass reaches `q`, found with a comparison and a sum, then linear within it; in a tail the inverse survival function of its generalised Pareto distribution | `u ~ U(0,1)` kept in the open interval; `Q(u)` | no |
 | `IndependentBernoulli(link="logit", temperature=1.0)` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
 | `IndependentLogLogistic` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(logit(q)/β)`, `logit q` in Python | `L = log u − log1p(−u)`, `u ~ U(0,1)`; `scale·exp(L/β)` | yes |
@@ -169,34 +169,65 @@ Notes:
   - Quantiles are of the exact tier and cannot cross: a level inside a piece starts from
     the knot nearer to `loc` and is clamped to the other one. `safe_value` is `loc`.
     `to_torch` and `kl_divergence` raise `NotImplementedError`.
-- **`IndependentHistogram`** (design 0017): `K = num_bins ≥ 2` equal bins of width
-  `w = (high − low)/K` over `[low, high]`, density `π_k / w` in bin `k`, `π = softmax(logits)`,
-  0 outside (`log_prob = −inf`). `K` raw values per element, the bin index fastest.
+- **`IndependentHistogram`** (designs 0017, 0032): `K = num_bins ≥ 2` bins with edges
+  `b_0 < … < b_K` and widths `w_k = b_{k+1} − b_k`, density `π_k / w_k` in bin `k`,
+  `π = softmax(logits)`, 0 outside `[b_0, b_K]` (`log_prob = −inf`). `K` raw values per
+  element, the bin index fastest. The edges are the float32 buffer `edges` of shape
+  `(E, K + 1)`; `low` and `high` are its outer edges. A `state_dict` with the buffers `low`
+  and `high` of the heads before design 0032 loads into equal bins between them.
   - **Bounds** are required: `bounds=(low, high)`, scalars or tensors of shape E, finite,
-    `high > low`; or `bounds="auto"`, which leaves the float32 buffers `low`, `high` at NaN
-    until `estimate_target_stats_(y, mask)` sets them to the range of the observed targets
-    widened by 5 % on each side, or, with `robust=True`, to their 0.5 % and 99.5 %
-    quantiles (interpolated as `robust=True` of SPEC §7), with no margin. Until then `forward` and every method raise
+    `high > low`; or `bounds="auto"`, which leaves `edges` at NaN until
+    `estimate_target_stats_(y, mask)` sets the range of the observed targets widened by 5 %
+    on each side, or, with `robust=True`, their 0.5 % and 99.5 % quantiles (interpolated as
+    `robust=True` of SPEC §7), with no margin. Until then `forward` and every method raise
     `RuntimeError` naming the fix; the check is a Python flag, set again by
     `load_state_dict`. `bounds=None` raises `ValueError` naming both options. With fixed
     bounds `estimate_target_stats_` raises `TypeError`, as for heads without a role (SPEC §7);
     `logits` has no role, so there is no standardisation.
-  - **`train_nll`** is the cross-entropy `−Σ_k t_k log π_k + log w` of a target `t` over
-    the bins, with `y` clamped into `[low, high]` first: `"none"`, one-hot, equals
-    `−log_prob`; `"two_hot"` splits the mass between the two bins whose centres surround
-    `y`, which keeps the mean; `"gaussian"` (default) gives each bin the mass of
-    `N(y, (smoothing_width·w)²)` in it, normalised over `[low, high]`. Smoothing is not a
-    proper score for the histogram: it trains a distribution wider by about the
-    smoothing, as a regulariser. The loss warns once (SPEC §10) with the number of targets
-    outside the bounds.
-  - In bin units `u = (y − low)/w`: the cdf is the exclusive cumulative sum at
-    `j = clamp(floor(u), 0, K − 1)` plus `π_j·(u − j)`; `mean = low + w·Σ π_k (k + ½)`;
-    the variance is `w²·(Σ π_k (k + ½ − m)² + 1/12)` around the mean `m` in bin units.
-    Quantiles are of the exact tier and cannot cross. The CRPS splits each bin at `y`
-    clamped into it, with `t = clamp(u − k, 0, 1)`, `F_k` the cdf at its left edge,
+  - **`spacing`**: `"uniform"` (default) cuts the range into equal bins; `"quantile"` puts
+    the inner edges at the `j/K` quantiles of the observed targets and the outer edges at
+    the range, and needs `bounds="auto"` (`ValueError` otherwise). Edges that coincide in
+    float32 (repeated targets) raise `ValueError` naming the flat element and the fixes.
+  - **`tails="gpd"`** (design 0032) replaces the first and the last bin by tails: below
+    `b_1` the density is `π_0·g_0(b_1 − y)` and above `b_{K−1}` it is
+    `π_{K−1}·g_1(y − b_{K−1})`, each `g` a generalised Pareto density with scale `σ` and
+    shape `ξ ∈ [0, 0.75]` (`ξ = 0` the exponential), in the float32 buffers `tail_scale`
+    and `tail_shape` of shape `(E, 2)`, left then right. The support is the real line.
+    `estimate_target_stats_` fits each tail to the distances of the observed targets
+    beyond its inner edge by the estimator of Zhang and Stephens: a fitted `ξ < 0` becomes
+    the exponential with `σ` the mean distance, `ξ > 0.75` is clamped and `σ` refitted by
+    maximum likelihood (bisection on the score). With fewer than 10 distances, or fixed
+    bounds, `ξ = 0` and `σ = w/log 2` with `w` the width of the outer bin: half of the
+    tail mass lies within one bin width. With `L = log1p(ξd/σ)/ξ` (`d/σ` at `ξ = 0`), the
+    survival function is `S(d) = e^{−L}`, `log g = −log σ − (1 + ξ)L`, the inverse
+    survival `σ·expm1(−ξ log r)/ξ`, `E D = σ/(1 − ξ)`, `Var D = σ²/((1 − ξ)²(1 − 2ξ))`
+    (`inf` for `ξ ≥ ½`), `E min(D, x) = −σ/(1 − ξ)·expm1(−(1 − ξ)L(x))` and
+    `E(D − x)⁺ = σ/(1 − ξ)·e^{−(1 − ξ)L(x)}`.
+  - **`train_nll`** is the cross-entropy `−Σ_k t_k log π_k` of a target `t` over the bins,
+    plus `log w_j` of the bin `j` of `y`, or `−log g(d)` in a tail, so that `"none"`,
+    one-hot, equals `−log_prob`. Without tails `y` is clamped into `[low, high]` first. The
+    targets use the position in bin units, `u = j + (y − b_j)/w_j`, linear in each bin and
+    extended linearly beyond the outer edges: `"two_hot"` splits the mass between the two
+    bins whose centres `i + ½` surround `u`, which keeps the mean in bin units;
+    `"gaussian"` (default) gives bin `i` the mass of `N(u, smoothing_width²)` in
+    `[i, i + 1)`, normalised over `[0, K]`, or with tails with the mass below 1 and above
+    `K − 1` in the tails. Smoothing is not a proper score for the histogram: it trains a
+    distribution wider by about the smoothing, as a regulariser. Without tails the loss
+    warns once (SPEC §10) with the number of targets outside the bounds.
+  - The bin of `y` is `j`, the number of inner edges at or below it (a comparison and a
+    sum). The cdf is the exclusive cumulative sum at `j` plus `π_j·clamp((y − b_j)/w_j,
+    0, 1)`, and `π_0·S(b_1 − y)` or `1 − π_{K−1}·S(y − b_{K−1})` in a tail. The quantile
+    is the first bin whose cumulative mass reaches `q`, linear within it, or the inverse
+    survival function of a tail at `q/π_0` or `(1 − q)/π_{K−1}`; exact tier, no crossing.
+    The mean and the variance sum each piece's centre and variance, relative to the
+    middle edge: `b_k + w_k/2` and `w_k²/12` for a bin, `b_1 − E D` or `b_{K−1} + E D` and
+    `Var D` for a tail. The CRPS splits each bin at `y` clamped into it, with
+    `t = clamp((y − b_k)/w_k, 0, 1)`, `F_k` the cdf at its left edge,
     `G_k = 1 − F_{k+1}` from a reversed cumulative sum, `f = F_k + π_k t` and
-    `g = G_k + π_k (1 − t)`: `w·[t(F_k² + F_k f + f²) + (1 − t)(g² + g G_k + G_k²)]/3`,
-    plus the distance of `y` beyond a bound. `safe_value` is the middle of the range;
+    `g = G_k + π_k (1 − t)`: `w_k·[t(F_k² + F_k f + f²) + (1 − t)(g² + g G_k + G_k²)]/3`,
+    plus the distance of `y` beyond a bound; each tail adds
+    `π²σ/(2 − ξ) + d − 2π·E min(D, d)`, `d` the distance of `y` beyond its inner edge (0
+    on the other side). `safe_value` is the middle of `[low, high]`; without tails
     `_to_support` clamps samples into `[low, high]`. `to_torch` raises
     `NotImplementedError`.
 - **`IndependentBernoulli`**: no standardisation (no role). `link` maps the raw output

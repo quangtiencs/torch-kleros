@@ -71,7 +71,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.IndependentAsymmetricLaplace`                        closed form        piecewise in ``q`` around ``p0 = k**2 / (1 + k**2)``
 :class:`~kleros.layers.IndependentJohnsonSU`                                closed form        ``loc + scale * sinh((z - skewness) / tailweight)``
 :class:`~kleros.layers.IndependentSplineQuantile`                           closed form        linear between the knots, a logarithm in the tails; the piece is found in Python
-:class:`~kleros.layers.IndependentHistogram`                                closed form        the first bin whose cumulative mass reaches ``q``, then linear within it
+:class:`~kleros.layers.IndependentHistogram`                                closed form        the first bin whose cumulative mass reaches ``q``, then linear within it; a tail inverts its survival function
 :class:`~kleros.layers.IndependentBernoulli`                                closed form        ``1`` if ``q > 1 - p`` else ``0``; no default levels
 :class:`~kleros.layers.IndependentWeibull`                                  closed form        ``scale * (-log(1 - q))**(1 / concentration)``
 :class:`~kleros.layers.IndependentLogLogistic`                              closed form        ``scale * (q / (1 - q))**(1 / concentration)``, the log-odds from Python

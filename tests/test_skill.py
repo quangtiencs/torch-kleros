@@ -659,6 +659,13 @@ TRIGGERS = {
     "head.estimate_target_stats_(y_train) first": lambda t: kleros.layers.IndependentHistogram(
         bounds="auto"
     )(torch.zeros(2, 64)),
+    "IndependentHistogram(spacing='quantile') takes its edges from the training targets": (
+        lambda t: kleros.layers.IndependentHistogram(bounds=(0.0, 1.0), spacing="quantile")
+    ),
+    "IndependentHistogram.estimate_target_stats_ found coinciding edges at flat element ... "
+    "with spacing='quantile'": lambda t: kleros.layers.IndependentHistogram(
+        bounds="auto", spacing="quantile"
+    ).estimate_target_stats_(torch.cat([torch.zeros(60), torch.arange(1.0, 41.0)])),
 }
 
 

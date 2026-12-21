@@ -1,0 +1,38 @@
+/Users/tienlequang/torch-kleros/docs/design/0032/bar.py:241: UserWarning: torch.searchsorted(): input value tensor is non-contiguous, this will lower the performance due to extra data copy when converting non-contiguous tensor to contiguous, please use contiguous input value tensor if possible. This message will only appear once per program. (Triggered internally at /Users/runner/work/pytorch/pytorch/aten/src/ATen/native/BucketizationUtils.h:34.)
+  j = torch.bucketize(y, e[1:-1], right=True)
+half-normal int S^2 0.4673649548581868 0.4673899545102181
+
+none: mass [1.000031, 1.000022, 1.000008]
+  mean [0.10216812521661048, 0.37869960271420006, 0.15235377698528918] [0.10219019346082886, 0.37873807917126984, 0.1523659510810865]
+  crps max relative error vs quadrature 4.30764505393925e-05
+  quantile: max error of F(Q(level)) - level 2.220446049250313e-16
+  target nll sums [1.0, 1.0, 1.0, 1.0, 1.0]
+  target gauss sums [1.0, 1.0, 1.0, 1.0, 1.0]
+
+halfnormal: mass [1.000043, 1.000012, 1.000018]
+  mean [-0.09521221335935809, 0.5134135407953534, 0.24997371192392975] [-0.0952215891185498, 0.513405278701595, 0.24999819403267579]
+  crps max relative error vs quadrature 4.458846484178787e-05
+  quantile: max error of F(Q(level)) - level 1.1102230246251565e-16
+  target nll sums [1.0, 1.0, 1.0, 1.0, 1.0]
+  target gauss sums [1.0, 1.0, 1.0, 1.0, 1.0]
+
+exponential: mass [0.999999, 1.000047, 0.999981]
+  mean [0.18313359651735112, 0.18807864213894826, 0.5531681212729413] [0.18318768487382966, 0.18813373431758576, 0.5531470551462329]
+  crps max relative error vs quadrature 6.968526462214822e-05
+  quantile: max error of F(Q(level)) - level 1.1102230246251565e-16
+  target nll sums [1.0, 1.0, 1.0, 1.0, 1.0]
+  target gauss sums [1.0, 1.0, 1.0, 1.0, 1.0]
+
+gpd: mass [0.999955, 1.000019, 0.999969]
+  mean [0.34167280692013646, 0.21932638103799273, 0.33866274688743536] [0.34056461359693585, 0.21830584285678328, 0.3361791896556419]
+  crps max relative error vs quadrature 5.519098247422902e-05
+  quantile: max error of F(Q(level)) - level 1.9081958235744878e-17
+  target nll sums [1.0, 1.0, 1.0, 1.0, 1.0]
+  target gauss sums [1.0, 1.0, 1.0, 1.0, 1.0]
+
+tabpfn: mass [0.999996, 0.999996, 1.000015]
+  mean [1.8674987757978814, 1.152266291615239, 1.8811709385621618] [1.8674602251118393, 1.1522849469380398, 1.881280009476339]
+  crps max relative error vs quadrature 1.341897743490973e-05
+  quantile: max error of F(Q(level)) - level 2.220446049250313e-16
+  target nll sums [1.0, 1.0, 1.0, 1.0, 1.0]
+  target gauss sums [1.0, 1.0, 1.0, 1.0, 1.0]

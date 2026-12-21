@@ -785,7 +785,7 @@ Histogram
 ---------
 
 Regression can be trained as classification. :class:`~kleros.layers.IndependentHistogram`
-cuts a fixed range ``[low, high]`` into ``num_bins`` equal bins and predicts the
+cuts a fixed range ``[low, high]`` into ``num_bins`` bins and predicts the
 probability of each with a softmax. The prediction is a histogram, a density that is
 constant within each bin. It takes any shape, including several modes and skew, and needs
 no family. It trains with a cross-entropy, as a classifier does, so its gradients are
@@ -801,14 +801,15 @@ example when they are computed from the model's own predictions.
     loss_fn = kleros.losses.NLLLoss(head)
 
 **When to use it.** Use it when the targets are noisy or move during training and the
-range is known, or the shape is unknown and the range is known. On targets computed from
+range is known, or the shape is unknown and the range is known; with quantile edges and
+tails, also when the range is not known. On targets computed from
 the model's own predictions, the error of its mean was 20 to 30 % below that of
 :class:`~kleros.layers.IndependentNormal` (design 0017, follow-up), and neither head
 diverged. On clean supervised data it
 does not beat a family that fits, a mixture or the spline quantile head (design 0017): its
 CRPS was within 1 % of theirs on heteroscedastic, heavy-tailed, bimodal and skewed targets,
-and its NLL was higher than the mixture's. Prefer :class:`~kleros.layers.IndependentSplineQuantile` when the
-range is not known.
+and its NLL was higher than the mixture's. Prefer :class:`~kleros.layers.IndependentSplineQuantile` or
+the tails below when the range is not known.
 
 **The bounds.** They are required, because the bins cover only ``[low, high]``. Pass
 ``bounds=(low, high)`` in original units, as scalars or tensors of shape ``event_shape``,
@@ -822,12 +823,44 @@ them so; the rarest 1 % of the training targets then lies outside and is clamped
 outside the range gets ``log_prob = -inf``; training clamps it to the nearest bound, and
 the loss warns once with their number.
 
+**Edges and tails.** Equal bins over the range of heavy-tailed targets spend most bins
+on values that are almost never seen, and a bounded support gives a test target beyond
+it no density. Two arguments answer both, after the output distribution of TabPFN [9]_:
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentHistogram(
+        bounds="auto", spacing="quantile", tails="gpd"
+    )
+    head.estimate_target_stats_(y_train)  # edges, then the shape of each tail
+
+* ``spacing="quantile"`` puts the inner edges at the :math:`j / K` quantiles of the
+  training targets: every bin holds the same share of them, so the bins are narrow where
+  the targets are dense. It needs ``bounds="auto"``. Targets that repeat values (counts,
+  a censoring point) would give bins of zero width; the estimate then raises.
+* ``tails="gpd"`` turns the first and the last bin into tails beyond the inner edges.
+  Each is a generalised Pareto distribution of the distance beyond its edge, which
+  ``estimate_target_stats_`` fits to the training targets there by the estimator of
+  Zhang and Stephens [10]_: its shape :math:`\xi` lies in ``[0, 0.75]``, 0 being the
+  exponential. The support is the whole real line: ``log_prob`` is finite everywhere and
+  training clamps nothing.
+
+Only the mass of each tail depends on the input; its shape is fixed after the fit. The
+loss therefore stays a cross-entropy of the logits, with bounded gradients. On targets
+with a Student's t (2 degrees of freedom) or a Pareto tail, quantile edges with tails
+had a CRPS at the level of the spline quantile head, where equal bins were far behind
+(design 0032). On light-tailed or bimodal targets, equal bins had a test NLL lower
+by 0.01 to 0.02 nats, since quantile bins are wide where the targets are sparse, for
+example between two modes; tails then still give a finite density beyond the range.
+
 **The training target.** :class:`~kleros.losses.NLLLoss` minimises
 :meth:`~kleros.layers.IndependentHistogram.train_nll`, the cross-entropy between the
 predicted probabilities and a target over the bins, chosen with ``target_smoothing``:
 
 * ``"gaussian"`` (default), HL-Gauss: each bin gets the mass that :math:`N(y, \sigma^2)`
-  puts in it, with :math:`\sigma` = ``smoothing_width`` (0.75) bin widths [5]_.
+  puts in it, with :math:`\sigma` = ``smoothing_width`` (0.75) bin widths [5]_. With
+  quantile edges the width is that of the bins around :math:`y`; with tails, the mass
+  beyond the inner edges goes to the tails.
 * ``"two_hot"``: the mass is split between the two bins whose centres surround
   :math:`y`, so that the mean of the target is :math:`y` [5]_.
 * ``"none"``: all the mass in the bin of :math:`y`. The loss is then the negative log
@@ -841,17 +874,24 @@ on targets with outliers the 90 % intervals covered 99.7 to 100 % of the test ro
 the quantiles and the summaries are those of the predicted histogram, whatever the
 target.
 
-**The math.** With :math:`w = (h - l) / K` and :math:`\pi = \operatorname{softmax}(\ell)`,
+**The math.** With edges :math:`b_0 < \dots < b_K`, widths :math:`w_k` and
+:math:`\pi = \operatorname{softmax}(\ell)`,
 
 .. math::
 
-    p(y) = \frac{\pi_k}{w} \quad \text{for } l + k w \le y < l + (k + 1) w,
+    p(y) = \frac{\pi_k}{w_k} \quad \text{for } b_k \le y < b_{k+1},
     \qquad
-    \text{train\_nll}(y) = -\sum_k t_k(y) \log \pi_k + \log w .
+    \text{train\_nll}(y) = -\sum_k t_k(y) \log \pi_k + \log w_{k(y)} .
 
-The cdf is linear within each bin, so the quantiles, the mean, the standard deviation,
-the CRPS and the KL divergence between two predictions are closed form. Samples draw a bin
-and a uniform point in it; there is no ``rsample``.
+With tails, below :math:`b_1` and above :math:`b_{K-1}` the density is
+:math:`\pi_0 \, g(b_1 - y)` and :math:`\pi_{K-1} \, g(y - b_{K-1})`, with
+:math:`g(d) = \sigma^{-1} (1 + \xi d / \sigma)^{-1 - 1/\xi}` [11]_, and the
+training loss adds :math:`-\log g` instead of :math:`\log w`. The cdf is linear within
+each bin and a generalised Pareto survival function in a tail, so the quantiles, the
+mean, the standard deviation, the CRPS, the entropy, the tail risk and the KL divergence
+between two predictions are closed form. The standard deviation is infinite for
+:math:`\xi \ge 1/2`. Samples take the quantile of a uniform; there is no
+``rsample``.
 
 .. figure:: /auto_examples/images/sphx_glr_plot_histogram_001.png
    :target: ../auto_examples/plot_histogram.html
@@ -867,9 +907,15 @@ and a uniform point in it; there is no ``rsample``.
 * The density cannot be narrower than one bin. With noise far below the bin width, a
   family is more accurate; more bins help, but with a few thousand samples 128 bins
   trained with ``"none"`` overfit fastest.
-* The support is ``[low, high]``: a target beyond it has no density. Leave a margin.
-* In the head evaluation (:ref:`evaluation`), two of three teachers are learned within
-  125 steps; about 0.05 nats remain, the error of estimating 32 probabilities per input.
+* Without tails the support is ``[low, high]``: a target beyond it has no density.
+  Leave a margin, or use ``tails="gpd"``.
+* The shape of a tail describes all training targets, not the targets given the input:
+  where each input has a bound (a positive noise), the tail on that side is too wide.
+  It is fitted from about :math:`N / K` targets per side, with an error in :math:`\xi`
+  of about 0.15 at 62 targets (design 0032).
+* In the head evaluation (:ref:`evaluation`), one of three teachers is learned within
+  250 steps and the other two come close; about 0.05 nats remain, the error of
+  estimating 32 probabilities per input.
 
 
 .. _heads-zeros:
@@ -1443,3 +1489,10 @@ References
 .. [8] Dunn, P. K. and Smyth, G. K. (2005). Series evaluation of Tweedie exponential
    dispersion model densities. Statistics and Computing, 15(4), 267-280.
    :doi:`10.1007/s11222-005-4070-y`
+.. [9] Hollmann, N. et al. (2025). Accurate predictions on small data with a tabular
+   foundation model. Nature, 637, 319-326. :doi:`10.1038/s41586-024-08328-6`
+.. [10] Zhang, J. and Stephens, M. A. (2009). A new and efficient estimation method for
+   the generalized Pareto distribution. Technometrics, 51(3), 316-325.
+   :doi:`10.1198/tech.2009.08017`
+.. [11] Pickands, J. (1975). Statistical inference using extreme order statistics. The
+   Annals of Statistics, 3(1), 119-131. :doi:`10.1214/aos/1176343003`

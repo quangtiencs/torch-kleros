@@ -11,6 +11,27 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `IndependentHistogram(spacing="quantile", tails="gpd")` (design 0032). `spacing="quantile"`
+  puts the inner edges at quantiles of the training targets, so the bins are narrow where
+  the targets are dense; it needs `bounds="auto"`. `tails="gpd"` turns the outer two bins
+  into generalised Pareto tails beyond the inner edges, whose shape (in `[0, 0.75]`) and
+  scale `estimate_target_stats_` fits to the training targets there by the estimator of
+  Zhang and Stephens, so the support is the real line and training clamps nothing. Only the
+  tail mass depends on the input, so the loss stays a cross-entropy. `log_prob`, the cdf,
+  quantiles, mean, standard deviation (`inf` for a shape of 1/2 or more), CRPS, entropy and
+  tail risk stay closed form and export to ONNX and `.pt2`. With fixed bounds the tails are
+  exponential, with half their mass within one outer bin. The defaults keep the head as it
+  was.
+
+### Changed
+
+- `IndependentHistogram` keeps its bins in the buffer `edges`, of shape
+  `(*event_shape, num_bins + 1)`, instead of `low` and `high`, which are now read-only
+  properties (its outer edges). A `state_dict` saved with `low` and `high` still loads: it
+  becomes equal bins between them. The raw layout is unchanged.
+
 ## [0.22.0] - 2026-12-21
 
 ### Added

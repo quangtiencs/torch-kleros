@@ -1,7 +1,8 @@
-"""IndependentHistogram: the training targets, the bounds and their errors (design 0017).
+"""IndependentHistogram: the training targets, the bounds and their errors (design 0017),
+quantile edges and tails (design 0032).
 
-test_contract.py checks the distribution itself against a reference written bin by bin;
-this file checks what is specific to the head.
+test_contract.py checks the distribution itself against a reference written bin by bin,
+with and without tails; this file checks what is specific to the head.
 """
 
 import io
@@ -277,6 +278,9 @@ def test_auto_bounds_errors() -> None:
         ({"bounds": (0.0, 1.0), "num_bins": 8.0}, "int num_bins"),
         ({"bounds": (0.0, 1.0), "target_smoothing": "label"}, "target_smoothing in"),
         ({"bounds": (0.0, 1.0), "smoothing_width": 0.0}, "smoothing_width > 0"),
+        ({"bounds": (0.0, 1.0), "spacing": "log"}, "spacing in"),
+        ({"bounds": (0.0, 1.0), "tails": "normal"}, "tails in"),
+        ({"bounds": (0.0, 1.0), "spacing": "quantile"}, "spacing='quantile'.*bounds='auto'"),
     ],
 )
 def test_constructor_errors(kwargs: dict[str, object], match: str) -> None:
@@ -295,9 +299,211 @@ def test_repr_and_export_metadata() -> None:
     assert auto._constructor_kwargs()["bounds"] == "auto"
     auto.estimate_target_stats_(torch.tensor([0.0, 10.0]))
     assert auto._constructor_kwargs()["bounds"] == [-0.5, 10.5]
+    tailed = kleros.layers.IndependentHistogram(bounds="auto", spacing="quantile", tails="gpd")
+    assert repr(tailed) == (
+        "IndependentHistogram(event_shape=(), bounds='auto', num_bins=64, spacing='quantile', "
+        "tails='gpd')"
+    )
+    tailed.estimate_target_stats_(torch.randn(1000, generator=torch.Generator().manual_seed(0)))
+    kwargs = tailed._constructor_kwargs()
+    assert (kwargs["bounds"], kwargs["spacing"], kwargs["tails"]) == ("auto", "quantile", "gpd")
+
+
+# ---------------------------------------------------------------- quantile edges and tails
+
+
+def _tailed(**kwargs: object) -> kleros.layers.IndependentHistogram:
+    return kleros.layers.IndependentHistogram(
+        **{"bounds": "auto", "num_bins": 8, "spacing": "quantile", "tails": "gpd", **kwargs}
+    )
+
+
+def _heavy(n: int, seed: int = 0) -> torch.Tensor:
+    """Student's t with 3 degrees of freedom: tails of shape 1/3."""
+    g = torch.Generator().manual_seed(seed)
+    chi = (torch.randn(3, n, generator=g, dtype=F64) ** 2).sum(0)
+    return torch.randn(n, generator=g, dtype=F64) / torch.sqrt(chi / 3)
+
+
+def test_quantile_edges_are_quantiles_of_the_observed_targets() -> None:
+    g = torch.Generator().manual_seed(0)
+    y = torch.randn(500, 2, generator=g, dtype=F64) * torch.tensor([1.0, 20.0])
+    y[5, 1] = float("nan")
+    mask = torch.rand(500, 2, generator=g) < 0.9
+    head = _tailed(event_shape=2, tails=None)
+    head.estimate_target_stats_(y, mask=mask)
+    for j in range(2):
+        kept = y[:, j][mask[:, j] & ~torch.isnan(y[:, j])].numpy()
+        inner = np.quantile(kept, np.arange(1, 8) / 8)
+        np.testing.assert_allclose(head.edges[j, 1:-1].numpy(), inner, rtol=1e-6)
+        span = kept.max() - kept.min()
+        np.testing.assert_allclose(head.low[j], kept.min() - 0.05 * span, rtol=1e-6)
+        np.testing.assert_allclose(head.high[j], kept.max() + 0.05 * span, rtol=1e-6)
+
+
+def test_repeated_targets_raise_instead_of_an_empty_bin() -> None:
+    counts = torch.tensor([0.0] * 60 + [1.0, 2.0, 3.0, 5.0] * 10)
+    with pytest.raises(
+        ValueError, match=r"coinciding edges at flat element \[0\].*spacing='uniform'"
+    ):
+        _tailed().estimate_target_stats_(counts)
+    _tailed(spacing="uniform").estimate_target_stats_(counts)  # equal bins need no spread
+
+
+def test_fixed_bounds_give_exponential_tails_with_half_their_mass_in_one_bin() -> None:
+    head = _head(tails="gpd")  # bounds (-1, 3), 8 bins of width 0.5
+    torch.testing.assert_close(head.tail_scale, torch.full((2,), 0.5 / math.log(2)))
+    torch.testing.assert_close(head.tail_shape, torch.zeros(2))
+    p = _params(head, rows=3)
+    probs = torch.softmax(p["logits"], -1)
+    torch.testing.assert_close(head.cdf(p, torch.full((3,), -1.0, dtype=F64)), probs[:, 0] / 2)
+    upper = 1 - head.cdf(p, torch.full((3,), 3.0, dtype=F64))
+    torch.testing.assert_close(upper, probs[:, -1] / 2)
+
+
+def test_tails_extend_the_support_and_training_keeps_far_targets() -> None:
+    head = _tailed(target_smoothing="none")
+    head.estimate_target_stats_(_heavy(4000))
+    p = _params(head, rows=4)
+    far = torch.tensor([-1e4, -5e3, 6e3, 1e5], dtype=F64)
+    lp = head.log_prob(p, far)
+    assert torch.isfinite(lp).all()
+    torch.testing.assert_close(head.train_nll(p, far), -lp)  # nothing is clamped
+    assert torch.all(head.train_nll(p, far) > head.train_nll(p, far / 100))  # all in the tails
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # no warning about targets outside the bounds
+        kleros.losses.NLLLoss(head)(p, far)
+
+
+@pytest.mark.parametrize("kind", ["two_hot", "gaussian"])
+def test_tailed_targets_follow_the_bins_in_bin_units(kind: str) -> None:
+    """The target in bin units; with tails the mass beyond the inner edges goes to them."""
+    head = _tailed(target_smoothing=kind, smoothing_width=0.6)
+    head.estimate_target_stats_(_heavy(2000))
+    edges = head.edges.double().numpy()
+    p = _params(head)
+    y = torch.linspace(-12.0, 15.0, 16, dtype=F64)
+    got = head.train_nll(p, y)
+    log_pi = torch.log_softmax(p["logits"], -1).detach().numpy()
+    widths = np.diff(edges)
+    for i, v in enumerate(y.tolist()):
+        j = min(max(int(np.searchsorted(edges[1:-1], v, side="right")), 0), 7)
+        u = j + (v - edges[j]) / widths[j]  # linear within the bin and beyond the edges
+        if kind == "gaussian":
+            cdf = stats.norm.cdf(np.arange(9), loc=u, scale=0.6)
+            cdf[0], cdf[-1] = 0.0, 1.0
+            t = np.diff(cdf)
+        else:
+            c = min(max(u - 0.5, 0.0), 7.0)
+            lo = min(int(np.floor(c)), 6)
+            t = np.zeros(8)
+            t[lo], t[lo + 1] = 1 - (c - lo), c - lo
+        unit = -float(head.log_prob(p, y)[i]) + float(log_pi[i, j])  # log w, or a tail's
+        np.testing.assert_allclose(float(got[i]), -(t * log_pi[i]).sum() + unit, rtol=1e-6)
+
+
+def test_the_tail_fit_recovers_the_shape_and_scale_of_a_gpd() -> None:
+    """Zhang and Stephens' estimator (design 0032, D5) on 2000 distances per tail."""
+    g = torch.Generator().manual_seed(0)
+    xi, scale = 0.3, 2.0
+    u = torch.rand(16_000, generator=g, dtype=F64)
+    gpd = scale * torch.expm1(-xi * torch.log(u)) / xi
+    sign = torch.where(torch.rand(16_000, generator=g) < 0.5, -1.0, 1.0).to(F64)
+    # A uniform bulk on [-1, 1] and a GPD beyond +-1 with probability 1/8 on each side:
+    # the quantile edges b_1 and b_7 of 8 bins fall at -1 and 1, where the GPDs start.
+    bulk = torch.rand(16_000, generator=g, dtype=F64) * 2 - 1
+    outer = torch.rand(16_000, generator=g) < 0.25
+    y = torch.where(outer, sign * (1 + gpd), bulk)
+    head = _tailed(num_bins=8).estimate_target_stats_(y)
+    np.testing.assert_allclose(head.edges[[1, -2]].numpy(), [-1.0, 1.0], atol=0.05)
+    assert len(y[y > head.edges[-2]]) > 1900
+    # The standard error of the shape at n = 2000 is about (1 + xi) / sqrt(n) = 0.03.
+    np.testing.assert_allclose(head.tail_shape.numpy(), [xi, xi], atol=0.1)
+    np.testing.assert_allclose(head.tail_scale.numpy(), [scale, scale], rtol=0.15)
+    light = _tailed().estimate_target_stats_(torch.randn(20_000, generator=g, dtype=F64))
+    assert float(light.tail_shape.max()) < 0.1  # a normal tail: exponential or close
+
+
+def test_the_tail_shape_is_clamped_and_its_scale_refitted() -> None:
+    g = torch.Generator().manual_seed(1)
+    u = torch.rand(8000, generator=g, dtype=F64)
+    y = torch.where(torch.rand(8000, generator=g) < 0.5, -1.0, 1.0).to(F64) * u**-1.5  # xi 1.5
+    head = _tailed().estimate_target_stats_(y)
+    torch.testing.assert_close(head.tail_shape, torch.full((2,), 0.75))
+    # The scale is the maximum likelihood scale at xi = 0.75: its score vanishes.
+    b = head.edges.double()
+    d = (y - b[-2])[y > b[-2]]
+    s, xi = float(head.tail_scale[1]), 0.75
+    score = float((xi * d / (s + xi * d)).sum()) - len(d) * xi / (1 + xi)
+    assert abs(score) < 1e-3 * len(d)
+    p = _params(head, rows=2)
+    assert torch.isfinite(head.mean(p)).all()
+    assert torch.isinf(head.stddev(p)).all()  # xi >= 1/2 has no variance
+
+
+def test_few_targets_beyond_an_edge_give_the_exponential_rule() -> None:
+    y = torch.linspace(-1.0, 1.0, 40, dtype=F64)  # 5 targets per bin of 8
+    head = _tailed().estimate_target_stats_(y)
+    e = head.edges.double()
+    want = torch.stack([e[1] - e[0], e[-1] - e[-2]]) / math.log(2)
+    torch.testing.assert_close(head.tail_scale.double(), want, rtol=1e-6, atol=0)
+    torch.testing.assert_close(head.tail_shape, torch.zeros(2))
+
+
+def test_tails_survive_a_state_dict_round_trip() -> None:
+    head = _tailed(event_shape=2).estimate_target_stats_(_heavy(4000).reshape(2000, 2))
+    fresh = _tailed(event_shape=2)
+    fresh.load_state_dict(head.state_dict())
+    for name in ("edges", "tail_scale", "tail_shape"):
+        torch.testing.assert_close(getattr(fresh, name), getattr(head, name))
+    raw = torch.randn(3, head.input_size, dtype=F64)
+    torch.testing.assert_close(
+        fresh.quantiles(fresh(raw), (0.01,)), head.quantiles(head(raw), (0.01,))
+    )
+
+
+def test_a_checkpoint_with_low_and_high_loads_into_edges() -> None:
+    """State dicts from before design 0032 stored the bounds, not the edges."""
+    head = kleros.layers.IndependentHistogram(bounds="auto", event_shape=2, num_bins=8)
+    old = {"low": torch.tensor([-1.0, 0.0]), "high": torch.tensor([3.0, 40.0])}
+    head.load_state_dict(old)
+    want = kleros.layers.IndependentHistogram(
+        bounds=(torch.tensor([-1.0, 0.0]), torch.tensor([3.0, 40.0])), event_shape=2, num_bins=8
+    )
+    torch.testing.assert_close(head.edges, want.edges)
+    raw = torch.randn(4, 16)
+    torch.testing.assert_close(head.mean(head(raw)), want.mean(want(raw)))
 
 
 # ---------------------------------------------------------------- training
+
+
+def test_training_with_tails_scores_heavy_tailed_targets() -> None:
+    """Quantile edges and tails give every heavy-tailed test target a finite density."""
+    torch.manual_seed(0)
+    g = torch.Generator().manual_seed(0)
+    y = _heavy(4000, seed=1).float()
+    x = torch.rand(4000, 1, generator=g)
+    head = _tailed(num_bins=32).estimate_target_stats_(y)
+    model = torch.nn.Sequential(
+        torch.nn.Linear(1, 16), torch.nn.SiLU(), torch.nn.Linear(16, 32), head
+    )
+    loss_fn = kleros.losses.NLLLoss(head)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-2)
+    for _ in range(200):
+        idx = torch.randint(0, 4000, (256,), generator=g)
+        optimizer.zero_grad()
+        loss_fn(model(x[idx]), y[idx]).backward()
+        optimizer.step()
+    test = _heavy(20_000, seed=2).float()
+    with torch.no_grad():
+        p = model(torch.rand(20_000, 1, generator=g))
+        lp = head.log_prob(p, test)
+        q = head.quantiles(p, (0.01, 0.99))
+    assert torch.isfinite(lp).all()
+    # 1 % in each tail, within 5 standard errors of a binomial share of 20 000.
+    for share in ((test < q[:, 0]).float().mean(), (test > q[:, 1]).float().mean()):
+        assert abs(float(share) - 0.01) < 5 * math.sqrt(0.01 * 0.99 / 20_000) + 0.003
 
 
 def test_training_recovers_a_bimodal_target() -> None:

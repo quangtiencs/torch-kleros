@@ -38,6 +38,7 @@ numerical methods. A method that is removed loses its row.
 | Algorithm 518 for the von Mises cdf | The cdf of an angle, from a series for small concentrations and a normal approximation for large ones | Hill (1977) | `kleros.layers.IndependentVonMises.cdf` and its quantiles (`_math.vonmises_quantile`) | 0001, 0023 |
 | Spline quantile function, with fixed levels and exponential tails | A conditional distribution outside every family: the quantile function itself is predicted, piecewise linear, with closed-form quantiles that cannot cross | Gasthaus et al. (2019); the incremental form of Park et al. (2022) | `kleros.layers.IndependentSplineQuantile` | 0010 |
 | Histogram loss: regression trained as classification over fixed bins | A conditional distribution of any shape in a known range, trained with bounded gradients: the cross-entropy of a target spread over neighbouring bins (two-hot, or the mass of a normal, "HL-Gauss") instead of the squared error or the likelihood, stable when targets are noisy or move during training | Imani and White (2018); Farebrother et al. (2024) | `kleros.layers.IndependentHistogram` (`target_smoothing`) | 0017 |
+| Histogram with quantile edges and unbounded tails (a bar distribution) | Uniform bins over the range of heavy-tailed targets spend most bins on values almost never seen, and a bounded support gives a test target beyond it no density: edges at quantiles of the training targets put the bins where the targets are, and the outer two bins open into generalised Pareto tails whose shape is fitted once, so the loss stays a cross-entropy | Hollmann et al. (2025), the outer bins as tails; Pickands (1975), the generalised Pareto tail | `kleros.layers.IndependentHistogram` (`spacing`, `tails`) | 0032 |
 | Continuous ranked probability score as a training loss | A proper score of the whole cdf, in closed form, whose gradient in the target is bounded: it trains a distribution whose density maximum likelihood cannot fit, and keeps a fit of any family from widening when a few targets are far out | Gneiting and Raftery (2007) | `kleros.losses.CRPSLoss`, `kleros.layers.DistributionHead.crps` | 0010, 0011 |
 | Closed-form CRPS of location and scale families | The score of the normal, Laplace, logistic, Student's t, Gumbel and two-piece exponential distributions without sampling; continued to the Student's t below one degree of freedom, where the mean does not exist | Gneiting and Raftery (2007), normal; Jordan et al. (2019), the others | `crps` of `kleros.layers.IndependentNormal`, `IndependentLaplace`, `IndependentLogistic`, `IndependentStudentT`, `IndependentCauchy`, `IndependentGumbel`, `IndependentAsymmetricLaplace`, `IndependentCensoredNormal` | 0011, D1, D4 |
 | Closed-form CRPS of the log-normal distribution | The score of a positive target with a multiplicative spread; in a centred form that keeps its digits when the spread is small | Baran and Lerch (2015) | `kleros.layers.IndependentLogNormal.crps` | 0011, D3 |
@@ -93,6 +94,7 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Technique | Problem it solves | Source | In kleros | Design |
 |---|---|---|---|---|
 | Wilson–Hilferty approximation | The start of the gamma quantile | Wilson and Hilferty (1931) | `_math.wilson_hilferty`; `IndependentGamma` quantiles | 0001, D7; 0009, D2 |
+| Zhang–Stephens estimator of the generalised Pareto distribution | The shape and scale of a tail from a few dozen exceedances, in torch, without iterations or a starting point: the profile likelihood averaged over a fixed grid of `θ = −ξ/σ`, weighted by itself; an error in `ξ` below that of maximum likelihood | Zhang and Stephens (2009) | `IndependentHistogram.estimate_target_stats_` with `tails="gpd"` | 0032, D5 |
 | Upward recurrence of the Stirling remainder | `lgamma` minus Stirling's formula below 10 in float32, where the terms of the Lanczos sum cancel: `r(a) = r(a + 1) + (a + ½) log1p(1/a) − 1`, the last term a series of positive terms `Σ t^{2n}/(2n + 1)` in `t = 1/(2a + 1)`, five times, then the asymptotic series | Olver et al. (2010), §5.11 | `_math.stirling_rem`; the `log_prob` of the gamma, beta, Dirichlet, count and power spherical heads | 0024, Q4 |
 | Signed-root bounds of count distributions | Integer quantiles in a fixed, small graph: with `G(x) = sgn(x − mean)√(2D(x))` the signed root of twice the divergence, `F(k − 1) ≤ Φ(G(k)) ≤ F(k)`, so the root of `G(x) = Φ⁻¹(q)` is within one count of the quantile and two bisection steps pick it; for the negative binomial, the root of `G(m) = G_Γ(x_q)` from the quantile `x_q` of the gamma mixing distribution | Harremoës (2016), Corollary 3 (Poisson) and Theorem 7.1 (negative binomial); Zubkov and Serov (2013) (binomial) | `_math.poisson_signed_root`, `_math.binomial_signed_root`, `_math.negative_binomial_signed_root`, `_math.count_quantile_pick`; `IndependentPoisson`, `IndependentZeroInflatedPoisson`, `IndependentBinomial`, `IndependentNegativeBinomial`, `IndependentZeroInflatedNegativeBinomial` | 0024, D1 to D3 |
 | Large-`x` expansion of the upper incomplete gamma function | A start for the gamma quantile far in the right tail, where Wilson–Hilferty misses the root by units of `x` and Newton on the cdf climbs one unit per step or overshoots: above the median of a shape below 1, and beyond about `1 − 1e-6` for any shape. The root of `x^{k−1}e^{−x}(1 + (k − 1)/x + (k − 1)(k − 2)/x²)/Γ(k) = 1 − q`, by fixed-point steps; the negative binomial quantiles start from these gamma quantiles | Olver et al. (2010), §8.11(i) | `gamma_quantile_start` in `layers/heads/gamma.py`; `IndependentGamma`, `IndependentHurdleGamma`, `IndependentNegativeBinomial`, `IndependentZeroInflatedNegativeBinomial` | 0024, Q3, D3 |
@@ -161,7 +163,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Regression quantiles (Koenker and Bassett, 1978) and Bayesian quantile regression (Yu
   and Moyeed, 2001): a fixed-level asymmetric Laplace head, not adopted (design 0001, Q5).
 - Generalised Pareto (Pickands, 1975) and blended generalised extreme value
-  (Castro-Camilo, Huser and Rue, 2022) heads: prototypes kept, deferred (design 0003).
+  (Castro-Camilo, Huser and Rue, 2022) heads: prototypes kept, deferred (design 0003). The
+  tails of the histogram head are generalised Pareto (design 0032).
 - "In-between" uncertainty (Foong et al., 2019): why a mean-field posterior understates
   the uncertainty between clusters of data (user guide, Bayesian layers).
 
@@ -255,6 +258,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Hill, G. W. (1977). Algorithm 518: Incomplete Bessel function I0. The von Mises
   distribution. *ACM Transactions on Mathematical Software* 3(3), 279–284.
   doi:10.1145/355744.355753
+- Hollmann, N., Müller, S., Purucker, L., Krishnakumar, A., Körfer, M., Hoo, S. B.,
+  Schirrmeister, R. T. and Hutter, F. (2025). Accurate predictions on small data with a
+  tabular foundation model. *Nature* 637, 319–326. doi:10.1038/s41586-024-08328-6
 - Hunter, D. R. and Lange, K. (2004). A tutorial on MM algorithms. *The American
   Statistician* 58(1), 30–37. doi:10.1198/0003130042836
 - Jones, M. C. (2009). Kumaraswamy's distribution: a beta-type distribution with some
@@ -392,6 +398,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   arXiv:1610.09072
 - Yu, K. and Moyeed, R. A. (2001). Bayesian quantile regression. *Statistics & Probability
   Letters* 54(4), 437–447. doi:10.1016/S0167-7152(01)00124-9
+- Zhang, J. and Stephens, M. A. (2009). A new and efficient estimation method for the
+  generalized Pareto distribution. *Technometrics* 51(3), 316–325.
+  doi:10.1198/tech.2009.08017
 - Zubkov, A. M. and Serov, A. A. (2013). A complete proof of universal inequalities for the
   distribution function of the binomial law. *Theory of Probability and Its Applications*
   57(3). arXiv:1207.3838

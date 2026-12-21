@@ -490,7 +490,7 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
     | `IndependentGamma` | with `x = y/scale`, `k` the concentration: `scale·((x − k)(2P(k, x) − 1) + 2x·f(x) − 1/B(½, k))`, with `x·f(x) = exp(½ log k − log √(2π) − stirling_rem(k) − k·φ(x/k))` and `log(1/B(½, k))` from Stirling's formula from `k = 10`. `y <= 0`: `scale·(k − 1/B(½, k)) − y` |
     | `IndependentMixtureNormal` | `Σᵢ wᵢ·A(y − locᵢ, scaleᵢ) − ½ Σᵢⱼ wᵢwⱼ·A(locᵢ − locⱼ, hypot(scaleᵢ, scaleⱼ))`: every argument is a difference, at a cost of `K²` terms |
     | `IndependentSplineQuantile` | a sum of non-negative terms per piece and per tail, `CATALOG.md` |
-    | `IndependentHistogram` | a sum of non-negative terms per bin, `CATALOG.md` |
+    | `IndependentHistogram` | a sum of non-negative terms per bin, and per tail `π²σ/(2 − ξ) + d − 2π·E min(D, d)`, `CATALOG.md` |
     | `IndependentBernoulli` | `t·(1 − p)² + (1 − t)·p² + max(−y, 0) + max(y − 1, 0)` with `t = clamp(y, 0, 1)`, equal to the Brier score `(y − p)²` on `{0, 1}`, both squares from `exp(−2·softplus(±logits))` |
     | `IndependentOrdinalLogistic` | the ranked probability score `Σ_{k<K−1} (t_k·σ(c_k − η)² + (1 − t_k)·σ(η − c_k)²)`, `t_k = clamp(y − k, 0, 1)`, both squares from `exp(−2·softplus(∓(c_k − η)))`; beyond the labels the distance to the nearest is added |
     | `IndependentDiscreteLaplace` | the ranked probability score as two geometric series in closed form, with `D = 1 + s₊ + s₋`, the tails `s₊/D·p₊^k` and `(1 + s₋)/D·p₋^{−k}` and their partial sums from `expm1`, the two signs of `m = floor(y)` joined with `where` |
@@ -676,7 +676,7 @@ cdf. Both raise `NotImplementedError`; its `sample` draws directly.
   | `VariationalRegressionStudentT` | `log s + H(ν)` of the predictive Student's t |
   | `IndependentBernoulli` | `p·softplus(−logits) + (1 − p)·softplus(logits)` |
   | `IndependentDiscreteLaplace` | `log(1 + s₊ + s₋) + Σ± s±·((1 + s±)/Z)·log(1 + 1/s±)`, `Z = 1 + s₊ + s₋`: positive terms, `(1 + s)/Z ≤ 1` first so that `s(1 + s)` never overflows |
-  | `IndependentHistogram` | `−Σ softmax·log_softmax + log w` of the logits, `w` the bin width |
+  | `IndependentHistogram` | `−Σ πₖ log πₖ + Σ πₖ hₖ` from `log_softmax`, `hₖ = log wₖ` for a bin of width `wₖ` and `log σ + ξ + 1` for a tail |
   | `IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` | the Weibull's or log-normal's, of the latent time `T` |
   | `IndependentVonMises` | `log 2π + (log I₀(κ) − κ) − κ·expm1(log A(κ))`, `A = I₁/I₀`, the scaled `log I₀` and `1 − A` from ONNX-safe helpers of `_math`, so that neither `κ` nor `I₀(κ)` overflows |
   | `VonMisesFisher`, `PowerSpherical` | `log |S^{E−1}| − KL(p ‖ uniform)`, the KL the head already serves |
@@ -734,7 +734,7 @@ cdf. Both raise `NotImplementedError`; its `sample` draws directly.
     | `IndependentBernoulli` | `p·max(1 − k, 0) + (1 − p)·max(−k, 0)`; the deficit the mirror | Rockafellar–Uryasev at the integer quantile |
     | `IndependentPoisson` | with `n = ⌊k⌋` and the dual `G ~ Gamma(n + 1, 1)`: `E[(λ − G)⁺] + (n + 1 − k)·P(n + 1, λ)`, positive terms; `E[(λ − G)⁺] = (λ − a)P(a, λ) + λf(λ)` from the mean of `G` down, and below it the positive series `Σ i·sᵢ`, `sᵢ = λ^{a+i}e^{−λ}/Γ(a + i + 1)`, where it converges within 80 (float32) or 150 terms; `λ − k` below 0. The deficit: `E[(G − λ)⁺]` of `G ~ Gamma(m, 1)`, `m = ⌊k⌋ ≥ 1` (the gamma head's excess), plus `(k − m)·Q(m + 1, λ)` | Rockafellar–Uryasev at the integer quantile |
     | `IndependentDiscreteLaplace` | from `k ≥ −1`, `p₊ʲ(1 + s₊)(j − k + s₊)/Z`, `j = ⌊k⌋ + 1`; below, `((1 + s₊)(s₊ + d) + B)/Z`, `d = −k`, `B = Σ_{m=1}^{M}(d − m)p₋ᵐ` summed directly up to `M < 32`, from there `−Mf − (M + 1)δ(f + s₋) + (1 + s₋)(f + s₋)E(x)` with `f = M + 1 − d`, `x = (M + 1)log(1 + 1/s₋)`, `δ = (1 + s₋)log(1 + 1/s₋) − 1` and `E(x) = e^{−x} − 1 + x` from their series: the terms of size `s₋²` cancelled by hand; the deficit swaps the rates | Rockafellar–Uryasev at the integer quantile |
-    | `IndependentHistogram` | in bin units `u`, `w·Σᵢ πᵢ((i − u)⁺ + (1 − tᵢ)²/2)`, `tᵢ = clamp(u − i, 0, 1)`; the deficit `w·Σᵢ πᵢ((u − i − 1)⁺ + tᵢ²/2)` | Rockafellar–Uryasev at the quantile |
+    | `IndependentHistogram` | `Σᵢ πᵢ((bᵢ − k)⁺ + wᵢ(1 − tᵢ)²/2)` over the bins, `tᵢ = clamp((k − bᵢ)/wᵢ, 0, 1)`; the right tail `π_{K−1}((b_{K−1} − k)⁺ + E(D − (k − b_{K−1})⁺)⁺)`, the left `π₀(x − E min(D, x))`, `x = (b₁ − k)⁺`; the deficit the mirror | Rockafellar–Uryasev at the quantile |
     | `IndependentSplineQuantile` | per piece `wᵢ((oᵢ − r)⁺ + gᵢ(1 − t)²/2)`, `r = k − loc`; the right tail `b((o_K − r)⁺ + s_r e^{−(r − o_K)⁺/s_r})`, the left `a·s_l·E((o₁ − r)⁺/s_l)`; the deficit the mirror | Rockafellar–Uryasev at the closed-form quantile |
     | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `VariationalRegressionNormal`, `SparseGPRegressionNormal` | the normal's, per element, of the marginal or predictive `N(loc, σ)` (`σ` the norm of a row of the scale factor, or `s`) | the normal's: `loc ± σ·φ(z_α)/(1 − α)` and `/α` |
     | `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `VariationalRegressionStudentT`, `ν > 1` | the Student's t's, per element, of the marginal or predictive `loc + σ·T` | the Student's t's |

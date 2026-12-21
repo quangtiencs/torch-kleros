@@ -583,6 +583,18 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
                 else integrate.quad(survival, lower, end, epsabs=0, epsrel=1e-12, limit=500)[0]
             )
             continue
+        if "edges" in one:
+            # A histogram with tails: the survival function has a kink at every edge, which
+            # one quad over [k, inf) does not resolve; integrate between the edges.
+            cuts = [lower, *(float(x) for x in one["edges"] if x > lower)]
+            out[idx] = (
+                sum(
+                    integrate.quad(survival, a, b, epsabs=0, epsrel=1e-12, limit=500)[0]
+                    for a, b in zip(cuts[:-1], cuts[1:], strict=True)
+                )
+                + integrate.quad(survival, cuts[-1], np.inf, epsabs=0, epsrel=1e-11, limit=500)[0]
+            )
+            continue
         if not (case.positive_support and lower > 0):
             out[idx] = integrate.quad(survival, lower, np.inf, epsabs=0, epsrel=1e-11, limit=500)[0]
             continue
@@ -827,6 +839,8 @@ def test_half_buffers_rejected(case: Case) -> None:
 def test_heads_without_roles_reject_stats(case: Case) -> None:
     if _has_roles(case):
         pytest.skip("the head has a location or scale role")
+    if case.kwargs.get("bounds") == "auto":
+        pytest.skip("bounds='auto': estimate_target_stats_ sets the bins of the histogram")
     with pytest.raises(TypeError):  # the constructor does not even take them
         case.cls(**case.kwargs, target_loc=1.0)
     with pytest.raises(TypeError, match="no target stats"):

@@ -1,6 +1,6 @@
 # 0017 — A histogram head
 
-- **Status**: accepted
+- **Status**: accepted; amended by design 0032 (quantile edges, tails, the buffer `edges`)
 - **Prototypes**: measured (appendix A, code in `0017/histogram.py`, results in
   `0017/results/histogram.csv`); the library in "As implemented"; the follow-up on moving targets in `0017/moving_targets.py`,
   results in `0017/results/moving_targets.csv`
