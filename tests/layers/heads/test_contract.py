@@ -405,14 +405,24 @@ def test_quantile_gradients_match_finite_differences(case: Case) -> None:
     q = head.quantiles(head(raw), levels)
     (grad,) = torch.autograd.grad(q.sum(), raw)
     # eps = 1e-2: bisections (mixtures) resolve their variable to about 2e-7, so
-    # smaller steps measure their rounding rather than the derivative.
-    eps, fd = 1e-2, torch.zeros_like(raw0)
-    with torch.no_grad():
-        for j in range(head.input_size):
-            d = torch.zeros_like(raw0)
-            d[:, j] = eps
-            diff = head.quantiles(head(raw0 + d), levels) - head.quantiles(head(raw0 - d), levels)
-            fd[:, j] = diff.reshape(3, -1).sum(-1) / (2 * eps)
+    # smaller steps measure their rounding rather than the derivative. Richardson's
+    # extrapolation from eps and eps/2 removes the error of order eps^2, which a quantile
+    # of large curvature (a log-logistic of concentration 0.2 at q = 0.9) would show.
+
+    def central(eps: float) -> torch.Tensor:
+        fd = torch.zeros_like(raw0)
+        with torch.no_grad():
+            for j in range(head.input_size):
+                d = torch.zeros_like(raw0)
+                d[:, j] = eps
+                hi, lo = (
+                    head.quantiles(head(raw0 + d), levels),
+                    head.quantiles(head(raw0 - d), levels),
+                )
+                fd[:, j] = (hi - lo).reshape(3, -1).sum(-1) / (2 * eps)
+        return fd
+
+    fd = (4 * central(5e-3) - central(1e-2)) / 3
     assert torch.isfinite(grad).all()
     torch.testing.assert_close(grad, fd, rtol=0, atol=2e-3 * float(fd.abs().max()) + 1e-9)
 
@@ -672,26 +682,45 @@ def test_expected_excess_and_cvar(case: Case) -> None:
         if case.positive_support:
             _check_lower_tail_only(case, head, p)
         return
+    # Where the mean depends on a distribution parameter, the elements without one are
+    # inf (excess, upper tail) and NaN (lower tail), and the checks below use the others.
+    # Only element-wise heads declare mean_exists; the others keep their shapes.
+    pn = numpy_params(p)
+    some, exists = pn, None
+    if case.mean_exists is not None:
+        exists = torch.as_tensor(case.mean_exists(pn))
+        some = {name: v[exists.numpy()] for name, v in pn.items()}
+
+    def sel(x: torch.Tensor) -> torch.Tensor:
+        return x if exists is None else x[exists]
+
+    def missing(x: torch.Tensor) -> torch.Tensor:
+        return x[:0] if exists is None else x[~exists]
+
     # The excess against the integral of the reference survival function, at quantiles.
     qs = head.quantiles(p, (0.05, 0.5, 0.95))
-    pn = numpy_params(p)
     for i in range(qs.shape[-1]):
         k = qs[..., i] + (0.25 if case.discrete else 0.0)  # off the atoms too
         got = head.expected_excess(p, k)
         assert got.shape == k.shape and torch.all(got >= 0)
-        _close(got, _excess_reference(case, pn, k.numpy()), rtol=1e-6, atol=1e-12)
+        assert torch.all(torch.isinf(missing(got)))
+        ref = _excess_reference(case, some, sel(k).numpy())
+        _close(sel(got), ref, rtol=1e-6, atol=1e-12)
     mean = head.mean(p)
     for level in CVAR_LEVELS:
         q = head.quantile(p, level)
         upper, lower = head.upper_cvar(p, level), head.lower_cvar(p, level)
         assert upper.shape == q.shape == lower.shape
+        assert torch.all(torch.isinf(missing(upper))) and torch.all(torch.isnan(missing(lower)))
+        upper, lower, q, m = sel(upper), sel(lower), sel(q), sel(mean)
         assert torch.all(lower <= q + 1e-12) and torch.all(q <= upper + 1e-12)
         # Rockafellar-Uryasev, and the mean as the mixture of the two tails.
-        _close(upper, q + head.expected_excess(p, q) / (1 - level), rtol=1e-9, atol=1e-12)
-        _close(level * lower + (1 - level) * upper, mean, rtol=1e-9, atol=1e-12)
+        excess = sel(head.expected_excess(p, head.quantile(p, level)))
+        _close(upper, q + excess / (1 - level), rtol=1e-9, atol=1e-12)
+        _close(level * lower + (1 - level) * upper, m, rtol=1e-9, atol=1e-12)
         d = head.bind(p)
-        _close(d.upper_cvar(level), upper)
-        _close(d.lower_cvar(level), lower)
+        _close(sel(d.upper_cvar(level)), upper)
+        _close(sel(d.lower_cvar(level)), lower)
     _close(head.bind(p).expected_excess(mean), head.expected_excess(p, mean))
     with pytest.raises(ValueError, match="must lie in"):
         head.upper_cvar(p, 1.0)
@@ -706,10 +735,12 @@ def test_expected_excess_and_cvar(case: Case) -> None:
         for fn in (head.upper_cvar, head.lower_cvar):
             got, want = fn(p32, level), fn(p64, level)
             assert got.dtype == torch.float32
+            got, want = sel(got), sel(want)
             _close(got, want, rtol=1e-4, atol=1e-5 * float(want.abs().max().clamp(min=1)))
     k32 = head.quantile(p32, 0.5)
-    want = head.expected_excess(p64, k32.double())
-    _close(head.expected_excess(p32, k32), want, rtol=1e-4, atol=1e-6 * float(want.abs().max()))
+    got = sel(head.expected_excess(p32, k32))
+    want = sel(head.expected_excess(p64, k32.double()))
+    _close(got, want, rtol=1e-4, atol=1e-6 * float(want.abs().max()))
 
 
 def test_bind(case: Case) -> None:
@@ -831,8 +862,13 @@ def test_estimate_target_stats(case: Case) -> None:
     head = case.make().estimate_target_stats_(y, mask=mask)
     t = torch.log(y[2:]) if case.log_target else y[2:]
     if _scale_only(case):
-        # The harmonic mean for the Lévy head, whose mean does not exist (SPEC §7.2).
-        want = 1 / (1 / t).mean(0) if case.harmonic_scale else t.mean(0)
+        # The harmonic mean for the Lévy head, whose mean does not exist, and the geometric
+        # mean for the log-logistic head, whose mean may not exist (SPEC §7.2).
+        want = {
+            "mean": lambda: t.mean(0),
+            "harmonic": lambda: 1 / (1 / t).mean(0),
+            "geometric": lambda: t.log().mean(0).exp(),
+        }[case.scale_statistic]()
         _close(head.target_scale, want, rtol=1e-6)
         assert not hasattr(head, "target_loc")
         return

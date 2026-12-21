@@ -16,7 +16,7 @@ of one target; `()` means a scalar per sample.
 | real in a known range, noisy or moving targets, any shape | `IndependentHistogram` (`bounds=(low, high)` or `"auto"`) | `IndependentSplineQuantile` (no fixed range), `IndependentMixtureNormal` (smooth density) |
 | real, several modes per element | `IndependentMixtureNormal` | `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureStudentT` |
 | positive, multiplicative errors | `IndependentLogNormal` | `IndependentGamma`, `IndependentMixtureLogNormal` (regimes) |
-| positive, lifetimes or waiting times | `IndependentWeibull` | `IndependentGamma` |
+| positive, lifetimes or waiting times | `IndependentWeibull` | `IndependentGamma`, `IndependentLogLogistic` (power upper tail; incomes, sizes) |
 | positive, extremely heavy right tail (first-passage times; no mean) | `IndependentLevy` | `IndependentLogNormal` (finite moments) |
 | positive, right-censored survival times | `IndependentRightCensoredWeibull` | `IndependentRightCensoredLogNormal` (non-monotone hazard) |
 | positive with exact zeros | `IndependentHurdleLogNormal` | `IndependentHurdleGamma` |
@@ -115,7 +115,8 @@ equally good quantiles.
 
 Standardisation: **affine** = `(y - target_loc) / target_scale` per element (log-normal heads: of
 `log y`); **scale-only** = `y / target_scale`, with `target_scale` the mean of `y` (the
-harmonic mean for `IndependentLevy`, which has no mean); **none** =
+harmonic mean for `IndependentLevy`, which has no mean, and the geometric mean for
+`IndependentLogLogistic`, whose mean may not exist); **none** =
 `estimate_target_stats_` raises `TypeError`, do not call it. Summaries are the names
 `export_onnx(summaries=...)` accepts; the default is `("mean",)` unless stated. KL: whether
 `head.kl_divergence(p, q)` has a closed form; a VAE latent needs it and `rsample`. CRPS:
@@ -141,6 +142,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev, entropy | yes | yes | yes | yes |
+| `IndependentLogLogistic` | | `scale`, `concentration` | scale-only (geometric mean) | mean (concentration > 1), stddev (concentration > 2), entropy; quantiles | yes | no | no | yes (inf, lower NaN, where concentration <= 1) |
 | `IndependentLevy` | | `scale` | scale-only (harmonic mean) | entropy only; quantiles | yes | yes | no | yes (lower only) |
 | `IndependentRightCensoredWeibull` | | `scale`, `concentration`, `uncensored` | scale-only | mean, stddev, entropy | yes | yes | no | yes |
 | `IndependentRightCensoredLogNormal` | | `loc`, `scale` (of `log y`), `uncensored` | affine on `log y` | mean, stddev, entropy | yes | yes | no | yes |

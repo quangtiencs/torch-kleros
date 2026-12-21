@@ -13,6 +13,16 @@ affected heads.
 
 ### Added
 
+- `IndependentLogLogistic`, the log-logistic distribution on `y > 0` (design 0031): `log y`
+  is logistic, `scale` is the median and `concentration` the tail index of an upper tail
+  that decays as a power. The third standard family of accelerated failure-time models,
+  next to the Weibull and log-normal heads. Its scale-only statistic is the geometric
+  mean of `y`, which exists where the mean does not. The cdf, quantiles, sampling (`rsample` too),
+  the entropy and the tail risk are closed form; the mean exists where
+  `concentration > 1` and the standard deviation where `concentration > 2`, and both are
+  `inf` elsewhere, row by row, so the head serves `p50` and `p90` by default. Where the
+  mean does not exist, `expected_excess` and `upper_cvar` are `inf` and `lower_cvar` is
+  NaN (not written yet, `SPEC.md` §9.17).
 - Tail risk in closed form for `IndependentWeibull` and `IndependentGamma` (`has_cvar`,
   design 0027): `expected_excess`, `upper_cvar` and `lower_cvar`, also served through
   `export_onnx(upper_cvar=..., lower_cvar=...)`. The Weibull excess and tail means are

@@ -46,6 +46,7 @@ real, skewed to the right (maxima)      :class:`~kleros.layers.IndependentGumbel
 real, skewed                            :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
 binary, 0 or 1                          :class:`~kleros.layers.IndependentBernoulli`
 positive, lifetimes and waiting times   :class:`~kleros.layers.IndependentWeibull`, :class:`~kleros.layers.IndependentGamma`
+positive, power upper tail (incomes)    :class:`~kleros.layers.IndependentLogLogistic`
 positive, no mean (hitting times)       :class:`~kleros.layers.IndependentLevy`
 proportions in (0, 1)                   :class:`~kleros.layers.IndependentBeta`
 counts                                  :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
@@ -287,6 +288,38 @@ distribution. It is **scale-only** (see :ref:`standardisation`): ``estimate_targ
 ``target_scale`` to the mean of ``y``, and ``y`` is never shifted, so it stays positive.
 Quantiles are closed form; the mean and standard deviation use ``Gamma(1 + 1/k)`` and a
 series that avoids cancellation for large ``k``.
+
+
+.. _heads-loglogistic:
+
+Log-logistic
+------------
+
+:class:`~kleros.layers.IndependentLogLogistic` models positive targets whose logarithm
+has a logistic distribution: lifetimes in accelerated failure-time models (the third
+standard family, next to the Weibull and the log-normal), incomes, file sizes and flows.
+Its ``scale`` is the median and its ``concentration`` :math:`\beta` the tail index: the
+upper tail decays as a power, :math:`P(Y > y) \sim (y / \mathrm{scale})^{-\beta}`, where
+the log-normal's decays faster than any power. It is **scale-only**
+(:ref:`standardisation`), with the geometric mean of ``y`` as its statistic: the mean of
+``log y`` estimates the log of the median whatever the tail, where the mean of ``y`` may
+not exist. Its cdf, quantiles and samples are closed form.
+
+The tail index comes from the network, so the moments exist for some rows only: the
+mean where :math:`\beta > 1` and the standard deviation where :math:`\beta > 2`.
+Elsewhere they are ``inf``, row by row, as for :class:`torch.distributions.Pareto`, and
+the head serves the quantiles ``p50`` and ``p90`` by default instead of the mean. The
+same holds for the tail risk of :ref:`heads-risk`: ``expected_excess`` and
+``upper_cvar`` are ``inf`` where the mean is, and ``lower_cvar``, which is finite there,
+is not computed yet and is NaN.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentLogLogistic(event_shape=1)
+    head.estimate_target_stats_(y_train)  # target_scale = geometric mean of y_train
+    params = head(proj(features))
+    head.quantiles(params, (0.5, 0.9, 0.99))
+    head.upper_cvar(params, 0.99)  # inf where concentration <= 1
 
 
 .. _heads-levy:

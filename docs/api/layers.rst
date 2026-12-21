@@ -45,6 +45,7 @@ Distribution heads
    IndependentLogNormal
    IndependentWeibull
    IndependentLevy
+   IndependentLogLogistic
    IndependentVonMises
    VonMisesFisher
    PowerSpherical

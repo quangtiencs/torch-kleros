@@ -47,7 +47,9 @@ On the Johnson SU teacher of :ref:`evaluation`, whose tail weight reaches 0.14, 
 instead of 8 to 26; for the normal, Student's t and log-normal heads it changes little.
 Scale-only heads take no ``robust=``: they only divide, and the mean keeps their
 standardised mean at 1. :class:`~kleros.layers.IndependentLevy`, whose mean does not exist,
-uses the harmonic mean, its maximum-likelihood scale (:ref:`heads-levy`).
+uses the harmonic mean, its maximum-likelihood scale (:ref:`heads-levy`), and
+:class:`~kleros.layers.IndependentLogLogistic`, whose mean may not exist, the geometric
+mean, an estimate of its median (:ref:`heads-loglogistic`).
 :class:`~kleros.layers.IndependentStable` always uses the median and half the interquartile
 range, with or without ``robust=True``, because its mean and variance need not exist
 (:ref:`heads-stable`). :class:`~kleros.layers.IndependentHistogram` has no

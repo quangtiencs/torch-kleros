@@ -550,7 +550,9 @@ class DistributionHead(nn.Module):
         ``log y`` for the log-normal head) is applied first. Scale-only heads (a scale role
         but no location, for positive targets and counts) set ``target_scale`` to the mean of
         ``y`` instead and have no ``target_loc``; :class:`~kleros.layers.IndependentLevy`,
-        whose mean does not exist, to the harmonic mean, its maximum-likelihood scale.
+        whose mean does not exist, to the harmonic mean, its maximum-likelihood scale, and
+        :class:`~kleros.layers.IndependentLogLogistic`, whose mean may not exist, to the
+        geometric mean, an estimate of its median.
 
         Read more in the :ref:`User Guide <standardisation>`.
 
@@ -566,7 +568,8 @@ class DistributionHead(nn.Module):
             few extreme targets then cannot set the scale for the bulk of the data, as
             they do for heavy-tailed or very skewed targets. Affine heads only: scale-only
             heads divide by a scale and never shift ``y``, and their statistic (the mean,
-            or the harmonic mean of the Lévy head) keeps their standardised scale at 1.
+            or the harmonic or geometric mean of the Lévy and log-logistic heads) keeps
+            their standardised scale at 1.
 
         Returns
         -------
@@ -687,7 +690,8 @@ class DistributionHead(nn.Module):
         Returns ``(n, centre, spread)`` per element, or ``None`` for heads without
         statistics, with ``n`` the number of observed values used. Affine heads: the
         mean and std of ``(t - target_loc) / target_scale``. Scale-only heads: the mean
-        of ``t / target_scale`` (the harmonic mean for the Lévy head) as both centre and
+        of ``t / target_scale`` (the harmonic mean for the Lévy head, the geometric mean
+        for the log-logistic head) as both centre and
         spread. Correctly standardised
         targets give a centre near 0 (affine) or 1 (scale-only) and a spread near 1.
         """

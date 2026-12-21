@@ -38,8 +38,13 @@ class Case:
     matrix: bool = False  # SPD matrices (Wishart, InverseWishart): no cdf, no quantiles
     bounded: bool = False  # low/high hyper-parameters in original units
     hurdle: bool = False  # an atom at 0 from a gate: no NLL offset
-    # estimate_target_stats_ sets target_scale to the harmonic mean (Lévy: no mean).
-    harmonic_scale: bool = False
+    # The statistic estimate_target_stats_ sets target_scale to (Lévy: harmonic; log-logistic:
+    # geometric, an estimate of the median where the mean may not exist).
+    scale_statistic: str = "mean"  # of y for scale-only heads: "mean", "harmonic", "geometric"
+    # Elements whose mean exists, where it depends on a distribution parameter (log-logistic:
+    # concentration > 1); elsewhere the excess and the upper tail mean are inf and the lower
+    # one NaN (design 0031, D2). Default: everywhere.
+    mean_exists: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
     # estimate_target_stats_ uses the median and half the interquartile range (stable: the
     # mean and the variance need not exist).
     quartile_stats: bool = False
@@ -121,6 +126,22 @@ class ScipyReference:
     @property
     def stddev(self) -> torch.Tensor:
         return torch.as_tensor(self.frozen.std())
+
+
+class InfiniteMomentsReference(ScipyReference):
+    """A scipy reference whose missing moments are inf, as the heads serve them.
+
+    scipy returns NaN for a mean or standard deviation that does not exist (the
+    log-logistic with ``c <= 1``); the heads return ``inf`` element by element.
+    """
+
+    @property
+    def mean(self) -> torch.Tensor:
+        return torch.nan_to_num(super().mean, nan=math.inf)
+
+    @property
+    def stddev(self) -> torch.Tensor:
+        return torch.nan_to_num(super().stddev, nan=math.inf)
 
 
 class JohnsonSUReference(ScipyReference):
@@ -654,7 +675,23 @@ def _cases() -> list[Case]:
                 lambda p, q: stats.levy.ppf(q, scale=p["scale"]),
                 True,
                 positive_support=True,
-                harmonic_scale=True,
+                scale_statistic="harmonic",
+            ),
+            Case(
+                kleros.layers.IndependentLogLogistic,
+                {"event_shape": e},
+                lambda p: InfiniteMomentsReference(
+                    stats.fisk(_np(p)["concentration"], scale=_np(p)["scale"])
+                ),
+                lambda p, y: stats.fisk.cdf(y, p["concentration"], scale=p["scale"]),
+                lambda p, q: stats.fisk.ppf(q, p["concentration"], scale=p["scale"]),
+                True,
+                positive_support=True,
+                # scipy's sf rounds to 0 beyond y^c = 1e16, where a tail index near 1
+                # still holds most of the excess.
+                ref_sf=lambda p, y: special.expit(-p["concentration"] * np.log(y / p["scale"])),
+                mean_exists=lambda p: p["concentration"] > 1,
+                scale_statistic="geometric",
             ),
             Case(
                 kleros.layers.IndependentGamma,

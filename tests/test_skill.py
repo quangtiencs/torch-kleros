@@ -180,6 +180,8 @@ def test_catalog_row_matches_the_head(name: str) -> None:
         assert set(head.default_summaries()) == {"mean", "stddev"}, name
     elif "(default)" in summaries:
         assert head.default_summaries() == (summaries.split()[0],)
+    elif summaries.endswith("; quantiles"):  # moments that may not exist: quantiles
+        assert head.default_summaries() == (), name
     elif "mean" in head.supported_summaries():
         assert head.default_summaries() == ("mean",), name
     else:  # the Cauchy head: entropy only, quantiles by default

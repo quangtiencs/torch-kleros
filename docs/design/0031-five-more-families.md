@@ -1,0 +1,188 @@
+# 0031 — Tweedie, log-logistic, Kumaraswamy, Dagum and Skellam heads
+
+- **Status**: accepted; implemented one head per commit (milestones below)
+- **Prototypes**: the closed forms of D3 to D5 checked against mpmath quadrature
+  (40 digits) before the first commit; each head's accuracy is measured by its tests
+- **Date**: proposed and accepted 2026-12-21
+- **Source**: the research note `research_notes/Kỹ thuật mới cho kleros/distribution_heads.md`
+  (2026-12-17, fit scores 3.5 to 4.5); design 0003 for the Tweedie prototype; Dunn and
+  Smyth [1] (Tweedie series), Kumaraswamy [2] and Jones [3], Dagum [4] and Kleiber [5],
+  Skellam [6]. No code is taken from another library
+- **Amends**: `SPEC.md` §9.1 (a head without quantiles), §9.5, §9.15, §9.16 and §9.17
+  (rows and lists of each head), §13 (catalog); design 0003, Q6 (Tweedie gets a cdf)
+
+The user asked on 2026-12-21 for five families that kleros lacks: the Tweedie
+distribution (non-negative with exact zeros: insurance claims, rainfall), the
+log-logistic distribution (the third standard accelerated-failure-time family next to
+the Weibull and log-normal), the Kumaraswamy distribution (proportions, with closed-form
+quantiles, unlike the beta), the Dagum distribution (incomes and sizes, a log-logistic
+with an extra shape for the lower tail) and the Skellam distribution (the difference of
+two independent Poisson counts: goal differences, net changes of a count).
+
+## Decisions
+
+Decided by the user on 2026-12-21 (Q1 to Q4 below); the rest follows the heads already
+in the library.
+
+- **D1. Names and distribution parameters.**
+
+  | Head | Distribution parameters (shape `event_shape`) | Standardisation |
+  |---|---|---|
+  | `IndependentLogLogistic` | `scale` (`positive`, role `scale`), `concentration` (`positive_exp`) | scale-only, the geometric mean |
+  | `IndependentDagum` | `scale` (`positive`, role `scale`), `concentration` (`positive_exp`, the tail index `a`), `shape` (`positive_exp`, the lower shape `p`) | scale-only |
+  | `IndependentKumaraswamy` | `concentration1` (`a`), `concentration0` (`b`), both `positive_exp` | none |
+  | `IndependentSkellam` | `rate_pos`, `rate_neg` (both `positive_exp`): the means of the two counts | none |
+  | `IndependentTweedie(power=p)` | `rate` (`positive_exp`, role `scale`: the mean), `event_rate` (`positive_exp`: the expected number of events) | scale-only |
+
+  The log-logistic and Dagum heads follow `IndependentWeibull` (Q1): a scale and a
+  unitless shape, so that the log-logistic is the Dagum with `shape = 1`. The Kumaraswamy
+  head uses the names of `torch.distributions.Kumaraswamy` (Q2), the reference of its
+  tests, and raw 0 gives the uniform distribution. The Skellam head names its rates as
+  `IndependentDiscreteLaplace` does; its mean `rate_pos − rate_neg` may be negative, so
+  it has no role. The Tweedie parameters are those of design 0003, D: `event_rate` keeps
+  the standardisation scale-only, which the dispersion `φ` (in units of `y^(2−p)`) would
+  not.
+
+- **D2. Moments that do not exist are infinite**, element by element. The tail index of
+  the log-logistic and Dagum heads comes from the network, so the mean exists only where
+  `concentration > 1` and the variance where `concentration > 2`. A head cannot raise
+  there without reading tensor values on the serving path (SPEC §8.6); it returns `inf`,
+  as `torch.distributions.Pareto` does. `expected_excess` and `upper_cvar` are `inf`
+  where the mean is; `lower_cvar` is finite for every positive support, but its closed
+  form (D4) holds only where the mean exists, and it is NaN where `concentration <= 1`,
+  documented and listed in §9.17 as a closed form not written yet (an incomplete beta
+  function with a negative parameter).
+
+- **D3. Log-logistic.** With `z = y/α`, `t = β log z` (`α` = `scale`, `β` =
+  `concentration`, `a = 1/β`):
+  - `log p = log β − log y + logsigmoid(t) + logsigmoid(−t)`, `F = sigmoid(t)`, both
+    tails relative. Not `−softplus`: `torch.nn.functional.softplus` returns its input
+    above 20, which drops `e^{−t}` and cost the excess 7e-10 of relative error in float64;
+  - the standardisation statistic is the geometric mean of `y`, not the mean: `log y` is
+    logistic, so the mean of `log y` estimates `log α` whatever `β`, where the mean of `y`
+    may not exist. With the mean, the evaluation drew targets with `β < 1` and set
+    `target_scale` to 4e34, so that the scale floor was coarser than every target;
+  - quantile `α·exp(logit(q)/β)`, closed form (exact tier), `logit q` in Python; noise is
+    standard logistic, so `rsample` exists;
+  - `mean = α·πa/sin(πa)` for `β > 1`; `stddev = α·√(x(tan x − x))/sin x`, `x = πa`, for
+    `β > 2`, with `tan x − x` from its Taylor series below `x = ½`, where it cancels, and
+    `tan x`, `sin x` from `π/2 − x = π(β − 2)/(2β)` near `β = 2` (float32 error 3.8e-4
+    without). `1 − a` is formed as `(β − 1)/β`: rounded from `a`, it carries `eps/(1 − a)`
+    of relative error, which cost the float32 mean 1e-4 and the lower tail 2.7e-2 at
+    `β = 1.0001`;
+  - entropy `log(α/β) + 2`;
+  - `expected_excess(k) = mean·I_{1−F(k)}(1 − a, a)`, one positive term; tail means
+    `mean·I_{1−L}(1 − a, 1 + a)/(1 − L)` and `mean·I_L(1 + a, 1 − a)/L`, each incomplete
+    beta function from the side below ½ (`_math.log_betainc_lower`), so that a small tail
+    keeps its relative accuracy. Below `log x = −60` the incomplete beta function is the
+    first term of its series, from `log x`, so that `F(k)` may underflow (at `β = 1e6`).
+    Beyond `L = ½` the lower tail is the integral to ½ plus the binomial series of
+    `(1 − v)^a` over `v ∈ [1 − L, ½]`, whose first term `c^{1−a} expm1((1 − a) log(1/(2c)))/(1 − a)`
+    stays finite as `β → 1`, where the two incomplete beta functions grow as `1/(1 − a)`
+    and cancel;
+  - measured against mpmath for `β` from 1.0001 to 1e6 and levels from 1e-6 to
+    `1 − 1e-6` (`tests/layers/heads/test_loglogistic.py`): mean 1.1e-15 (float64) and
+    9e-7 (float32), stddev 2.2e-16 and 2.9e-7, upper tail mean 4.4e-15 and 2.7e-6, lower
+    tail mean 5.1e-15 and 3.4e-6, excess 3.8e-13 and 5e-5 (worst just below the median at
+    large `β`, where the excess is a hundredth of the mean);
+  - no closed-form KL divergence; the CRPS has a closed form for `β > 1` [7] but is not
+    written yet (§9.5).
+
+- **D4. Dagum.** `F = sigmoid(t)^p`, the log-logistic's cdf to the power `p` = `shape`,
+  `t = a log(y/b)`, `a` = `concentration`, `b` = `scale`, `c = 1/a`:
+  - `log p = log(ap) − log y − p·softplus(−t) − softplus(t)`; `1 − F =
+    −expm1(−p·softplus(−t))`;
+  - quantile `b·exp(t_q/a)`, `t_q = log s − log(−expm1(log s))`, `log s = log(q)/p`;
+    exact tier; uniform noise through the quantile, so `rsample` exists;
+  - `mean = b·Γ(p + c)Γ(1 − c)/Γ(p)` for `a > 1`; `stddev = mean·√expm1(D)` for `a > 2`,
+    `D = K(2c) − 2K(c)` with `K(c) = log Γ(p + c) − log Γ(p) + log Γ(1 − c)`, written as
+    second differences of `log Γ` that cancel nothing: `log1p(−(u/(1 + u))²)` per step
+    of the recurrence and the positive series `Σ ζ(k)(2^k − 2)c^k/k` near 1;
+  - entropy `log(b/(ap)) + 1 + (1 + c)(ψ(p + 1) + γ) − c/p` (checked against mpmath:
+    1e-40);
+  - with `s = sigmoid(t)`, the upper tail of the quantile function is
+    `∫_s^1 Q = b·p·B(p + c, 1 − c)·I_{1−s}(1 − c, p + c)`, so the tail means are one
+    positive term each, and `expected_excess(k) = ∫_{F(k)}^1 Q − k(1 − F(k))`
+    (Rockafellar and Uryasev), whose two terms cancel by a factor of about `a` far in the
+    upper tail: its accuracy is measured and stated in the Notes;
+  - no KL, no CRPS (no closed form known).
+
+- **D5. Kumaraswamy.** `F = 1 − (1 − y^a)^b`, `a` = `concentration1`, `b` =
+  `concentration0`, `c = 1/a`:
+  - `log p = log(ab) + (a − 1) log y + (b − 1)·log1mexp(a log y)`, the cdf as
+    `−expm1(b·log1mexp(a log y))` and the survival function as `exp(b·log1mexp(a log y))`;
+  - quantile `exp(log(−expm1(log1p(−q)/b))/a)`, exact tier; uniform noise through the
+    quantile, `rsample`;
+  - `mean = b·B(1 + c, b)`; `stddev = mean·√expm1(D)`, `D = Δ²(1) − Δ²(1 + b)`, `Δ²(x)`
+    the second difference of `log Γ` at `x` with step `c`, the difference of the two
+    written term by term so that nothing cancels when `b` or `c` is small;
+  - entropy `(1 − 1/b) + (1 − c)(ψ(b + 1) + γ) − log(ab)` [3];
+  - `expected_excess(k) = mean·I_{1−k^a}(b + 1, c)`; tail means
+    `mean·I_v(b, 1 + c)/(1 − L)` and `mean·I_{1−v}(1 + c, b)/L`, `v = (1 − L)^{1/b}`;
+  - no closed-form KL within the family; the CRPS is closed form in incomplete beta
+    functions and is not written yet (§9.5).
+
+- **D6. Skellam.** `Y = N₊ − N₋`, `N± ~ Poisson(μ±)` independent, on the integers:
+  - `log p(k) = −(√μ₊ − √μ₋)² + (k/2)·log(μ₊/μ₋) + log Ĩ_|k|(2√(μ₊μ₋))` with `Ĩ` the
+    Bessel function scaled as `_math.log_bessel_iv_scaled`, which gains a tensor order;
+  - the cdf, integer quantiles (`min{k : F(k) ≥ q}`) and sampling through them are chosen
+    by a prototype in the commit of the head: Fourier inversion with the quadrature of
+    `_math.parseval_rps`, or a window of the Poisson series;
+  - `mean = μ₊ − μ₋`, `stddev = √(μ₊ + μ₋)`; the CRPS by Parseval's identity, as the
+    Poisson head (the characteristic function is closed form);
+  - no closed-form entropy, expected excess or KL (infinite series): §9.17.
+
+- **D7. Tweedie** (design 0003 with Q3 and Q4): `power` is a fixed Python float in
+  `(1, 2)`; `log_prob` is `−λ` at 0 and the window of `series_terms` terms of design 0003
+  above; `mean` and `stddev = rate/√(λ(2 − p))`. **The cdf exists** (SPEC §9.1 now asks
+  every ordered head for one, for the PIT and calibration of §17): `e^{−λ} + Σ_j
+  Pois(j; λ) P(jα, y/γ)` over the same window, with `α = (2 − p)/(p − 1)` and `γ` the
+  gamma scale. It is not on the serving path, because **no quantiles are served** (Q3):
+  `quantile`, `expected_excess` and the CVaR raise `NotImplementedError`, and
+  `default_quantiles()` is `()`. Sampling draws `N` and the gamma sum directly. No
+  entropy, CRPS or KL (§9.17). The summary `zero_prob` of design 0003 is not added: it
+  is `cdf(p, 0)`.
+
+## Questions
+
+Decided by the user on 2026-12-21.
+
+| # | Question | Decision |
+|---|---|---|
+| Q1 | Log-logistic and Dagum: `scale` + `concentration` as the Weibull, or `loc`, `scale` of `log y` as the log-normal? | as the Weibull (D1) |
+| Q2 | Kumaraswamy: `concentration1`, `concentration0` as torch, or median and precision? | as torch (D1) |
+| Q3 | Tweedie: quantiles by Newton on the series cdf, or a cdf without quantiles? | a cdf, no quantiles (D7) |
+| Q4 | Tweedie: `power` fixed or learned? | fixed (D7) |
+
+## Milestones
+
+Each head is one `feat(heads)` commit with everything of AGENTS.md, "Adding a layer",
+in this order, from the closed forms to the series:
+
+1. `IndependentLogLogistic` (with this record).
+2. `IndependentDagum`.
+3. `IndependentKumaraswamy`.
+4. `IndependentSkellam`.
+5. `IndependentTweedie`.
+
+## References
+
+1. Dunn, P. K. and Smyth, G. K. (2005). Series evaluation of Tweedie exponential
+   dispersion model densities. *Statistics and Computing* 15(4), 267–280.
+   doi:10.1007/s11222-005-4070-y
+2. Kumaraswamy, P. (1980). A generalized probability density function for double-bounded
+   random processes. *Journal of Hydrology* 46(1–2), 79–88.
+   doi:10.1016/0022-1694(80)90036-0
+3. Jones, M. C. (2009). Kumaraswamy's distribution: a beta-type distribution with some
+   tractability advantages. *Statistical Methodology* 6(1), 70–81.
+   doi:10.1016/j.stamet.2008.04.001
+4. Dagum, C. (1977). A new model of personal income distribution: specification and
+   estimation. *Économie Appliquée* 30(3), 413–437.
+5. Kleiber, C. (2008). A guide to the Dagum distributions. In *Modeling Income
+   Distributions and Lorenz Curves*, 97–117. Springer. doi:10.1007/978-0-387-72796-7_6
+6. Skellam, J. G. (1946). The frequency distribution of the difference between two
+   Poisson variates belonging to different populations. *Journal of the Royal
+   Statistical Society* 109(3), 296. doi:10.2307/2981372
+7. Taillardat, M., Mestre, O., Zamo, M. and Naveau, P. (2016). Calibrated ensemble
+   forecasts using quantile regression forests and ensemble model output statistics.
+   *Monthly Weather Review* 144(6), 2375–2393. doi:10.1175/MWR-D-15-0260.1

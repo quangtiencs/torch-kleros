@@ -43,6 +43,7 @@ is `logits_softmax` with no role.
 | `IndependentHistogram(bounds=, num_bins=64)` | `logits` (E, K) | closed form: the first bin whose cumulative mass reaches `q`, found with a comparison and a sum, then linear within it | `u ~ U(0,1)` kept in the open interval; `Q(u)` | no |
 | `IndependentBernoulli(link="logit", temperature=1.0)` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
+| `IndependentLogLogistic` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(logit(q)/β)`, `logit q` in Python | `L = log u − log1p(−u)`, `u ~ U(0,1)`; `scale·exp(L/β)` | yes |
 | `IndependentLevy` | `scale` (E) | closed form, `scale/a_q²`, `a_q = −Φ⁻¹(q/2)` in Python (`statistics.NormalDist`) | `Z ~ N(0,1)`; `scale/Z²` | yes |
 | `IndependentGamma` | `concentration` (E, `positive_exp`, no role), `scale` (E) | safeguarded Newton in `log y` (6 steps, Wilson–Hilferty start; above the median, the root of the right-tail asymptote `x^{k−1}e^{−x}(1 + (k − 1)/x + (k − 1)(k − 2)/x²)/Γ(k)` where it lies beyond `2(k + 1)`, or for `k < 1` beyond Wilson–Hilferty), bracket `θ(qΓ(k + 1))^{1/k}` to Cantelli `θ(k + √k·√(q/(1 − q)))` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample` draw directly (implicit reparameterisation) | yes |
 | `IndependentBeta` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`); no roles | safeguarded Halley in `logit y` (7 steps, `invbetai` start), bracket from the dtype's least subnormal to its mirror, cdf from `y` and `1 − y` | `u ~ U(0,1)`; inverse cdf. `sample` and `rsample`: `sigmoid(log G_α − log G_β)` from log-space gamma draws | yes |
@@ -210,6 +211,17 @@ Notes:
 - **`IndependentWeibull`**: `y > 0`, scale-only standardisation. The cdf is
   `−expm1(−(y/scale)^k)` with `_math.expm1`; `mean` and `stddev` come from
   `_math.weibull_moments`. `safe_value` is `scale`.
+- **`IndependentLogLogistic`**: `y > 0`, scale-only standardisation, whose statistic is the
+  geometric mean of `y`, an estimate of the median that exists where the mean does not
+  (SPEC §7.2); `log y` is logistic
+  with location `log scale` and scale `1/β`, `β` = `concentration`, the tail index
+  (`P(Y > y) ~ (y/scale)^(−β)`). With `t = β·log(y/scale)`, the cdf is `sigmoid(t)` and
+  `log_prob` is `log β − log y + logsigmoid(t) + logsigmoid(−t)`. `mean` exists for `β > 1`
+  and `stddev` for `β > 2`; elsewhere they are `inf`, element by element, so the default
+  summaries are none and `p50`, `p90` are served (design 0031, D2). `expected_excess` and
+  `upper_cvar` are `inf` where the mean is, and `lower_cvar` is NaN there (a closed form
+  not written yet, SPEC §9.17). No KL divergence; the CRPS is not written yet.
+  `safe_value` is `scale`.
 - **`IndependentLevy`**: `y > 0`, the Lévy distribution with location 0 (the stable
   distribution with `α = ½`, `β = 1`; the inverse gamma with shape ½ and scale `scale/2`,
   which `to_torch` returns). Scale-only standardisation, whose statistic is the harmonic mean

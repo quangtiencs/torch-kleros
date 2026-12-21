@@ -113,6 +113,13 @@ def test_weibull_layout() -> None:
     assert _positions(head) == {"scale": [0, 1], "concentration": [2, 3]}
 
 
+def test_loglogistic_layout() -> None:
+    head = kleros.layers.IndependentLogLogistic(event_shape=2)
+    assert list(head.param_specs()) == ["scale", "concentration"]
+    assert _positions(head) == {"scale": [0, 1], "concentration": [2, 3]}
+    assert not hasattr(head, "target_loc")
+
+
 def test_levy_layout() -> None:
     head = kleros.layers.IndependentLevy(event_shape=2)
     assert list(head.param_specs()) == ["scale"]
