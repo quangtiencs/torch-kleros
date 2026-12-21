@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-21
+
 ### Added
 
 - `IndependentTweedie(power=p)`, the Tweedie (compound Poisson-gamma) distribution for
