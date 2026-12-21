@@ -57,6 +57,7 @@ bounded, smooth near the bounds         :class:`~kleros.layers.IndependentTrunca
 readings clipped at a bound (censored)  :class:`~kleros.layers.IndependentCensoredNormal`
 positive, several regimes               :class:`~kleros.layers.IndependentMixtureLogNormal`
 positive with exact zeros (hurdle)      :class:`~kleros.layers.IndependentHurdleLogNormal`
+totals with exact zeros (claims, rain)  :class:`~kleros.layers.IndependentTweedie`
 counts with excess zeros                :class:`~kleros.layers.IndependentZeroInflatedPoisson`
 correlated real vector                  :class:`~kleros.layers.MultivariateNormalTriL`, :class:`~kleros.layers.MultivariateNormalLowRank`
 correlated vector with outliers         :class:`~kleros.layers.MultivariateStudentTTriL`, :class:`~kleros.layers.MultivariateStudentTLowRank`
@@ -906,6 +907,50 @@ zero-inflated negative binomial regressions
 (:ref:`sphx_glr_auto_examples_plot_doctor_visits.py`).
 
 
+.. _heads-tweedie:
+
+Tweedie
+-------
+
+:class:`~kleros.layers.IndependentTweedie` models a total that is a sum of a random number
+of positive amounts: claims in a year, rain in a day. With no event the total is exactly
+0, so zeros and positive values come from one mechanism, not from a separate gate as in
+the hurdle heads. The number of events is Poisson with mean :math:`\lambda` =
+``event_rate`` and each amount is gamma, so the total has mean :math:`\mu` = ``rate``
+and a variance proportional to :math:`\mu^p`, with the fixed ``power`` :math:`p` between
+1 (Poisson-like) and 2 (gamma-like). It is the family of Tweedie regression in
+generalised linear models and gradient boosting, with :math:`\lambda` in place of the
+dispersion, so that standardisation stays scale-only: ``estimate_target_stats_`` sets
+``target_scale`` to the mean of ``y``, zeros included.
+
+When to use it: the zeros and the amounts share their causes (no claim and a small
+claim come from the same risk), or one ``power`` fits the data. A hurdle head separates
+the two and fits any share of zeros with any shape of the amounts.
+
+The density has no closed form. ``log_prob`` sums 128 terms of its series over the
+number of events around the largest one [8]_, and the cdf sums 128
+incomplete gamma functions, after a first pass of 128 that finds where they matter, so
+it costs hundreds of times a gamma head's. The Notes of the class give the accuracy:
+about 1e-12 in float64 and 1e-4 in float32, from 0.05 expected events to a million for
+the density and to ten thousand for the cdf.
+
+The head has **no quantiles**: inverting the series would repeat it at every step of a
+root finder. ``quantile``, ``base_noise`` and ``transform_noise`` raise
+``NotImplementedError``; ``sample`` draws the number of events and the gamma total
+directly. So it serves ``mean``, ``stddev`` and its distribution parameters, and
+intervals come from samples:
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentTweedie(event_shape=1, power=1.5)
+    params = head(proj(features))
+    head.cdf(params, torch.zeros_like(y))  # P(y = 0) = exp(-event_rate)
+    draws = head.sample(params, (1000,))
+    draws.quantile(0.9, dim=0)  # an interval from samples
+
+No entropy, CRPS or tail risk is written (``SPEC.md`` §9.17).
+
+
 .. _heads-multivariate:
 
 Multivariate normal
@@ -1395,3 +1440,6 @@ References
 .. [7] McCulloch, J. H. (1986). Simple consistent estimators of stable distribution
    parameters. Communications in Statistics. Simulation and Computation, 15(4),
    1109-1136. :doi:`10.1080/03610918608812563`
+.. [8] Dunn, P. K. and Smyth, G. K. (2005). Series evaluation of Tweedie exponential
+   dispersion model densities. Statistics and Computing, 15(4), 267-280.
+   :doi:`10.1007/s11222-005-4070-y`

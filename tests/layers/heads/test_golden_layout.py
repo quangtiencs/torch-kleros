@@ -134,6 +134,13 @@ def test_kumaraswamy_layout() -> None:
     assert not hasattr(head, "target_scale")
 
 
+def test_tweedie_layout() -> None:
+    head = kleros.layers.IndependentTweedie(event_shape=2, power=1.5)
+    assert list(head.param_specs()) == ["rate", "event_rate"]
+    assert _positions(head) == {"rate": [0, 1], "event_rate": [2, 3]}
+    assert not hasattr(head, "target_loc")
+
+
 def test_levy_layout() -> None:
     head = kleros.layers.IndependentLevy(event_shape=2)
     assert list(head.param_specs()) == ["scale"]

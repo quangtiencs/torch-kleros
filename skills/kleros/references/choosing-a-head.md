@@ -19,7 +19,7 @@ of one target; `()` means a scalar per sample.
 | positive, lifetimes or waiting times | `IndependentWeibull` | `IndependentGamma`, `IndependentLogLogistic` (power upper tail; incomes, sizes), `IndependentDagum` (also a separate lower tail) |
 | positive, extremely heavy right tail (first-passage times; no mean) | `IndependentLevy` | `IndependentLogNormal` (finite moments) |
 | positive, right-censored survival times | `IndependentRightCensoredWeibull` | `IndependentRightCensoredLogNormal` (non-monotone hazard) |
-| positive with exact zeros | `IndependentHurdleLogNormal` | `IndependentHurdleGamma` |
+| positive with exact zeros | `IndependentHurdleLogNormal` | `IndependentHurdleGamma`, `IndependentTweedie` (totals of a Poisson number of gamma amounts; claims, rain; no quantiles) |
 | counts 0, 1, 2, ... | `IndependentNegativeBinomial` | `IndependentPoisson` (no overdispersion) |
 | counts with excess zeros | `IndependentZeroInflatedNegativeBinomial` | `IndependentZeroInflatedPoisson` |
 | signed integers ..., -1, 0, 1, ... | `IndependentDiscreteLaplace` | |
@@ -169,6 +169,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentMixtureLogNormal` | `num_components` | `logits`, `loc`, `scale` (E, K) | affine on `log y` | mean, stddev | no | no | yes | yes |
 | `IndependentHurdleLogNormal` | | `gate_logits`, `loc`, `scale` | affine on `log y`, `y > 0` only | mean, stddev | no | no | yes | yes |
 | `IndependentHurdleGamma` | | `gate_logits`, `concentration`, `scale` | scale-only, `y > 0` only | mean, stddev | no | no | yes | yes |
+| `IndependentTweedie` | `power` in (1, 2) | `rate` (mean), `event_rate` | scale-only, zeros included | mean, stddev; no quantiles | no | no | no | no |
 | `IndependentZeroInflatedPoisson` | | `gate_logits`, `rate` | scale-only | mean, stddev | no | no | yes | yes |
 | `IndependentZeroInflatedNegativeBinomial` | | `gate_logits`, `rate`, `concentration` | scale-only | mean, stddev | no | no | yes | no |
 | `IndependentVonMises` | | `loc`, `concentration` | none | mean (direction), circular_stddev, entropy | no | yes | yes (circular) | no |

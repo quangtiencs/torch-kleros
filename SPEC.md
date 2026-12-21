@@ -446,7 +446,11 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
 - **9.1** `pdf = exp(log_prob)`. Every head implements `cdf` (needed for calibration), except nominal
   heads (categorical), whose labels have no order, and directional heads (design 0005), whose
   unit vectors have none either: their `cdf` and `quantiles` raise `NotImplementedError`
-  (design 0001, D11), and their `default_quantiles()` is `()`.
+  (design 0001, D11), and their `default_quantiles()` is `()`. `IndependentTweedie` has a
+  cdf but no quantiles (design 0031, D7): its cdf is a series of incomplete gamma
+  functions, whose graph a root finder would repeat at every step. Its `quantiles`,
+  `base_noise` and `transform_noise` raise `NotImplementedError` with that reason
+  (`_quantile_error`), and its `default_quantiles()` is `()`.
 - **9.2 Quantile gradients**: quantiles that bisect (`_math.bisect`) get the implicit gradient
   `−(∂F/∂θ − ∂q/∂θ) / F'(Q)` at the result, never the gradient of the brackets; the loop
   runs without gradients. The extra cdf evaluation happens only while gradients are
@@ -541,8 +545,9 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
     not written yet either (design 0031, D5).
   - **No closed form here**: no closed form is known for `IndependentJohnsonSU`, the
     mixtures of logistic or Student's t components, `IndependentStudentTLearnedDf`
-    (design 0013), `IndependentStable` (design 0028; infinite for `α ≤ 1`) and
-    `IndependentDagum` (design 0031), nor for the right-censored heads, whose score would need the
+    (design 0013), `IndependentStable` (design 0028; infinite for `α ≤ 1`),
+    `IndependentDagum` (design 0031) and `IndependentTweedie` (a double series over the
+    numbers of events of two draws, design 0031, D7), nor for the right-censored heads, whose score would need the
     censoring distribution. The CRPS is a score of one real variable: joint and nominal
     heads have none by definition, and of the directional heads only
     `IndependentVonMises` has one, the circular score above.
@@ -622,6 +627,9 @@ inside compiled or exported code, call the head methods directly.
 | `sample` | yes | no (`torch.no_grad`) | `transform_noise(p, base_noise(p, ...))`; every head has it |
 | `rsample` | yes | yes | the same with gradients; reparameterisable heads only, otherwise `NotImplementedError` |
 
+A head without quantiles (`IndependentTweedie`, §9.1) has no `transform_noise` and no
+`base_noise`: a Poisson number of gamma amounts is no fixed map of noise without its inverse
+cdf. Both raise `NotImplementedError`; its `sample` draws directly.
 - **9.12** Noise is a tensor, or a dict of tensors for multi-part noise, each `[*sample_shape, B..., *event_shape]`.
 - **9.13** `generator=` is a `torch.Generator`; otherwise the torch global generator is used.
 - **9.14 `cdf_below(p, y) = P(Y < y)`**, the cdf without the mass at `y` (design 0025, D1). It equals
@@ -754,12 +762,14 @@ inside compiled or exported code, call the head methods directly.
   - **No closed form**: the entropy of mixtures (`IndependentMixture*`,
     `MixtureMultivariateNormalDiag`, `EnsembleAverageDistribution`), of mixed discrete and
     continuous distributions (`IndependentCensoredNormal`, the hurdle and zero-inflated heads,
-    `IndependentZeroOneInflatedBeta`), of `IndependentPoisson`, `IndependentNegativeBinomial`
+    `IndependentZeroOneInflatedBeta`, `IndependentTweedie`), of `IndependentPoisson`, `IndependentNegativeBinomial`
     and the zero-inflated count heads (infinite series), of `IndependentJohnsonSU`, of the
     copulas (`GaussianCopulaLowRank`, `StudentTCopulaLowRank`) and of `IndependentStable`
     (whose density has none); the CVaR of `IndependentJohnsonSU`,
     `IndependentStudentTLearnedDf` (a learned `df`, design 0013) and `IndependentStable`
-    (learned `α` and `β`, design 0028). CVaR has no meaning for nominal (`IndependentCategorical`), ordinal
+    (learned `α` and `β`, design 0028). The expected excess of `IndependentTweedie` is a
+    series of incomplete gamma functions like its cdf, not written, and its CVaR needs the
+    quantiles that it does not have (§9.1, design 0031, D7). CVaR has no meaning for nominal (`IndependentCategorical`), ordinal
     (`IndependentOrdinalLogistic`: its classes are ordered but have no distance, so it serves
     no mean), directional (`IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`) and
     matrix (`Wishart`, `InverseWishart`) heads. Their tail methods raise `NotImplementedError`

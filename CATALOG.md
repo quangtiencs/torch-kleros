@@ -57,6 +57,7 @@ is `logits_softmax` with no role.
 | `IndependentMixtureLaplace(num_components=K)`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT(df=)` | `logits`, `loc`, `scale` (E, K) | bisection, component min/max bracket | `{"eps": standard component noise, "u": U(0,1)}`, as `IndependentMixtureNormal` | no |
 | `IndependentHurdleLogNormal` | `gate_logits` (E, `logits_sigmoid`), `loc`, `scale` (E) of `log y` for `y > 0` | `q ≤ π`: 0, else `exp(loc + scale·ndtri((q − π)/(1 − π), (1 − q)/(1 − π)))` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
 | `IndependentHurdleGamma` | `gate_logits`, `concentration` (`positive_exp`), `scale` (E) | `q ≤ π`: 0, else the gamma quantile of `(q − π)/(1 − π)` | `u ~ U(0,1)`; quantile. `sample` draws the gate and the base | no |
+| `IndependentTweedie(power=)` | `rate` (E, `positive_exp`, `scale`: the mean), `event_rate` (E, `positive_exp`, no role) | none: the cdf is a series of incomplete gamma functions, and a root finder over it would multiply its graph (`NotImplementedError`) | none (`base_noise` and `transform_noise` raise `NotImplementedError`). `sample` draws `N ~ Poisson(λ)`, then `Gamma(Nα, γ)` | no |
 | `IndependentZeroInflatedPoisson` | `gate_logits`, `rate` (E, `positive_exp`, `scale`) | 0 if `q ≤ π`, else the base's quantile at `(q − π)/(1 − π)`, with `Φ⁻¹` of that level from both of its tails | `u ~ U(0,1)`; inverse cdf. `sample` draws the gate and the base | no |
 | `IndependentZeroInflatedNegativeBinomial` | `gate_logits`, `rate` (`positive_exp`, `scale`), `concentration` (`positive_exp`) | 0 if `q ≤ π`, else the base's quantile at `(q − π)/(1 − π)`, with `Φ⁻¹` of that level from both of its tails | as the zero-inflated Poisson head | no |
 | `MultivariateNormalTriL` | `loc` (E), `scale_tril` (E, E, `lower_cholesky`, role `scale`: row `i` times `target_scale[i]`) | marginal closed form, `σ_i = ‖L_i·‖` | `ε ~ N(0, I)`; `loc + L ε` | yes |
@@ -325,6 +326,18 @@ Notes:
   continuous bases have `P_c(0) = 0` (hurdle). Hurdle heads standardise over `y > 0` only.
   Moments are centred: `var = (1 − π)·Var_c + π(1 − π)·E_c²`. `safe_value` is 0. `to_torch`
   raises `NotImplementedError`. `init_bias_` accepts `gate_probs=`.
+- **`IndependentTweedie(power=p)`**, `1 < p < 2` fixed: the sum of `N ~ Poisson(λ)` gamma
+  amounts of shape `α = (2 − p)/(p − 1)` and scale `γ = μ/(λα)`, with `μ` = `rate` (the
+  mean) and `λ` = `event_rate`; `P(0) = e^{−λ}`, with no gate. `λ` instead of the
+  dispersion `φ = μ^{2−p}/(λ(2 − p))` keeps the standardisation scale-only, over every `y`,
+  zeros included (design 0031, D7). `log_prob` is the log-sum of 128 centred terms
+  `log Pois(j; λ) + log Gamma(y; jα, γ)` around the mode `j* = λ(y/μ)^{2−p}` of the series
+  (Dunn and Smyth), stepping by `h > 1` where they spread over more than 128 integers; the
+  cdf is `e^{−λ} + Σ_j Pois(j; λ)·P(jα, y/γ)` over 128 terms that a first pass places,
+  256 incomplete gamma functions per element. `stddev = μ/√(λ(2 − p))`. No quantiles, no
+  noise: an exported graph serves `mean`, `stddev` and the distribution parameters, and
+  `sample` draws directly. No entropy, CRPS, KL divergence or tail risk. `safe_value` is
+  the mean. `to_torch` raises `NotImplementedError`. Accuracy in the Notes.
 - **Joint heads** (`joint_ndims = 1`, SPEC §6): `MultivariateNormalTriL` takes `event_shape = E ≥ 2`
   only. `log_prob` uses `solve_triangular` and the log of the diagonal; with a per-element mask
   the loss uses the masked covariance `M Σ M + (I − M)`, the exact marginal of the observed

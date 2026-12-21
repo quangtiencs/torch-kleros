@@ -13,6 +13,14 @@ affected heads.
 
 ### Added
 
+- `IndependentTweedie(power=p)`, the Tweedie (compound Poisson-gamma) distribution for
+  `1 < p < 2` (design 0031): a Poisson number of gamma amounts, exactly 0 with
+  probability `exp(-event_rate)`, for totals such as claims or rainfall. `rate` is the
+  mean and `event_rate` the expected number of events, which keeps the standardisation
+  scale-only. The log density and the cdf are series (Dunn and Smyth), accurate to about
+  1e-12 in float64 and 1e-4 in float32. The head has no quantiles, so `quantile`,
+  `base_noise` and `transform_noise` raise `NotImplementedError` and `sample` draws
+  directly; it serves `mean`, `stddev` and its distribution parameters (`SPEC.md` §9.1).
 - `IndependentKumaraswamy`, the Kumaraswamy distribution on `(0, 1)` (design 0031), with
   `concentration1` and `concentration0` as `torch.distributions.Kumaraswamy`: the shapes
   of the beta distribution with a closed-form cdf and quantile function, so quantiles,

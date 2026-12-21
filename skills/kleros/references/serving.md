@@ -59,7 +59,8 @@ assert outputs["p50"].shape == (3, 1)
 - `noise_input=True` adds the input `"noise"` (multi-part noise: `"noise.<part>"`, for example
   `"noise.eps"` and `"noise.u"` for mixtures) and the output `"sample"`. The caller draws the
   noise, shape `(S, batch, *event_shape)`; in Python, `head.base_noise(params, (S,))` draws it
-  with the right parts and shapes.
+  with the right parts and shapes. `IndependentTweedie` has no quantiles and no noise, so it
+  serves neither: export it with the defaults (`mean`) or `summaries=`.
 - The metadata key `"kleros"` holds JSON with the head's class and constructor arguments, the
   input and output names and shapes, the exact levels of the quantiles and tail means, and
   the library versions.

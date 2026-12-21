@@ -26,6 +26,7 @@ numerical methods. A method that is removed loses its row.
 | McCulloch's quantile estimator | A start for the tail index and skewness from ratios of five sample quantiles, which the location and scale do not change | McCulloch (1986) | `kleros.layers.IndependentStable.estimate_alpha_beta_` | 0028 |
 | Dagum distribution | Incomes and sizes whose two tails differ: the log-logistic cdf to a power, a power upper tail and a separate lower one | Dagum (1977); Kleiber (2008) | `kleros.layers.IndependentDagum` | 0031 |
 | Kumaraswamy distribution | Targets in (0, 1) with the shapes of the beta distribution, but a closed-form cdf and quantile function, so that quantiles and samples need no root finding | Kumaraswamy (1980); Jones (2009) | `kleros.layers.IndependentKumaraswamy` | 0031 |
+| Series evaluation of the Tweedie density | Totals with exact zeros and a continuous positive part (claims, rainfall), a compound Poisson–gamma distribution whose density is an infinite series: the log-sum of the terms around their largest, written with centred Poisson and gamma terms, with a stride where they spread | Dunn and Smyth (2005) | `kleros.layers.IndependentTweedie` | 0031 |
 | Asymmetric discrete Laplace distribution | Signed integer targets as the difference of two geometric variables | Kozubowski and Inusah (2006) | `kleros.layers.IndependentDiscreteLaplace` | — |
 | Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
 | Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
@@ -159,9 +160,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   0002).
 - Regression quantiles (Koenker and Bassett, 1978) and Bayesian quantile regression (Yu
   and Moyeed, 2001): a fixed-level asymmetric Laplace head, not adopted (design 0001, Q5).
-- Generalised Pareto (Pickands, 1975), blended generalised extreme value (Castro-Camilo,
-  Huser and Rue, 2022) and Tweedie (Dunn and Smyth, 2005) heads: prototypes kept, deferred
-  (design 0003).
+- Generalised Pareto (Pickands, 1975) and blended generalised extreme value
+  (Castro-Camilo, Huser and Rue, 2022) heads: prototypes kept, deferred (design 0003).
 - "In-between" uncertainty (Foong et al., 2019): why a mean-field posterior understates
   the uncertainty between clusters of data (user guide, Bayesian layers).
 
@@ -203,6 +203,7 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   Statistical Review* 73(1), 111–129. doi:10.1111/j.1751-5823.2005.tb00254.x
 - Dunn, P. K. and Smyth, G. K. (2005). Series evaluation of Tweedie exponential dispersion
   model densities. *Statistics and Computing* 15(4), 267–280.
+  doi:10.1007/s11222-005-4070-y
 - Farebrother, J. et al. (2024). Stop regressing: training value functions via
   classification for scalable deep RL. *ICML*. arXiv:2403.03950
 - Fernández, C. and Steel, M. F. J. (1998). On Bayesian modeling of fat tails and

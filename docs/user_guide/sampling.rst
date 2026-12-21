@@ -26,7 +26,9 @@ tensors. Pass ``generator=`` for reproducible draws:
 ``rsample`` makes losses that need differentiable samples work, such as an estimate of
 the CRPS for a head without a closed form (:ref:`training-crps`).
 Heads whose samples are not differentiable in their distribution parameters raise
-``NotImplementedError``.
+``NotImplementedError``. The Tweedie head has no ``base_noise`` or ``transform_noise``
+either: it has no quantiles to turn noise into draws, so ``sample`` draws directly and an
+exported graph serves no samples (:ref:`heads-tweedie`).
 
 ===============================================================  ================================================================================  ==============
 Head                                                             Noise                                                                             ``rsample``
@@ -63,6 +65,7 @@ Head                                                             Noise          
 :class:`~kleros.layers.IndependentMixtureStudentT`               ``{"eps": Student's t, "u": uniform}``                                            no
 :class:`~kleros.layers.IndependentHurdleLogNormal`               ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
 :class:`~kleros.layers.IndependentHurdleGamma`                   ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
+:class:`~kleros.layers.IndependentTweedie`                       none: ``sample`` draws the Poisson count and the gamma total                      no
 :class:`~kleros.layers.IndependentZeroInflatedPoisson`           ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
 :class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`  ``U(0, 1)`` for ``transform_noise``; ``sample`` draws gate and base               no
 :class:`~kleros.layers.MultivariateNormalTriL`                   standard normal ``(E,)``; ``loc + L @ eps``                                       yes

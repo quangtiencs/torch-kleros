@@ -107,12 +107,14 @@ Reading the results
 -------------------
 
 * **stable to raw x10** (asymmetric Laplace, beta, gamma, hurdle gamma, log-logistic,
-  Dagum, Kumaraswamy, negative binomial, zero-inflated negative binomial): at ``x30`` a
-  ``positive_exp`` distribution parameter reaches its cap :math:`e^{80}` next to a scale or
-  another shape at ``min_positive``, and the true gradient, about their ratio, exceeds the
-  float32 range. The loss stays finite, except for the Dagum head, whose negative log
-  likelihood itself exceeds float32 for a hundredth of the rows, where ``shape`` and
-  ``concentration`` both reach :math:`10^{26}` or more. A trained network does
+  Dagum, Kumaraswamy, Tweedie, negative binomial, zero-inflated negative binomial): at
+  ``x30`` a ``positive_exp`` distribution parameter reaches its cap :math:`e^{80}` next to
+  a scale or another shape at ``min_positive``, and the true gradient, about their ratio,
+  exceeds the float32 range. The loss stays finite, except for the Dagum head, whose
+  negative log likelihood itself exceeds float32 for a hundredth of the rows, where
+  ``shape`` and ``concentration`` both reach :math:`10^{26}` or more, and the Tweedie
+  head, for three rows in a thousand, where ``event_rate`` times ``y / rate`` leaves the
+  float32 range. A trained network does
   not produce such outputs, and gradient clipping removes the overflow.
   :class:`~kleros.layers.GaussianCopulaLowRank` (with a gamma marginal) is stable to ``x10``
   for another reason: at ``x30`` the marginal's concentration reaches ``1e26`` or

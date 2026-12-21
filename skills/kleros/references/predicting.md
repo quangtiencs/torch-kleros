@@ -83,4 +83,5 @@ Levels must be distinct and strictly inside (0, 1). For counts, quantiles are wh
 `head.transform_noise(params, noise)` maps standard noise to samples deterministically, and
 `head.base_noise(params, (n,))` draws that noise. This is what an exported graph uses with
 `noise_input=True` (see [serving.md](serving.md)). Some heads draw `sample` directly with a
-faster sampler; the two agree in distribution, not draw by draw.
+faster sampler; the two agree in distribution, not draw by draw. `IndependentTweedie` has
+no quantiles, `base_noise` or `transform_noise`: only `sample`, which draws directly.

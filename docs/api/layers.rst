@@ -31,6 +31,7 @@ Distribution heads
    IndependentCensoredNormal
    IndependentHurdleLogNormal
    IndependentHurdleGamma
+   IndependentTweedie
    IndependentZeroInflatedPoisson
    IndependentZeroInflatedNegativeBinomial
    MultivariateNormalTriL

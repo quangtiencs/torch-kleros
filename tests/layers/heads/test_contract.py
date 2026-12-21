@@ -165,7 +165,7 @@ def _atoms(case: Case) -> list[float]:
         return [float(case.kwargs[k]) for k in ("low", "high") if case.kwargs.get(k) is not None]
     if case.cls is kleros.layers.IndependentZeroOneInflatedBeta:
         return [0.0, 1.0]
-    if case.hurdle or "ZeroInflated" in case.cls.__name__:
+    if case.zero_atom or "ZeroInflated" in case.cls.__name__:
         return [0.0]
     return []
 
@@ -254,6 +254,13 @@ def test_quantiles(case: Case) -> None:
             head.quantiles(p, LEVELS)
         assert head.default_quantiles() == ()
         return
+    if case.no_quantiles:  # a cdf, but no quantiles (Tweedie)
+        with pytest.raises(NotImplementedError, match="has no quantiles: .* head.sample"):
+            head.quantiles(p, LEVELS)
+        with pytest.raises(NotImplementedError, match="has no quantiles"):
+            head.bind(p).quantile(0.5)
+        assert head.default_quantiles() == ()
+        return
     qs = head.quantiles(p, LEVELS)
     assert qs.shape == _batch_e(head) + (len(LEVELS),)
     if case.closed_form_quantiles:
@@ -274,8 +281,8 @@ def test_quantiles(case: Case) -> None:
 
 
 def test_quantile_accuracy_float32(case: Case) -> None:
-    if case.discrete or case.nominal or case.directional or case.matrix:
-        pytest.skip("discrete quantiles are compared exactly in test_quantiles; no others")
+    if case.discrete or case.nominal or case.directional or case.matrix or case.no_quantiles:
+        pytest.skip("discrete quantiles are compared exactly in test_quantiles; the rest: none")
     head = case.make()
     p = random_params(head, dtype=torch.float32)
     qs = head.quantiles(p, LEVELS)
@@ -313,6 +320,10 @@ def test_sample_shapes_and_determinism(case: Case) -> None:
     s2 = head.sample(p, (7,), generator=torch.Generator().manual_seed(5))
     assert s1.shape == (7, 3) + head.event_shape
     assert torch.equal(s1, s2) and not s1.requires_grad
+    if case.no_quantiles:  # sample draws directly; there is no noise to transform
+        with pytest.raises(NotImplementedError, match="has no base_noise"):
+            head.base_noise(p, (7,))
+        return
     noise = head.base_noise(p, (7,), generator=torch.Generator().manual_seed(5))
     if not _samples_directly(head):
         assert torch.equal(head.transform_noise(p, noise), s1)
@@ -344,6 +355,15 @@ def test_sample_statistics(case: Case) -> None:
             assert torch.all((x.mean(0) - mean).abs() <= 6 * std / math.sqrt(len(x))), path
             std_tol = 0.05 * std + 1e-3 if path == "sample" else _std_tol(x, std)
             assert torch.all((x.std(0) - std).abs() <= std_tol), path
+        return
+    if case.no_quantiles:  # the mean and stddev, the mass at 0 and the cdf at the mean
+        mean, std = head.mean(p), head.stddev(p)
+        assert torch.all((s.mean(0) - mean).abs() <= 6 * std / math.sqrt(n))
+        assert torch.all((s.std(0) - std).abs() <= _std_tol(s, std))
+        for point in (torch.zeros_like(mean), mean):
+            target = head.cdf(p, point)
+            frac = (s <= point).double().mean(0)
+            assert torch.all((frac - target).abs() <= 6 * torch.sqrt(target * (1 - target) / n))
         return
     if case.discrete:
         tol = 6 * head.stddev(p) / math.sqrt(n)
@@ -392,8 +412,8 @@ def test_rsample(case: Case) -> None:
 
 def test_quantile_gradients_match_finite_differences(case: Case) -> None:
     """Quantiles found by a root finder have implicit gradients, as closed forms have exact ones."""
-    if case.nominal or case.discrete or case.directional or case.matrix:
-        pytest.skip("whole-number quantiles are piecewise constant; directions/matrices have none")
+    if case.nominal or case.discrete or case.directional or case.matrix or case.no_quantiles:
+        pytest.skip("whole-number quantiles are piecewise constant; the rest have none")
     head = case.make()
     g = torch.Generator().manual_seed(0)
     raw0 = torch.randn((3, head.input_size), generator=g, dtype=torch.float64) * 0.7
@@ -434,11 +454,10 @@ def test_samples_stay_in_the_support(case: Case) -> None:
         g = torch.Generator().manual_seed(0)
         p = head(torch.randn((256, head.input_size), generator=g) * spread)
         wide = {k: v.expand((16,) + v.shape) for k, v in p.items()}
-        noise = head.base_noise(p, (16,), generator=torch.Generator().manual_seed(1))
-        draws = {
-            "sample": head.sample(p, (16,), generator=torch.Generator().manual_seed(1)),
-            "transform_noise": head.transform_noise(p, noise),
-        }
+        draws = {"sample": head.sample(p, (16,), generator=torch.Generator().manual_seed(1))}
+        if not case.no_quantiles:
+            noise = head.base_noise(p, (16,), generator=torch.Generator().manual_seed(1))
+            draws["transform_noise"] = head.transform_noise(p, noise)
         for path, x in draws.items():
             lp = head.log_prob(wide, x)
             assert torch.isfinite(lp).all(), (path, spread, x[~torch.isfinite(lp)][:4])
@@ -447,6 +466,10 @@ def test_samples_stay_in_the_support(case: Case) -> None:
 def test_bad_noise_shape(case: Case) -> None:
     head = case.make()
     p = random_params(head, batch=(3,))
+    if case.no_quantiles:
+        with pytest.raises(NotImplementedError, match="has no transform_noise"):
+            head.transform_noise(p, torch.zeros(2, 3, *head.event_shape))
+        return
     noise = head.base_noise(p, (2,))
     bad = (
         {k: v[..., :1] if v.ndim > 1 else v[:1] for k, v in noise.items()}
@@ -637,7 +660,7 @@ def test_quantile_tail_and_entropy_gradients_are_finite(case: Case) -> None:
     p = {**p, **leaves}
     has_mean = "mean" in head.supported_summaries()
     calls = []
-    if not (case.nominal or case.directional or case.matrix):
+    if not (case.nominal or case.directional or case.matrix or case.no_quantiles):
         calls.append(lambda: head.quantiles(p, (0.05, 0.5, 0.95)))
     if head.has_cvar and has_mean:
         k = head.quantiles(p, (0.05, 0.5, 0.95)).detach()
@@ -751,6 +774,7 @@ def test_bind(case: Case) -> None:
     _close(d.log_prob(y), head.log_prob(p, y))
     if not (case.nominal or case.directional or case.matrix):
         _close(d.cdf(y), head.cdf(p, y))
+    if not (case.nominal or case.directional or case.matrix or case.no_quantiles):
         _close(d.quantiles((0.2, 0.7)), head.quantiles(p, (0.2, 0.7)))
     _close(d.safe_value(), head.safe_value(p))
     if "mean" in head.supported_summaries():
@@ -833,7 +857,7 @@ def test_nll_offset(case: Case) -> None:
         pytest.skip("count heads scale the rate, not y, so there is no offset (SPEC §7)")
     if case.bounded:
         pytest.skip("the bounds are in original units, so the two heads differ in support")
-    if case.hurdle:
+    if case.zero_atom:
         pytest.skip("the atom at 0 is a mass: the offset applies to positive targets only")
     e = case.event_shape
     head0 = case.make()
@@ -1096,6 +1120,18 @@ def _expected_tails(
     return out
 
 
+def _without_quantiles(case: Case) -> bool:
+    """Heads whose round trips serve no quantile levels."""
+    return case.nominal or case.directional or case.matrix or case.no_quantiles
+
+
+def _round_trip_noise(case: Case, head: kleros.layers.DistributionHead, p: dict):
+    """Noise for the round trips, or None for a head without transform_noise (Tweedie)."""
+    if case.no_quantiles:
+        return None
+    return head.base_noise(p, (3,), generator=torch.Generator().manual_seed(0))
+
+
 @pytest.mark.onnx
 def test_onnx_round_trip(case: Case, tmp_path) -> None:
     import onnxruntime as ort
@@ -1111,7 +1147,7 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
     model = nn.Sequential(proj, head)
     path = tmp_path / "head.onnx"
     summaries = head.supported_summaries()
-    levels = () if case.nominal or case.directional or case.matrix else (0.05, 0.5, 0.95)
+    levels = () if _without_quantiles(case) else (0.05, 0.5, 0.95)
     tails = _served_tails(head)
     kleros.serving.export_onnx(
         model,
@@ -1121,18 +1157,18 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
         quantiles=levels,
         **tails,
         include_params=True,
-        noise_input=True,
+        noise_input=not case.no_quantiles,
     )
     sess = ort.InferenceSession(str(path))
     # A different batch size, and raw outputs far from zero in both directions.
     x = torch.cat([torch.randn(11, 4), torch.full((2, 4), 40.0), torch.full((2, 4), -40.0)])
     with torch.no_grad():
         p = model(x)
-        noise = head.base_noise(p, (3,), generator=torch.Generator().manual_seed(0))
+        noise = _round_trip_noise(case, head, p)
     feeds = {"x": x.numpy()}
     if isinstance(noise, dict):
         feeds.update({f"noise.{k}": v.numpy() for k, v in noise.items()})
-    else:
+    elif noise is not None:
         feeds["noise"] = noise.numpy()
     names = [o.name for o in sess.get_outputs()]
     out = dict(zip(names, sess.run(None, feeds), strict=True))
@@ -1149,7 +1185,8 @@ def test_onnx_round_trip(case: Case, tmp_path) -> None:
             qs = head.quantiles(p_graph, levels)
             expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
         expected.update(_expected_tails(head, p_graph, tails))
-        expected["sample"] = head.transform_noise(p_graph, noise)
+        if noise is not None:
+            expected["sample"] = head.transform_noise(p_graph, noise)
     assert sorted(out) == sorted(expected)
     valid = (
         case.float32_valid({k: v.double().numpy() for k, v in p_graph.items()})
@@ -1181,7 +1218,7 @@ def test_pt2_round_trip(case: Case, tmp_path) -> None:
     ts = ts if _has_roles(case) else 1.0
     model = nn.Sequential(nn.Linear(4, head.input_size), head)
     path = tmp_path / "head.pt2"
-    levels = () if case.nominal or case.directional or case.matrix else (0.05, 0.5, 0.95)
+    levels = () if _without_quantiles(case) else (0.05, 0.5, 0.95)
     summaries = head.supported_summaries()
     tails = _served_tails(head)
     kleros.serving.export_pt2(
@@ -1192,25 +1229,26 @@ def test_pt2_round_trip(case: Case, tmp_path) -> None:
         quantiles=levels,
         **tails,
         include_params=True,
-        noise_input=True,
+        noise_input=not case.no_quantiles,
     )
     program = kleros.serving.load_pt2(path)
     # A different batch size, and raw outputs far from zero in both directions.
     x = torch.cat([torch.randn(11, 4), torch.full((2, 4), 40.0), torch.full((2, 4), -40.0)])
     with torch.no_grad():
         p = model(x)
-        noise = head.base_noise(p, (3,), generator=torch.Generator().manual_seed(0))
+        noise = _round_trip_noise(case, head, p)
         expected = {s: getattr(head, s)(p) for s in summaries}
         if levels:
             qs = head.quantiles(p, levels)
             expected.update({f"p{int(q * 100)}": qs[..., i] for i, q in enumerate(levels)})
         expected.update(_expected_tails(head, p, tails))
         expected.update({f"params.{k}": v for k, v in p.items()})
-        expected["sample"] = head.transform_noise(p, noise)
+        if noise is not None:
+            expected["sample"] = head.transform_noise(p, noise)
     feeds = {"x": x}
     if isinstance(noise, dict):
         feeds.update({f"noise.{k}": v for k, v in noise.items()})
-    else:
+    elif noise is not None:
         feeds["noise"] = noise
     out = program(feeds)
     assert sorted(out) == sorted(expected)

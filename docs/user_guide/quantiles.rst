@@ -39,7 +39,9 @@ binomial heads find it from a signed root (below), the discrete Laplace head in 
 form, and the beta-binomial head by counting a table of its cdf. The copulas return the
 quantiles of their marginal head. Labels, directions and SPD matrices have no order, so
 their ``quantiles`` raises
-``NotImplementedError``. The table lists the strategy of every head.
+``NotImplementedError``; so does the Tweedie head's, whose cdf is a series that a root
+finder would repeat at every step (:ref:`heads-tweedie`). The table lists the strategy of
+every head.
 
 Both root finders unroll their steps, so exported graphs have a fixed size. Gradients
 do not pass through the loop, whose comparisons have no derivative. They follow the
@@ -89,6 +91,7 @@ Head                                                                        Stra
 :class:`~kleros.layers.IndependentMixtureStudentT`                          bisection          on ``betainc``; special tier
 :class:`~kleros.layers.IndependentHurdleLogNormal`                          closed form        0 below ``P(y = 0)``, else the log-normal ``ndtri`` form
 :class:`~kleros.layers.IndependentHurdleGamma`                              Newton             0 below ``P(y = 0)``, else the gamma quantile; special tier
+:class:`~kleros.layers.IndependentTweedie`                                  none               a series of incomplete gamma functions to invert: ``NotImplementedError``
 :class:`~kleros.layers.IndependentZeroInflatedPoisson`                      signed root        0 below ``pi``, else the Poisson quantile at ``(q - pi) / (1 - pi)``
 :class:`~kleros.layers.IndependentZeroInflatedNegativeBinomial`             signed root        0 below ``pi``, else the negative binomial quantile at ``(q - pi) / (1 - pi)``
 :class:`~kleros.layers.MultivariateNormalTriL`                              closed form        marginal, ``loc + norm(L_i) * ndtri(q)``

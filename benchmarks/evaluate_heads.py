@@ -48,6 +48,7 @@ SETTINGS: dict[str, dict[str, object]] = {
     "IndependentCategorical": {"num_categories": 3},
     "IndependentTruncatedNormal": {"low": 0.0},
     "IndependentCensoredNormal": {"low": 0.0},
+    "IndependentTweedie": {"power": 1.5},
     # The likelihood target, so that the excess NLL can reach 0: a smoothed target trains a
     # wider histogram than the teacher's on purpose (design 0017).
     "IndependentHistogram": {"bounds": [-3.0, 3.0], "num_bins": 32, "target_smoothing": "none"},
@@ -109,6 +110,8 @@ NOMINAL = {
 }
 # Unit vectors (design 0005) and SPD matrices: no order, so no cdf and no quantiles either.
 NO_ORDER = NOMINAL | {"PowerSpherical", "VonMisesFisher", "Wishart", "InverseWishart"}
+# A cdf but no quantiles: a series that a root finder would repeat (design 0031, D7).
+NO_QUANTILES = NO_ORDER | {"IndependentTweedie"}
 # Quantiles by safeguarded Newton (incomplete gamma function, the Student's t tail of the
 # skew-t, Hill's von Mises series) or Halley (incomplete beta function), designs 0009, 0023.
 NEWTON = {
@@ -270,7 +273,7 @@ def _accuracy(name: str, head, spread: float, g: torch.Generator) -> dict[str, f
         lp32 = head.log_prob({k: v[keep] for k, v in p32.items()}, y[keep]).double()
         lp64 = head.log_prob({k: v[keep] for k, v in p64.items()}, y[keep].double())
     out["logprob_f32_error"] = float(((lp32 - lp64).abs() / (1 + lp64.abs())).max())
-    if name in NO_ORDER:
+    if name in NO_QUANTILES:
         return out
     with torch.no_grad():
         q32 = head.quantiles(p32, LEVELS).double()
@@ -459,7 +462,7 @@ def inference(name: str, aoti: bool) -> dict[str, object]:
     model = nn.Sequential(nn.Linear(4, 32), nn.SiLU(), output_layer(head, 32), head).eval()
     x = torch.randn(1024, 4)
     bisects = "bisection_steps" in inspect.signature(type(head).__init__).parameters
-    if name in NO_ORDER:
+    if name in NO_QUANTILES:
         method = "none"
     elif name in NEWTON:
         method = "Newton"

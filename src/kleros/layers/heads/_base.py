@@ -265,6 +265,9 @@ class DistributionHead(nn.Module):
     _loss_error: ClassVar[str | None] = None
     # Why the tail risk has no meaning for this head and what to use, or None (§9.17).
     _tail_error: ClassVar[str | None] = None
+    # Why this head has a cdf but no quantiles, base_noise or transform_noise, and what to
+    # use, or None (§9.1: the Tweedie head, design 0031, D7).
+    _quantile_error: ClassVar[str | None] = None
     # The statistic estimate_target_stats_ sets target_scale to on a scale-only head (§7.2).
     _scale_statistic: ClassVar[str] = "the mean of y"
     # Trailing event dims that form one random vector (joint heads: 1). log_prob, nll and
@@ -492,6 +495,13 @@ class DistributionHead(nn.Module):
         and the flag agree (the contract test checks them).
         """
         return ("entropy",) if self.has_entropy else ()
+
+    def _no_noise(self, name: str) -> None:
+        """Raise ``NotImplementedError`` from ``name`` for a head without quantiles."""
+        if self._quantile_error is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__} has no {name}: {self._quantile_error}"
+            )
 
     def _signature_kwargs(self) -> dict[str, object]:
         """Return the constructor arguments that identify the head in error messages."""
@@ -1396,6 +1406,9 @@ default=None
         ------
         ValueError
             If ``q`` is not in ``(0, 1)``.
+        NotImplementedError
+            For nominal heads (categorical), whose labels have no order, and for
+            :class:`~kleros.layers.IndependentTweedie`, which has a cdf but no quantiles.
 
         See Also
         --------
@@ -1436,7 +1449,8 @@ default=None
         ValueError
             If a level is outside ``(0, 1)``, levels repeat, or ``qs`` is empty.
         NotImplementedError
-            For nominal heads (categorical), whose labels have no order.
+            For nominal heads (categorical), whose labels have no order, and for
+            :class:`~kleros.layers.IndependentTweedie`, which has a cdf but no quantiles.
 
         See Also
         --------
@@ -1452,6 +1466,10 @@ default=None
         torch.Size([4, 1, 3])
         """
         levels = _levels(qs)
+        if self._quantile_error is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__} has no quantiles: {self._quantile_error}"
+            )
         p, _ = self._check_params(p)
         return self._quantiles(p, levels)
 
@@ -1513,6 +1531,12 @@ default=None
             Noise of shape ``(*sample_shape, *batch_shape, *event_shape)``, or a dict of
             such tensors for multi-part noise.
 
+        Raises
+        ------
+        NotImplementedError
+            For :class:`~kleros.layers.IndependentTweedie`, which has no quantiles to
+            turn noise into draws; its :meth:`sample` draws directly.
+
         See Also
         --------
         transform_noise : The deterministic step.
@@ -1526,6 +1550,7 @@ default=None
         >>> head.base_noise(head(torch.zeros(3, 4)), (10,)).shape
         torch.Size([10, 3, 2])
         """
+        self._no_noise("base_noise")
         p, batch = self._check_params(p)
         ref = p[self._layout[0][0]]
         shape = tuple(int(s) for s in sample_shape) + batch + self.event_shape
@@ -1555,6 +1580,9 @@ default=None
         ------
         ValueError
             If the noise has the wrong parts or shapes.
+        NotImplementedError
+            For :class:`~kleros.layers.IndependentTweedie`, which has no quantiles to
+            turn noise into draws; its :meth:`sample` draws directly.
 
         See Also
         --------
@@ -1569,6 +1597,7 @@ default=None
         >>> head.transform_noise(p, torch.tensor([[0.5]]))
         tensor([[2.]])
         """
+        self._no_noise("transform_noise")
         p, batch = self._check_params(p)
         dtype = _dtype_of(p)
         parts = noise if isinstance(noise, dict) else {"": noise}
@@ -1601,9 +1630,10 @@ default=None
         """Draw samples without gradient.
 
         Equal to ``transform_noise(p, base_noise(p, sample_shape, generator))`` under
-        ``torch.no_grad()``. Every head has it. Heads with implicit reparameterisation (the
-        head's Notes say so) draw directly instead; their draws agree with
-        ``transform_noise`` in distribution, not draw by draw.
+        ``torch.no_grad()``. Every head has it; :class:`~kleros.layers.IndependentTweedie`,
+        which has no ``transform_noise``, draws directly. Heads with implicit
+        reparameterisation (the head's Notes say so) draw directly instead; their draws
+        agree with ``transform_noise`` in distribution, not draw by draw.
 
         Parameters
         ----------
@@ -2163,7 +2193,12 @@ default=None
             raise NotImplementedError(
                 f"{type(self).__name__} has no closed-form {name} in kleros "
                 "(head.has_cvar is False). Estimate it from samples: "
-                "z = head.sample(p, (n,)); q = head.quantile(p, level); "
+                "z = head.sample(p, (n,)); "
+                + (
+                    "q = head.quantile(p, level); "
+                    if self._quantile_error is None
+                    else "q = z.quantile(level, dim=0); "
+                )
                 + (
                     "q + (z - q).clamp(min=0).mean(0) / (1 - level)"
                     if upper

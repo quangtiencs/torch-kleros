@@ -1,4 +1,4 @@
-# 0031 — Tweedie, log-logistic, Kumaraswamy, Dagum and Skellam heads
+# 0031 — Tweedie, log-logistic, Kumaraswamy and Dagum heads
 
 - **Status**: accepted; implemented one head per commit (milestones below)
 - **Prototypes**: the closed forms of D3 to D5 checked against mpmath quadrature
@@ -8,7 +8,8 @@
   (2026-12-17, fit scores 3.5 to 4.5); design 0003 for the Tweedie prototype; Dunn and
   Smyth [1] (Tweedie series), Kumaraswamy [2] and Jones [3], Dagum [4] and Kleiber [5],
   Skellam [6]. No code is taken from another library
-- **Amends**: `SPEC.md` §9.1 (a head without quantiles), §9.5, §9.15, §9.16 and §9.17
+- **Amends**: `SPEC.md` §9.1 (a head without quantiles), §9.5, §9.11 (a head without
+  `transform_noise`), §9.15, §9.16 and §9.17
   (rows and lists of each head), §13 (catalog); design 0003, Q6 (Tweedie gets a cdf)
 
 The user asked on 2026-12-21 for five families that kleros lacks: the Tweedie
@@ -17,7 +18,8 @@ log-logistic distribution (the third standard accelerated-failure-time family ne
 the Weibull and log-normal), the Kumaraswamy distribution (proportions, with closed-form
 quantiles, unlike the beta), the Dagum distribution (incomes and sizes, a log-logistic
 with an extra shape for the lower tail) and the Skellam distribution (the difference of
-two independent Poisson counts: goal differences, net changes of a count).
+two independent Poisson counts: goal differences, net changes of a count). The Skellam
+head was dropped the same day (Q5, D6).
 
 ## Decisions
 
@@ -31,15 +33,12 @@ in the library.
   | `IndependentLogLogistic` | `scale` (`positive`, role `scale`), `concentration` (`positive_exp`) | scale-only, the geometric mean |
   | `IndependentDagum` | `scale` (`positive`, role `scale`), `concentration` (`positive_exp`, the tail index `a`), `shape` (`positive_exp`, the lower shape `p`) | scale-only |
   | `IndependentKumaraswamy` | `concentration1` (`a`), `concentration0` (`b`), both `positive_exp` | none |
-  | `IndependentSkellam` | `rate_pos`, `rate_neg` (both `positive_exp`): the means of the two counts | none |
   | `IndependentTweedie(power=p)` | `rate` (`positive_exp`, role `scale`: the mean), `event_rate` (`positive_exp`: the expected number of events) | scale-only |
 
   The log-logistic and Dagum heads follow `IndependentWeibull` (Q1): a scale and a
   unitless shape, so that the log-logistic is the Dagum with `shape = 1`. The Kumaraswamy
   head uses the names of `torch.distributions.Kumaraswamy` (Q2), the reference of its
-  tests, and raw 0 gives the uniform distribution. The Skellam head names its rates as
-  `IndependentDiscreteLaplace` does; its mean `rate_pos − rate_neg` may be negative, so
-  it has no role. The Tweedie parameters are those of design 0003, D: `event_rate` keeps
+  tests, and raw 0 gives the uniform distribution. The Tweedie parameters are those of design 0003, D: `event_rate` keeps
   the standardisation scale-only, which the dispersion `φ` (in units of `y^(2−p)`) would
   not.
 
@@ -197,26 +196,57 @@ in the library.
   - no closed-form KL within the family; the CRPS is closed form in incomplete beta
     functions and is not written yet (§9.5).
 
-- **D6. Skellam.** `Y = N₊ − N₋`, `N± ~ Poisson(μ±)` independent, on the integers:
-  - `log p(k) = −(√μ₊ − √μ₋)² + (k/2)·log(μ₊/μ₋) + log Ĩ_|k|(2√(μ₊μ₋))` with `Ĩ` the
-    Bessel function scaled as `_math.log_bessel_iv_scaled`, which gains a tensor order;
-  - the cdf, integer quantiles (`min{k : F(k) ≥ q}`) and sampling through them are chosen
-    by a prototype in the commit of the head: Fourier inversion with the quadrature of
-    `_math.parseval_rps`, or a window of the Poisson series;
-  - `mean = μ₊ − μ₋`, `stddev = √(μ₊ + μ₋)`; the CRPS by Parseval's identity, as the
-    Poisson head (the characteristic function is closed form);
-  - no closed-form entropy, expected excess or KL (infinite series): §9.17.
+- **D6. Skellam: dropped** (Q5). `Y = N₊ − N₋`, `N± ~ Poisson(μ±)` independent [6].
+  Its uses are few (goal differences, price changes in ticks, differences of photon
+  counts), and `IndependentDiscreteLaplace` already serves signed integers, with a
+  closed-form cdf, quantiles and CRPS. The head would have cost the most of the five:
+  `_math.log_bessel_iv_scaled` with a tensor order (shared with the von Mises heads),
+  and a cdf and integer quantiles of fixed graph size to be found by a prototype (the
+  integral of the Marcum Q function over fixed nodes, a search bracketed by Bernstein's
+  inequality). It can be revisited if a user needs it.
 
 - **D7. Tweedie** (design 0003 with Q3 and Q4): `power` is a fixed Python float in
-  `(1, 2)`; `log_prob` is `−λ` at 0 and the window of `series_terms` terms of design 0003
-  above; `mean` and `stddev = rate/√(λ(2 − p))`. **The cdf exists** (SPEC §9.1 now asks
-  every ordered head for one, for the PIT and calibration of §17): `e^{−λ} + Σ_j
-  Pois(j; λ) P(jα, y/γ)` over the same window, with `α = (2 − p)/(p − 1)` and `γ` the
-  gamma scale. It is not on the serving path, because **no quantiles are served** (Q3):
-  `quantile`, `expected_excess` and the CVaR raise `NotImplementedError`, and
-  `default_quantiles()` is `()`. Sampling draws `N` and the gamma sum directly. No
-  entropy, CRPS or KL (§9.17). The summary `zero_prob` of design 0003 is not added: it
-  is `cdf(p, 0)`.
+  `(1, 2)`, `α = (2 − p)/(p − 1)` and the gamma scale `γ = μ/(λα)`:
+  - `log_prob` is `−λ` at 0 and, above, the log-sum of the terms
+    `−j φ(λ/j) − jα φ(λy/(μj)) − r(j) − r(jα) − log 2π + ½ log α − log y`, with
+    `φ(r) = r − 1 − log r` and `r` the Stirling remainder: `log Pois(j; λ)` plus the
+    gamma log density, centred, so that no `lgamma` of a large argument cancels. The
+    window holds 128 values of `j` around the mode `j* = λ(y/μ)^{2−p}`; where the terms
+    spread over more than 128 integers, beyond ±8.5 of their standard deviations
+    `√(j*/(1 + α))`, it steps by `h > 1` and the sum is `h` times the sum of the terms,
+    which vary smoothly in `j` there. Design 0003 measured 64 consecutive terms (P4);
+    with the stride 64 terms kept 1e-13 up to `λ = 1e6`, except where the window starts
+    to stride while `j = 1` lies a few standard deviations below the mode, the sum
+    over integers then differing from the strided one near its lower end: 5.5e-9 at
+    `p = 1.9` and 1.1e-7 at `p = 1.95`, at `j* = 16`. With 128 terms that edge lies 7
+    standard deviations out, and the error stays below 3e-13;
+  - the cdf is `e^{−λ} + Σ_j Pois(j; λ) P(jα, y/γ)` (SPEC §9.1 asks every ordered head
+    for one, for the PIT and calibration of §17). Its terms follow the Poisson weights
+    up to `λ` and fall with `P(jα, ·)` beyond the density's mode, so a first pass of 128
+    terms over `[min(λ, j*) − w, max(λ, j*) + w]`, `w = 8.5(√max(λ, j*) + 1)`, finds
+    those above `e^{−40}` of the largest, and a second puts the 128 terms there; 256
+    calls of `_math.log_gammainc_pair` per element. A first span of `±8.5√(j*/(1 + α))`
+    alone lost the Poisson bulk (1e-2 at `λ = 314`, `p = 1.05`);
+  - `mean = μ`, `stddev = μ/√(λ(2 − p))`, `safe_value` the mean, scale-only
+    standardisation over every `y`, zeros included (the mean of `y` estimates `μ`);
+  - **no quantiles** (Q3): `quantile`, `base_noise` and `transform_noise` raise
+    `NotImplementedError` with one reason, the class attribute `_quantile_error`, which
+    the base class checks; `default_quantiles()` is `()`. A Poisson number of gamma
+    amounts is no fixed map of standard noise without the inverse cdf, so there is no
+    `transform_noise` either (SPEC §9.11), and `sample` draws `N` with `torch.poisson`
+    and `Gamma(Nα, γ)`. The estimate of the CVaR from samples, in the message of the
+    base class, takes `z.quantile(level, dim=0)` for such a head;
+  - no entropy (mixed), CRPS (a double series), KL or tail risk: the excess is a series
+    of incomplete gamma functions like the cdf, not written, and the CVaR would need
+    quantiles (§9.17). The summary `zero_prob` of design 0003 is not added: it is
+    `cdf(p, 0)`;
+  - measured against mpmath (`tests/layers/heads/test_tweedie.py`, the series over every
+    `j` within 14 standard deviations of the mode at 30 digits; the cdf with its own
+    incomplete gamma function), `p` from 1.05 to 1.98, `λ` from 0.05 to 1e6 and `y`
+    from 1e-6 to 20 times the mean: the log density within 5.4e-13 (float64) and 9.1e-5
+    (float32, at `λ = 1e6`, against the reference at the float32 inputs), relative to
+    `max(1, |log f|)`; the cdf, `λ` up to 1e4, within 4.2e-13 and 1.8e-5 relative. The
+    tests check powers 1.05, 1.5 and 1.95 at the bounds of the Notes, 1e-12 and 1e-4.
 
 ## Questions
 
@@ -228,6 +258,7 @@ Decided by the user on 2026-12-21.
 | Q2 | Kumaraswamy: `concentration1`, `concentration0` as torch, or median and precision? | as torch (D1) |
 | Q3 | Tweedie: quantiles by Newton on the series cdf, or a cdf without quantiles? | a cdf, no quantiles (D7) |
 | Q4 | Tweedie: `power` fixed or learned? | fixed (D7) |
+| Q5 | Skellam: implement, or leave signed integers to `IndependentDiscreteLaplace`? | dropped: few applications (D6) |
 
 ## Milestones
 
@@ -237,8 +268,7 @@ in this order, from the closed forms to the series:
 1. `IndependentLogLogistic` (with this record).
 2. `IndependentDagum`.
 3. `IndependentKumaraswamy`.
-4. `IndependentSkellam`.
-5. `IndependentTweedie`.
+4. `IndependentTweedie`.
 
 ## References
 

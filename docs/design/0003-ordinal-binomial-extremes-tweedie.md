@@ -15,7 +15,7 @@ directions on the sphere, design 0005):
 | `IndependentBetaBinomial` | the same, overdispersed | **implement** |
 | `IndependentGeneralizedPareto` | exceedances over a threshold | deferred (2026-11-30) |
 | `IndependentGEV` | block maxima | deferred: blended form or none (Q5) |
-| `IndependentTweedie` | non-negative with exact zeros (insurance claims, rainfall) | deferred |
+| `IndependentTweedie` | non-negative with exact zeros (insurance claims, rainfall) | deferred; implemented by design 0031, D7, with a cdf |
 
 The user decided on 2026-11-30 to implement only the first three. The sections and
 measurements of the deferred heads stay as the starting point of a later design.

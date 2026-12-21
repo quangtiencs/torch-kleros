@@ -113,6 +113,7 @@ _REQUIRED = {
     "in_features": 8,
     "num_train": 100,
     "ensemble_size": 2,
+    "power": 1.5,
 }
 _SUMMARIES = (
     "mean",
@@ -602,6 +603,19 @@ TRIGGERS = {
         "tail to average"
     ): lambda t: (lambda head: head.upper_cvar(head(torch.zeros(2, head.input_size)), 0.9))(
         kleros.layers.Wishart(event_shape=(2, 2), df=4.0)
+    ),
+    "IndependentTweedie has no quantiles: its cdf is a series of incomplete gamma functions": (
+        lambda t: (lambda head: head.quantile(head(torch.zeros(2, head.input_size)), 0.5))(
+            kleros.layers.IndependentTweedie(power=1.5)
+        )
+    ),
+    "IndependentTweedie has no base_noise: its cdf is a series of incomplete gamma functions": (
+        lambda t: (lambda head: head.base_noise(head(torch.zeros(2, head.input_size)), (3,)))(
+            kleros.layers.IndependentTweedie(power=1.5)
+        )
+    ),
+    "IndependentTweedie needs a power in (1, 2), got power=...": lambda t: (
+        kleros.layers.IndependentTweedie(power=2.0)
     ),
     (
         "IndependentStable.estimate_alpha_beta_ needs at least 20 observed values per element "
