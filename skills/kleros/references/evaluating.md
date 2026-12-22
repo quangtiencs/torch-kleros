@@ -78,7 +78,9 @@ maps, the default first:
 Other heads raise `NotImplementedError`. A fit resets the other maps, and does not depend on
 their current values. Pass the keywords of `forward` (`target_scale=`, known values such as
 `uncensored=`) when the rows need them. Check `reliability` or `coverage` after the fit:
-it minimises the NLL, not a calibration error.
+it minimises the NLL, not a calibration error. The fit runs in float64 on the CPU for a head
+on any device (MPS included): leave the head and `raw` where they are; the buffers come back
+on the head's device.
 
 ```python
 import torch

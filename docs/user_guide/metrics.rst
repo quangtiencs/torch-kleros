@@ -213,6 +213,13 @@ so a grid over :math:`[10^{-3}, 10^3]` and golden-section search find the minimu
 mean (gamma, Poisson, Weibull and the other scale-only heads) have no map, nor do the
 other heads; ``fit_calibration_`` raises ``NotImplementedError`` for them.
 
+Every fit runs in float64 on the CPU, whatever the device of the head: a head on a GPU
+fits a copy of itself on the CPU and gets the fitted buffers back on its own device. So
+the fit works on MPS too, which has no float64, and gives the same values on every
+device. It takes a fraction of a second for ten thousand held-out rows; the
+:class:`~kleros.layers.IndependentStable` head, whose density is a numerical integral, is
+much slower.
+
 .. figure:: /auto_examples/images/sphx_glr_plot_binary_calibration_002.png
    :target: ../auto_examples/plot_binary_calibration.html
    :align: center

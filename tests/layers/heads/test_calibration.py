@@ -307,6 +307,69 @@ def test_affine_errors() -> None:
 # ---------------------------------------------------------------- saved and served
 
 
+# ---------------------------------------------------------------- device
+
+ACCELERATORS = [
+    pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA")),
+    pytest.param(
+        "mps", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS")
+    ),
+]
+
+
+def _classifier_data(
+    method: str,
+) -> tuple[kleros.layers.DistributionHead, torch.Tensor, torch.Tensor]:
+    head: kleros.layers.DistributionHead
+    g = torch.Generator().manual_seed(0)
+    if method == "platt":
+        head = L.IndependentBernoulli(event_shape=2)
+        raw = 2 * torch.randn(3000, 2, generator=g)
+        y = (torch.rand(3000, 2, generator=g) < torch.sigmoid(0.5 * raw - 1)).float()
+    else:
+        head = L.IndependentCategorical(num_categories=3)
+        raw = 2 * torch.randn(3000, 3, generator=g)
+        y = torch.multinomial(torch.softmax(raw / 2, -1), 1, generator=g)[:, 0].float()
+    return head, raw, y
+
+
+def _assert_fits_as_on_the_cpu(
+    head: kleros.layers.DistributionHead,
+    raw: torch.Tensor,
+    y: torch.Tensor,
+    method: str,
+    device: str,
+) -> None:
+    """The fit on ``device`` writes exactly the buffers of the fit on the CPU, in place."""
+    reference = copy.deepcopy(head).fit_calibration_(raw, y, method=method).state_dict()
+    moved = head.to(device)
+    assert moved.fit_calibration_(raw.to(device), y.to(device), method=method) is moved
+    for key, value in moved.state_dict().items():
+        assert value.device.type == device, key
+        assert value.dtype == reference[key].dtype, key
+        torch.testing.assert_close(value.cpu(), reference[key], rtol=0, atol=0, equal_nan=True)
+
+
+@pytest.mark.parametrize("device", ACCELERATORS)
+@pytest.mark.parametrize("case", SIGMA, ids=SIGMA_IDS)
+def test_sigma_fits_on_the_cpu_for_a_head_on_an_accelerator(case: Case, device: str) -> None:
+    """MPS has no float64: the fit runs on a CPU copy and writes back (design 0034, D9)."""
+    head = case.cls(**case.kwargs)
+    raw = _raw(head, 300)
+    y = _scaled_sample(head.double(), raw, 2.0).float()
+    _assert_fits_as_on_the_cpu(head.float(), raw.float(), y, "sigma", device)
+
+
+@pytest.mark.parametrize("device", ACCELERATORS)
+@pytest.mark.parametrize("method", ["temperature", "platt", "vector"])
+def test_classifiers_fit_on_the_cpu_for_a_head_on_an_accelerator(method: str, device: str) -> None:
+    head, raw, y = _classifier_data(method)
+    _assert_fits_as_on_the_cpu(head, raw, y, method, device)
+
+
+# ---------------------------------------------------------------- state_dict
+
+
 def test_a_state_dict_without_the_calibration_buffers_loads_as_the_identity() -> None:
     normal = L.IndependentNormal(event_shape=2)
     old = {k: v for k, v in normal.state_dict().items() if k != "calibration_scale"}

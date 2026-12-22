@@ -958,7 +958,9 @@ constraint's inverse.
   target_scale=None, **known)` under `torch.no_grad()` takes the raw output of the network
   on held-out rows, `[N..., input_size]`, their targets, and the keywords of `forward`, and
   sets the buffers of one map to minimise the mean NLL of the observed entries (NaN targets
-  are unobserved), in float64. `head.calibration_methods` lists the maps, the default
+  are unobserved), in float64 on the CPU whatever the device of the head (MPS has no
+  float64): a head with a tensor elsewhere fits a CPU copy of itself and copies the
+  fitted buffers back, in their device and dtype. `head.calibration_methods` lists the maps, the default
   first; `method=None` takes it, another name raises `ValueError`, and a head with none
   raises `NotImplementedError`. A fit resets the buffers of the other maps to the
   identity, never depends on their current values, and returns the head.

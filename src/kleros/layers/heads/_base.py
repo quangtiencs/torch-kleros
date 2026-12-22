@@ -1,5 +1,6 @@
 """Base class of distribution heads: layout, standardisation, validation and sampling."""
 
+import copy
 import functools
 import math
 from collections.abc import Callable, Iterable, Sequence
@@ -21,6 +22,8 @@ _ROLES = ("location", "scale")
 # Calibration buffers of design 0034 and their identity values. A state_dict saved before a
 # buffer existed loads with the identity (``_identity_calibration``).
 _CALIBRATION_IDENTITY = {"calibration_scale": 1.0, "logit_scale": 1.0, "logit_bias": 0.0}
+# The buffers that fit_calibration_ writes (designs 0029, 0034).
+_CALIBRATION_BUFFERS = frozenset({"temperature", *_CALIBRATION_IDENTITY})
 _SOURCES = ("raw", "known", "head")
 _FuncT = TypeVar("_FuncT", bound=Callable[..., Any])
 
@@ -113,6 +116,14 @@ def _as_event_shape(event_shape: int | Sequence[int]) -> tuple[int, ...]:
 
 # The interquartile range of a standard normal, 2 * ndtri(0.75).
 _IQR_PER_STD = 1.3489795003921634
+
+
+_ObjT = TypeVar("_ObjT")
+
+
+def _to_cpu(value: _ObjT) -> _ObjT:
+    """Return a tensor on the CPU; anything else unchanged, for the checks to reject."""
+    return cast(_ObjT, value.cpu()) if isinstance(value, Tensor) else value
 
 
 def _shape_str(shape: Iterable[int]) -> str:
@@ -865,7 +876,10 @@ class DistributionHead(nn.Module):
 
         Notes
         -----
-        Every fit minimises the mean NLL of the observed entries in float64.
+        Every fit minimises the mean NLL of the observed entries in float64 on the CPU,
+        whatever the device of the head, since MPS has no float64. A head with a tensor
+        on another device fits a copy of itself on the CPU and writes the fitted buffers
+        back, in their device and dtype; ``raw`` and ``y`` may be on any device.
 
         **Temperature** [1]_: :math:`\ell / T`, with :math:`\ell` the logits at temperature
         1 (after the link of the Bernoulli head). The NLL is convex in :math:`1 / T`;
@@ -932,19 +946,27 @@ class DistributionHead(nn.Module):
                 f"{methods[0]!r}), got {method!r}"
             )
         call = f"{name}.fit_calibration_(method={chosen!r})"
+        # The fit runs on the CPU whatever the device of the head: MPS has no float64, and
+        # the fit is small (design 0034, D9). A head with a tensor elsewhere fits a CPU
+        # copy of itself, whose calibration buffers are then copied back.
+        on_cpu = all(t.device.type == "cpu" for t in (*self.parameters(), *self.buffers()))
+        work = self if on_cpu else copy.deepcopy(self).cpu()
+        raw, y = _to_cpu(raw), _to_cpu(y)
+        mask, target_loc, target_scale = _to_cpu(mask), _to_cpu(target_loc), _to_cpu(target_scale)
+        known = {k: _to_cpu(v) for k, v in known.items()}
         if raw.ndim < 2 or raw.shape[-1] != self.input_size:
             raise ValueError(
                 f"{call} expects raw of shape [N..., input_size] = [N..., {self.input_size}] "
                 f"with at least one sample dim, got {_shape_str(raw.shape)}"
             )
         batch = tuple(raw.shape[:-1])
-        y64 = self._check_y(y.detach(), batch, torch.float64, "fit_calibration_")
+        y64 = work._check_y(y.detach(), batch, torch.float64, "fit_calibration_")
         observed = ~torch.isnan(y64)
         if mask is not None:
             full = tuple(y64.shape)
             observed = observed & _expand_per_element(mask, full, len(self.event_shape), "mask")
         y64 = torch.where(observed, y64, torch.zeros_like(y64))
-        if bool((observed & ~self._in_support_observed(y64, observed)).any()):
+        if bool((observed & ~work._in_support_observed(y64, observed)).any()):
             raise ValueError(
                 f"{call} found observed targets outside the support; check y, or mask those entries"
             )
@@ -957,7 +979,12 @@ class DistributionHead(nn.Module):
                 f"{call} found non-finite values in raw on observed rows; check the network "
                 "output, or mask those rows"
             )
-        self._fit_calibration(chosen, call, raw64, y64, observed, target_loc, target_scale, known)
+        work._fit_calibration(chosen, call, raw64, y64, observed, target_loc, target_scale, known)
+        if work is not self:
+            fitted = dict(work.named_buffers())
+            for key, buffer in self.named_buffers():
+                if key.rpartition(".")[2] in _CALIBRATION_BUFFERS:
+                    buffer.copy_(fitted[key])
         return self
 
     def _fit_calibration(

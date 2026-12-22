@@ -1,7 +1,7 @@
 # 0034 — Calibration after training: one method, four maps
 
 - **Status**: accepted, implemented
-- **Date**: proposed and accepted 2026-12-22
+- **Date**: proposed and accepted 2026-12-22; D9 added the same day
 - **Source**: temperature, Platt and vector scaling as in Guo, Pleiss, Sun and Weinberger
   [1] (Platt scaling from Platt [2]); σ-scaling as in Laves, Ihler, Fast, Kahrs and
   Ortmaier [3]. No code is taken from another library
@@ -86,6 +86,16 @@ vector scaling for the classifiers, behind one public method instead of one meth
   exported graphs freeze them as constants (the products `target_scale * calibration_scale`
   and `logit_scale / T` are of constants); the metadata records `temperature` only, as it
   records no tensor buffer (§14.10).
+- **D9 — The fit runs on the CPU, whatever the device of the head.** MPS has no float64,
+  so a fit on the device of the head failed there. A head with a parameter or a buffer off
+  the CPU fits a deep copy of itself moved to the CPU, with `raw`, `y`, `mask` and the
+  keywords of `forward` moved too, and copies the fitted calibration buffers back into its
+  own, which keep their device and dtype. One code path for every device, with the same
+  result on each, rather than a test of which devices have float64, which would become
+  dead code once MPS gains it; the regression last-layer heads accumulate their
+  statistics on the CPU in the same way (§11.7). There is no `device=` argument (see "Not
+  in this design"). The fit is small: the CPU takes a fraction of a second for ten thousand
+  held-out rows (measured below). The time on a CUDA device was not measured.
 
 ## Measurements
 
@@ -116,7 +126,28 @@ full-batch steps on 150 rows, σ fitted on 2,000 held-out rows, 20,000 test rows
 the standardised errors of the overfitted network are heavier-tailed than a normal, which
 one factor cannot fix.
 
+Time of one `fit_calibration_` on the CPU (Apple M2, 4 threads, torch 2.15.0, 2026-12-22),
+after one warm-up fit:
+
+| Head | Map | 10,000 rows | 100,000 rows | 1,000,000 rows |
+|---|---|---|---|---|
+| `IndependentNormal(event_shape=1)` | sigma | 0.017 s | 0.078 s | 0.62 s |
+| `IndependentNormal(event_shape=10)` | sigma | 0.083 s | 0.68 s | |
+| `IndependentMixtureNormal(event_shape=1, num_components=5)` | sigma | 0.097 s | 0.59 s | |
+| `IndependentStudentT(event_shape=1, df=4)` | sigma | 0.023 s | 0.10 s | |
+| `IndependentBernoulli(event_shape=1)` | Platt | 0.004 s | 0.014 s | 0.12 s |
+| `IndependentCategorical(num_categories=10)` | vector | 0.022 s | 0.12 s | |
+| `IndependentCategorical(num_categories=100)` | vector | 0.16 s | 1.5 s | |
+
+The time grows about linearly with the number of entries. `IndependentStable`, whose
+density is a numerical integral, is the exception: about 90 s for one fit of 2,000 rows
+of `event_shape=(2, 3)` (the device test of `test_calibration.py`, same machine).
+
 ## Not in this design
+
+A `device=` argument for the fit: its only working value today is the CPU, it would
+expose an internal detail of the fit, and adding a keyword with a default later is not a
+breaking change, while removing one is.
 
 Isotonic regression and matrix scaling; quantile recalibration of the regression heads
 (Kuleshov et al.), which needs a map of the PIT and breaks the closed forms of the heads;

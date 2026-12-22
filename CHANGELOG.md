@@ -42,6 +42,8 @@ affected heads.
   (`IndependentBernoulli`) and `"vector"` (`IndependentCategorical`) map the logits to
   `a ℓ + b` per element (and per class), in the new buffers `logit_scale` and
   `logit_bias`. A `state_dict` saved without these buffers still loads, as the identity.
+  The fit runs in float64 on the CPU whatever the device of the head, so it also works for
+  a head on MPS, where `fit_temperature_` failed for want of float64.
 - An example of σ-scaling on an overfitted regression network, against early stopping;
   the binary calibration example also compares Platt scaling with the temperature.
 
