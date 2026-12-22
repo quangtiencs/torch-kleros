@@ -245,11 +245,11 @@ the temperature there, yet not the error of the network before the fit. One fact
 :math:`s` cannot fix a scale that is too small in some places and right in others, nor
 errors more heavy-tailed than the head: in the gallery σ-scaling brings the wide
 intervals close to their level but leaves the narrow ones too wide, and the network
-stopped early stays far ahead on the NLL. Check the reliability diagram or the coverage after a fit,
-never only the NLL. Fit on rows the network has not seen: on its training rows the
-fitted maps stay overconfident. ``fit_calibration_`` raises ``ValueError`` when no map
-minimises the NLL: when the logits predict no better than equal probabilities, or the
-opposite of the targets; when they separate the held-out targets perfectly; when a
+stopped early stays far ahead on the NLL. Check the reliability diagram or the coverage
+after a fit, never only the NLL. Fit on rows the network has not seen: on its training
+rows the fitted maps stay overconfident. ``fit_calibration_`` raises ``ValueError`` when
+no map minimises the NLL: when the logits predict no better than equal probabilities, or
+the opposite of the targets; when they separate the held-out targets perfectly; when a
 Platt element has only one class among its targets, or a class of vector scaling none;
 and when the best factor :math:`s` lies at an end of its grid.
 

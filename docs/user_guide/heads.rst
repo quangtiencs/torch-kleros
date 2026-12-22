@@ -804,14 +804,14 @@ example when they are computed from the model's own predictions.
 
 **When to use it.** Use it when the targets are noisy or move during training and the
 range is known, or the shape is unknown and the range is known; with quantile edges and
-tails, also when the range is not known. On targets computed from
-the model's own predictions, the error of its mean was 20 to 30 % below that of
+tails, also when the range is not known. On targets computed from the model's own
+predictions, the error of its mean was 20 to 30 % below that of
 :class:`~kleros.layers.IndependentNormal` (design 0017, follow-up), and neither head
-diverged. On clean supervised data it
-does not beat a family that fits, a mixture or the spline quantile head (design 0017): its
-CRPS was within 1 % of theirs on heteroscedastic, heavy-tailed, bimodal and skewed targets,
-and its NLL was higher than the mixture's. Prefer :class:`~kleros.layers.IndependentSplineQuantile` or
-the tails below when the range is not known.
+diverged. On clean supervised data it does not beat a family that fits, a mixture or the
+spline quantile head (design 0017): its CRPS was within 1 % of theirs on
+heteroscedastic, heavy-tailed, bimodal and skewed targets, and its NLL was higher than
+the mixture's. Prefer :class:`~kleros.layers.IndependentSplineQuantile` or the tails
+below when the range is not known.
 
 **The bounds.** They are required, because the bins cover only ``[low, high]``. Pass
 ``bounds=(low, high)`` in original units, as scalars or tensors of shape ``event_shape``,
