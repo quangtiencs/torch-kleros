@@ -25,7 +25,7 @@ _PARAM_MAX = 2.0**30
 
 
 def _sigma_grid(device: torch.device | None = None) -> Tensor:
-    """Return the grid of ``log s``: ``[-log 1e3, log 1e3]`` in steps of 1/8."""
+    """Return the grid of ``log s``: ``[-log 1e3, log 1e3]`` in 111 equal steps of about 1/8."""
     n = round(2 * _LOG_S_MAX / _LOG_S_STEP)
     return torch.linspace(-_LOG_S_MAX, _LOG_S_MAX, n + 1, dtype=torch.float64, device=device)
 

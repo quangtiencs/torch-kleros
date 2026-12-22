@@ -899,11 +899,12 @@ class DistributionHead(nn.Module):
         location unchanged. For a location-scale family this scales the predictive
         distribution around its location; a mixture widens each component around its own
         location; the log-normal heads scale log ``y``. The NLL is not convex in
-        :math:`\log s` in general, so a grid over :math:`[10^{-3}, 10^3]` in steps of
-        1/8 in :math:`\log s` finds the best point, which golden-section search refines
-        until the interval is below :math:`10^{-10}`; on a flat minimum the rounding of
-        the NLL limits the factor to about :math:`10^{-8}` relative. Each step is one pass
-        of ``log_prob`` over the held-out rows, about 100 in all.
+        :math:`\log s` in general, so a grid of 112 points over :math:`[10^{-3}, 10^3]`,
+        111 equal steps of about 1/8 in :math:`\log s`, finds the best point, which
+        golden-section search refines until the interval is below :math:`10^{-10}`; on a
+        flat minimum the rounding of the NLL limits the factor to about :math:`10^{-8}`
+        relative. Each evaluation is one pass of ``log_prob`` over the held-out rows,
+        about 160 in all.
 
         References
         ----------

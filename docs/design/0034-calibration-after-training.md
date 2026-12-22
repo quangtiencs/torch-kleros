@@ -66,10 +66,11 @@ vector scaling for the classifiers, behind one public method instead of one meth
     `1e-12 (1 + |θ|)`; at most 100 steps. For the categorical head the last `b_k` is held at
     0 during the fit (the softmax ignores a common shift) and `b` is centred afterwards.
   - σ: the NLL of a scale family is not convex in `log s` in general (a mixture). A grid of
-    `log s` over `[log 10⁻³, log 10³]` in steps of 1/8 finds the best grid point for every
-    problem at once; golden-section search then refines within one grid step on each side
-    until the interval is below `10⁻¹⁰`. Every evaluation is one `log_prob` over the
-    held-out rows, about 100 in all. On a flat minimum the rounding of the NLL limits the
+    `log s` over `[log 10⁻³, log 10³]` in 111 equal steps of about 1/8 finds the best grid
+    point for every problem at once; golden-section search then refines within one grid
+    step on each side until the interval is below `10⁻¹⁰`. Every evaluation is one
+    `log_prob` over the held-out rows, about 160 in all (112 grid points, two to start the
+    search and about 45 steps of it). On a flat minimum the rounding of the NLL limits the
     factor to about `10⁻⁸` relative (1.1e-8 against the closed form of the normal head in
     `test_calibration.py`, which allows 5e-8).
 

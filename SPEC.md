@@ -749,9 +749,10 @@ cdf. Both raise `NotImplementedError`; its `sample` draws directly.
     from their marginal head, and set `has_cvar` on the instance to the marginal's.
     `EnsembleAverageDistribution` serves those of the view that gives its quantiles: the
     member with the averaged probabilities for histogram and Bernoulli members, else the
-    mixture head of the members' components, whose excess is `Σᵢ Eᵢ[(Y − k)⁺]/k`; it sets
-    `has_cvar` on the instance for every member but the label ones, and raises
-    `ValueError` without a mean (Student's t members with `df <= 1`).
+    mixture head of the members' components, whose excess is the weighted sum
+    `Σᵢ wᵢ Eᵢ[(Y − k)⁺]` of its components' (`wᵢ = 1/M` for `M` members of one
+    component each); it sets `has_cvar` on the instance for every member but the label
+    ones, and raises `ValueError` without a mean (Student's t members with `df <= 1`).
 
 - **9.17 Coverage of §9.15 and §9.16.** A new head, or a head that gains a closed form, implements
   `_entropy` and the hooks of §9.16 wherever a closed form exists, in the same change, with its
@@ -980,7 +981,7 @@ constraint's inverse.
     per-row `target_scale`) for the role scale only (§7), and `init_bias_` divides by it,
     so that the values passed are those of the params. One factor per element, one per
     vector of a joint head (constant along it); a grid of `log s` over
-    `[log 1e-3, log 1e3]` in steps of 1/8, then golden-section search.
+    `[log 1e-3, log 1e3]` in 111 equal steps of about 1/8, then golden-section search.
   - The wrong shapes, observed targets outside the support, no observed entry, non-finite
     raw values on observed rows, logits that predict no better than equal probabilities
     (or the opposite of `y`), logits that separate the targets (the NLL still decreases at

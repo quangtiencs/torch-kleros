@@ -209,16 +209,16 @@ whatever the link. σ-scaling multiplies the scales that the standardisation alr
 multiplies by ``target_scale``: a mixture widens each component around its own location,
 and the log-normal heads scale log ``y``. Its NLL need not be convex in :math:`\log s`,
 so a grid over :math:`[10^{-3}, 10^3]` and golden-section search find the minimum, about
-100 passes of ``log_prob`` over the held-out rows. Heads whose scale also moves their
+160 passes of ``log_prob`` over the held-out rows. Heads whose scale also moves their
 mean (gamma, Poisson, Weibull and the other scale-only heads) have no map, nor do the
 other heads; ``fit_calibration_`` raises ``NotImplementedError`` for them.
 
 Every fit runs in float64 on the CPU, whatever the device of the head: a head on a GPU
 fits a copy of itself on the CPU and gets the fitted buffers back on its own device. So
 the fit works on MPS too, which has no float64, and gives the same values on every
-device. It takes a fraction of a second for ten thousand held-out rows; the
-:class:`~kleros.layers.IndependentStable` head, whose density is a numerical integral, is
-much slower.
+device. Its cost is that of its passes over the held-out rows, so it follows the cost of
+``log_prob``: the :class:`~kleros.layers.IndependentStable` head, whose density is a
+numerical integral, is much slower to fit than the others.
 
 .. figure:: /auto_examples/images/sphx_glr_plot_binary_calibration_002.png
    :target: ../auto_examples/plot_binary_calibration.html
@@ -245,7 +245,7 @@ the temperature there, yet not the error of the network before the fit. One fact
 :math:`s` cannot fix a scale that is too small in some places and right in others, nor
 errors more heavy-tailed than the head: in the gallery σ-scaling brings the wide
 intervals close to their level but leaves the narrow ones too wide, and the network
-stopped early stays far ahead. Check the reliability diagram or the coverage after a fit,
+stopped early stays far ahead on the NLL. Check the reliability diagram or the coverage after a fit,
 never only the NLL. Fit on rows the network has not seen: on its training rows the
 fitted maps stay overconfident. ``fit_calibration_`` raises ``ValueError`` when no map
 minimises the NLL: when the logits predict no better than equal probabilities, or the

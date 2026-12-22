@@ -103,9 +103,10 @@ with torch.no_grad():
 # small ones and a few large ones, more heavy-tailed than its normal distributions, and
 # no single factor fits every level. Nor can σ-scaling move the location that the
 # network learned from noise, so the network stopped early stays well ahead on the test
-# NLL and on coverage. Recalibration repairs an overconfident network after the fact;
-# early stopping avoids most of the damage. Fit the factor on held-out rows, never on
-# the training rows, where the network is overconfident by construction.
+# NLL and on the coverage of the 50 % to 90 % intervals. Recalibration repairs an
+# overconfident network after the fact; early stopping avoids most of the damage. Fit
+# the factor on held-out rows, never on the training rows, where the network is
+# overconfident by construction.
 fig, (ax_cov, ax_pit) = plt.subplots(1, 2, figsize=(10, 3.8))
 ax_cov.plot([0.45, 1.0], [0.45, 1.0], color="0.6", linestyle="--", label="perfect calibration")
 for name, r in results.items():
