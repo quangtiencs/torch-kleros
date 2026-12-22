@@ -370,7 +370,9 @@ class DistributionHead(nn.Module):
         # σ-scaling (design 0034): a factor of every scale role, on heads with a location.
         self._scale_calibrated = {"location", "scale"} <= roles
         if self._scale_calibrated:
-            self.register_buffer("calibration_scale", torch.ones(self.event_shape))
+            self.register_buffer(
+                "calibration_scale", torch.ones(self.event_shape, dtype=torch.float32)
+            )
         self.register_load_state_dict_pre_hook(_identity_calibration)  # type: ignore[no-untyped-call]
 
     # ------------------------------------------------------------------ declaration

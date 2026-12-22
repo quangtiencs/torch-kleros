@@ -421,7 +421,7 @@ class IndependentHistogram(DistributionHead):
                 "spacing='uniform' with fixed bounds"
             )
         if self._auto:
-            edges = torch.full((*self.event_shape, num_bins + 1), math.nan)
+            edges = torch.full((*self.event_shape, num_bins + 1), math.nan, dtype=torch.float32)
         else:
             low, high = self._check_bounds(bounds)
             edges = _uniform_edges(low, high, num_bins).to(torch.float32)

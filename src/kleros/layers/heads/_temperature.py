@@ -185,8 +185,8 @@ class _TemperatureHead(DistributionHead):
         super().__init__(event_shape=event_shape)
         self.register_buffer("temperature", _temperature_buffer(temperature, type(self).__name__))
         shape = self.param_specs()["logits"].shape
-        self.register_buffer("logit_scale", torch.ones(shape))
-        self.register_buffer("logit_bias", torch.zeros(shape))
+        self.register_buffer("logit_scale", torch.ones(shape, dtype=torch.float32))
+        self.register_buffer("logit_bias", torch.zeros(shape, dtype=torch.float32))
 
     @property
     def calibration_methods(self) -> tuple[str, ...]:

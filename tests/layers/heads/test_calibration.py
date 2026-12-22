@@ -370,6 +370,18 @@ def test_classifiers_fit_on_the_cpu_for_a_head_on_an_accelerator(method: str, de
 # ---------------------------------------------------------------- state_dict
 
 
+def test_the_calibration_buffers_are_float32_whatever_the_default_dtype() -> None:
+    default = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    try:
+        normal = L.IndependentNormal(event_shape=2)
+        bernoulli = L.IndependentBernoulli()
+    finally:
+        torch.set_default_dtype(default)
+    buffers = (normal.calibration_scale, bernoulli.logit_scale, bernoulli.logit_bias)
+    assert all(b.dtype == torch.float32 for b in buffers)
+
+
 def test_a_state_dict_without_the_calibration_buffers_loads_as_the_identity() -> None:
     normal = L.IndependentNormal(event_shape=2)
     old = {k: v for k, v in normal.state_dict().items() if k != "calibration_scale"}

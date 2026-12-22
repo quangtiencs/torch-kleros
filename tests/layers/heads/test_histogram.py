@@ -151,6 +151,16 @@ def test_auto_bounds_span_the_targets_with_a_margin() -> None:
     assert head.low.dtype == torch.float32
 
 
+def test_auto_edges_are_float32_whatever_the_default_dtype() -> None:
+    default = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    try:
+        head = kleros.layers.IndependentHistogram(bounds="auto")
+    finally:
+        torch.set_default_dtype(default)
+    assert head.edges.dtype == torch.float32
+
+
 def test_robust_bounds_are_quantiles_of_the_observed_targets() -> None:
     g = torch.Generator().manual_seed(0)
     y = torch.randn(400, 2, generator=g, dtype=F64) ** 3  # heavy tails
