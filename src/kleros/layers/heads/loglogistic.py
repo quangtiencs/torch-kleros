@@ -212,8 +212,8 @@ class IndependentLogLogistic(DistributionHead):
     infinite. For :math:`1/2 < \beta \le 1` it is the Dagum head's of ``shape`` 1: the
     positive series up to 1/2, then a binomial series to the level whose terms are
     taken from ``expm1(x)/x`` where they would cancel, within 2e-14 (float64) and
-    5e-6 (float32) of mpmath, continuous across :math:`\beta = 1`; below
-    :math:`\beta = 1/2` it is NaN (design 0033).
+    5e-6 (float32) of mpmath, continuous across :math:`\beta = 1`; for
+    :math:`\beta \le 1/2` it is NaN (design 0033).
 
     The evaluation (:ref:`evaluation`) rates the head stable to raw outputs of scale 10:
     at scale 30, one row in a thousand has a gradient that is not finite, where
