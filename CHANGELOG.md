@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
 ### Added
 
 - `IndependentHistogram(spacing="quantile", tails="gpd")` (design 0032). `spacing="quantile"`
