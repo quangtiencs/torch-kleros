@@ -138,7 +138,7 @@ kleros models each term with its own component:
 
 | Term | Model | kleros |
 |---|---|---|
-| aleatoric | `p(y \| x, θ)`, a distribution family | 64 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
+| aleatoric | `p(y \| x, θ)`, a distribution family | 65 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
 | epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
 | epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
 | epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` and `ood_rank` exported |
@@ -183,7 +183,7 @@ alone. That is maximum likelihood, and enough when the model is well determined.
 
 ## Components
 
-**Distribution heads (64).** Each head declares its distribution parameters and maps
+**Distribution heads (65).** Each head declares its distribution parameters and maps
 unconstrained raw outputs to valid values, in the units of `y`:
 
 | Target | Heads |
@@ -200,7 +200,7 @@ unconstrained raw outputs to valid values, in the units of `y`:
 | Positive-definite matrices | `Wishart`, `InverseWishart` |
 | Correlated vectors | `MultivariateNormalTriL`, `MultivariateNormalLowRank`, `MultivariateStudentTTriL`, `MultivariateStudentTLowRank`, `GaussianCopulaLowRank`, `StudentTCopulaLowRank`, `MixtureMultivariateNormalDiag` |
 | Multimodal | `IndependentMixtureNormal`, `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureLogNormal`, `IndependentMixtureStudentT` |
-| No assumed family | `IndependentSplineQuantile`, `IndependentHistogram` |
+| No assumed family | `IndependentSplineQuantile`, `IndependentRationalQuadraticSpline`, `IndependentHistogram` |
 | Average of an ensemble | `EnsembleAverageDistribution` |
 | Aleatoric and epistemic | `VariationalRegressionNormal`, `VariationalRegressionStudentT`, `VariationalDiscriminativeClassificationCategorical`, `VariationalGenerativeClassificationCategorical`, `SparseGPRegressionNormal`, `SparseGPClassificationCategorical` |
 
@@ -211,18 +211,18 @@ unconstrained raw outputs to valid values, in the units of `y`:
 - `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 22 families, and `kl_divergence_uniform` against the
   uniform prior on the sphere, for variational autoencoders;
-- `crps`, the continuous ranked probability score, in closed form for 32 heads: every
+- `crps`, the continuous ranked probability score, in closed form for 33 heads: every
   `Independent*` head of a real, positive, bounded, count or ordinal target except the
   Johnson S_U head, the learned-df Student's t, the α-stable head, the log-logistic and
   Kumaraswamy heads (closed forms not written yet), the Dagum and Tweedie heads, the
   mixtures of logistic and Student's t components and the right-censored heads; the ranked probability score for counts and ordered classes, and
   the circular score for the von Mises head;
-- `entropy` in closed form for 43 heads, also served as the summary `"entropy"`; and for
+- `entropy` in closed form for 44 heads, also served as the summary `"entropy"`; and for
   risk, `upper_cvar` and `lower_cvar`, the conditional value at risk of each tail, with
-  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 43 heads: the normal, Laplace,
+  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 44 heads: the normal, Laplace,
   logistic, Gumbel, Student's t, skew Student's t, asymmetric Laplace, log-normal,
   truncated and censored normal, Weibull, gamma, beta, Kumaraswamy, zero-one-inflated
-  beta, spline quantile and histogram heads; the log-logistic and Dagum heads, whose
+  beta, spline quantile, rational-quadratic spline and histogram heads; the log-logistic and Dagum heads, whose
   excess and upper tail are `inf` where the mean does not exist, and whose lower tail
   stays finite there down to a tail index of ½; the Bernoulli, Poisson, discrete Laplace
   and beta-binomial heads; the
@@ -328,8 +328,11 @@ per-sample or per-element weights. It checks the support and the target scale ea
 the heads with a closed-form score. It is the only loss of
 `kleros.layers.IndependentSplineQuantile`, which predicts the quantile function itself,
 piecewise linear with exponential tails, and whose step density cannot be fitted by
-maximum likelihood (design 0010). For the other heads it is an alternative to the
-likelihood whose gradient in the target is bounded, so a few distant targets widen the
+maximum likelihood (design 0010). `kleros.layers.IndependentRationalQuadraticSpline`
+joins the same knots with rational-quadratic pieces, so that its density is continuous
+and it trains with either loss (design 0035). For the other heads the score is an
+alternative to the likelihood whose gradient in the target is bounded, so a few distant
+targets widen the
 fit much less (designs 0011 and 0026). `estimate_target_stats_` standardises targets inside the
 head. Per-row statistics carry a known exposure, a series' history or a group's scale.
 `init_bias_` sets the starting distribution in original units.
@@ -399,15 +402,15 @@ the repository is in
   - the steps needed to converge;
   - latency in each serving format.
 
-  The table is part of the documentation. Of the 64 heads:
-  - 45 keep finite losses and gradients at scale 30;
+  The table is part of the documentation. Of the 65 heads:
+  - 46 keep finite losses and gradients at scale 30;
   - 51 converge within 500 steps.
 
   Log densities are in closed form for every head but two: the α-stable head integrates
   Nolan's formula numerically, accurate to 3·10⁻¹¹ in float64 against mpmath, and the
   Tweedie head sums 128 terms of its series over the number of events, accurate to
   10⁻¹² in float64 against mpmath. Quantiles are
-  in closed form for 32 heads, and the two copulas take those of their marginal head. The
+  in closed form for 33 heads, and the two copulas take those of their marginal head. The
   α-stable head bisects its numerical cdf in float64, in Python, for its current `alpha`
   and `beta`, and the exporters freeze the result. 19 heads find the root of
   their cdf, with an implicit gradient: safeguarded Newton for the gamma family and the

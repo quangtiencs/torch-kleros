@@ -481,6 +481,9 @@ def test_the_heads_with_a_closed_form() -> None:
     have = {n for n in dir(kleros.layers) if getattr(getattr(kleros.layers, n), "has_crps", False)}
     assert have == {case.name for case in CASES} | {
         "IndependentSplineQuantile",
+        # Its score is the excess and the deficit of its own pieces: tested in
+        # test_rational_quadratic_spline.py against quadrature, in float32 and at large raw.
+        "IndependentRationalQuadraticSpline",
         "IndependentVonMises",  # the circular score, tested on its own below
     }
 

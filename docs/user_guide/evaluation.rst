@@ -166,6 +166,16 @@ Reading the results
   only pull the knots in. Its ``wide`` quantile error, 3e-4, comes from gaps about
   a millionth of the spread wide: the cdf is nearly a jump there, so rounding a quantile
   next to it to float32 changes its level, while the quantile itself is right to rounding.
+* The rational-quadratic spline head is slow because its teacher has 38 distribution
+  parameters per input, whose random values give densities with many sharp modes. The
+  network needs more than 500 steps to learn them even when it is fitted to the teacher's
+  raw outputs directly, and from one target per input it learns them more slowly still:
+  no learning rate, weight decay, CRPS warm start or smaller number of knots reached the
+  threshold within 2000 steps. With four times the samples and four times the steps, all
+  three seeds reach it (design 0035). Its ``wide`` errors come from its steepest pieces: raw values
+  of scale 3 give derivative ratios in the thousands, where the log density changes by its
+  slope times the rounding of ``y`` and the cdf is nearly a jump, so float32 keeps few
+  digits of ``log_prob`` there, as of any density so steep.
 
 Reproducing the numbers
 -----------------------

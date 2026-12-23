@@ -40,6 +40,7 @@ is `logits_softmax` with no role.
 | `IndependentAsymmetricLaplace` | `loc`, `scale`, `asymmetry` (E; `asymmetry` is `positive_exp`, no role) | closed form, piecewise around `p₀ = κ²/(1 + κ²)` | `{"neg": Exp(1), "pos": Exp(1)}`; `loc + scale·(pos/κ − κ·neg)` | yes |
 | `IndependentJohnsonSU` | `loc`, `scale`, `skewness`, `tailweight` (E; `skewness` real and `tailweight` `positive_exp`, no roles) | closed form, `loc + scale·sinh((z_q − skewness)/tailweight)`, `statistics.NormalDist` | `ε ~ N(0,1)`; `loc + scale·sinh((ε − skewness)/tailweight)` | yes |
 | `IndependentSplineQuantile(num_knots=19, levels=None)` | `loc` (E), `gaps` (E, K − 1; `positive`, `scale`), `left_scale`, `right_scale` (E; `positive`, `scale`) | closed form: the piece of each level is found in Python, `loc + offset_i + gaps_i·share`, or a tail with the logarithm of a constant | `u ~ U(0,1)` kept in the open interval; `Q(u)`, every piece adding its clamped share | yes |
+| `IndependentRationalQuadraticSpline(num_knots=19, levels=None)` | `loc` (E), `gaps` (E, K − 1; `positive`, `scale`), `left_scale`, `right_scale` (E; `positive`, `scale`), `derivative_ratios` (E, K − 2; `positive_exp`, no role) | closed form: the piece of each level is found in Python, then the rational-quadratic piece at its share from the knot nearer to `loc`, or a tail with the logarithm of a constant | `u ~ U(0,1)` kept in the open interval; `Q(u)` | yes |
 | `IndependentHistogram(bounds=, num_bins=64, spacing="uniform", tails=None)` | `logits` (E, K) | closed form: the first bin whose cumulative mass reaches `q`, found with a comparison and a sum, then linear within it; in a tail the inverse survival function of its generalised Pareto distribution | `u ~ U(0,1)` kept in the open interval; `Q(u)` | no |
 | `IndependentBernoulli(link="logit", temperature=1.0)` | `logits` (E, `logits_sigmoid`) | closed form, `[logits > −logit(q)]` | `u ~ U(0,1)`; `[u ≥ 1 − p]` | no |
 | `IndependentWeibull` | `scale`, `concentration` (E; `concentration` is `positive_exp`, no role) | closed form, `scale·exp(log(c_q)/k)`, `c_q = −log1p(−q)` in Python | `E ~ Exp(1)`; `scale·E^(1/k)` | yes |
@@ -169,6 +170,44 @@ Notes:
   - Quantiles are of the exact tier and cannot cross: a level inside a piece starts from
     the knot nearer to `loc` and is clamped to the other one. `safe_value` is `loc`.
     `to_torch` and `kl_divergence` raise `NotImplementedError`.
+- **`IndependentRationalQuadraticSpline`** (design 0035): the knots, levels and tails of
+  `IndependentSplineQuantile`, joined by monotone rational-quadratic pieces (Gregory and
+  Delbourgo; the transform of neural spline flows, here from a uniform base) instead of
+  straight lines, so that the density is continuous and the head trains with `NLLLoss`.
+  On the piece `[a_i, a_{i+1}]` of width `w_i`, gap `g_i` and slope `s_i = g_i/w_i`,
+  `Q = k_i + g_i·(ξ² + δ₀ξ(1 − ξ))/(1 + (δ₀ + δ₁ − 2)ξ(1 − ξ))`, `ξ = (a − a_i)/w_i`, with
+  `δ₀ = d_i/s_i` and `δ₁ = d_{i+1}/s_i` the derivatives of `Q` at the knots over the slope.
+  `2K` raw values per element, in the layout `loc`, `gaps`, `left_scale`, `right_scale`,
+  `derivative_ratios` (the piece or knot index fastest).
+  - The inner derivatives are `d_i = ρ_i·√(s_{i−1}·s_i)`, `ρ = derivative_ratios`; the outer
+    ones `d_1 = s_l/a_1` and `d_K = s_r/(1 − a_K)` match the tails, so the density
+    `1/Q'(F(y))` is continuous everywhere. `log δ` is clamped to `[−40, 40]`. At `ρ = 1` and
+    equal slopes every piece is straight: the head equals `IndependentSplineQuantile` up to
+    `min_positive`.
+  - The cdf and `log_prob` invert the piece that holds `y` as the stable root of a
+    quadratic, `ξ = 2ρ/(b + √(b² + 4(1 − b)ρ))` with `b = δ₀ − ρ(δ₀ + δ₁ − 2)` and `ρ` the
+    share of the gap below `y`, and `log Q' = log s + log(δ₁ξ² + 2ξ(1 − ξ) + δ₀(1 − ξ)²) −
+    2 log(denominator)`.
+  - Every integral over a piece is closed form in `A = (2 + δ₀ + δ₁)/4`, `r = 1 − 1/A` and
+    `Δ = (δ₀ − δ₁)/2`: a power series in `r` (26 terms in float32, 56 in float64) for
+    `0 ≤ r ≤ ½`, one in `q = 1 − A ∈ (0, ½]` with positive terms for `r < 0`, and the
+    closed form through `atanh(√r)/√r` for `r > ½` (the partial integral of the excess
+    uses `atan(√−r)/√−r` for `r < −½`). `E R = ½ + Δ·P/(4A)` gives the
+    mean, `∫(R − ½)² = (4·M₁₂ + Δ²T)/(16A²)` the variance as a sum of non-negative terms
+    around the mean, `∫ξR = ¼ + M₁₁/(4A) + Δ·P/(8A)` the Gini term of the CRPS, and
+    `∫log R' = −log A + J − 2L` the entropy, `J` half the integral of the log of the
+    numerator over `u = 2ξ − 1` from its real or complex roots. The partial integral
+    `∫_ξ^1 R` gives `expected_excess` and, mirrored, the deficit. Against mpmath, in
+    float64 for derivatives from `1e-8` to `1e8`, every integral of a piece is within
+    `5e-12`, the log slope within `5e-12·(1 + |log δ₀| + |log δ₁|)` (design 0035).
+  - **Trained with `NLLLoss`**, or `CRPSLoss`, which is closed form: `E|Y − y|` (the excess
+    plus the deficit at `y`) minus `∫(2a − 1)Q(a)da`. From a zero start, maximum likelihood
+    can settle with the knots off their levels where the target has a gap between modes;
+    a few epochs of `CRPSLoss` first place them (design 0035).
+  - Quantiles are of the exact tier and cannot cross: a level inside a piece starts from
+    the knot nearer to `loc` and is clamped to the other one, and the served levels are
+    made non-decreasing. `safe_value` is `loc`. `to_torch` and `kl_divergence` raise
+    `NotImplementedError`.
 - **`IndependentHistogram`** (designs 0017, 0032): `K = num_bins ≥ 2` bins with edges
   `b_0 < … < b_K` and widths `w_k = b_{k+1} − b_k`, density `π_k / w_k` in bin `k`,
   `π = softmax(logits)`, 0 outside `[b_0, b_K]` (`log_prob = −inf`). `K` raw values per

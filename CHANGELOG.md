@@ -11,6 +11,17 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `kleros.layers.IndependentRationalQuadraticSpline` (design 0035): the knots, levels and
+  exponential tails of `IndependentSplineQuantile`, joined by monotone rational-quadratic
+  pieces with a learned slope at every inner knot (`derivative_ratios`), so that the
+  density is continuous and the head trains with `NLLLoss` as well as `CRPSLoss`.
+  Quantiles, the cdf, `log_prob`, `mean`, `stddev`, `entropy`, `expected_excess`,
+  `upper_cvar`, `lower_cvar` and `crps` are closed form, and `rsample` is available. At
+  zero raw output it equals `IndependentSplineQuantile`. `2 * num_knots` raw values per
+  element.
+
 ## [0.23.0] - 2026-12-22
 
 ### Added

@@ -16,9 +16,13 @@ __all__ = ["IndependentSplineQuantile"]
 _DEFAULT_KNOTS = 19
 
 
-def _as_levels(num_knots: int | None, levels: Sequence[float] | None) -> tuple[float, ...]:
+def _as_levels(
+    num_knots: int | None,
+    levels: Sequence[float] | None,
+    name: str = "IndependentSplineQuantile",
+    min_levels: int = 2,
+) -> tuple[float, ...]:
     """Return the validated levels of the knots, from ``num_knots`` or ``levels``."""
-    name = "IndependentSplineQuantile"
     if levels is None:
         k = _DEFAULT_KNOTS if num_knots is None else num_knots
         if isinstance(k, bool) or not isinstance(k, int) or k < 3 or k % 2 == 0:
@@ -39,10 +43,10 @@ def _as_levels(num_knots: int | None, levels: Sequence[float] | None) -> tuple[f
             f"num_knots={len(out)}"
         )
     increasing = all(a < b for a, b in zip(out[:-1], out[1:], strict=True))
-    if len(out) < 2 or not (0.0 < out[0] and out[-1] < 1.0) or not increasing:
+    if len(out) < min_levels or not (0.0 < out[0] and out[-1] < 1.0) or not increasing:
         raise ValueError(
-            f"{name} needs at least 2 levels, strictly increasing and inside (0, 1), got "
-            f"{list(out)}"
+            f"{name} needs at least {min_levels} levels, strictly increasing and inside "
+            f"(0, 1), got {list(out)}"
         )
     return out
 

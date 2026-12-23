@@ -40,7 +40,7 @@ real, with outliers                     :class:`~kleros.layers.IndependentStuden
 real, skewed power tails (sums)         :class:`~kleros.layers.IndependentStable`
 positive, multiplicative errors         :class:`~kleros.layers.IndependentLogNormal`
 several modes per element               :class:`~kleros.layers.IndependentMixtureNormal`, :class:`~kleros.layers.IndependentMixtureLaplace`
-real, a shape that no family fits       :class:`~kleros.layers.IndependentSplineQuantile`
+real, a shape that no family fits       :class:`~kleros.layers.IndependentSplineQuantile`, :class:`~kleros.layers.IndependentRationalQuadraticSpline`
 real in a range, noisy or moving        :class:`~kleros.layers.IndependentHistogram`
 real, skewed to the right (maxima)      :class:`~kleros.layers.IndependentGumbel`
 real, skewed                            :class:`~kleros.layers.IndependentAsymmetricLaplace`, :class:`~kleros.layers.IndependentJohnsonSU`
@@ -781,6 +781,78 @@ The cdf, the mean, the standard deviation and the samples :math:`Q(u)` of a unif
    closely as a mixture (:ref:`sphx_glr_auto_examples_plot_spline_quantile.py`).
 
 
+.. _heads-rational-quadratic-spline:
+
+Rational-quadratic spline
+-------------------------
+
+The spline quantile head joins its knots with straight lines, so its density is a step
+function, which maximum likelihood cannot fit. :class:`~kleros.layers.IndependentRationalQuadraticSpline`
+keeps its knots, levels and tails and joins the knots with smooth monotone pieces instead,
+each the ratio of two quadratics, with a slope of its own at every knot. The density is
+then continuous, the head trains with :class:`~kleros.losses.NLLLoss`, and ``log_prob`` is
+a usable density. These pieces are the monotone rational-quadratic spline of [12]_, the
+transform of the neural spline flows of [13]_, here applied to a uniform variable.
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentRationalQuadraticSpline(event_shape=1)  # 19 knots
+    head.estimate_target_stats_(y_train)
+    proj = nn.Linear(64, head.input_size)                                    # 38 raw values
+    loss_fn = kleros.losses.NLLLoss(head)                                    # or CRPSLoss
+
+**When to use it.** As for the spline quantile head, the shape is unknown or changes with
+the input, and quantiles must be closed form and must not cross; here the density matters
+too: to compare models by their likelihood, to plot it, or to train by maximum
+likelihood. Prefer a family when one fits, a mixture when a few smooth modes describe the
+data with fewer raw values, and the spline quantile head when only the quantiles matter,
+because it needs fewer raw values and a much smaller graph.
+
+**The distribution parameters.** ``loc``, ``gaps``, ``left_scale`` and ``right_scale``
+are those of the spline quantile head, with the same ``levels`` and ``loc_level``.
+``derivative_ratios``, of shape ``(*event_shape, K - 2)``, set the slope of the quantile
+function at every inner knot, relative to the geometric mean of the slopes of its two
+pieces: 1 means no bend. At zero raw output every ratio is 1, the slopes are equal and the
+head equals the spline quantile head.
+
+**Training.** Maximum likelihood trains every distribution parameter. Where the target has
+a gap between modes, it can settle from a zero start with the knots off their levels. In
+the runs of design 0035, a few epochs of :class:`~kleros.losses.CRPSLoss` first, whose
+score is closed form here too, placed the knots, and :class:`~kleros.losses.NLLLoss` then
+reached a lower likelihood than either loss alone.
+
+**The math.** On the piece between the levels :math:`a_i` and :math:`a_{i+1}`, of width
+:math:`w_i`, gap :math:`g_i = k_{i+1} - k_i` and slope :math:`s_i = g_i / w_i`,
+
+.. math::
+
+    Q(a) = k_i + g_i \frac{\xi^2 + \delta_0 \xi (1 - \xi)}
+                          {1 + (\delta_0 + \delta_1 - 2) \xi (1 - \xi)},
+    \qquad \xi = \frac{a - a_i}{w_i},
+
+with :math:`\delta_0 = d_i / s_i` and :math:`\delta_1 = d_{i+1} / s_i` the derivatives of
+:math:`Q` at the two knots over the slope. The inner derivatives are
+:math:`d_i = \rho_i \sqrt{s_{i-1} s_i}`, and the outer ones match the slopes of the tails,
+so that the density :math:`1 / Q'(F(y))` is continuous everywhere. The cdf inverts a piece
+as the root of a quadratic. Every integral over a piece reduces to
+:math:`\operatorname{atanh}(\sqrt r) / \sqrt r` with :math:`r = 1 - 4 / (2 + \delta_0 + \delta_1)`,
+or to a power series where that would cancel, which gives the mean, the standard
+deviation, the entropy, the expected excess and the CRPS in closed form. Samples are
+:math:`Q(u)` of a uniform :math:`u`, so ``rsample`` is available.
+
+**Costs and limits.**
+
+* :math:`2K` raw values per target element, 38 by default, about twice the spline
+  quantile head; it needs more data and more training steps to estimate them (see
+  :ref:`evaluation-results`).
+* The exported graph has about four times the nodes of the spline quantile head, because
+  the integrals of every piece are evaluated by three branches.
+* Steep pieces, where a derivative ratio reaches thousands, make the density change fast
+  within a piece: float32 then keeps few digits of ``log_prob`` there, as of any density
+  so steep. ``log δ`` is clamped to :math:`[-40, 40]`, so the values stay finite.
+* Beyond the outer levels the tails are exponential, as in the spline quantile head.
+
+
 .. _heads-histogram:
 
 Histogram
@@ -1509,3 +1581,8 @@ References
    :doi:`10.1198/tech.2009.08017`
 .. [11] Pickands, J. (1975). Statistical inference using extreme order statistics. The
    Annals of Statistics, 3(1), 119-131. :doi:`10.1214/aos/1176343003`
+.. [12] Gregory, J. A. and Delbourgo, R. (1982). Piecewise rational quadratic
+   interpolation to monotonic data. IMA Journal of Numerical Analysis, 2(2), 123-130.
+   :doi:`10.1093/imanum/2.2.123`
+.. [13] Durkan, C., Bekasov, A., Murray, I. and Papamakarios, G. (2019). Neural spline
+   flows. NeurIPS 2019. :arxiv:`1906.04032`

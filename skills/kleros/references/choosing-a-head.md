@@ -12,7 +12,7 @@ of one target; `()` means a scalar per sample.
 | real, with outliers or heavy tails | `IndependentStudentT` | `IndependentStudentTLearnedDf` (tail weight unknown), `IndependentLaplace`, `IndependentCauchy` |
 | real, skewed | `IndependentJohnsonSU` | `IndependentSkewStudentT` (heavy tails + skew), `IndependentAsymmetricLaplace`, `IndependentGumbel` (maxima) |
 | real, power tails of unknown weight and skew, possibly no mean (returns, impulsive noise, sums of shocks) | `IndependentStable` (learns `alpha`, `beta`) | `IndependentStudentTLearnedDf` (symmetric, finite variance; cheaper) |
-| real, a shape that no family fits or that changes with the input | `IndependentSplineQuantile` (trains with `CRPSLoss`) | `IndependentJohnsonSU` (one mode), `IndependentMixtureNormal` (smooth density) |
+| real, a shape that no family fits or that changes with the input | `IndependentSplineQuantile` (trains with `CRPSLoss`) | `IndependentRationalQuadraticSpline` (smooth density, trains with `NLLLoss`), `IndependentJohnsonSU` (one mode), `IndependentMixtureNormal` (smooth density) |
 | real in a known range, noisy or moving targets, any shape | `IndependentHistogram` (`bounds=(low, high)` or `"auto"`; `spacing="quantile", tails="gpd"` for heavy tails or an unknown range) | `IndependentSplineQuantile` (no fixed range), `IndependentMixtureNormal` (smooth density) |
 | real, several modes per element | `IndependentMixtureNormal` | `IndependentMixtureLaplace`, `IndependentMixtureLogistic`, `IndependentMixtureStudentT` |
 | positive, multiplicative errors | `IndependentLogNormal` | `IndependentGamma`, `IndependentMixtureLogNormal` (regimes) |
@@ -65,6 +65,14 @@ How to decide between close candidates:
   `kleros.losses.CRPSLoss(head)`, never `NLLLoss`; see "The CRPS loss" in
   [training.md](training.md). Its density is a step function: fine for comparing models,
   not for a smooth plot.
+- **`IndependentRationalQuadraticSpline` vs `IndependentSplineQuantile`**: the same knots
+  and tails, joined by smooth monotone pieces with a learned slope at every inner knot, at
+  `2 * num_knots` raw values per element (38 by default). Its density is continuous, so it
+  trains with `NLLLoss` (or `CRPSLoss`) and serves a usable `log_prob`, and every summary,
+  quantile and tail risk is still closed form. From a zero start, maximum likelihood can
+  leave the knots off their levels when the target has a gap between modes: a few epochs
+  of `CRPSLoss` first place them. It needs more data than the spline quantile head, and
+  its graph is larger (about four times the nodes).
 - **`IndependentHistogram` vs a family or `IndependentSplineQuantile`**: the histogram
   head predicts the probabilities of `num_bins` bins over `bounds`, and trains as a
   classifier, with bounded gradients. Use it when the targets are noisy or move during
@@ -145,6 +153,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentAsymmetricLaplace` | | `loc`, `scale`, `asymmetry` | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentJohnsonSU` | | `loc`, `scale`, `skewness`, `tailweight` | affine | mean, stddev | yes | no | no | no |
 | `IndependentSplineQuantile` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale` | affine | mean, stddev, entropy | yes | no | yes | yes |
+| `IndependentRationalQuadraticSpline` | | `loc`, `gaps` (E, K - 1), `left_scale`, `right_scale`, `derivative_ratios` (E, K - 2) | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentLogNormal` | | `loc`, `scale` (of `log y`) | affine on `log y` | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentWeibull` | | `scale`, `concentration` | scale-only | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentLogLogistic` | | `scale`, `concentration` | scale-only (geometric mean) | mean (concentration > 1), stddev (concentration > 2), entropy; quantiles | yes | no | no | yes (inf where concentration <= 1; lower NaN only for concentration <= 1/2) |
@@ -206,6 +215,10 @@ Notes that change how a head is used:
   consecutive knots, `left_scale` and `right_scale` the scales of the exponential tails
   beyond the outer knots. The knots are `head.quantiles(params, head.levels)`.
   `head.crps(params, y)` is its score per element, in original units.
+- `IndependentRationalQuadraticSpline` has the same `levels`, `loc_level`, `loc`, `gaps` and
+  tails, plus `derivative_ratios`: the slope of the quantile function at each inner knot
+  over the geometric mean of the slopes of its two pieces (1 = no bend). At zero raw
+  output it equals `IndependentSplineQuantile`.
 - `gate_logits` gives `P(y = 0) = sigmoid(gate_logits)`; `init_bias_(proj, gate_probs=...)` starts
   it at the share of zeros.
 - `IndependentBeta` targets must lie strictly in (0, 1); `Dirichlet` targets must be positive and
