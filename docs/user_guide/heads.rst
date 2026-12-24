@@ -51,6 +51,7 @@ positive, no mean (hitting times)       :class:`~kleros.layers.IndependentLevy`
 proportions in (0, 1)                   :class:`~kleros.layers.IndependentBeta`, :class:`~kleros.layers.IndependentKumaraswamy`
 counts                                  :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
 classes 0, ..., K - 1                   :class:`~kleros.layers.IndependentCategorical`
+several labels that go together (tags)  :class:`~kleros.layers.AnyOrderCategorical`
 ordered classes (ratings, grades)       :class:`~kleros.layers.IndependentOrdinalLogistic`
 integers in a fixed range (scores)      :class:`~kleros.layers.IndependentMixtureDiscretizedLogistic`
 successes out of known trials           :class:`~kleros.layers.IndependentBinomial`, :class:`~kleros.layers.IndependentBetaBinomial`
@@ -558,6 +559,75 @@ have an order, the ordinal head below needs one output where this head needs one
 class; on few labels the difference is large
 (:ref:`sphx_glr_auto_examples_plot_ordered_classes.py`).
 
+
+.. _heads-any-order-categorical:
+
+Labels that go together
+-----------------------
+
+An item carries several labels: the tags of an article, the diagnoses of a patient, the
+defects found on a part. Labels with one cause go together, and the features rarely
+settle the cause, so given the features the labels are still correlated. Independent
+labels (:class:`~kleros.layers.IndependentCategorical` or
+:class:`~kleros.layers.IndependentBernoulli` with ``event_shape=E``) multiply one
+probability per label: their samples mix labels that never occur together, and a label
+that is already known says nothing about the others.
+
+:class:`~kleros.layers.AnyOrderCategorical` models the ``E`` labels jointly. It owns a
+small network, the conditioner, that takes the network output and any subset of the
+labels, with a "not observed" token for the others, and gives the class probabilities
+of every label. Its distribution is the chain of these conditionals in the order of the
+labels, :math:`p(y) = \prod_i p(y_i \mid y_1, \dots, y_{i-1})`, so ``log_prob`` is
+exact.
+Training visits the labels of each row in a random order instead (Uria et al., 2014;
+Hoogeboom et al., 2022): every subset of labels is then observed at some step, and the
+same conditioner predicts the missing labels from any observed ones. This is the
+objective of masked (absorbing) discrete diffusion models, averaged over the orders
+(Ou et al., 2025).
+
+.. code-block:: python
+
+    head = kleros.layers.AnyOrderCategorical(event_shape=6, num_categories=2)
+    proj = nn.Linear(64, head.input_size)
+    model = nn.Sequential(backbone, proj, head)    # the head's weights train too
+    loss = kleros.losses.NLLLoss(head)(model(x), y, mask=~torch.isnan(y))
+    model.eval()                                   # validation: the exact NLL
+    head.conditional_probs(model(x), y, observed)  # the unknown labels, one pass
+    head.sample(model(x))                          # whole label vectors
+
+Partly labelled rows train with a ``mask``: the loss is the chain over the observed
+labels. ``train_nll`` draws its order from torch's global generator while the head is
+in training mode and uses the order of the labels in eval mode, so call
+``model.eval()`` before a validation loss. ``probs``, the served summary, is one pass
+with nothing observed: the conditioner's answer, which equals the marginal of the
+chain for the first label and agrees with it for the others only as far as training
+made the conditionals agree. The joint mode, the marginals of the chain and the
+entropy have no closed form.
+
+The cost is ``E``: ``log_prob`` and the training loss run the conditioner ``E`` times,
+batched in one pass, and ``sample`` runs it ``E`` times in sequence, unrolled in an
+exported graph. Each of the ``E`` passes takes every label one-hot, so the memory of
+``log_prob`` and the loss grows as ``E**2 * (C + 1)`` per row, with ``C`` the classes of
+a label: small for a few classes, and the constructor warns above 250,000 (about 1 MB
+per row in float32). Use it for a few to a few dozen labels with a few classes each. For
+long sequences of labels, one per time step, a model of the sequence fits better than
+one network over all of them.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_joint_labels_001.png
+   :target: ../auto_examples/plot_joint_labels.html
+   :align: center
+
+   Six tags from three hidden styles. Left: the joint head puts its mass on the three
+   styles' tag vectors, as the true model does, the independent head on combinations
+   that never occur. Right: each known tag lowers the joint head's loss on the unknown
+   ones towards the true model's; the independent head cannot use them
+   (:ref:`sphx_glr_auto_examples_plot_joint_labels.py`).
+
+On real data the same holds without a true model to compare with. On the 14 functional
+classes of yeast genes (:ref:`sphx_glr_auto_examples_plot_gene_functions.py`) the joint
+head's test NLL is far below the independent head's, each known class lowers its loss
+on the others, and most of its sampled label sets occur among the training genes, while
+most of the independent head's do not.
 
 .. _heads-ordinal:
 

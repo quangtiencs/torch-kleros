@@ -28,6 +28,15 @@ affected heads.
   `entropy`, `expected_excess`, `upper_cvar`, `lower_cvar` and `crps` (the ranked
   probability score) are finite sums over the range. `3 * num_components` raw values per
   element. Gallery example `plot_bounded_integers.py`.
+- `kleros.layers.AnyOrderCategorical(event_shape=E, num_categories=, hidden_size=64)`
+  (design 0037): a joint distribution of `E` class labels that owns a small conditioner,
+  which predicts every label from the network output and any observed labels. `log_prob`
+  is the exact chain in the order of the labels; `NLLLoss` trains it in a random order per
+  row in training mode (any-order autoregressive training, the objective of masked
+  discrete diffusion), and with a `mask` on the observed labels only. New methods
+  `conditional_probs(params, y, observed)` and `probs`; `sample` and `transform_noise`
+  draw whole label vectors, and the head exports to ONNX and `.pt2`. Gallery examples
+  `plot_joint_labels.py` (simulated tags) and `plot_gene_functions.py` (the yeast data).
 
 ## [0.23.0] - 2026-12-22
 

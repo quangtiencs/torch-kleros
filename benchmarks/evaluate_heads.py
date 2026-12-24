@@ -79,6 +79,8 @@ SETTINGS: dict[str, dict[str, object]] = {
     "IndependentBinomial": {"total_count": 20},
     "IndependentBetaBinomial": {"total_count": 20},
     "IndependentMixtureDiscretizedLogistic": {"num_components": 2, "low": 0, "high": 20},
+    # Three labels of three classes; the conditioner's width is the raw size.
+    "AnyOrderCategorical": {"event_shape": 3, "num_categories": 3, "hidden_size": 16},
     # Last-layer heads take the 32 features of the layer below; StudentT's num_train is the
     # training set size of the convergence task.
     "VariationalRegressionNormal": {"in_features": 32},
@@ -103,9 +105,11 @@ DISCRETE = {
     "IndependentBetaBinomial",
     "IndependentDiscreteLaplace",
     "IndependentMixtureDiscretizedLogistic",
+    "AnyOrderCategorical",
 }
 NOMINAL = {
     "IndependentCategorical",
+    "AnyOrderCategorical",
     "VariationalDiscriminativeClassificationCategorical",
     "VariationalGenerativeClassificationCategorical",
     "SparseGPClassificationCategorical",
@@ -360,6 +364,17 @@ def _sparse_gp_teacher(head, features: torch.Tensor) -> None:
         head.scale_tril_raw.copy_(raw)
 
 
+def _conditioner_teacher(head) -> None:
+    """Give a joint label head's own conditioner N(0, 1) weights (design 0037).
+
+    At its starting weights the conditioner's logits are small, so the teacher's labels are
+    nearly uniform and independent: there would be little to learn.
+    """
+    with torch.no_grad():
+        for w in head.parameters():
+            w.normal_()
+
+
 def convergence(name: str) -> dict[str, object]:
     """Train a student on a teacher of the same family; record the excess test loss."""
     curves, steps_to, dropped = [], [], []
@@ -376,6 +391,8 @@ def convergence(name: str) -> dict[str, object]:
         x = torch.rand(N_TRAIN + N_TEST + 1000, 4) * 2 - 1
         if hasattr(teacher_head, "init_inducing_"):
             _sparse_gp_teacher(teacher_head, teacher(x).detach())
+        if isinstance(teacher_head, kleros.layers.AnyOrderCategorical):
+            _conditioner_teacher(teacher_head)
         with torch.no_grad():
             p_true = teacher_head(teacher(x))
             y = teacher_head.sample(p_true)

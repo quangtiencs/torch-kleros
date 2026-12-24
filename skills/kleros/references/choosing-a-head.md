@@ -25,6 +25,7 @@ of one target; `()` means a scalar per sample.
 | signed integers ..., -1, 0, 1, ... | `IndependentDiscreteLaplace` | |
 | binary 0 or 1 | `IndependentBernoulli` | |
 | classes 0, ..., K - 1 | `IndependentCategorical` | |
+| several class labels that go together (tags, diagnoses), or labels to fill in from those observed | `AnyOrderCategorical` (`event_shape` = E labels; trains in random orders) | `IndependentCategorical` (labels independent given the input; one pass, exact marginals) |
 | ordered classes (ratings, grades) | `IndependentOrdinalLogistic` | |
 | integers in a fixed range with a distance between them (ratings, scores, a quantised sensor, pixel values) | `IndependentMixtureDiscretizedLogistic` (`low`, `high`) | `IndependentOrdinalLogistic` (order only, no distance), `IndependentBetaBinomial` (successes out of trials) |
 | successes out of a known number of trials | `IndependentBinomial` | `IndependentBetaBinomial` (overdispersed) |
@@ -198,6 +199,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `MixtureMultivariateNormalDiag` | `event_shape` = E >= 2, `num_components` | `logits` (K), `loc`, `scale` (E, K) | affine | mean, stddev | no | no | no | yes |
 | `EnsembleAverageDistribution` | `member` (a head), `ensemble_size` | the member's, `[B, k, ...]` (`loc`, `scale` for a normal member) | none of its own: the member's | the member's, plus noise_stddev, epistemic_stddev (normal: mean, stddev) | no | no | yes (no `CRPSLoss`: train `head.member`) | yes (not for label members) |
 | `Dirichlet` | `event_shape` = (..., E), E >= 2 | `concentration` (E) | none | mean, stddev, entropy | yes | yes | no | yes |
+| `AnyOrderCategorical` | `event_shape` = E >= 2, `num_categories` | `context` (H, the width of its conditioner) | none | probs (default) | no | no | no | no |
 | `VonMisesFisher` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev, entropy | no | yes | no | no |
 | `PowerSpherical` | `event_shape` = (..., E), E >= 2 | `loc` (E, unit vector), `concentration` (one per vector) | none | mean, stddev, entropy | yes | no | no | no |
 | `Wishart` | `event_shape` = (..., p, p), `df` (fixed) | `scale_tril` (p, p) | none | mean, stddev, entropy | yes | yes | no | no |
@@ -228,6 +230,15 @@ Notes that change how a head is used:
 - Count heads need non-negative whole numbers (int or float dtype); Bernoulli needs 0 or 1
   (pass `link="probit"`, `"cloglog"` or `"cauchit"` for links other than `"logit"`, and
   `CRPSLoss` trains it with the Brier score); Categorical needs class indices `0, ..., K - 1`.
+- `AnyOrderCategorical(event_shape=E, num_categories=C, hidden_size=64)` owns a small network,
+  so put it in the model (`nn.Sequential(proj, head)`) and give the optimiser its weights;
+  `proj` maps to `head.input_size`, which is `hidden_size`. `NLLLoss` trains it in a random
+  order of the labels per row while `head.training`, so call `model.eval()` before a
+  validation loss, which is then the exact NLL. With `mask=` it trains on partly labelled
+  rows. `head.conditional_probs(params, y, observed)` predicts the missing labels from the
+  observed ones in one pass; `head.sample` draws whole label vectors that go together;
+  `head.probs` is the conditional with nothing observed, not a marginal of the joint
+  `log_prob` (they agree only as far as training made the conditionals agree).
 - `GaussianCopulaLowRank(marginal=..., rank=...)` takes a marginal head instance:
   `IndependentNormal`, `IndependentLogNormal`, `IndependentLogistic`,
   `IndependentLaplace`, `IndependentGumbel`, `IndependentWeibull`, `IndependentCauchy`,

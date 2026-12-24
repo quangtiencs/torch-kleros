@@ -53,9 +53,10 @@ assert torch.allclose(d.quantile(0.5), median)
 - `IndependentVonMises` has `mean` (the mean direction) and `head.circular_stddev(params)`.
 - `head.rsample` exists only when `head.has_rsample` is `True` (see the catalog); mixtures,
   counts and gated heads raise `NotImplementedError`. Use `sample` for them.
-- **Joint heads**: `log_prob` is joint; `cdf`, moments and quantiles are marginal. For a
-  quantity that combines elements (a sum, a difference), draw joint samples and compute it on
-  the samples:
+- **Joint heads**: `log_prob` is joint; `cdf`, moments and quantiles are marginal
+  (`AnyOrderCategorical` has none of them, and its `probs` are the conditionals with
+  nothing observed, not marginals). For a quantity that combines elements (a sum, a
+  difference), draw joint samples and compute it on the samples:
 
 ```python
 import torch

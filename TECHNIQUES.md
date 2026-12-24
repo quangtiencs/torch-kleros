@@ -27,6 +27,7 @@ numerical methods. A method that is removed loses its row.
 | Dagum distribution | Incomes and sizes whose two tails differ: the log-logistic cdf to a power, a power upper tail and a separate lower one | Dagum (1977); Kleiber (2008) | `kleros.layers.IndependentDagum` | 0031 |
 | Kumaraswamy distribution | Targets in (0, 1) with the shapes of the beta distribution, but a closed-form cdf and quantile function, so that quantiles and samples need no root finding | Kumaraswamy (1980); Jones (2009) | `kleros.layers.IndependentKumaraswamy` | 0031 |
 | Series evaluation of the Tweedie density | Totals with exact zeros and a continuous positive part (claims, rainfall), a compound Poisson–gamma distribution whose density is an infinite series: the log-sum of the terms around their largest, written with centred Poisson and gamma terms, with a stride where they spread | Dunn and Smyth (2005) | `kleros.layers.IndependentTweedie` | 0031 |
+| Any-order autoregressive training (masked discrete diffusion) | Several class labels that go together, and the missing ones predicted from any observed ones: one conditioner trained on the chain of the labels in a random order per row, so that every subset is observed at some step; the exact likelihood is the chain in a fixed order | Uria, Murray and Larochelle (2014); Hoogeboom et al. (2022); Ou et al. (2025) | `kleros.layers.AnyOrderCategorical` | 0037 |
 | Discretized logistic mixture | Whole numbers in a fixed range with a distance between them (scores, ratings, pixel intensities): each value takes the logistic mass of its unit cell, the end values the tails, several components give several modes | Salimans et al. (2017) | `kleros.layers.IndependentMixtureDiscretizedLogistic` | 0036 |
 | Asymmetric discrete Laplace distribution | Signed integer targets as the difference of two geometric variables | Kozubowski and Inusah (2006) | `kleros.layers.IndependentDiscreteLaplace` | — |
 | Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
@@ -266,6 +267,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Hollmann, N., Müller, S., Purucker, L., Krishnakumar, A., Körfer, M., Hoo, S. B.,
   Schirrmeister, R. T. and Hutter, F. (2025). Accurate predictions on small data with a
   tabular foundation model. *Nature* 637, 319–326. doi:10.1038/s41586-024-08328-6
+- Hoogeboom, E., Gritsenko, A. A., Bastings, J., Poole, B., van den Berg, R. and Salimans, T.
+  (2022). Autoregressive diffusion models. *ICLR*. arXiv:2110.02037
 - Hunter, D. R. and Lange, K. (2004). A tutorial on MM algorithms. *The American
   Statistician* 58(1), 30–37. doi:10.1198/0003130042836
 - Jones, M. C. (2009). Kumaraswamy's distribution: a beta-type distribution with some
@@ -341,6 +344,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   Handbook of Mathematical Functions*. Cambridge University Press.
 - Ospina, R. and Ferrari, S. L. P. (2010). Inflated beta distributions. *Statistical
   Papers* 51(1), 111–126. doi:10.1007/s00362-008-0125-4
+- Ou, J., Nie, S., Xue, K., Zhu, F., Sun, J., Li, Z. and Li, C. (2025). Your absorbing discrete
+  diffusion secretly models the conditional distributions of clean data. *ICLR*.
+  arXiv:2406.03736
 - Park, Y., Maddix, D., Aubet, F.-X., Kan, K., Gasthaus, J. and Wang, Y. (2022). Learning
   quantile functions without quantile crossing for distribution-free time series
   forecasting. *AISTATS*. arXiv:2111.06581
@@ -389,6 +395,8 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
   Journal on Mathematical Analysis* 10(4), 757–766.
 - van Amersfoort, J., Smith, L., Jesson, A., Key, O. and Gal, Y. (2021). On feature collapse
   and deep kernel learning for single forward pass uncertainty. arXiv:2102.11409
+- Uria, B., Murray, I. and Larochelle, H. (2014). A deep and tractable density estimator.
+  *ICML*. arXiv:1310.1757
 - Varadhan, R. and Roland, C. (2008). Simple and globally convergent methods for
   accelerating the convergence of any EM algorithm. *Scandinavian Journal of Statistics*
   35(2), 335–353. doi:10.1111/j.1467-9469.2007.00585.x

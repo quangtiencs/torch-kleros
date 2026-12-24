@@ -18,6 +18,7 @@ from kleros.layers.ensemble.linear import LinearEnsemble
 from kleros.layers.ensemble.select import select_members_
 from kleros.layers.ensemble.tabm import TabMBackbone
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.any_order_categorical import AnyOrderCategorical
 from kleros.layers.heads.asymmetric_laplace import IndependentAsymmetricLaplace
 from kleros.layers.heads.bernoulli import IndependentBernoulli
 from kleros.layers.heads.beta import IndependentBeta
@@ -103,6 +104,7 @@ __all__ = [
     "AOLConv1d",
     "AOLConv2d",
     "AOLLinear",
+    "AnyOrderCategorical",
     "BayesianConv1d",
     "BayesianConv2d",
     "BayesianEmbedding",

@@ -144,6 +144,8 @@ def test_nll_and_to_torch(case: Case) -> None:
             head.to_torch(p)
     if case.last_layer:  # the bound of design 0002; test_last_layer.py checks it
         assert torch.all(head.train_nll(p, y) >= -head.log_prob(p, y) - 1e-9)
+    elif case.any_order:  # a random order in training mode; test_any_order_categorical.py
+        _close(head.eval().train_nll(p, y), -head.log_prob(p, y))
     else:
         _close(head.train_nll(p, y), -head.log_prob(p, y))
 
@@ -334,6 +336,16 @@ def test_sample_statistics(case: Case) -> None:
     p = random_params(head, batch=(2,), spread=0.3)
     n = SERVED_DRAWS if case.root_finding_sampler else 40_000
     s = head.sample(p, (n,), generator=torch.Generator().manual_seed(0))
+    if case.any_order:  # the joint frequencies, against the mass of every label vector
+        k, e = head.num_categories, head.event_shape[0]
+        grid = torch.cartesian_prod(*[torch.arange(k, dtype=s.dtype)] * e).reshape(-1, e)
+        codes = (s * k ** torch.arange(e - 1, -1, -1, dtype=s.dtype)).sum(-1).long()
+        freq = torch.stack([(codes == j).double().mean(0) for j in range(len(grid))], -1)
+        wide = {name: v[:, None].expand(-1, len(grid), *v.shape[1:]) for name, v in p.items()}
+        mass = head.pdf(wide, grid.expand(2, -1, -1).to(p["context"].dtype))
+        torch.testing.assert_close(mass.sum(-1), torch.ones(2, dtype=mass.dtype))
+        assert torch.all((freq - mass).abs() <= 6 * torch.sqrt(mass * (1 - mass) / n) + 1e-12)
+        return
     if case.nominal or case.ordered_classes:
         k = head.num_categories
         freq = torch.stack([(s == j).double().mean(0) for j in range(k)], -1)

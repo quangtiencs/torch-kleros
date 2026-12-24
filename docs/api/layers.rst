@@ -25,6 +25,7 @@ Distribution heads
    IndependentHistogram
    IndependentBernoulli
    IndependentCategorical
+   AnyOrderCategorical
    IndependentOrdinalLogistic
    IndependentBinomial
    IndependentBetaBinomial

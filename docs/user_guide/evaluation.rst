@@ -74,7 +74,9 @@ testing (draws that float32 rounds out of the support, such as a Dirichlet share
 :math:`10^{-45}`, are dropped and counted). A student MLP (two hidden layers of 64,
 SiLU) ending in the same head, with ``estimate_target_stats_`` where the head has
 statistics, trains with Adam (learning rate :math:`3 \cdot 10^{-3}`, batch 256) for 2000
-steps. Every 25 steps the **excess test NLL**, the student's test NLL minus the
+steps. A head with weights of its own takes the student's, trained with the rest; the
+teacher of :class:`~kleros.layers.AnyOrderCategorical` gets :math:`N(0, 1)` weights in its
+conditioner, whose starting weights would give nearly uniform, independent labels. Every 25 steps the **excess test NLL**, the student's test NLL minus the
 teacher's per target element, is recorded, for three seeds. A head that trains with
 :class:`~kleros.losses.CRPSLoss` (:class:`~kleros.layers.IndependentSplineQuantile`) is
 trained and measured with it instead: the table then gives the excess test CRPS, in

@@ -39,6 +39,7 @@ plot_survival_times.py: 0.5  # years, start of the compared range
 
 # Facts of the data, the same at every run
 plot_doctor_visits.py: 15.5%  # 683 of 4,406 people with no visit
+plot_gene_functions.py: 2.6  # size in MB of the downloaded data file
 plot_survival_times.py: 72%  # residents alive at the end of follow-up (28 % deaths)
 plot_survival_times.py: 17%  # residents without a creatinine value
 plot_survival_times.py: 70%  # Kaplan-Meier of the data at 13 years

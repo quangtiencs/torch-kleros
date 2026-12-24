@@ -8,6 +8,10 @@
      - Numerical stability (float32)
      - Convergence
      - Inference support (batch of 1024)
+   * - :class:`~kleros.layers.AnyOrderCategorical`
+     - **stable**. Finite gradients at raw x30: 100.0%. log_prob 1e-07 (wide 1e-07); no quantiles
+     - **fast**. Steps to remove 90% of the excess NLL: 150. Excess at start 0.99, at 2000 steps 0.018
+     - Quantiles: none; rsample: no. Eager 0.26 ms; ONNX 0.11 ms (21 nodes); .pt2 0.34 ms; AOTI 0.30 ms
    * - :class:`~kleros.layers.Dirichlet`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 6e-07 (wide 1e-04); quantiles 5e-05 (wide 5e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.85, at 2000 steps 0.010

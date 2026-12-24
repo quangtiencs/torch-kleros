@@ -462,7 +462,10 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   `InverseWishart` instead add `100·eps·max(diag)` to the diagonal of every sample, a relative
   shift of 1.2e-5 in float32, so that float rounding never leaves a sample singular.
 - **9.4** `train_nll` is overridden only when a head trains with a different objective than its
-  predictive NLL; `CATALOG.md` documents every override.
+  predictive NLL; `CATALOG.md` documents every override. Only `AnyOrderCategorical` draws in
+  it (design 0037): in training mode it visits the labels in a random order per row, from
+  torch's global generator, and in eval mode it is `−log_prob`, so that a validation loss
+  stays exact and deterministic.
 - **9.5 CRPS** (`has_crps`, designs 0010, 0011 and 0026): `CRPS(F, y) = ∫ (F(x) − 1{x ≥ y})² dx`,
   a proper scoring rule in the units of `y`, in closed form. Where `E|X|` is finite it equals
   `E|X − y| − ½E|X − X'|`; without a mean both expectations are infinite and only the
@@ -782,12 +785,13 @@ cdf. Both raise `NotImplementedError`; its `sample` draws directly.
     continuous distributions (`IndependentCensoredNormal`, the hurdle and zero-inflated heads,
     `IndependentZeroOneInflatedBeta`, `IndependentTweedie`), of `IndependentPoisson`, `IndependentNegativeBinomial`
     and the zero-inflated count heads (infinite series), of `IndependentJohnsonSU`, of the
-    copulas (`GaussianCopulaLowRank`, `StudentTCopulaLowRank`) and of `IndependentStable`
-    (whose density has none); the CVaR of `IndependentJohnsonSU`,
+    copulas (`GaussianCopulaLowRank`, `StudentTCopulaLowRank`), of `IndependentStable`
+    (whose density has none) and of `AnyOrderCategorical` (a sum over all `C^E` label
+    vectors, design 0037); the CVaR of `IndependentJohnsonSU`,
     `IndependentStudentTLearnedDf` (a learned `df`, design 0013) and `IndependentStable`
     (learned `α` and `β`, design 0028). The expected excess of `IndependentTweedie` is a
     series of incomplete gamma functions like its cdf, not written, and its CVaR needs the
-    quantiles that it does not have (§9.1, design 0031, D7). CVaR has no meaning for nominal (`IndependentCategorical`), ordinal
+    quantiles that it does not have (§9.1, design 0031, D7). CVaR has no meaning for nominal (`IndependentCategorical`, `AnyOrderCategorical`), ordinal
     (`IndependentOrdinalLogistic`: its classes are ordered but have no distance, so it serves
     no mean), directional (`IndependentVonMises`, `VonMisesFisher`, `PowerSpherical`) and
     matrix (`Wishart`, `InverseWishart`) heads. Their tail methods raise `NotImplementedError`
@@ -815,7 +819,9 @@ loss = loss_fn(params, y, weight=None, mask=None)
   - `"sum"` returns the total; `"none"` returns `[B...]`.
 - **10.6 Joint heads** give one term per vector. With a per-element `mask` the term is the exact
   marginal density of the observed elements of the vector; a vector with no observed element
-  contributes nothing. `weight` must be constant within a vector, otherwise `ValueError`.
+  contributes nothing. `AnyOrderCategorical`, whose marginals have no closed form, gives the
+  chain of its conditionals over the observed labels instead, in a random order in training
+  mode as in its `train_nll` (§9.4, design 0037). `weight` must be constant within a vector, otherwise `ValueError`.
 - **10.7** `validate=True` checks the support of observed `y` eagerly, given params where the support
   depends on them (`y <= total_count` for the binomial heads) (for a joint head, of the observed
   part of each vector) and raises `ValueError` naming the

@@ -797,6 +797,10 @@ WARNING_TRIGGERS = {
     ): lambda: _ensemble_average().nll(
         _ensemble_average()(torch.zeros(4, 3, 2, requires_grad=True)), torch.zeros(4, 1)
     ),
+    (
+        "AnyOrderCategorical(event_shape=..., num_categories=...) runs its conditioner on "
+        "E^2 * (C + 1) = ... one-hot inputs per row"
+    ): lambda: kleros.layers.AnyOrderCategorical(event_shape=20, num_categories=1000),
     "...: the inducing points were never initialised": lambda: _first_elbo(
         kleros.layers.SparseGPRegressionNormal(in_features=4, num_inducing=3),
         torch.randn(8, 4, generator=_GEN),

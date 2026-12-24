@@ -176,7 +176,8 @@ class _HeadLoss(nn.Module):
         joint = head.joint_ndims
         if joint:
             # Joint heads: one term per vector. With a mask the head returns the exact
-            # marginal of the observed elements; weights must be constant within a vector.
+            # marginal of the observed elements (AnyOrderCategorical: the chain over them,
+            # SPEC §10.6); weights must be constant within a vector.
             per_element_mask = mask is not None and not bool(observed.all())
             if per_element_mask:
                 term = -head._log_prob_observed(params, y_safe, observed)

@@ -69,6 +69,7 @@ is `logits_softmax` with no role.
 | `StudentTCopulaLowRank(marginal=, df=, rank=)` | as `GaussianCopulaLowRank` | the marginal's | noise parts `factor` `(R,)`, `diag` `(E,)`, `w` `()` (`Gamma(ν/2, ν/2)`); `t = (W̃ε₁ + d̃ ⊙ ε₂)/√w`, `z_i = Φ⁻¹(T_ν(t_i))`, `y_i = F_i⁻¹(Φ(z_i))` | no |
 | `MixtureMultivariateNormalDiag(num_components)` | `logits` (K), `loc`, `scale` (E, K) | marginal bisection, as `IndependentMixtureNormal` | noise parts `u` `()` (one component per vector), `eps` `(E,)` | no |
 | `Dirichlet` | `concentration` (E, `positive_exp`, no role) | marginal `Beta(α_i, α₀ − α_i)` quantile, as `IndependentBeta` | `u ~ U(0,1)` of shape `(E − 1,)`; stick-breaking beta quantiles. `sample`/`rsample`: log-gamma draws, softmax | yes (implicit) |
+| `AnyOrderCategorical(num_categories=C, hidden_size=64)` | `context` (H = `hidden_size`, `real`, no role); the conditioner's weights `embedding`, `hidden`, `output` are the head's own (design 0037) | none: labels have no order (`NotImplementedError`) | `u ~ U(0,1)` of shape `(E,)`; label `i` from the inverse cdf of its conditional given the labels before it, at `u_i`; `E` passes in sequence | no |
 | `IndependentVonMises` | `loc` (E, real, no role), `concentration` (E, `positive_exp`, no role) | on `(m − π, m + π]`, `m = wrap(loc)`: closed form `2 asin(z_q/b)` for `κ ≥ 50`; below, safeguarded Newton on the series (6 evaluations, the best one kept), levels above ½ mirrored (design 0023) | `u ~ U(0,1)`; quantile. `sample`: `torch.distributions.VonMises` (inversion when given a generator) | no |
 | `IndependentSkewStudentT(df=)` | `loc`, `scale`, `asymmetry` (E; `asymmetry` `positive_exp`, no role) | safeguarded Newton on the active half-t tail (`standard_from_log_tail`: 4 steps on the Chebyshev tail, 8 on `betainc` where it has no coefficients), implicit gradient | `{"u": U(0,1), "t": StudentT(df)}`; `loc + scale·where(u < p₀, −|t|/γ, γ|t|)` | no |
 | `Wishart(df=, event_shape=(..., p, p))` | `scale_tril` `(..., p, p)` (`lower_cholesky`, no role) | none: SPD matrices have no order (`NotImplementedError`) | Bartlett factor `A`; `(L A)(L A)ᵀ` | yes |
@@ -465,6 +466,20 @@ Notes:
   plus Stirling remainders, with `φ(r) = r − 1 − log r` (direct form for `r > 2`). With a mask,
   the observed shares and their remainder follow `Dirichlet(α_O, Σ_{i∉O} α_i)`. `safe_value`
   is the mean.
+- `AnyOrderCategorical` (design 0037) is joint (`joint_ndims = 1`) over `event_shape = E`,
+  `E ≥ 2` labels in `0, ..., C − 1`; it owns a conditioner, a two-layer network that maps
+  `context` and the observed labels (a "not observed" token for the others) to the logits of
+  every label. `log_prob` is the chain `Σ_i log p(y_i | y_<i)` in the order of the labels:
+  exact, `E` passes batched in one. `train_nll` in training mode is the chain in a random
+  order per row (the any-order, masked-diffusion objective), and `−log_prob` in eval mode;
+  with a mask, `NLLLoss` takes the chain over the observed labels (a random order in training
+  mode). `probs` (default summary) is one pass with no label observed, and
+  `conditional_probs(p, y, observed)` one pass given the observed ones, ONNX-safe, its check
+  of the observed labels eager only: the conditioner's answers, equal to the chain's
+  marginal for the first label only. `safe_value` is 0. No
+  entropy, KL, CVaR, CRPS, cdf or quantiles; `to_torch` raises. The memory of `log_prob`
+  and the loss grows as `E²·(C + 1)` per row, the one-hot inputs of the conditioner; the
+  constructor warns above 250,000.
 - `IndependentVonMises`: `log_prob = −2κ sin²((y − μ)/2) − log(2π i0e(κ))` (centred, periodic:
   every finite `y` is in the support). Summaries `mean` (`loc` wrapped to `[−π, π)` with
   `floor`) and `circular_stddev` (`√(−2 log(I₁/I₀))`); `stddev` does not exist. cdf, quantiles

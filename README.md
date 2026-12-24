@@ -21,7 +21,7 @@
 
 The library provides:
 
-- **66 distribution heads** spanning continuous, bounded/survival, count, signed-integer and bounded-integer, categorical/ordinal, directional, compositional, symmetric positive-definite matrix, and correlated multivariate or multimodal targets—among them three non-parametric heads and an ensemble-averaging head.
+- **67 distribution heads** spanning continuous, bounded/survival, count, signed-integer and bounded-integer, categorical/ordinal and joint label, directional, compositional, symmetric positive-definite matrix, and correlated multivariate or multimodal targets—among them three non-parametric heads and an ensemble-averaging head.
 - **Numerical stability:** centred, overflow-safe parameterisations accurate in both `float32` and `float64`.
 - **Deterministic serving:** verified export to ONNX and `.pt2` for every head, with optional AOTInductor compilation.
 - **Bayesian & variational last layers:** weight posteriors at any depth, and closed-form posterior marginalisation at the last layer—returning aleatoric and epistemic uncertainty (plus an OOD score for GP last layers) in a single forward pass.
@@ -138,7 +138,7 @@ kleros models each term with its own component:
 
 | Term | Model | kleros |
 |---|---|---|
-| aleatoric | `p(y \| x, θ)`, a distribution family | 66 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
+| aleatoric | `p(y \| x, θ)`, a distribution family | 67 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
 | epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
 | epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
 | epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` and `ood_rank` exported |
@@ -183,7 +183,7 @@ alone. That is maximum likelihood, and enough when the model is well determined.
 
 ## Components
 
-**Distribution heads (66).** Each head declares its distribution parameters and maps
+**Distribution heads (67).** Each head declares its distribution parameters and maps
 unconstrained raw outputs to valid values, in the units of `y`:
 
 | Target | Heads |
@@ -194,7 +194,7 @@ unconstrained raw outputs to valid values, in the units of `y`:
 | Bounded or censored | `IndependentTruncatedNormal`, `IndependentCensoredNormal`, `IndependentBeta`, `IndependentKumaraswamy`, `IndependentZeroOneInflatedBeta` |
 | Zeros and positive values | `IndependentHurdleGamma`, `IndependentHurdleLogNormal`, `IndependentTweedie` |
 | Counts and integers | `IndependentPoisson`, `IndependentNegativeBinomial`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial`, `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace`, `IndependentMixtureDiscretizedLogistic` (a fixed range) |
-| Labels | `IndependentBernoulli`, `IndependentCategorical`, `IndependentOrdinalLogistic` |
+| Labels | `IndependentBernoulli`, `IndependentCategorical`, `IndependentOrdinalLogistic`, `AnyOrderCategorical` (labels that go together, any of them observed) |
 | Angles and directions | `IndependentVonMises`, `VonMisesFisher`, `PowerSpherical` |
 | Compositions | `Dirichlet` |
 | Positive-definite matrices | `Wishart`, `InverseWishart` |
