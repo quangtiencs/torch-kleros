@@ -78,6 +78,7 @@ SETTINGS: dict[str, dict[str, object]] = {
     "IndependentOrdinalLogistic": {"num_categories": 4},
     "IndependentBinomial": {"total_count": 20},
     "IndependentBetaBinomial": {"total_count": 20},
+    "IndependentMixtureDiscretizedLogistic": {"num_components": 2, "low": 0, "high": 20},
     # Last-layer heads take the 32 features of the layer below; StudentT's num_train is the
     # training set size of the convergence task.
     "VariationalRegressionNormal": {"in_features": 32},
@@ -101,6 +102,7 @@ DISCRETE = {
     "IndependentBinomial",
     "IndependentBetaBinomial",
     "IndependentDiscreteLaplace",
+    "IndependentMixtureDiscretizedLogistic",
 }
 NOMINAL = {
     "IndependentCategorical",

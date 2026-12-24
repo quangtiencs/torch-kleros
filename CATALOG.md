@@ -6,7 +6,7 @@ each layer is. Where the code and this file disagree, this file wins. Every publ
 `tests/test_spec.py` checks that each is named and that the distribution parameters of
 every head are listed.
 
-Contents: Layers (heads, ordinal and binomial heads, directional heads, last-layer heads,
+Contents: Layers (heads, ordinal, binomial and bounded integer heads, directional heads, last-layer heads,
 Bayesian modules, spectral layers, almost-orthogonal layers, numerical embeddings, random
 features, ensemble layers, the average of the members, nested features) · Special functions
 
@@ -521,13 +521,14 @@ not support `stddev` when `df <= 2`, `IndependentCauchy`, which serves `p50` and
 quantiles), and `InverseWishart`, which serves `mean` only, and nothing when `df <= p + 1`
 (`stddev` needs `df > p + 3`).
 
-**Ordinal and binomial heads** (design 0003)
+**Ordinal, binomial and bounded integer heads** (designs 0003, 0036)
 
 | Head | Params (shape) | Quantile | Noise → sample | `rsample` |
 |---|---|---|---|---|
 | `IndependentOrdinalLogistic(num_categories=K)` | `loc` (E, real, no role), `cutpoints` (E, K − 1, `source="head"`: `c_0 = θ_0`, `c_k = c_{k−1} + softplus(θ_k) + 1e-6`) | closed form: count of `c_k − loc < logit(q)` | `u ~ U(0,1)`; quantile | no |
 | `IndependentBinomial(total_count=None)` | `logits` (E, `logits_sigmoid`), `total_count` (E, `source="known"`) | the root `x` of `G(x) = Φ⁻¹(q)`, `G(x) = sgn(x − np)√(2n·KL(x/n ‖ p))`, solved below the mean (mirrored through `G_{n,p}(x) = −G_{n,1−p}(n − x)`) by 6 safeguarded Newton steps in `√x` and one in `x − np`, then 2 steps of integer bisection capped at `n` (design 0024) | `u`; quantile. `sample` uses `torch.binomial` | no |
 | `IndependentBetaBinomial(total_count=None, max_total_count=None)` | `proportion` (E, `unit_interval`), `concentration` (E, `positive_exp`), `total_count` (E, known); no roles | exact: count of the cumulative mass over `0, …, max_total_count`; NaN above | `u`; quantile. `sample` draws `p` from the beta (log-space gammas), then `torch.binomial` | no |
+| `IndependentMixtureDiscretizedLogistic(num_components=K, low=, high=)` | `logits`, `loc`, `scale` (E, K) | exact: count of the cut points `k + ½`, `low ≤ k < high`, whose cdf is below `q` | `u ~ U(0,1)`; quantile | no |
 
 Notes:
 
@@ -551,6 +552,22 @@ Notes:
   `total_count` above a derived bound warns in the losses and on export (design 0023).
   `entropy`, `expected_excess` and the tail means sum over the cdf's table of
   `max_total_count + 1` masses, positive terms, NaN above it as the cdf (SPEC §9.15, §9.16).
+- **`IndependentMixtureDiscretizedLogistic`** (design 0036): the integers `low, …, high`, two
+  Python ints with `low < high`; each component puts on `k` the logistic mass of its cell
+  `[k − ½, k + ½]`, and its tails beyond the range on `low` and `high` (Salimans et al.,
+  2017). `loc` and `scale` are in the units of `y` and standardised as for
+  `IndependentMixtureLogistic` (affine), so the cells have width 1 whatever the
+  statistics; `log_prob` is a log mass, without the offset of SPEC §7.8. A cell's log
+  mass is `log σ(a) + log σ(−b) + log expm1(1/s)` up to `1/s = 1`, and above from the side
+  away from the peak, `log σ(−a) + log(1 − e^δ)`, its mirror, or
+  `log1p(−σ(a) − σ(−b))` around the peak; every `log σ` from `log1p(e^{−|x|})`. Against
+  mpmath, relative to `max(1, |log P|)`: within 4e-7 in float32 and 1e-13 in float64
+  (`tests/layers/heads/test_discretized_logistic.py`).
+  `mean` is `low + Σ_{k<high} (1 − F(k))`, `stddev` the centred sum over the masses; default
+  `mean`. `to_torch` raises `NotImplementedError`. `safe_value` is the rounded mean of the
+  component locations, clamped to the range. The cdf, quantiles, moments, `entropy`,
+  `expected_excess`, the tail means and `crps` evaluate every component at all
+  `high − low + 1` values: cost and graph size grow with `K·(high − low + 1)`.
 
 **Directional heads** (design 0005): joint (`joint_ndims = 1`) over the last dim of
 `event_shape = (..., E)`, `E ≥ 2`, for unit vectors; leading dims index independent

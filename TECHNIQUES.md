@@ -27,6 +27,7 @@ numerical methods. A method that is removed loses its row.
 | Dagum distribution | Incomes and sizes whose two tails differ: the log-logistic cdf to a power, a power upper tail and a separate lower one | Dagum (1977); Kleiber (2008) | `kleros.layers.IndependentDagum` | 0031 |
 | Kumaraswamy distribution | Targets in (0, 1) with the shapes of the beta distribution, but a closed-form cdf and quantile function, so that quantiles and samples need no root finding | Kumaraswamy (1980); Jones (2009) | `kleros.layers.IndependentKumaraswamy` | 0031 |
 | Series evaluation of the Tweedie density | Totals with exact zeros and a continuous positive part (claims, rainfall), a compound Poisson–gamma distribution whose density is an infinite series: the log-sum of the terms around their largest, written with centred Poisson and gamma terms, with a stride where they spread | Dunn and Smyth (2005) | `kleros.layers.IndependentTweedie` | 0031 |
+| Discretized logistic mixture | Whole numbers in a fixed range with a distance between them (scores, ratings, pixel intensities): each value takes the logistic mass of its unit cell, the end values the tails, several components give several modes | Salimans et al. (2017) | `kleros.layers.IndependentMixtureDiscretizedLogistic` | 0036 |
 | Asymmetric discrete Laplace distribution | Signed integer targets as the difference of two geometric variables | Kozubowski and Inusah (2006) | `kleros.layers.IndependentDiscreteLaplace` | — |
 | Right-censored likelihood | Times known only to exceed the value reached when observation stopped: their survival probability replaces the density | Kalbfleisch and Prentice (2002) | `kleros.layers.IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` (`uncensored`) | — |
 | Wishart and inverse-Wishart distributions | A random symmetric positive-definite matrix, such as a covariance, predicted whole | Wishart (1928) | `kleros.layers.Wishart`, `kleros.layers.InverseWishart` | — |
@@ -363,6 +364,9 @@ Cited by a design or the user guide for a comparison or a limit; no code impleme
 - Salimbeni, H., Eleftheriadis, S. and Hensman, J. (2018). Natural gradients in practice:
   non-conjugate variational inference in Gaussian process models. *AISTATS*.
   arXiv:1803.09151
+- Salimans, T., Karpathy, A., Chen, X. and Kingma, D. P. (2017). PixelCNN++: improving the
+  PixelCNN with discretized logistic mixture likelihood and other modifications. *ICLR*.
+  arXiv:1701.05517
 - Salinas, D., Bohlke-Schneider, M., Callot, L., Medico, R. and Gasthaus, J. (2019).
   High-dimensional multivariate forecasting with low-rank Gaussian copula processes.
   *NeurIPS*. arXiv:1910.03002

@@ -21,6 +21,13 @@ affected heads.
   `upper_cvar`, `lower_cvar` and `crps` are closed form, and `rsample` is available. At
   zero raw output it equals `IndependentSplineQuantile`. `2 * num_knots` raw values per
   element.
+- `kleros.layers.IndependentMixtureDiscretizedLogistic(num_components=, low=, high=)`
+  (design 0036): whole numbers in a fixed range, each taking the mass of its unit cell
+  under a mixture of logistic components, the end values the tails beyond the range
+  (Salimans et al., 2017). Exact integer quantiles without bisection; `mean`, `stddev`,
+  `entropy`, `expected_excess`, `upper_cvar`, `lower_cvar` and `crps` (the ranked
+  probability score) are finite sums over the range. `3 * num_components` raw values per
+  element. Gallery example `plot_bounded_integers.py`.
 
 ## [0.23.0] - 2026-12-22
 

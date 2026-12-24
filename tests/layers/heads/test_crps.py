@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 import torch
-from scipy import integrate, stats
+from scipy import integrate, special, stats
 
 import kleros
 
@@ -157,6 +157,33 @@ def _hurdle(make: Callable[[Row], object]):
             lambda x: (1 - pi) * base.sf(x),  # type: ignore[attr-defined]
             (0.0,),
         )
+
+    return build
+
+
+def _discretized_logistic(low: int, high: int):
+    """The mixture's step cdf and its survival function, each from its own sigmoid."""
+
+    def build(row: Row):
+        logits = np.asarray(row["logits"], dtype=np.float64)
+        w = np.exp(logits - logits.max())
+        w = w / w.sum()
+        loc, scale = np.asarray(row["loc"]), np.asarray(row["scale"])
+
+        def z(x: float) -> np.ndarray:
+            return (math.floor(x) + 0.5 - loc) / scale
+
+        def cdf(x: float) -> float:
+            if x < low:
+                return 0.0
+            return 1.0 if x >= high else float((w * special.expit(z(x))).sum())
+
+        def sf(x: float) -> float:
+            if x < low:
+                return 1.0
+            return 0.0 if x >= high else float((w * special.expit(-z(x))).sum())
+
+        return cdf, sf, tuple(float(k) for k in range(low, high + 1))
 
     return build
 
@@ -400,6 +427,12 @@ CASES = [
     Case("IndependentBeta", {}, _frozen(_beta), support=(0.0, 1.0)),
     Case("IndependentZeroOneInflatedBeta", {}, _zero_one_beta, support=(0.0, 1.0)),
     Case(
+        "IndependentMixtureDiscretizedLogistic",
+        {"num_components": 3, "low": -3, "high": 6},
+        _discretized_logistic(-3, 6),
+        support=(-3.0, 6.0),
+    ),
+    Case(
         "IndependentBetaBinomial",
         {"total_count": 30.0},
         _counts(
@@ -520,6 +553,7 @@ def test_crps_is_non_negative_and_its_gradient_in_y_is_2f_minus_1(case: Case) ->
         "IndependentDiscreteLaplace",
         "IndependentBinomial",
         "IndependentBetaBinomial",
+        "IndependentMixtureDiscretizedLogistic",
         "IndependentPoisson",
         "IndependentNegativeBinomial",
         "IndependentZeroInflatedPoisson",

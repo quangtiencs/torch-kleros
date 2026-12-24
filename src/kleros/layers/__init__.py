@@ -29,6 +29,7 @@ from kleros.layers.heads.censored_normal import IndependentCensoredNormal
 from kleros.layers.heads.dagum import IndependentDagum
 from kleros.layers.heads.dirichlet import Dirichlet
 from kleros.layers.heads.discrete_laplace import IndependentDiscreteLaplace
+from kleros.layers.heads.discretized_logistic import IndependentMixtureDiscretizedLogistic
 from kleros.layers.heads.ensemble_average import EnsembleAverageDistribution
 from kleros.layers.heads.gamma import IndependentGamma
 from kleros.layers.heads.gaussian_copula import GaussianCopulaLowRank
@@ -138,6 +139,7 @@ __all__ = [
     "IndependentKumaraswamy",
     "IndependentLogNormal",
     "IndependentLogistic",
+    "IndependentMixtureDiscretizedLogistic",
     "IndependentMixtureLaplace",
     "IndependentMixtureLogNormal",
     "IndependentMixtureLogistic",

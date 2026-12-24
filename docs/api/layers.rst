@@ -70,6 +70,7 @@ Distribution heads
    IndependentMixtureNormal
    IndependentMixtureLaplace
    IndependentMixtureLogistic
+   IndependentMixtureDiscretizedLogistic
    IndependentMixtureLogNormal
    IndependentMixtureStudentT
 

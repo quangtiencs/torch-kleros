@@ -147,7 +147,9 @@ def _build(name: str) -> kleros.layers.DistributionHead:
         kwargs["marginal"] = kleros.layers.IndependentGamma(event_shape=3)
     if "member" in params:  # the average of an ensemble takes the head of one member
         kwargs["member"] = kleros.layers.IndependentNormal(event_shape=3)
-    if "high" in params:  # truncated and censored heads need low and/or high
+    if name == "IndependentMixtureDiscretizedLogistic":  # an integer range
+        kwargs["low"], kwargs["high"] = 0, 10
+    elif "high" in params:  # truncated and censored heads need low and/or high
         kwargs["low"] = 0.0
     elif "low" in kwargs:
         del kwargs["low"]

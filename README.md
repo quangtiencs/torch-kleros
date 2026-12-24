@@ -21,7 +21,7 @@
 
 The library provides:
 
-- **64 distribution heads** spanning continuous, bounded/survival, count and signed-integer, categorical/ordinal, directional, compositional, symmetric positive-definite matrix, and correlated multivariate or multimodal targets—plus two non-parametric heads and an ensemble-averaging head.
+- **66 distribution heads** spanning continuous, bounded/survival, count, signed-integer and bounded-integer, categorical/ordinal, directional, compositional, symmetric positive-definite matrix, and correlated multivariate or multimodal targets—among them three non-parametric heads and an ensemble-averaging head.
 - **Numerical stability:** centred, overflow-safe parameterisations accurate in both `float32` and `float64`.
 - **Deterministic serving:** verified export to ONNX and `.pt2` for every head, with optional AOTInductor compilation.
 - **Bayesian & variational last layers:** weight posteriors at any depth, and closed-form posterior marginalisation at the last layer—returning aleatoric and epistemic uncertainty (plus an OOD score for GP last layers) in a single forward pass.
@@ -138,7 +138,7 @@ kleros models each term with its own component:
 
 | Term | Model | kleros |
 |---|---|---|
-| aleatoric | `p(y \| x, θ)`, a distribution family | 65 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
+| aleatoric | `p(y \| x, θ)`, a distribution family | 66 distribution heads: `log_prob`, `stddev`, `quantiles`, `sample` |
 | epistemic, sampled | `q(θ)` over every layer, mean-field Gaussian | `BayesianLinear`, `BayesianConv1d`, `BayesianConv2d`, `BayesianEmbedding`; `kleros.infer.mc_predict` |
 | epistemic, closed form | `q(θ)` over the last layer, integrated exactly | `Variational*` last-layer heads: one pass, `noise_stddev` and `epistemic_stddev` exported |
 | epistemic, distance-aware | a sparse Gaussian process over the features | `SparseGP*` last-layer heads: one pass, `ood_score` and `ood_rank` exported |
@@ -183,7 +183,7 @@ alone. That is maximum likelihood, and enough when the model is well determined.
 
 ## Components
 
-**Distribution heads (65).** Each head declares its distribution parameters and maps
+**Distribution heads (66).** Each head declares its distribution parameters and maps
 unconstrained raw outputs to valid values, in the units of `y`:
 
 | Target | Heads |
@@ -193,7 +193,7 @@ unconstrained raw outputs to valid values, in the units of `y`:
 | Survival times (right-censored) | `IndependentRightCensoredWeibull`, `IndependentRightCensoredLogNormal` |
 | Bounded or censored | `IndependentTruncatedNormal`, `IndependentCensoredNormal`, `IndependentBeta`, `IndependentKumaraswamy`, `IndependentZeroOneInflatedBeta` |
 | Zeros and positive values | `IndependentHurdleGamma`, `IndependentHurdleLogNormal`, `IndependentTweedie` |
-| Counts and signed integers | `IndependentPoisson`, `IndependentNegativeBinomial`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial`, `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace` |
+| Counts and integers | `IndependentPoisson`, `IndependentNegativeBinomial`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial`, `IndependentBinomial`, `IndependentBetaBinomial`, `IndependentDiscreteLaplace`, `IndependentMixtureDiscretizedLogistic` (a fixed range) |
 | Labels | `IndependentBernoulli`, `IndependentCategorical`, `IndependentOrdinalLogistic` |
 | Angles and directions | `IndependentVonMises`, `VonMisesFisher`, `PowerSpherical` |
 | Compositions | `Dirichlet` |
@@ -211,21 +211,21 @@ unconstrained raw outputs to valid values, in the units of `y`:
 - `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 22 families, and `kl_divergence_uniform` against the
   uniform prior on the sphere, for variational autoencoders;
-- `crps`, the continuous ranked probability score, in closed form for 33 heads: every
-  `Independent*` head of a real, positive, bounded, count or ordinal target except the
+- `crps`, the continuous ranked probability score, in closed form for 34 heads: every
+  `Independent*` head of a real, positive, bounded, count, integer or ordinal target except the
   Johnson S_U head, the learned-df Student's t, the α-stable head, the log-logistic and
   Kumaraswamy heads (closed forms not written yet), the Dagum and Tweedie heads, the
-  mixtures of logistic and Student's t components and the right-censored heads; the ranked probability score for counts and ordered classes, and
+  mixtures of logistic and Student's t components and the right-censored heads; the ranked probability score for counts, integers in a range and ordered classes, and
   the circular score for the von Mises head;
-- `entropy` in closed form for 44 heads, also served as the summary `"entropy"`; and for
+- `entropy` in closed form for 45 heads, also served as the summary `"entropy"`; and for
   risk, `upper_cvar` and `lower_cvar`, the conditional value at risk of each tail, with
-  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 44 heads: the normal, Laplace,
+  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 45 heads: the normal, Laplace,
   logistic, Gumbel, Student's t, skew Student's t, asymmetric Laplace, log-normal,
   truncated and censored normal, Weibull, gamma, beta, Kumaraswamy, zero-one-inflated
   beta, spline quantile, rational-quadratic spline and histogram heads; the log-logistic and Dagum heads, whose
   excess and upper tail are `inf` where the mean does not exist, and whose lower tail
-  stays finite there down to a tail index of ½; the Bernoulli, Poisson, discrete Laplace
-  and beta-binomial heads; the
+  stays finite there down to a tail index of ½; the Bernoulli, Poisson, discrete Laplace,
+  beta-binomial and discretized logistic heads; the other
   mixtures, whose quantile is bisected; the hurdle heads and the zero-inflated Poisson
   head; the latent times of the right-censored heads; the marginals of the Dirichlet,
   multivariate normal and Student's t heads and the predictive distributions of the

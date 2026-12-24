@@ -26,6 +26,7 @@ of one target; `()` means a scalar per sample.
 | binary 0 or 1 | `IndependentBernoulli` | |
 | classes 0, ..., K - 1 | `IndependentCategorical` | |
 | ordered classes (ratings, grades) | `IndependentOrdinalLogistic` | |
+| integers in a fixed range with a distance between them (ratings, scores, a quantised sensor, pixel values) | `IndependentMixtureDiscretizedLogistic` (`low`, `high`) | `IndependentOrdinalLogistic` (order only, no distance), `IndependentBetaBinomial` (successes out of trials) |
 | successes out of a known number of trials | `IndependentBinomial` | `IndependentBetaBinomial` (overdispersed) |
 | proportion in (0, 1) | `IndependentBeta` | `IndependentKumaraswamy` (shapes, not a mean; closed-form quantiles and sampling) |
 | proportion in [0, 1] with exact 0s or 1s | `IndependentZeroOneInflatedBeta` | |
@@ -172,6 +173,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentOrdinalLogistic` | `num_categories` | `loc`, `cutpoints` (E, K - 1) | none | probs (default), mode, entropy | no | no | yes | no |
 | `IndependentBinomial` | | `logits`, `total_count` | none | mean, stddev | no | no | yes | no |
 | `IndependentBetaBinomial` | | `proportion`, `concentration`, `total_count` | none | mean, stddev, entropy | no | no | yes | yes |
+| `IndependentMixtureDiscretizedLogistic` | `num_components`, `low`, `high` | `logits`, `loc`, `scale` (E, K) | affine | mean, stddev, entropy | no | no | yes | yes |
 | `IndependentPoisson` | | `rate` | scale-only | mean, stddev | no | yes | yes | yes |
 | `IndependentNegativeBinomial` | | `rate` (mean), `concentration` | scale-only | mean, stddev | no | no | yes | no |
 | `IndependentTruncatedNormal` | `low` and/or `high` | `loc`, `scale` (parent normal) | affine | mean, stddev, entropy | yes | no | yes | yes |
@@ -243,6 +245,11 @@ Notes that change how a head is used:
 - `StudentTCopulaLowRank(marginal=..., df=..., rank=...)` takes the same marginals as
   `GaussianCopulaLowRank`; a smaller `df` gives stronger joint extremes, a large `df`
   approaches the Gaussian copula.
+- `IndependentMixtureDiscretizedLogistic(num_components=K, low=, high=)` takes the
+  integers `low, ..., high` (Python ints); other values have `log_prob = -inf`. Its `loc`
+  and `scale` are in the units of `y`, so call `estimate_target_stats_` as for any affine
+  head; the cells stay one unit wide. Its cdf, quantiles and moments sum over all
+  `high - low + 1` values: keep the range in the thousands, not millions.
 - `IndependentDiscreteLaplace` has no location: its mode is always 0 and its standard
   deviation is at least `|mean|`. Subtract a known offset from targets centred far from 0.
 - `Wishart` and `InverseWishart` take whole symmetric positive-definite matrices

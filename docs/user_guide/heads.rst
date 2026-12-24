@@ -52,6 +52,7 @@ proportions in (0, 1)                   :class:`~kleros.layers.IndependentBeta`,
 counts                                  :class:`~kleros.layers.IndependentPoisson`, :class:`~kleros.layers.IndependentNegativeBinomial`
 classes 0, ..., K - 1                   :class:`~kleros.layers.IndependentCategorical`
 ordered classes (ratings, grades)       :class:`~kleros.layers.IndependentOrdinalLogistic`
+integers in a fixed range (scores)      :class:`~kleros.layers.IndependentMixtureDiscretizedLogistic`
 successes out of known trials           :class:`~kleros.layers.IndependentBinomial`, :class:`~kleros.layers.IndependentBetaBinomial`
 bounded, smooth near the bounds         :class:`~kleros.layers.IndependentTruncatedNormal`
 readings clipped at a bound (censored)  :class:`~kleros.layers.IndependentCensoredNormal`
@@ -632,6 +633,57 @@ Both log masses are written without large cancelling terms: the binomial as a ce
 beta prefactor, the beta-binomial as two Bernoulli divergences. In float32 they stay within
 6e-5 and 2e-5 relative up to ten million trials, where the usual sums of ``lgamma`` lose up
 to 3 nats (design 0003, P2–P2d).
+
+.. _heads-discretized-logistic:
+
+Whole numbers in a fixed range
+------------------------------
+
+A score out of 100, a rating from 1 to 10, the reading of an 8-bit sensor: the target is
+a whole number between two known ends, and the distance between values means something.
+:class:`~kleros.layers.IndependentMixtureDiscretizedLogistic` models it as a continuous
+mixture of logistic components, rounded: each component puts on an integer ``k`` the
+mass of its cell ``[k - 1/2, k + 1/2]``, and the tails beyond the range pile up on the end
+values, so a ceiling or a floor that many targets reach takes a mass of its own. Several
+components give several modes. It is the likelihood of PixelCNN++ (Salimans et al., 2017)
+for the 256 intensities of a pixel.
+
+Use it when the values are many and ordered with a distance. A categorical head needs one
+output per value and learns each from its own examples; an ordinal head keeps the order but
+not the distance, and the same shape for every row; a normal head rounded by hand has no
+mass at the ends. ``low`` and ``high`` are Python ints:
+
+.. code-block:: python
+
+    head = kleros.layers.IndependentMixtureDiscretizedLogistic(
+        num_components=3, low=0, high=100
+    ).estimate_target_stats_(y_train)
+    proj = nn.Linear(64, head.input_size)  # 3 * 3 outputs per element
+    params = model(x)
+    head.log_prob(params, y)               # log P(Y = y): a log mass, -inf off the integers
+    head.lower_cvar(params, 0.1)           # the mean of the lowest tenth of the scores
+
+``loc`` and ``scale`` are in the units of ``y`` and standardised like those of any affine
+head, so ``estimate_target_stats_`` helps the network as usual; the cells stay one unit
+wide. The log mass of a cell is never a difference of two sigmoids: while the cell is
+no wider than the component's scale (``s >= 1``) it is
+``log sigmoid(a) + log sigmoid(-b) + log expm1(1/s)``, and a wider cell is taken from
+its side away from the component's peak. Quantiles count the cut points
+whose cdf lies below the level, so they are exact integers and need no bisection. The
+mean, standard deviation, entropy, tail risk and ranked probability score are finite
+sums over the range.
+
+The cost is the range: the cdf, quantiles and moments evaluate every component at all
+``high - low + 1`` values, and so does the exported graph. Hundreds or a few thousand
+values are cheap; for unbounded counts use :class:`~kleros.layers.IndependentNegativeBinomial`.
+
+.. figure:: /auto_examples/images/sphx_glr_plot_bounded_integers_001.png
+   :target: ../auto_examples/plot_bounded_integers.html
+   :align: center
+
+   Exam scores with a ceiling and two kinds of students: the mixture follows both modes
+   and the mass at 100, where categorical, ordinal and beta-binomial heads do not
+   (:ref:`sphx_glr_auto_examples_plot_bounded_integers.py`).
 
 .. _heads-truncated-normal:
 
