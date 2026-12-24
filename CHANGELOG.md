@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-25
+
 ### Added
 
 - `kleros.layers.IndependentRationalQuadraticSpline` (design 0035): the knots, levels and
