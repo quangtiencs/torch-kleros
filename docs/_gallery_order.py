@@ -15,6 +15,7 @@ FEATURED = (
     "plot_doctor_visits.py",
     "plot_identifiable_vae.py",
     "plot_survival_times.py",
+    "plot_gene_functions.py",
     "plot_sparse_gp_classification.py",
     "plot_ordered_classes.py",
     "plot_classifier_comparison.py",
