@@ -30,6 +30,18 @@ affected heads.
   those digits at large shapes; float64 is unchanged. `CATALOG.md` also states the
   bound for any `x`, 2e-4: far beyond the mean, a result near 0 or 1 can lose that much
   to the series, as it did before.
+- Samples and quantiles of skewed beta distributions in float32 (design 0039): where both
+  shapes are at least 1 and a quantile lies beyond 1/2 at a level below about 1e-6, the
+  cdf was `1 − I` and rounded to 0, so the solver bisected blindly and returned values
+  far from the root (10 in 2 million samples of Beta(1173, 65) more than 3 standard
+  deviations off). `_math.betainc` now takes TOMS 708's continued fraction from the side
+  of the mean where `x` lies for `min(a, b) ≥ 1` below the switch to Paulson's
+  approximation, which itself moves from 1000 to 3e4 in float64. Its error falls from
+  6e-5 to 1.3e-5 in float32 and from 6e-6 to 2e-7 in float64; the series that remains
+  for `min(a, b) < 1` has 64 terms in float32 and 128 in float64 instead of 512. The
+  cdf, quantiles and samples of the beta, Dirichlet, zero-one-inflated beta, power
+  spherical, binomial and negative binomial heads gain from it; where a shape is below 1
+  the far tail beyond 1/2 is still `1 − I`.
 
 ## [0.24.0] - 2026-12-25
 

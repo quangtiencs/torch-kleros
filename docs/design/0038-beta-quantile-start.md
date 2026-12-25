@@ -184,7 +184,7 @@ answer depends on the path, not on the start. This predates this design: with 7 
 from `invbetai`, float32 draws of `Beta(1173, 65)` land more than 3 standard deviations
 from their quantile about 5 times in a million; with 5 steps from the new start the same
 draws fail, by as much or more. A cdf with relative accuracy in that tail, not a start,
-fixes it; that is the next design.
+fixes it: design 0039, where both shapes are at least 1.
 
 ## References
 

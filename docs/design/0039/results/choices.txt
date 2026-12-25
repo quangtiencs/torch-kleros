@@ -1,0 +1,10 @@
+torch 2.15.0
+5. Choices, absolute error against scipy (max)
+   float32 continued fraction, h up to 1000: 32 steps 1.3e-04, 64 steps 1.8e-06, 128 steps 1.8e-06
+   float32 Paulson just above h: h 1000: 5.8e-06, h 3000: 3.3e-06, h 10000: 6.8e-06, h 30000: 1.6e-05
+   float32 series, min(a, b) < 1: 32 terms 1.1e-05, 64 terms 5.7e-06, 128 terms 1.1e-05, 256 terms 3.1e-05
+   float64 continued fraction, h up to 30000: 128 steps 9.1e-06, 256 steps 1.4e-12, 512 steps 1.4e-12
+   float64 Paulson just above h: h 1000: 5.2e-06, h 3000: 1.7e-06, h 10000: 5.1e-07, h 30000: 1.7e-07
+   float64 series, min(a, b) < 1: 32 terms 1.4e-05, 64 terms 1.6e-09, 128 terms 6.0e-13, 256 terms 6.0e-13
+   float32 continued fraction, min(a, b) < 1 <= max(a, b): 64 steps 2.5e-03, 256 steps 6.3e-04, 1024 steps 1.6e-04
+   float64 continued fraction, min(a, b) < 1 <= max(a, b): 64 steps 2.5e-03, 256 steps 6.2e-04, 1024 steps 6.6e-05

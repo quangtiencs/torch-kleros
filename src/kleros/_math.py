@@ -1472,9 +1472,15 @@ def log1mexp(x: Tensor) -> Tensor:
 BETAINC_TERMS = 512
 # The smallest block that keeps one beta quantile at N = 1 within 1.5 times the latency of
 # 0.6.0 in eager mode and .pt2 (design 0009, D5, appendix B). Smaller blocks need less
-# memory and more operations.
+# memory and more operations. The series of log_betainc_lower and of _betainc_float.
 BETAINC_BLOCK = 128
 BETAINC_SWITCH = 1000.0
+# betainc, per dtype (design 0039): the steps of the continued fraction (a power of 2, for
+# the pairwise product), the switch to Paulson's approximation in h = ab/(a + b), and the
+# terms of the series where min(a, b) < 1. Other dtypes take the float64 values.
+BETAINC_CF_STEPS = {torch.float32: 64, torch.float64: 256}
+BETAINC_SWITCHES = {torch.float32: 1000.0, torch.float64: 30000.0}
+BETAINC_SERIES_TERMS = {torch.float32: 64, torch.float64: 128}
 
 
 def log_beta_prefactor(
@@ -1494,22 +1500,121 @@ def log_beta_prefactor(
     )
 
 
-def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
+def _bfrac_coefficients(a: Tensor, b: Tensor, steps: int) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """Return the parts of TOMS 708's continued fraction ``bfrac`` that depend on ``a, b``.
+
+    For ``n = 1, ..., steps`` the fraction has the partial numerators ``alpha_n = k_n x^2``
+    and denominators ``beta_n = n + l_n x + e_n (1 + lam + n (1 + y))``,
+    ``lam = a - (a + b) x``, with ``p = 1 + (n - 1)/a``, ``s = a + 1 + 2(n - 1)``,
+    ``t = n/a``: ``k_n = p (p + b/a) (a/s)^2 n (b - n)``, ``l_n = n (b - n)/s`` and
+    ``e_n = (1 + t)/(1 + 1/a + 2t)``. Returns ``k``, ``l`` and ``e`` of shape
+    ``a.shape + (steps,)`` and ``c1 = 1 + 1/a``.
+    """
+    n = torch.arange(1, steps + 1, dtype=a.dtype, device=a.device)
+    aa, bb = a[..., None], b[..., None]
+    p = 1 + (n - 1) / aa
+    s = aa + 1 + 2 * (n - 1)
+    t = n / aa
+    c1 = 1 + 1 / aa
+    w = n * (bb - n)
+    return p * (p + bb / aa) * (aa / s) ** 2 * w, w / s, (1 + t) / (c1 + 2 * t), c1[..., 0]
+
+
+def _bfrac_value(
+    k: Tensor, l_: Tensor, e: Tensor, c1: Tensor, x: Tensor, y: Tensor, lam: Tensor
+) -> Tensor:
+    """Return the continued fraction of :func:`_bfrac_coefficients` at ``x``, ``lam >= 0``.
+
+    The convergents of ``M_n = [[beta_n, alpha_n], [1, 0]]`` are ``P = M_N ... M_1``
+    applied to ``(1, 0)`` (numerators) and ``(c / c1, 1)`` (denominators), ``c = 1 + lam``,
+    so the fraction is ``P00 / (P00 c / c1 + P01)``. The product is reduced pairwise, in
+    ``log2 N`` levels of the same operations, and each level divides by the largest entry
+    of each product: the factor cancels in the ratio, so it is detached.
+    """
+    n = torch.arange(1, k.shape[-1] + 1, dtype=x.dtype, device=x.device)
+    xx, yy, cc = x[..., None], y[..., None], (1 + lam)[..., None]
+    m00 = n + l_ * xx + e * (cc + n * (1 + yy))
+    m01 = k * (xx * xx)
+    m10 = torch.ones_like(m00)
+    m11 = torch.zeros_like(m00)
+    while m00.shape[-1] > 1:
+        # Later steps multiply from the left.
+        e00, e01, e10, e11 = (v[..., 0::2] for v in (m00, m01, m10, m11))
+        l00, l01, l10, l11 = (v[..., 1::2] for v in (m00, m01, m10, m11))
+        q00 = l00 * e00 + l01 * e10
+        q01 = l00 * e01 + l01 * e11
+        q10 = l10 * e00 + l11 * e10
+        q11 = l10 * e01 + l11 * e11
+        scale = torch.maximum(
+            torch.maximum(q00.abs(), q01.abs()), torch.maximum(q10.abs(), q11.abs())
+        ).detach()
+        m00, m01, m10, m11 = q00 / scale, q01 / scale, q10 / scale, q11 / scale
+    p00, p01 = m00[..., 0], m01[..., 0]
+    return p00 / (p00 * (1 + lam) / c1 + p01)
+
+
+def betainc_at(
+    a: Tensor, b: Tensor, series_only: bool = False
+) -> Callable[[Tensor, Tensor], Tensor]:
     """Return ``(x, y) -> betainc(a, b, x, y)`` with the terms of ``a`` and ``b`` computed once.
 
-    Both orientations of the series symmetry are prepared, since the choice depends on
-    ``x``; a root finder then evaluates only the terms that depend on ``x``. The series is
-    summed in blocks (:func:`log_sum_exp_series_blocks`).
+    The prefactor's terms, the coefficients of the continued fraction in both orientations
+    (the side depends on ``x``) and the shapes of the series are prepared, so a root finder
+    evaluates only the terms that depend on ``x``. ``series_only`` is for callers whose
+    ``min(a, b)`` is below 1 by construction (the Student's t, ``b = 1/2``): only the
+    series is built, which is what :func:`betainc` computes there anyway.
     """
-    big = a * b / (a + b) > BETAINC_SWITCH
+    steps = BETAINC_CF_STEPS.get(a.dtype, 256)
+    switch = BETAINC_SWITCHES.get(a.dtype, 30000.0)
+    terms = BETAINC_SERIES_TERMS.get(a.dtype, 128)
+    ab = a + b
+    small = torch.ones_like(a, dtype=torch.bool) if series_only else torch.minimum(a, b) < 1
+    big = (a * b / ab > switch) & ~small
+    mid = ~small & ~big
     one = torch.ones_like(a)
-    sa, sb = torch.where(big, one, a), torch.where(big, one, b)  # series shapes
-    s = sa + sb
-    rem = _stirling_rem_lanczos(sa) + _stirling_rem_lanczos(sb) - _stirling_rem_lanczos(s)
-    half_log = 0.5 * (torch.log(sa) + torch.log(sb) - torch.log(s)) - LOG_SQRT_2PI - rem
+    # The prefactor x^a y^b / B(a, b) of the series and of the continued fraction, the same
+    # with (a, x) and (b, y) exchanged: computed once. Stand-in shapes where Paulson applies.
+    pa, pb = torch.where(big, one, a), torch.where(big, one, b)
+    ps = pa + pb
+    rem = _stirling_rem_lanczos(pa) + _stirling_rem_lanczos(pb) - _stirling_rem_lanczos(ps)
+    half_log = 0.5 * (torch.log(pa) + torch.log(pb) - torch.log(ps)) - LOG_SQRT_2PI - rem
+    two = torch.full_like(a, 2.0)
+    ca, cb = torch.where(mid, a, two), torch.where(mid, b, two)  # continued fraction
+    cab = ca + cb
+    if not series_only:
+        cf_ab, cf_ba = _bfrac_coefficients(ca, cb, steps), _bfrac_coefficients(cb, ca, steps)
+    sa, sb = torch.where(small, a, one), torch.where(small, b, one)  # series
+    ss = sa + sb
     c1, c2 = 1 / (9 * a), 1 / (9 * b)  # Paulson
     log_ba = torch.log(b) - torch.log(a)
-    ab = a + b
+
+    def _series(x: Tensor, y: Tensor, log_pref: Tensor) -> Tensor:
+        """Return the series 2F1(a + b, 1; a + 1; x), after the symmetry at x > 1/2."""
+        swap = x > 0.5
+        qa = torch.where(swap, sb, sa)
+        qx = torch.where(swap, y, x)
+
+        def log_step(n: Tensor) -> Tensor:
+            ratio = qx[..., None] * ((ss[..., None] + n) / (qa[..., None] + 1 + n))
+            return torch.log(no_grad_below_normal(ratio))
+
+        log_sum, last = log_sum_exp_series_blocks(qx, log_step, terms - 1, terms)
+        # The terms left out, as a geometric series in the ratio r of the next one: the
+        # ratios change slowly that far out. Where the terms still grow (r >= 1) the peak
+        # lies beyond the series and the result is 1.
+        nxt = float(terms - 1)
+        r = qx * ((ss + nxt) / (qa + 1 + nxt))
+        growing = r >= 1
+        rc = torch.where(growing, torch.full_like(r, 0.5), r)
+        log_tail = last + torch.log(no_grad_below_normal(rc)) - log1p(-rc)
+        # Where the terms grow the result is 1, and the tail would overflow exp.
+        log_tail = torch.where(growing, torch.full_like(r, -math.inf), log_tail)
+        log_sum = log_sum + log1p(torch.exp(log_tail - log_sum))
+        # The exponent clamped, not the result: exp may overflow where the clamp would
+        # then pass 0 * inf to the gradient.
+        vs = torch.exp((log_pref - torch.log(qa) + log_sum).clamp(max=0.0))
+        vs = torch.where(growing, torch.ones_like(vs), vs)
+        return torch.where(swap, 1 - vs, vs)
 
     def evaluate(x: Tensor, y: Tensor) -> Tensor:
         # I_0 = 0 and I_1 = 1, selected at the end: stand-ins keep log 0 out of the
@@ -1519,34 +1624,23 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
         half = torch.full_like(x, 0.5)
         x = no_grad_below_normal(torch.where(ends, half, x))
         y = no_grad_below_normal(torch.where(ends, half, y))
-        swap = x > 0.5
-        aa, bb = torch.where(swap, sb, sa), torch.where(swap, sa, sb)
-        xx, yy = torch.where(swap, y, x), torch.where(swap, x, y)
-        log_pref = (
-            -(aa * phi_ratio(xx, aa / s) + bb * phi_ratio(yy, bb / s)) + half_log - torch.log(aa)
-        )
+        log_pref = -(pa * phi_ratio(x, pa / ps) + pb * phi_ratio(y, pb / ps)) + half_log
+        series = _series(x, y, log_pref)
+        if series_only:
+            return torch.where(at_zero, torch.zeros_like(series), torch.where(at_one, 1.0, series))
 
-        def log_step(n: Tensor) -> Tensor:
-            ratio = xx[..., None] * ((s[..., None] + n) / (aa[..., None] + 1 + n))
-            return torch.log(no_grad_below_normal(ratio))
+        # The continued fraction from the side of the mean x lies on: I_x(a, b) below it
+        # (lam = a - (a + b) x > 0), 1 - I_y(b, a) above, each with its relative accuracy.
+        # lam comes from x below 1/2 and from y above, where each carries its digits.
+        clam = torch.where(x <= 0.5, ca - cab * x, cab * y - cb)
+        flip = clam < 0
+        fl = flip[..., None]
+        k, l_, e = (torch.where(fl, w, v) for v, w in zip(cf_ab[:3], cf_ba[:3], strict=True))
+        cf_c1 = torch.where(flip, cf_ba[3], cf_ab[3])
+        fx, fy = torch.where(flip, y, x), torch.where(flip, x, y)
+        v = torch.exp(log_pref) * _bfrac_value(k, l_, e, cf_c1, fx, fy, clam.abs())
+        frac = torch.where(flip, 1 - v, v)
 
-        log_sum, last = log_sum_exp_series_blocks(xx, log_step, BETAINC_TERMS - 1, BETAINC_BLOCK)
-        # The terms left out, as a geometric series in the ratio r of the next one: the
-        # ratios change slowly that far out. Where the terms still grow (r >= 1) the peak
-        # lies beyond the series and the result is 1.
-        nxt = float(BETAINC_TERMS - 1)
-        r = xx * ((s + nxt) / (aa + 1 + nxt))
-        growing = r >= 1
-        rc = torch.where(growing, torch.full_like(r, 0.5), r)
-        log_tail = last + torch.log(no_grad_below_normal(rc)) - log1p(-rc)
-        # Where the terms grow the result is 1, and the tail would overflow exp.
-        log_tail = torch.where(growing, torch.full_like(r, -math.inf), log_tail)
-        log_sum = log_sum + log1p(torch.exp(log_tail - log_sum))
-        # The exponent clamped, not the result: exp may overflow where the clamp would
-        # then pass 0 * inf to the gradient.
-        v = torch.exp((log_pref + log_sum).clamp(max=0.0))
-        v = torch.where(growing, torch.ones_like(v), v)
-        series = torch.where(swap, 1 - v, v)
         # I_x(a, b) = P(F(2a, 2b) <= b x / (a y)), with the cube-root normal approximation.
         # Near the mean the log of the ratio comes from t = b x / (a y) - 1 = -lam / (a y),
         # lam = a - (a + b) x formed from x below 1/2 and from y above, where each carries
@@ -1563,7 +1657,7 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
         lf3 = (torch.where(near, centred, direct) / 3).clamp(-30.0, 30.0)
         f3 = torch.exp(lf3)
         z = ((1 - c2) * expm1(lf3) + (c1 - c2)) / torch.sqrt(c2 * f3 * f3 + c1)
-        out = torch.where(big, normal_cdf(z), series)
+        out = torch.where(small, series, torch.where(big, normal_cdf(z), frac))
         return torch.where(at_zero, torch.zeros_like(out), torch.where(at_one, 1.0, out))
 
     return evaluate
@@ -1572,8 +1666,9 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
 def log_betainc_lower(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
     """Return ``log I_x(a, b)`` for ``x <= 1/2``; ``y`` is ``1 - x``.
 
-    The positive series of :func:`betainc` without the symmetry, summed in log space, so
-    values far below the smallest float keep their relative accuracy. At ``x <= 1/2`` the
+    The positive series that :func:`betainc` sums where ``min(a, b) < 1``, here without
+    the symmetry and with 512 terms in blocks of 128, summed in log space, so values far
+    below the smallest float keep their relative accuracy. At ``x <= 1/2`` the
     ratio of consecutive terms stays below ``1/2`` and the series converges well within
     its terms; larger ``x`` is outside the contract.
     """
@@ -1587,25 +1682,37 @@ def log_betainc_lower(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
     return log_pref + log_sum
 
 
-def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
+def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor, series_only: bool = False) -> Tensor:
     """Return the regularised incomplete beta function ``I_x(a, b)``; ``y`` is ``1 - x``.
 
-    Passing ``1 - x`` separately keeps it exact when the caller knows it. For
-    ``h = ab / (a + b) <= 1000``: the positive series ``2F1(a + b, 1; a + 1; x)`` after the
-    symmetry ``I_x(a, b) = 1 - I_{1-x}(b, a)`` at ``x > 1/2``, 512 terms summed in blocks of
-    128, plus the terms left out as a geometric series in the ratio of the next one, as in
-    :func:`gammainc`. Above: Paulson's normal approximation, centred with ``expm1``; near
-    the mean its log ratio ``log(bx / (ay))`` is ``log1p(t)`` with
-    ``t = -(a - (a + b) x) / (a y)``, formed from ``x`` below 1/2 and from ``y`` above.
-    Absolute error in float64 <= 6e-6 on either side of ``h = 1000``, worst near it, where
-    the series runs out and Paulson's approximation is at its coarsest. In float32, for
-    ``min(a, b) < 1e5``, <= 6e-5 within 9 standard deviations of the mean and <= 2e-4
-    for any ``x``: the prefactor and the log of the sum, each up to a few hundred, cancel
-    in the exponent, most where the terms rise to a peak beyond the mean and the result
-    is near 0 or 1.
+    Passing ``1 - x`` separately keeps it exact when the caller knows it. Three methods
+    share the centred prefactor ``x^a y^b / B(a, b)`` (design 0039):
+
+    - ``min(a, b) >= 1`` and ``h = ab / (a + b)`` up to a switch (1000 in float32, 3e4 in
+      float64): the continued fraction of TOMS 708's ``bfrac`` (DiDonato and Morris),
+      from the side of the mean where ``x`` lies, ``I_x(a, b)`` below it and
+      ``1 - I_{1-x}(b, a)`` above, so a tail keeps its relative accuracy instead of
+      rounding to 0 in ``1 - I``. Its ``lam = a - (a + b) x`` comes from ``x`` below 1/2
+      and from ``y`` above. 64 steps in float32 and 256 in float64, multiplied as 2x2
+      matrices in a pairwise tree.
+    - ``min(a, b) < 1``: the positive series ``2F1(a + b, 1; a + 1; x)`` after the
+      symmetry ``I_x(a, b) = 1 - I_{1-x}(b, a)`` at ``x > 1/2``, 64 terms in float32 and
+      128 in float64, plus the terms left out as a geometric series in the ratio of the
+      next one, as in :func:`gammainc`.
+    - Above the switch: Paulson's normal approximation, centred with ``expm1``; near the
+      mean its log ratio ``log(bx / (ay))`` is ``log1p(t)``, ``t = -lam / (a y)``.
+
+    Absolute error in float64 <= 2e-7, from Paulson's approximation just above the
+    switch; the continued fraction and the series stay below 2e-12 on the grids of design
+    0039. In float32, for
+    ``min(a, b) < 1e5``, <= 1.3e-5 within 9 standard deviations of the mean, again from
+    Paulson's approximation, and <= 1.2e-5 for any ``x``. Where ``min(a, b) < 1`` and the
+    result is a tail on the far side of ``x = 1/2``, it is ``1 - I`` and keeps only an
+    absolute accuracy. ``series_only`` (see :func:`betainc_at`) builds the series alone,
+    for callers whose ``min(a, b)`` is below 1 by construction.
     """
     a, b, x, y = torch.broadcast_tensors(a, b, x, y)  # type: ignore[no-untyped-call]
-    return betainc_at(a, b)(x, y)
+    return betainc_at(a, b, series_only)(x, y)
 
 
 # ---------------------------------------------------------------------- Weibull moments
@@ -2326,7 +2433,12 @@ def _log_beta_prefactor_float(a: float, b: float, x: float, y: float) -> float:
 
 
 def _betainc_float(a: float, b: float, x: float, y: float) -> float:
-    """Return the scalar float64 ``I_x(a, b)``, the algorithm of :func:`betainc`."""
+    """Return the scalar float64 ``I_x(a, b)`` by the series and Paulson's approximation.
+
+    The algorithm of :func:`betainc` before design 0039, which it keeps where
+    ``min(a, b) < 1``, the shapes of its callers (``a = 1/2``); the series stops once its
+    terms no longer change the sum.
+    """
     if x <= 0.0:
         return 0.0
     if y <= 0.0:

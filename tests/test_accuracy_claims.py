@@ -297,11 +297,12 @@ def _betainc_errors(a, b, x, dtype: torch.dtype) -> np.ndarray:
     return np.abs(got - ref)
 
 
-def _betainc(dtype: torch.dtype) -> float:
-    """Both sides of the switch at ``ab/(a + b) = 1000``, 9 standard deviations around.
+def _betainc(dtype: torch.dtype, paulson: bool = True) -> float:
+    """Shapes on both sides of the switch to Paulson's approximation, 9 sd around the mean.
 
     The last block puts either shape up to 1e8, the other below 1e5: where the mean is
     near 0 or 1, Paulson's approximation rounded its logs to 1.6e-4 in float32.
+    ``paulson=False`` keeps the continued fraction and the series alone.
     """
     rng = np.random.default_rng(0)
     a = np.exp(rng.uniform(np.log(0.1), np.log(1e5), 80000))
@@ -319,15 +320,21 @@ def _betainc(dtype: torch.dtype) -> float:
     x = np.clip(a / (a + b) + rng.uniform(-9, 9, a.size) * sd, 1e-300, 1 - 1e-16)
     if dtype == F32:
         x = np.clip(x, 1e-30, 1 - 1e-7)
-    return float(_betainc_errors(a, b, x, dtype).max())
+    err = _betainc_errors(a, b, x, dtype)
+    if not paulson:
+        a, b = _rounded(a, dtype), _rounded(b, dtype)
+        below = (np.minimum(a, b) < 1) | (a * b / (a + b) <= _math.BETAINC_SWITCHES[dtype])
+        err = err[below]
+    return float(err.max())
 
 
 def _betainc_tails() -> float:
     """float32, every ``x``: shapes from 1e-4 to 1e8, ``min(a, b) < 1e5``.
 
-    The second block packs the series whose terms rise to a peak within their 512 terms
-    (``x (a + b)`` up to 700) on the far side of the mean, where the result is near 0
-    or 1 and the prefactor and the log of the sum, each several hundred, cancel.
+    The second block packs one small and one large shape with ``x (a + b)`` up to 700 on
+    the far side of the mean: for the series, where the result is near 0 or 1 and its
+    prefactor and the log of its sum, each several hundred, cancel (2e-4 with the 512
+    terms before design 0039).
     """
     rng = np.random.default_rng(1)
     a = np.exp(rng.uniform(np.log(1e-4), np.log(1e8), 150000))
@@ -563,7 +570,12 @@ CLAIMS: dict[str, list[Callable[[], float]]] = {
         lambda: _expm1(F32, True),
         lambda: _expm1(F32, False),
     ],
-    "betainc": [lambda: _betainc(F32), _betainc_tails, lambda: _betainc(F64)],
+    "betainc": [
+        lambda: _betainc(F32),
+        _betainc_tails,
+        lambda: _betainc(F64),
+        lambda: _betainc(F64, paulson=False),
+    ],
     "weibull_moments": [lambda: _weibull(0.1, 0), lambda: _weibull(0.05, 0.1)],
     "student_t_ppf": [lambda: _student_t_ppf(1e4), lambda: _student_t_ppf(1e6)],
     "student_t_cdf_cheb": [

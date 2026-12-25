@@ -388,10 +388,10 @@ def _betainc_errors(a, b, x, dtype) -> np.ndarray:
     return np.abs(got - ref)
 
 
-@pytest.mark.parametrize(("dtype", "atol"), [(F64, 6e-6), (F32, 1e-4)])
-def test_betainc_series_runs_out_near_the_switch(dtype, atol) -> None:
-    # Near h = 1000 the terms still matter after 512: the old guard returned 1 there, so
-    # I = 0 instead of 1.6e-4 at (2048.4, 1767.6, 0.507735), 3.6 standard deviations out.
+@pytest.mark.parametrize(("dtype", "atol"), [(F64, 1e-12), (F32, 5e-6)])
+def test_betainc_continued_fraction_up_to_the_float32_switch(dtype, atol) -> None:
+    # Measured (design 0039): 3.6e-13 and 1.7e-6. With the 512 terms of the series before
+    # it, 6e-6 and 1e-4: near h = 1000 the terms still mattered after 512.
     rng = np.random.default_rng(0)
     a, b = rng.uniform(5, 2100, 40000), rng.uniform(5, 2100, 40000)
     keep = a * b / (a + b) <= 1000
@@ -400,19 +400,59 @@ def test_betainc_series_runs_out_near_the_switch(dtype, atol) -> None:
     x = np.clip(a / (a + b) + rng.uniform(-9, 9, a.size) * sd, 1e-12, 1 - 1e-12)
     assert _betainc_errors(a, b, x, dtype).max() <= atol
     point = _betainc_errors(np.array([2048.4]), np.array([1767.6]), np.array([0.507735]), F64)
-    assert point[0] <= 1e-6
+    assert point[0] <= 1e-15
 
 
-@pytest.mark.parametrize(("dtype", "atol"), [(F64, 6e-6), (F32, 1e-4)])
-def test_betainc_paulson_just_above_the_switch(dtype, atol) -> None:
+@pytest.mark.parametrize(("dtype", "low", "atol"), [(F64, 3e4, 3e-7), (F32, 1000.0, 3e-5)])
+def test_betainc_paulson_just_above_the_switch(dtype, low, atol) -> None:
+    # Measured (design 0039): 1.6e-7 and 1.2e-5.
     rng = np.random.default_rng(1)
-    a = np.exp(rng.uniform(np.log(1000), np.log(1e5), 40000))
-    b = np.exp(rng.uniform(np.log(1000), np.log(3e6), 40000))
-    keep = a * b / (a + b) > 1000
+    a = np.exp(rng.uniform(np.log(low), np.log(100 * low), 40000))
+    b = np.exp(rng.uniform(np.log(low), np.log(3000 * low), 40000))
+    keep = a * b / (a + b) > _math.BETAINC_SWITCHES[dtype]
     a, b = a[keep], b[keep]
     sd = np.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
     x = np.clip(a / (a + b) + rng.uniform(-9, 9, a.size) * sd, 1e-300, 1 - 1e-16)
     assert _betainc_errors(a, b, x, dtype).max() <= atol
+
+
+@pytest.mark.parametrize(("a", "b"), [(1173.0, 65.0), (100.0, 5.0), (30.0, 2.0)])
+def test_betainc_keeps_the_lower_tail_beyond_one_half_relative(a, b) -> None:
+    """Above ``x = 1/2`` the lower tail of a skewed beta comes from the continued fraction.
+
+    The series before design 0039 took it as ``1 - I_{1-x}(b, a)``, which rounds to 0 in
+    float32 below a level of about 1e-7: its quantiles there were the bisection of
+    ``log 0``, and 10 in 2 million samples of Beta(1173, 65) landed more than 3 standard
+    deviations off. Measured: at most 5.7e-6 relative.
+    """
+    x = special.betaincinv(a, b, np.geomspace(1e-7, 1e-2, 60)).astype(np.float32)
+    x = x.astype(np.float64)
+    ref = special.betainc(a, b, x)
+    full = lambda v: _t(np.full(x.size, v), F32)  # noqa: E731 - test helper
+    got = _math.betainc(full(a), full(b), _t(x, F32), _t(1 - x, F32)).double().numpy()
+    assert np.max(np.abs(got - ref) / ref) <= 3e-5
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_betainc_series_only_is_the_series_of_betainc(dtype) -> None:
+    """Where ``min(a, b) < 1`` the full function takes the series: the same bits."""
+    rng = np.random.default_rng(3)
+    a = _t(np.exp(rng.uniform(np.log(1e-3), np.log(1e6), 2000)), dtype)
+    b = _t(np.exp(rng.uniform(np.log(1e-3), 0, 2000)), dtype)
+    x = _t(special.expit(rng.uniform(-30, 30, 2000)), dtype)
+    for p, q in ((a, b), (b, a)):
+        full = _math.betainc(p, q, x, 1 - x)
+        assert torch.equal(full, _math.betainc(p, q, x, 1 - x, series_only=True))
+
+
+def test_betainc_open_point_of_design_0023() -> None:
+    """A lower tail of 1e-100 beyond ``x = 1/2``, from the continued fraction.
+
+    The series before design 0039 took it as ``1 - I_{1-x}(b, a)`` and returned 0.
+    """
+    a, b, x = (_t(np.array([v]), F64) for v in (10100.0, 101.0, 0.95332))
+    got = _math.betainc(a, b, x, 1 - x).item()
+    assert got == pytest.approx(special.betainc(10100.0, 101.0, 0.95332), rel=1e-9)
 
 
 @pytest.mark.parametrize(("dtype", "atol"), [(F64, 1e-10), (F32, 3.1e-5)])

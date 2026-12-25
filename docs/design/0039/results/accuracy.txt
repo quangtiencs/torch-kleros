@@ -1,0 +1,9 @@
+torch 2.15.0
+1. Absolute error against scipy (max), by the branch of the new code
+   float32 within 9 sd (n = 160000, NaN 0): all 4.6e-05 -> 1.2e-05; series 5.8e-06 -> 5.8e-06; fraction 4.6e-05 -> 1.9e-06; Paulson 1.2e-05 -> 1.2e-05
+   float32 any x (n = 273468, NaN 0): all 9.2e-05 -> 1.1e-05; series 9.2e-05 -> 1.1e-05; fraction 9.2e-05 -> 2.1e-06; Paulson 3.7e-06 -> 3.7e-06
+   float32 max(a, b) in [1e5, 1e6) (n = 40000, NaN 0): all 3.6e-05 -> 5.5e-06; fraction 3.6e-05 -> 1.6e-06; Paulson 5.5e-06 -> 5.5e-06
+   float64 within 9 sd (n = 160000, NaN 0): all 5.7e-06 -> 1.6e-07; series 8.0e-13 -> 8.0e-13; fraction 5.7e-06 -> 1.6e-12; Paulson 1.6e-07 -> 1.6e-07
+   float64 max(a, b) in [1e5, 1e6) (n = 40000, NaN 0): all 5.1e-06 -> 6.7e-13; fraction 5.1e-06 -> 6.7e-13
+3. betainc(10100, 101, 0.95332), scipy 1.001e-100
+   old 0.000e+00  new 1.001e-100

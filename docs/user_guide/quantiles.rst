@@ -154,10 +154,10 @@ the float32 normal cdf comes from ``erf``, which saturates about 5.3 standard
 deviations from the location. The ``cdf`` methods keep relative accuracy in the lower
 tail.
 
-Every root-finding step adds one cdf evaluation to an exported graph. ``gammainc`` and
-``betainc`` sum series of 256 and 512 terms, ``betainc`` in blocks of 128 so that only 128
-terms per element exist at a time: the graphs of the gamma, beta and count heads are
-large, but their memory stays moderate. Their ``sample`` draws directly and is faster than
+Every root-finding step adds one cdf evaluation to an exported graph. ``gammainc`` sums a
+series of 256 terms; ``betainc`` runs a continued fraction of 64 steps in float32 (256 in
+float64) and, where a shape is below 1, a series of 64 terms (128): the graphs of the
+gamma, beta and count heads are large, but their memory stays moderate. Their ``sample`` draws directly and is faster than
 ``transform_noise``.
 
 The Poisson and zero-inflated Poisson heads need no steps argument. Their quantile is

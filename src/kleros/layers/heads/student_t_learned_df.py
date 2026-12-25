@@ -271,7 +271,7 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
         x = 1 / (1 + z2 / df)
         rest = 1 / (1 + df / z2)
         half = torch.full_like(z, 0.5)
-        tail = 0.5 * _math.betainc(df / 2, half, x, rest)
+        tail = 0.5 * _math.betainc(df / 2, half, x, rest, series_only=True)
         if z.dtype != torch.float64:
             # 1 - I of the symmetric series cancels in float32 once the tail is small (3e-5
             # at df = 900), as in standard_log_tail: beyond z^2 = df the series without the

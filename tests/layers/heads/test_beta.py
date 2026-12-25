@@ -109,6 +109,22 @@ def test_four_steps_reach_the_root_of_twelve(case, monkeypatch) -> None:
     assert ((out[4] - out[12]).abs() / out[12]).max() <= 1e-8
 
 
+@pytest.mark.parametrize(("a", "b"), [(1173.0, 65.0), (100.0, 5.0), (30.0, 2.0)])
+def test_float32_lower_tail_above_one_half(a, b) -> None:
+    """Quantiles at levels down to 1e-7 whose root lies above 1/2, in float32.
+
+    There the cdf of the series before design 0039 was ``1 - I_{1-y}(b, a)``, which rounds
+    to 0: the solver bisected ``log 0`` and 10 in 2 million samples of Beta(1173, 65) fell
+    more than 3 standard deviations off. The continued fraction keeps the tail relative.
+    Measured: ``F(Q(q))`` within 2.1e-5 of ``q``, relative.
+    """
+    q = torch.tensor(np.geomspace(1e-7, 1e-2, 60), dtype=torch.float32)
+    y, _ = beta_quantile(torch.full_like(q, a), torch.full_like(q, b), q)
+    level = special.betainc(a, b, y.double().numpy())
+    assert np.all(y.double().numpy() > 0.5)
+    assert np.max(np.abs(level / q.double().numpy() - 1)) <= 1e-4
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 @pytest.mark.parametrize("steps", [5, 6, 7, 8])
 def test_quantile_below_the_smallest_float_is_the_least_subnormal(

@@ -1,0 +1,5 @@
+torch 2.15.0
+4. One call, one thread: ONNX nodes; median ms eager / onnxruntime
+   old float32: 689 nodes; N=1 0.647 / 0.154 ms; N=4096 9.758 / 9.232 ms
+   new float32: 906 nodes; N=1 0.840 / 0.207 ms; N=4096 5.171 / 9.470 ms
+   series_only float32: 547 nodes; N=1 0.524 / 0.119 ms; N=4096 2.100 / 1.367 ms

@@ -34,7 +34,7 @@ def standard_cdf(z: Tensor, df: float) -> Tensor:
     x = 1 / (1 + z2 / df)
     y = 1 / (1 + df / z2)
     half = torch.full_like(z, 0.5)
-    tail = 0.5 * _math.betainc(torch.full_like(z, df / 2), half, x, y)
+    tail = 0.5 * _math.betainc(torch.full_like(z, df / 2), half, x, y, series_only=True)
     return torch.where(z > 0, 1 - tail, tail)
 
 
@@ -88,7 +88,9 @@ def _series_tail(t: Tensor, df: float) -> Tensor:
     """Return ``P(T > t)`` from the series of betainc, with its symmetry at ``t^2 < df``."""
     x = 1 / (1 + t * t / df)
     y = 1 / (1 + df / (t * t))
-    return 0.5 * _math.betainc(torch.full_like(t, df / 2), torch.full_like(t, 0.5), x, y)
+    return 0.5 * _math.betainc(
+        torch.full_like(t, df / 2), torch.full_like(t, 0.5), x, y, series_only=True
+    )
 
 
 def standard_tail(t: Tensor, df: float) -> Tensor:
