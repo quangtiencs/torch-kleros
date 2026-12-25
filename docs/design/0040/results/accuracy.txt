@@ -1,0 +1,18 @@
+torch 2.15.0
+1. log Q(b, z), b < 1: error against mpmath relative to max(1, |log Q|)
+   float64: z < 2 1.6e-14; z >= 2 4.2e-16
+   float32: z < 2 2.0e-06; z >= 2 3.8e-07
+   float32, 8 steps of the continued fraction: 3.8e-07
+   float32, 16 steps of the continued fraction: 2.5e-07
+2. bgrat, I_x(a, b) for b < 1 at x > 1/2: relative error against scipy, max
+   a in [1, 3), float64: 3: 2.1e-01, 4: 1.0e+00, 6: 8.8e+01, 8: 2.9e+04, 12: 5.7e+10
+   a in [1, 3), float32: 3: 2.1e-01, 4: 1.0e+00, 6: 8.8e+01, 8: 2.9e+04, 12: 5.7e+10
+   a in [3, 8), float64: 3: 2.7e-05, 4: 7.2e-06, 6: 1.6e-06, 8: 1.1e-06, 12: 8.1e-06
+   a in [3, 8), float32: 3: 3.2e-05, 4: 1.4e-05, 6: 1.4e-05, 8: 1.4e-05, 12: 1.4e-05
+   a in [8, 15), float64: 3: 3.4e-07, 4: 1.2e-08, 6: 4.3e-11, 8: 4.7e-13, 12: 5.8e-14
+   a in [8, 15), float32: 3: 1.1e-05, 4: 1.1e-05, 6: 1.1e-05, 8: 1.1e-05, 12: 1.1e-05
+   a in [15, 1e+06), float64: 3: 9.3e-08, 4: 1.6e-09, 6: 6.5e-13, 8: 4.4e-13, 12: 4.4e-13
+   a in [15, 1e+06), float32: 3: 1.4e-05, 4: 1.4e-05, 6: 1.4e-05, 8: 1.4e-05, 12: 1.4e-05
+3. Results below 1/2 where a shape is below 1: relative error, max (before -> after)
+   float64: absolute 7.7e-13 -> 7.7e-13; relative 1.6e+19 -> 1.5e-09; max(a, b) >= 3: 1.6e+19 -> 1.5e-09
+   float32: absolute 8.4e-06 -> 7.6e-06; relative 9.4e+13 -> 3.0e-02; max(a, b) >= 3: 9.4e+13 -> 1.4e-05

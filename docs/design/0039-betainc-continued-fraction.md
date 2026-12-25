@@ -171,8 +171,8 @@ second is 875 steps with the code before this design too, not the recorded 400.
 Where `min(a, b) < 1` the series remains, and with it `1 − I` for a tail beyond
 `x = 1/2`: float32 samples of `Beta(1000, 0.5)`, `Beta(1e4, 0.9)` and `Beta(50, 0.2)` at
 levels from 2e-7 to 1.3e-6 still land off, 1 to 4 in 2 million (table A2), as before. An
-expansion for a large and a small shape, such as TOMS 708's `bgrat`, would fix them; it
-is not written. Paulson's approximation above the switch keeps an absolute accuracy only,
+expansion for a large and a small shape, TOMS 708's `bgrat`, fixes them: design 0040.
+Paulson's approximation above the switch keeps an absolute accuracy only,
 as before.
 
 ## References

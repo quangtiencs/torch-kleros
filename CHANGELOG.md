@@ -40,8 +40,14 @@ affected heads.
   6e-5 to 1.3e-5 in float32 and from 6e-6 to 2e-7 in float64; the series that remains
   for `min(a, b) < 1` has 64 terms in float32 and 128 in float64 instead of 512. The
   cdf, quantiles and samples of the beta, Dirichlet, zero-one-inflated beta, power
-  spherical, binomial and negative binomial heads gain from it; where a shape is below 1
-  the far tail beyond 1/2 is still `1 − I`.
+  spherical, binomial and negative binomial heads gain from it.
+- The same defect where one shape is below 1 (design 0040): 1 to 11 in 2 million float32
+  samples of `Beta(1000, 0.5)`, `Beta(1e4, 0.9)`, `Beta(50, 0.2)` and `Beta(10, 0.001)`
+  fell more than 3 standard deviations off; now none. For `b < 1 ≤ a` beyond `x = 1/2`
+  (`a` from 3 in float32, from 8 in float64), `_math.betainc` takes TOMS 708's
+  asymptotic expansion `bgrat`, whose result keeps its relative accuracy, instead of
+  `1 − I` from the series. At one row a served beta head costs about 1.3 times as much
+  as before this change, and one beta quantile in eager mode about 1.5 times.
 
 ## [0.24.0] - 2026-12-25
 

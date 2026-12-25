@@ -1,0 +1,6 @@
+torch 2.15.0
+5. Cost, float32, one thread, median (a fresh process per variant)
+   before: betainc 906 nodes; betainc N=1 0.84 ms; beta_quantile N=1 4.01 ms; betainc N=1024 1.95 ms; beta_quantile N=1024 8.74 ms; served head 4319 nodes; served N=1 1.13 ms; served N=1024 33.08 ms
+   after: betainc 1599 nodes; betainc N=1 1.53 ms; beta_quantile N=1 5.81 ms; betainc N=1024 2.76 ms; beta_quantile N=1024 11.02 ms; served head 6102 nodes; served N=1 1.49 ms; served N=1024 40.36 ms
+   before: betainc 906 nodes; betainc N=1 0.86 ms; beta_quantile N=1 4.09 ms; betainc N=1024 1.97 ms; beta_quantile N=1024 8.94 ms; served head 4319 nodes; served N=1 1.12 ms; served N=1024 37.83 ms
+   after: betainc 1599 nodes; betainc N=1 1.61 ms; beta_quantile N=1 6.15 ms; betainc N=1024 2.93 ms; beta_quantile N=1024 11.60 ms; served head 6102 nodes; served N=1 1.49 ms; served N=1024 40.37 ms

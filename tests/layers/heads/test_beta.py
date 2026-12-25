@@ -125,6 +125,22 @@ def test_float32_lower_tail_above_one_half(a, b) -> None:
     assert np.max(np.abs(level / q.double().numpy() - 1)) <= 1e-4
 
 
+@pytest.mark.parametrize(("a", "b"), [(1000.0, 0.5), (1e4, 0.9), (50.0, 0.2), (10.0, 0.001)])
+def test_float32_lower_tail_above_one_half_where_b_is_below_one(a, b) -> None:
+    """As above, where the series remains: ``bgrat`` gives that cdf (design 0040).
+
+    Before it, 1 to 11 in 2 million float32 samples of these shapes fell more than 3
+    standard deviations off. Measured: ``F(Q(q))`` within 6e-6 of ``q``, relative.
+    """
+    q = torch.tensor(np.geomspace(1e-7, 1e-3, 40), dtype=torch.float32)
+    y, ym = beta_quantile(torch.full_like(q, a), torch.full_like(q, b), q)
+    y64 = y.double().numpy()
+    level = np.where(
+        y64 > 0.5, special.betaincc(b, a, ym.double().numpy()), special.betainc(a, b, y64)
+    )
+    assert np.max(np.abs(level / q.double().numpy() - 1)) <= 1e-4
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 @pytest.mark.parametrize("steps", [5, 6, 7, 8])
 def test_quantile_below_the_smallest_float_is_the_least_subnormal(

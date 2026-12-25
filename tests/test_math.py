@@ -435,14 +435,38 @@ def test_betainc_keeps_the_lower_tail_beyond_one_half_relative(a, b) -> None:
 
 @pytest.mark.parametrize("dtype", [F64, F32])
 def test_betainc_series_only_is_the_series_of_betainc(dtype) -> None:
-    """Where ``min(a, b) < 1`` the full function takes the series: the same bits."""
+    """Where ``min(a, b) < 1`` and ``bgrat`` does not apply, the same bits as the series."""
     rng = np.random.default_rng(3)
     a = _t(np.exp(rng.uniform(np.log(1e-3), np.log(1e6), 2000)), dtype)
     b = _t(np.exp(rng.uniform(np.log(1e-3), 0, 2000)), dtype)
     x = _t(special.expit(rng.uniform(-30, 30, 2000)), dtype)
     for p, q in ((a, b), (b, a)):
         full = _math.betainc(p, q, x, 1 - x)
-        assert torch.equal(full, _math.betainc(p, q, x, 1 - x, series_only=True))
+        series = _math.betainc(p, q, x, 1 - x, series_only=True)
+        grat = (q < 1) & (p >= _math.BETAINC_BGRAT_MIN[dtype]) & (1 - x < 0.5)
+        assert torch.equal(full[~grat], series[~grat])
+        assert grat.any() == (p is a)
+
+
+@pytest.mark.parametrize(("dtype", "low", "rtol"), [(F64, 1.0, 5e-9), (F32, 3.0, 5e-5)])
+def test_betainc_lower_tail_beyond_one_half_where_b_is_below_one(dtype, low, rtol) -> None:
+    """TOMS 708's ``bgrat`` keeps ``I_x(a, b)`` relative for ``b < 1`` at ``x > 1/2``.
+
+    The series took it as ``1 - I_{1-x}(b, a)``: 0 or noise in float32 below a level of
+    about 1e-7 (Beta(10, 0.001) put 11 in 2 million float32 samples more than 3 standard
+    deviations off). Measured (design 0040): 1.5e-9 and 1.4e-5. In float32 ``a < 3`` keeps
+    the series; float64 resolves the tail from ``a = 1``.
+    """
+    rng = np.random.default_rng(6)
+    a = np.exp(rng.uniform(np.log(low), np.log(1e5), 20000))
+    b = np.exp(rng.uniform(np.log(1e-4), 0, 20000))
+    y = np.exp(rng.uniform(np.log(1e-12), np.log(0.5), 20000))
+    a, b, y = (_t(v, dtype).double().numpy() for v in (a, b, y))
+    x = 1 - y if dtype == F64 else _t(1 - y, dtype).double().numpy()
+    ref = special.betaincc(b, a, y)
+    keep = (ref < 0.5) & (ref > (1e-290 if dtype == F64 else 1e-30))
+    got = _math.betainc(_t(a, dtype), _t(b, dtype), _t(x, dtype), _t(y, dtype))
+    assert np.max(np.abs(got.double().numpy()[keep] / ref[keep] - 1)) <= rtol
 
 
 def test_betainc_open_point_of_design_0023() -> None:

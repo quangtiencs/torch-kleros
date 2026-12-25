@@ -1,0 +1,8 @@
+torch 2.15.0
+4. float32 draws more than 3 sd from their quantile, of 2 000 000 (before, after)
+   Beta(1000, 0.5): 3, 0
+   Beta(10000, 0.9): 4, 0
+   Beta(50, 0.2): 1, 0
+   Beta(10, 0.001): 11, 0
+   Beta(5, 0.01): 0, 0
+   Beta(1173, 65): 0, 0
