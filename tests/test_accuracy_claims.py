@@ -298,12 +298,20 @@ def _betainc_errors(a, b, x, dtype: torch.dtype) -> np.ndarray:
 
 
 def _betainc(dtype: torch.dtype) -> float:
-    """Both sides of the switch at ``ab/(a + b) = 1000``, 9 standard deviations around."""
+    """Both sides of the switch at ``ab/(a + b) = 1000``, 9 standard deviations around.
+
+    The last block puts either shape up to 1e8, the other below 1e5: where the mean is
+    near 0 or 1, Paulson's approximation rounded its logs to 1.6e-4 in float32.
+    """
     rng = np.random.default_rng(0)
     a = np.exp(rng.uniform(np.log(0.1), np.log(1e5), 80000))
     b = np.exp(rng.uniform(np.log(0.1), np.log(3e6), 80000))
     near = rng.uniform(5, 2100, (2, 40000))
-    a, b = np.concatenate([a, near[0]]), np.concatenate([b, near[1]])
+    large = np.exp(rng.uniform(np.log(1e3), np.log(1e8), 40000))
+    small = np.exp(rng.uniform(np.log(0.1), np.log(1e5), 40000))
+    flip = rng.random(40000) < 0.5
+    a = np.concatenate([a, near[0], np.where(flip, large, small)])
+    b = np.concatenate([b, near[1], np.where(flip, small, large)])
     if dtype == F32:
         keep = np.minimum(a, b) < 1e5
         a, b = a[keep], b[keep]
@@ -312,6 +320,31 @@ def _betainc(dtype: torch.dtype) -> float:
     if dtype == F32:
         x = np.clip(x, 1e-30, 1 - 1e-7)
     return float(_betainc_errors(a, b, x, dtype).max())
+
+
+def _betainc_tails() -> float:
+    """float32, every ``x``: shapes from 1e-4 to 1e8, ``min(a, b) < 1e5``.
+
+    The second block packs the series whose terms rise to a peak within their 512 terms
+    (``x (a + b)`` up to 700) on the far side of the mean, where the result is near 0
+    or 1 and the prefactor and the log of the sum, each several hundred, cancel.
+    """
+    rng = np.random.default_rng(1)
+    a = np.exp(rng.uniform(np.log(1e-4), np.log(1e8), 150000))
+    b = np.exp(rng.uniform(np.log(1e-4), np.log(1e8), 150000))
+    x = special.expit(rng.uniform(-40, 40, a.size))
+    small = np.exp(rng.uniform(np.log(1e-4), np.log(30), 150000))
+    large = np.exp(rng.uniform(np.log(10), np.log(1e8), 150000))
+    far = np.exp(rng.uniform(0, np.log(700), 150000)) / (small + large)
+    keep = far < 0.5
+    small, large, far = small[keep], large[keep], far[keep]
+    flip = rng.random(small.size) < 0.5
+    a = np.concatenate([a, np.where(flip, large, small)])
+    b = np.concatenate([b, np.where(flip, small, large)])
+    x = np.concatenate([x, np.where(flip, 1 - far, far)])
+    keep = np.minimum(a, b) < 1e5
+    a, b, x = a[keep], b[keep], np.clip(x[keep], 1e-30, 1 - 1e-7)
+    return float(_betainc_errors(a, b, x, F32).max())
 
 
 # ---------------------------------------------------------------- Weibull
@@ -530,7 +563,7 @@ CLAIMS: dict[str, list[Callable[[], float]]] = {
         lambda: _expm1(F32, True),
         lambda: _expm1(F32, False),
     ],
-    "betainc": [lambda: _betainc(F32), lambda: _betainc(F64)],
+    "betainc": [lambda: _betainc(F32), _betainc_tails, lambda: _betainc(F64)],
     "weibull_moments": [lambda: _weibull(0.1, 0), lambda: _weibull(0.05, 0.1)],
     "student_t_ppf": [lambda: _student_t_ppf(1e4), lambda: _student_t_ppf(1e6)],
     "student_t_cdf_cheb": [

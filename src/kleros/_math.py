@@ -1509,6 +1509,7 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
     half_log = 0.5 * (torch.log(sa) + torch.log(sb) - torch.log(s)) - LOG_SQRT_2PI - rem
     c1, c2 = 1 / (9 * a), 1 / (9 * b)  # Paulson
     log_ba = torch.log(b) - torch.log(a)
+    ab = a + b
 
     def evaluate(x: Tensor, y: Tensor) -> Tensor:
         # I_0 = 0 and I_1 = 1, selected at the end: stand-ins keep log 0 out of the
@@ -1547,7 +1548,19 @@ def betainc_at(a: Tensor, b: Tensor) -> Callable[[Tensor, Tensor], Tensor]:
         v = torch.where(growing, torch.ones_like(v), v)
         series = torch.where(swap, 1 - v, v)
         # I_x(a, b) = P(F(2a, 2b) <= b x / (a y)), with the cube-root normal approximation.
-        lf3 = ((log_ba + torch.log(x) - torch.log(y)) / 3).clamp(-30.0, 30.0)
+        # Near the mean the log of the ratio comes from t = b x / (a y) - 1 = -lam / (a y),
+        # lam = a - (a + b) x formed from x below 1/2 and from y above, where each carries
+        # its digits: the four logs round by |log b| eps each, which z multiplies by
+        # sqrt(9h), 1.6e-4 in float32 at a = 1e7, b = 8e4. Beyond |t| = 1/2, |z| > 19.
+        # near is decided without a division: a y underflows for small shapes, and its
+        # zero would pass 0 * inf to the gradient. Where |t| < 1/2, a y is close to b x.
+        lam = torch.where(x <= 0.5, a - ab * x, ab * y - b)
+        den = a * y
+        near = big & (lam.abs() < 0.5 * den)
+        t = -lam / torch.where(near, den, torch.ones_like(den))
+        direct = log_ba + torch.log(x) - torch.log(y)
+        centred = log1p(torch.where(near, t, torch.zeros_like(t)))
+        lf3 = (torch.where(near, centred, direct) / 3).clamp(-30.0, 30.0)
         f3 = torch.exp(lf3)
         z = ((1 - c2) * expm1(lf3) + (c1 - c2)) / torch.sqrt(c2 * f3 * f3 + c1)
         out = torch.where(big, normal_cdf(z), series)
@@ -1581,11 +1594,15 @@ def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
     ``h = ab / (a + b) <= 1000``: the positive series ``2F1(a + b, 1; a + 1; x)`` after the
     symmetry ``I_x(a, b) = 1 - I_{1-x}(b, a)`` at ``x > 1/2``, 512 terms summed in blocks of
     128, plus the terms left out as a geometric series in the ratio of the next one, as in
-    :func:`gammainc`. Above: Paulson's normal approximation, centred with ``expm1``.
+    :func:`gammainc`. Above: Paulson's normal approximation, centred with ``expm1``; near
+    the mean its log ratio ``log(bx / (ay))`` is ``log1p(t)`` with
+    ``t = -(a - (a + b) x) / (a y)``, formed from ``x`` below 1/2 and from ``y`` above.
     Absolute error in float64 <= 6e-6 on either side of ``h = 1000``, worst near it, where
-    the series runs out and Paulson's approximation is at its coarsest. In float32 <= 1e-4
-    for ``min(a, b) < 1e5``: the prefactor and the log of the sum, each up to a few
-    hundred, cancel in the exponent.
+    the series runs out and Paulson's approximation is at its coarsest. In float32, for
+    ``min(a, b) < 1e5``, <= 6e-5 within 9 standard deviations of the mean and <= 2e-4
+    for any ``x``: the prefactor and the log of the sum, each up to a few hundred, cancel
+    in the exponent, most where the terms rise to a peak beyond the mean and the result
+    is near 0 or 1.
     """
     a, b, x, y = torch.broadcast_tensors(a, b, x, y)  # type: ignore[no-untyped-call]
     return betainc_at(a, b)(x, y)

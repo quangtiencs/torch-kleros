@@ -11,6 +11,17 @@ affected heads.
 
 ## [Unreleased]
 
+### Fixed
+
+- `_math.betainc` in float32, for `min(a, b) < 1e5`: where `ab/(a + b) > 1000` and one
+  shape is far larger than the other (a mean near 0 or 1), Paulson's approximation
+  rounded the logs of its ratio and lost up to 1.6e-4 against the documented 1e-4; it is
+  now within 6e-5 within 9 standard deviations of the mean. The cdf and quantiles of the
+  beta, Dirichlet, zero-one-inflated beta, binomial and negative binomial heads gain
+  those digits at large shapes; float64 is unchanged. `CATALOG.md` also states the
+  bound for any `x`, 2e-4: far beyond the mean, a result near 0 or 1 can lose that much
+  to the series, as it did before.
+
 ## [0.24.0] - 2026-12-25
 
 ### Added
