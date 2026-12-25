@@ -15,7 +15,7 @@
    * - :class:`~kleros.layers.Dirichlet`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 6e-07 (wide 1e-04); quantiles 5e-05 (wide 5e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.85, at 2000 steps 0.010
-     - Quantiles: Halley; rsample: yes. Eager 44.17 ms; ONNX 89.09 ms (3964 nodes); .pt2 47.13 ms; AOTI 33.01 ms
+     - Quantiles: Halley; rsample: yes. Eager 34.30 ms; ONNX 64.46 ms (3442 nodes); .pt2 36.74 ms; AOTI 25.08 ms
    * - :class:`~kleros.layers.EnsembleAverageDistribution`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 2e-07 (wide 4e-07); quantiles 3e-07 (wide 4e-04)
      - **fast**. Steps to remove 90% of the excess NLL: 400. Excess at start 0.90, at 2000 steps 0.029
@@ -35,7 +35,7 @@
    * - :class:`~kleros.layers.IndependentBeta`
      - **stable to raw x10**. Finite gradients at raw x30: 99.8%. log_prob 4e-07 (wide 9e-07); quantiles 5e-05 (wide 5e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 1.05, at 2000 steps 0.003
-     - Quantiles: Halley; rsample: yes. Eager 19.16 ms; ONNX 39.48 ms (3970 nodes); .pt2 22.17 ms; AOTI 15.31 ms
+     - Quantiles: Halley; rsample: yes. Eager 14.70 ms; ONNX 38.12 ms (3448 nodes); .pt2 22.69 ms; AOTI 11.52 ms
    * - :class:`~kleros.layers.IndependentBetaBinomial`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 6e-07 (wide 2e-06); quantiles exact 100% (wide 100%)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.43, at 2000 steps 0.011
@@ -211,7 +211,7 @@
    * - :class:`~kleros.layers.IndependentZeroOneInflatedBeta`
      - **stable to raw x10**. Finite gradients at raw x30: 99.9%. log_prob 6e-07 (wide 1e-06); quantiles 2e-05 (wide 5e-05)
      - **fast**. Steps to remove 90% of the excess NLL: 50. Excess at start 0.59, at 2000 steps 0.016
-     - Quantiles: Halley; rsample: no. Eager 19.55 ms; ONNX 40.25 ms (4172 nodes); .pt2 22.77 ms; AOTI 16.81 ms
+     - Quantiles: Halley; rsample: no. Eager 15.09 ms; ONNX 31.65 ms (3649 nodes); .pt2 23.21 ms; AOTI 16.84 ms
    * - :class:`~kleros.layers.InverseWishart`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 3e-05 (wide 4e-03); no quantiles
      - **fast**. Steps to remove 90% of the excess NLL: 25. Excess at start 35.68, at 2000 steps 0.041
@@ -239,7 +239,7 @@
    * - :class:`~kleros.layers.PowerSpherical`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 3e-07 (wide 5e-07); no quantiles
      - **fast**. Steps to remove 90% of the excess NLL: 75. Excess at start 0.19, at 2000 steps 0.006
-     - Quantiles: none; rsample: yes. Eager 0.14 ms; ONNX 0.07 ms (24 nodes); .pt2 0.18 ms; AOTI 0.26 ms
+     - Quantiles: none; rsample: yes. Eager 0.14 ms; ONNX 0.07 ms (24 nodes); .pt2 0.19 ms; AOTI 0.08 ms
    * - :class:`~kleros.layers.SparseGPClassificationCategorical`
      - **stable**. Finite gradients at raw x30: 100.0%. log_prob 9e-09 (wide 9e-09); no quantiles
      - **moderate**. Steps to remove 90% of the excess NLL: 575. Excess at start 0.17, at 2000 steps 0.015

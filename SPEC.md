@@ -591,8 +591,9 @@ inside compiled or exported code, call the head methods directly.
     smooth and unimodal in density (design 0009): Gamma and HurdleGamma by Newton
     (`_math.newton_root`) in `log y`, 6 steps from Wilson–Hilferty; Beta, Dirichlet and
     PowerSpherical by Halley (`_math.halley_root`) in `logit y`, on the log of the smaller
-    tail, 7 steps from the start of Numerical Recipes' `invbetai`, in a bracket from the
-    least subnormal to its mirror. The normal quantile of a served level in the start comes
+    tail, 5 steps from the start of Numerical Recipes' `invbetai` with the corrections of
+    design 0038 (a gamma limit, a power-law bound), in a bracket from the least subnormal to
+    its mirror. The normal quantile of a served level in the start comes
     from Python (`ndtri` of a constant costs AOTInductor minutes of compilation). Each step
     takes the Newton or Halley step when it stays inside the current bracket and the
     midpoint otherwise, and costs one cdf evaluation; the slope is the centred prefactor of

@@ -86,7 +86,7 @@ class Dirichlet(DistributionHead):
     :class:`IndependentBeta` ("special" tier). ``transform_noise`` breaks the stick: it
     maps ``E - 1`` uniforms through the beta quantiles of
     :math:`\mathrm{Beta}(\alpha_i, \sum_{j > i} \alpha_j)`, so an exported graph holds
-    ``E - 1`` beta quantiles, each seven Halley steps. ``sample`` and ``rsample`` normalise
+    ``E - 1`` beta quantiles, each five Halley steps. ``sample`` and ``rsample`` normalise
     gamma draws in log space (implicit reparameterisation), so small concentrations do not
     underflow.
     No standardisation applies. ``safe_value`` is the mean.

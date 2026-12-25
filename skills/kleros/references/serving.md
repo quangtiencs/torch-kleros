@@ -76,7 +76,7 @@ assert outputs["p50"].shape == (3, 1)
 - Standardisation statistics are baked into the graph: call `estimate_target_stats_` before export,
   and outputs are in original units.
 - Heads whose quantiles need a root finder unroll its steps per level into the graph, one cdf
-  evaluation each: 6 Newton steps for the gamma and hurdle gamma heads, 7 Halley steps for
+  evaluation each: 6 Newton steps for the gamma and hurdle gamma heads, 5 Halley steps for
   the beta, Dirichlet and power spherical heads, 6 Newton steps for von Mises below a
   concentration of 50 (closed form above), 2 for the Poisson, binomial and negative binomial
   heads (after Newton on a signed root, without a cdf; the negative binomial heads first take

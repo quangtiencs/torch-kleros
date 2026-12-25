@@ -22,7 +22,7 @@ def _residual(a, b, q, y, ym) -> np.ndarray:
 
 
 def test_quantiles_reach_the_accuracy_of_the_cdf() -> None:
-    """Seven Halley steps, float64: below 1e-9 where the series applies (``ab/(a+b) <= 1000``)."""
+    """Five Halley steps, float64: below 1e-9 where the series applies (``ab/(a+b) <= 1000``)."""
     a, b, q = _cases(20_000)
     y, ym = (v.numpy() for v in beta_quantile(*(torch.tensor(v) for v in (a, b, q))))
     err = _residual(a, b, q, y, ym)
@@ -43,9 +43,70 @@ def test_start_is_finite_and_close(dtype) -> None:
     err = np.abs(t.double().numpy() - logit)
     normal = np.isfinite(logit) & (a >= 1) & (b >= 1)  # Abramowitz and Stegun 26.5.22
     tails = np.isfinite(logit) & ~normal  # the power laws of the two tails
-    # 99 % of the starts within these distances in logit y (measured: 0.24 and 2.5).
+    # 99 % of the starts within these distances in logit y (measured: 0.21 and 2.4).
     assert np.quantile(err[normal], 0.99) <= 0.5
     assert np.quantile(err[tails], 0.99) <= 3.0
+
+
+def _hard_cases(n: int) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Where the start of ``invbetai`` lies units of ``logit y`` from the root (design 0038).
+
+    ``a >= 1 > b`` with the level in the lower tail, mirrored onto the upper tail, and
+    ``a, b >= 1`` with ``a`` near 1 at levels down to 1e-300. The levels stay above 1e-6
+    where the quantile lies above 1/2: below, ``F = 1 - I_{1 - y}(b, a)`` keeps fewer digits
+    than the steps would show.
+    """
+    rng = np.random.default_rng(0)
+
+    def lu(lo: float, hi: float) -> np.ndarray:
+        return np.exp(rng.uniform(np.log(lo), np.log(hi), n))
+
+    a, b, t = lu(1, 1e5), lu(0.01, 1), lu(1e-6, 0.5)
+    return {
+        "lower": (a, b, t),
+        "upper": (b, a, 1 - t),
+        "deep": (lu(1, 4), lu(1, 3), lu(1e-300, 1e-100)),
+    }
+
+
+@pytest.mark.parametrize("case", ["lower", "upper", "deep"])
+def test_start_is_close_where_invbetai_is_not(case) -> None:
+    """The gamma limit and the power-law bound put the start near the root (design 0038).
+
+    Measured on the mirrored problem: median distance in ``logit y`` 0.013 (``a >= 1 > b``,
+    the start of ``invbetai`` 1.2) and below 1e-12 at the deep levels (``invbetai`` 44).
+    """
+    a, b, q = _hard_cases(20_000)[case]
+    mirror = q > 0.5
+    aa, bb = np.where(mirror, b, a), np.where(mirror, a, b)
+    tail = np.where(mirror, 1 - q, q)
+    t = beta_quantile_start(*(torch.tensor(v) for v in (aa, bb, tail))).numpy()
+    exact = special.betaincinv(aa, bb, tail)
+    with np.errstate(divide="ignore"):
+        logit = np.log(exact) - np.log1p(-exact)
+    ok = np.isfinite(logit)
+    err = np.abs(t - logit)[ok]
+    assert ok.mean() > 0.8
+    assert np.median(err) <= (0.05 if case != "deep" else 1e-9)
+
+
+@pytest.mark.parametrize("case", ["lower", "upper", "deep"])
+def test_four_steps_reach_the_root_of_twelve(case, monkeypatch) -> None:
+    """``QUANTILE_STEPS`` is one more than the steps the start needs, in float64.
+
+    Four steps agree with twelve within 1e-8 relative on the smaller of ``y`` and
+    ``1 - y`` (measured: 3.1e-10; three steps leave 5.4e-9; from the start of ``invbetai``
+    four steps left 0.4 to 0.75).
+    """
+    import kleros.layers.heads.beta as beta_module
+
+    a, b, q = (torch.tensor(v) for v in _hard_cases(20_000)[case])
+    out = {}
+    for steps in (4, 12):
+        monkeypatch.setattr(beta_module, "QUANTILE_STEPS", steps)
+        y, ym = beta_quantile(a, b, q)
+        out[steps] = torch.where(y <= 0.5, y, ym)
+    assert ((out[4] - out[12]).abs() / out[12]).max() <= 1e-8
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])

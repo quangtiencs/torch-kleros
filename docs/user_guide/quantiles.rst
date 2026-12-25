@@ -25,7 +25,10 @@ Safeguarded Newton and Halley
    of :math:`x`, from the root of the asymptote
    :math:`Q(k, x) \approx x^{k-1} e^{-x} (1 + (k - 1)/x + (k - 1)(k - 2)/x^2) / \Gamma(k)`
    where that root lies beyond :math:`2(k + 1)`) or the start of Numerical Recipes'
-   ``invbetai`` (beta), and their number is fixed, 6 and 7, enough to reach the accuracy of the cdf.
+   ``invbetai`` (beta; where one shape is below 1, from the limit in which
+   :math:`(a + (b - 1)/2)(-\log y)` follows a gamma distribution, and at deep levels from a
+   power-law lower bound of the quantile), and their number is fixed, 6 and 5, enough to
+   reach the accuracy of the cdf.
    Each step adds one cdf evaluation to an exported graph.
 
 Bisection

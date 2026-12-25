@@ -1,0 +1,27 @@
+torch 2.15.0
+float64: points with |log F - log q| > 1e-10 after K = 2..7 steps
+float32: ulps of the smaller of y, 1 - y from the float64 root, p99.9 / max
+main     float64 invbetai  of 100000: [12143, 249, 17, 0, 0, 0]
+main     float64 0038      of 100000: [1619, 0, 1, 0, 0, 0]
+main     float32 invbetai  K=3 1.1e+03/2.9e+05  K=4 8.2e+02/1.8e+04  K=5 7.9e+02/1.2e+04  K=7 7.8e+02/9.6e+03  K=12 7.6e+02/1.1e+04
+main     float32 0038      K=3 8.2e+02/2.4e+04  K=4 8e+02/1.9e+04  K=5 7.9e+02/2.4e+04  K=7 7.9e+02/2.4e+04  K=12 7.8e+02/1.9e+04
+served   float64 invbetai  of 100000: [13319, 2681, 926, 5, 0, 0]
+served   float64 0038      of 100000: [1793, 0, 0, 0, 0, 0]
+served   float32 invbetai  K=3 1e+05/7.3e+05  K=4 3.3e+03/1.3e+04  K=5 3.4e+03/1.3e+04  K=7 3.2e+03/1.3e+04  K=12 3.1e+03/1.3e+04
+served   float32 0038      K=3 3.3e+03/1.4e+04  K=4 3.2e+03/1.4e+04  K=5 3.1e+03/1.4e+04  K=7 3.1e+03/1.4e+04  K=12 3.1e+03/1.4e+04
+tiny     float64 invbetai  of 90064: [26933, 11219, 4871, 537, 10, 3]
+tiny     float64 0038      of 90064: [5618, 48, 2, 1, 2, 2]
+tiny     float32 invbetai  K=3 1.1e+07/5.7e+07  K=4 5.1e+05/2.4e+07  K=5 3.6e+04/4.8e+07  K=7 3.3e+04/1.4e+05  K=12 3.3e+04/1.4e+05
+tiny     float32 0038      K=3 3.4e+04/1.4e+05  K=4 3.3e+04/1.3e+05  K=5 3.3e+04/1.3e+05  K=7 3.3e+04/1.3e+05  K=12 3.3e+04/1.3e+05
+unequal  float64 invbetai  of 14952: [587, 278, 178, 42, 19, 11]
+unequal  float64 0038      of 14959: [98, 23, 15, 9, 6, 1]
+unequal  float32 invbetai  K=3 1.7e+07/2.3e+07  K=4 2.6e+07/4.6e+09  K=5 1.5e+07/2.2e+12  K=7 6.5e+06/2.5e+10  K=12 9.4e+06/4.8e+09
+unequal  float32 0038      K=3 4e+05/1.7e+07  K=4 4.2e+05/1.7e+07  K=5 3.9e+05/1.7e+07  K=7 3.9e+05/1.6e+07  K=12 3.8e+05/1.6e+07
+edge     float64 invbetai  of 44152: [1574, 1307, 296, 1, 1, 1]
+edge     float64 0038      of 44152: [5, 0, 1, 1, 1, 1]
+edge     float32 invbetai  K=3 1.7e+02/2.9e+03  K=4 1.7e+02/4.1e+02  K=5 1.7e+02/3.9e+02  K=7 1.7e+02/4e+02  K=12 1.7e+02/4.1e+02
+edge     float32 0038      K=3 1.7e+02/4.5e+02  K=4 1.7e+02/3.8e+02  K=5 1.7e+02/4.2e+02  K=7 1.7e+02/4.2e+02  K=12 1.7e+02/4.2e+02
+huge     float64 invbetai  of 8161: [804, 548, 234, 38, 26, 15]
+huge     float64 0038      of 8154: [92, 13, 14, 7, 6, 8]
+huge     float32 invbetai  K=3 1.5e+07/2.1e+07  K=4 2.8e+07/1.7e+13  K=5 1e+07/9.1e+11  K=7 4.5e+05/4.7e+09  K=12 2.1e+05/8.4e+08
+huge     float32 0038      K=3 2.1e+05/8.5e+06  K=4 2e+05/8.5e+06  K=5 1.9e+05/7.9e+06  K=7 1.9e+05/3.3e+05  K=12 2e+05/3.3e+05

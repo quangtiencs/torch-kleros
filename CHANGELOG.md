@@ -11,6 +11,15 @@ affected heads.
 
 ## [Unreleased]
 
+### Changed
+
+- The quantiles of `IndependentBeta`, `Dirichlet`, `IndependentZeroOneInflatedBeta` and
+  `PowerSpherical` take 5 Halley steps instead of 7 (design 0038): their start now uses
+  the gamma limit of the beta distribution where one shape is below 1 and a power-law
+  lower bound of the quantile at deep levels, where the start of `invbetai` lay units of
+  `logit y` from the root. Accuracy is unchanged; the exported graph of the beta head
+  has 13 % fewer ONNX nodes and serves its quantiles about a fifth faster.
+
 ### Fixed
 
 - `_math.betainc` in float32, for `min(a, b) < 1e5`: where `ab/(a + b) > 1000` and one

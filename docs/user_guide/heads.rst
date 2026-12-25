@@ -1374,7 +1374,7 @@ the observed shares and their remainder follow a Dirichlet distribution, so a ve
 a missing share still counts exactly. No standardisation applies.
 
 The log density uses a centred form, so concentrations of ``1e5`` and more keep float32
-accuracy. ``transform_noise`` breaks the stick with ``E - 1`` beta quantiles, each seven
+accuracy. ``transform_noise`` breaks the stick with ``E - 1`` beta quantiles, each five
 Halley steps: an exported graph grows with ``E``. ``sample`` and ``rsample``
 draw gamma variables in log space, so small concentrations do not underflow before the
 float format itself does.
@@ -1483,7 +1483,7 @@ is off by 0.05 nats at :math:`\kappa = 10^5` and returns ``-inf`` near the oppos
 
 **Sampling and serving.** ``transform_noise`` is an exact map of noise for both heads.
 The power spherical head inverts the beta distribution of :math:`(1 + \mu^\top y)/2` by
-seven steps of safeguarded Halley, so its exported sampling graph holds about 3600 ONNX
+five steps of safeguarded Halley, so its exported sampling graph holds about 3700 ONNX
 nodes. The von Mises-Fisher head runs Wood's rejection sampler on 16 candidates at
 once and keeps the first accepted one: about 880 nodes, and all 16 fail with probability
 below 1.2e-8. Neither needs a loop; ``rsample`` exists for the power spherical head only.
@@ -1671,7 +1671,7 @@ the interior.
 ``log_prob`` mixes masses at the bounds with a density inside, as the zero-inflated
 heads do. The quantiles are 0 up to :math:`p_0`, 1 from :math:`p_0 + p_{\mathrm{mid}}`
 on, and the beta quantile in between, by safeguarded Halley steps with the costs of
-:class:`~kleros.layers.IndependentBeta` (about 3500 ONNX nodes).
+:class:`~kleros.layers.IndependentBeta` (about 3400 ONNX nodes).
 
 References
 ----------

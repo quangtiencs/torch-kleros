@@ -1,0 +1,13 @@
+torch 2.15.0; one thread; fresh process per variant
+invbetai, 7 steps  IndependentBeta                 nodes  3970  onnx  39.43 ms  eager  19.43 ms  pt2  22.31 ms  sampling graph  8095 nodes
+invbetai, 7 steps  Dirichlet                       nodes  3964  onnx  89.05 ms  eager  64.44 ms  pt2  54.60 ms  sampling graph 12223 nodes
+invbetai, 7 steps  IndependentZeroOneInflatedBeta  nodes  4172  onnx  40.19 ms  eager  19.65 ms  pt2  22.69 ms  sampling graph  8314 nodes
+invbetai, 7 steps  PowerSpherical                  nodes    24  onnx   0.07 ms  eager   0.14 ms  pt2   0.18 ms  sampling graph  4193 nodes
+invbetai, 7 steps  beta_quantile N=1     eager 3.809 ms
+invbetai, 7 steps  beta_quantile N=4096  eager 34.152 ms
+0038, 5 steps      IndependentBeta                 nodes  3448  onnx  30.76 ms  eager  14.78 ms  pt2  17.21 ms  sampling graph  7050 nodes
+0038, 5 steps      Dirichlet                       nodes  3442  onnx  64.54 ms  eager  34.10 ms  pt2  36.58 ms  sampling graph 10655 nodes
+0038, 5 steps      IndependentZeroOneInflatedBeta  nodes  3649  onnx  31.54 ms  eager  15.13 ms  pt2  17.73 ms  sampling graph  7268 nodes
+0038, 5 steps      PowerSpherical                  nodes    24  onnx   0.07 ms  eager   0.14 ms  pt2   0.18 ms  sampling graph  3670 nodes
+0038, 5 steps      beta_quantile N=1     eager 3.406 ms
+0038, 5 steps      beta_quantile N=4096  eager 26.716 ms

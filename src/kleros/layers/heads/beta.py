@@ -11,15 +11,16 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
-from kleros.layers.heads.gamma import log_inverse_beta_half
+from kleros.layers.heads.gamma import gamma_quantile_start, log_inverse_beta_half
 from kleros.layers.heads.weibull import _lgamma1p
 
 __all__ = ["IndependentBeta"]
 
 
-# Safeguarded Halley steps of the quantiles: the first count with the accuracy of ten Newton
-# steps in float32 as in float64, below the smallest subnormal included (design 0009, D8).
-QUANTILE_STEPS = 7
+# Safeguarded Halley steps of the quantiles: from the start of design 0038, four reach the
+# accuracy of the cdf in float64 on every grid of that design, plus one, as in design 0009,
+# D3 (seven from the start of invbetai, D8).
+QUANTILE_STEPS = 5
 
 
 def _log1mexp(x: Tensor) -> Tensor:
@@ -27,7 +28,29 @@ def _log1mexp(x: Tensor) -> Tensor:
     return torch.log(-_math.expm1(x))
 
 
-def beta_quantile_start(a: Tensor, b: Tensor, q: Tensor, z: Tensor | None = None) -> Tensor:
+def _log_beta_norm(a: Tensor, b: Tensor) -> Tensor:
+    """Return ``log(sqrt(ab / (a + b)) / (sqrt(2 pi) B(a, b))) - a log(a/s) - b log(b/s)``.
+
+    The terms of ``log B(a, b)`` in the centred density (``log_beta_prefactor``), with the
+    remainders of the Stirling series (design 0024, Q4): ``log B(a, b)`` is
+    ``a log(a / s) + b log(b / s)`` minus this, ``s = a + b``.
+    """
+    rem = _math._stirling_rem_lanczos
+    s = a + b
+    return (
+        0.5 * (torch.log(a) + torch.log(b) - torch.log(s))
+        - _math.LOG_SQRT_2PI
+        - (rem(a) + rem(b) - rem(s))
+    )
+
+
+def beta_quantile_start(
+    a: Tensor,
+    b: Tensor,
+    q: Tensor,
+    z: Tensor | None = None,
+    log_beta: Tensor | None = None,
+) -> Tensor:
     """Return a start in ``logit y`` for the quantile at level ``q`` of ``Beta(a, b)``.
 
     The start of Numerical Recipes' ``invbetai`` (design 0009, D2): for ``a, b >= 1``,
@@ -35,10 +58,26 @@ def beta_quantile_start(a: Tensor, b: Tensor, q: Tensor, z: Tensor | None = None
     ``y ~ (a w q)^(1/a)`` and ``1 - y ~ (b w (1 - q))^(1/b)``, ``w = t + u``,
     ``t = (a / (a + b))^a / a``, ``u = (b / (a + b))^b / b``, on the side of ``t / w`` where
     the level falls. Every branch in logs, so starts far in a tail keep their digits.
-    ``z``, the upper-tail normal quantile of ``q`` (A&S's), is computed unless given.
+
+    Two corrections where that start lies units of ``logit y`` from the root (design 0038):
+
+    - ``a >= 1 > b``, where the upper power law applies or the start lies above 1/2: the
+      lower of the start and the gamma limit of the beta distribution, ``n (-log y)``
+      distributed as ``Gamma(b, 1)`` with ``n = a + (b - 1)/2``, which matches the mean of
+      ``-log y`` to second order in ``1/a``. Its quantile at the upper tail ``q`` comes
+      from :func:`~kleros.layers.heads.gamma.gamma_quantile_start`.
+    - ``a, b >= 1``: at least the root of ``q = y^a / (a B(a, b))``, a lower bound of the
+      quantile because ``F(y) <= y^a / (a B(a, b))`` for ``b >= 1``. Abramowitz and Stegun's
+      normal start misses deep levels by hundreds of units there.
+
+    ``z``, the upper-tail normal quantile of ``q`` (A&S's), is computed unless given;
+    ``log_beta``, ``log B(a, b)``, likewise.
     """
     if z is None:
         z = -_math.ndtri(q, 1 - q)
+    if log_beta is None:
+        s = a + b
+        log_beta = a * torch.log(a / s) + b * torch.log(b / s) - _log_beta_norm(a, b)
     big = (a >= 1) & (b >= 1)
     two = torch.full_like(a, 2.0)
     ab, bb = torch.where(big, a, two), torch.where(big, b, two)  # 2a - 1, 2b - 1 > 0
@@ -57,7 +96,17 @@ def beta_quantile_start(a: Tensor, b: Tensor, q: Tensor, z: Tensor | None = None
     log_y = ((torch.log(a) + log_w + torch.log(q)) / a).clamp(max=-eps)  # lower tail
     log_ym = ((torch.log(b) + log_w + _math.log1p(-q)) / b).clamp(max=-eps)  # upper tail
     tails = torch.where(lower, log_y - _log1mexp(log_y), _log1mexp(log_ym) - log_ym)
-    return torch.where(big, normal, tails)
+    start = torch.where(big, normal, tails)
+    # The gamma limit: n (-log y) ~ Gamma(b), so -log y = x / n with Q_Gamma(b, x) = q.
+    limit = (a >= 1) & (b < 1) & (~lower | (start > 0))
+    one = torch.ones_like(a)
+    k = torch.where(limit, b, one)
+    log_x = gamma_quantile_start(k, 1 - q, z, upper=q)
+    u_lim = torch.exp(log_x) / torch.where(limit, a + (b - 1) / 2, one)  # -log y
+    start = torch.where(limit, torch.minimum(start, -u_lim - _log1mexp(-u_lim)), start)
+    # The lower power law with B(a, b), a lower bound of the root where b >= 1.
+    log_yb = ((torch.log(a) + log_beta + torch.log(q)) / a).clamp(max=-eps)
+    return torch.where(big, torch.maximum(start, log_yb - _log1mexp(log_yb)), start)
 
 
 def beta_quantile(
@@ -85,15 +134,11 @@ def beta_quantile(
     betainc = _math.betainc_at(aa, bb)  # hoisted out of the loop
     log_tail = torch.log(tail)
     # The terms of log B(a, b) in the centred density, computed once (log_beta_prefactor),
-    # with the remainder of the series (design 0024, Q4).
-    rem = _math._stirling_rem_lanczos
+    # with the remainder of the series (design 0024, Q4); the start needs log B itself.
     s = aa + bb
     ra, rb = aa / s, bb / s
-    log_norm = (
-        0.5 * (torch.log(aa) + torch.log(bb) - torch.log(s))
-        - _math.LOG_SQRT_2PI
-        - (rem(aa) + rem(bb) - rem(s))
-    )
+    log_norm = _log_beta_norm(aa, bb)
+    log_beta = aa * torch.log(ra) + bb * torch.log(rb) - log_norm
 
     def cdf(t: Tensor) -> Tensor:
         return betainc(torch.exp(-F.softplus(-t)), torch.exp(-F.softplus(t)))
@@ -115,7 +160,7 @@ def beta_quantile(
     lo = torch.full_like(a, math.log(info.tiny * info.eps))
     # The upper-tail normal quantile of the smaller tail is |Phi^-1(q)|.
     z_tail = None if z is None else torch.abs(z).expand_as(tail)
-    start = beta_quantile_start(aa, bb, tail, z_tail)
+    start = beta_quantile_start(aa, bb, tail, z_tail, log_beta)
     t = _math.halley_root(fn, cdf, lo, -lo, tail, start, QUANTILE_STEPS)
     t = torch.where(mirror, -t, t)  # back from the mirrored problem
     # 1 - exp(-softplus(t)) rounds correctly near 1, where sigmoid can be one ulp off and
@@ -435,10 +480,13 @@ class IndependentBeta(DistributionHead):
     e.g. ``(y * (n - 1) + 0.5) / n``.
 
     The cdf is the ONNX-safe regularised incomplete beta function, given ``y`` and
-    ``1 - y`` separately. Quantiles solve :math:`F(y) = q` in ``logit(y)`` by seven
+    ``1 - y`` separately. Quantiles solve :math:`F(y) = q` in ``logit(y)`` by five
     steps of safeguarded Halley from the start of Numerical Recipes' ``invbetai`` [2]_,
-    inside a bracket down to the smallest subnormal of the dtype; each step costs one
-    evaluation of the cdf, and the gradients follow the implicit function theorem. They meet
+    corrected where one shape is below 1 by the limit in which
+    :math:`(a + (b - 1)/2)(-\log y)` follows a gamma distribution, and at deep levels by a
+    power-law lower bound of the quantile (design 0038), inside a bracket down to the
+    smallest subnormal of the dtype; each step costs one evaluation of the cdf, and the
+    gradients follow the implicit function theorem. They meet
     :math:`|F(Q(q)) - q| \le 10^{-4}` (the "special" tier) wherever the quantile is
     representable. Float32 cannot resolve ``y`` within ``6e-8`` of 1, and tiny shape values
     put low quantiles below the dtype's range, so quantiles there are rounding-limited.

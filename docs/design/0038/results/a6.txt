@@ -1,0 +1,9 @@
+torch 2.15.0
+main float32 seed 0: invbetai 7 [max 8.04e-05 p99.9 9.27e-06 p99 4.31e-06] | 0038 5 [max 8.04e-05 p99.9 9.26e-06 p99 4.31e-06] | worse 4 better 3 | below every float 20, least subnormal 20 / 20
+main float32 seed 1: invbetai 7 [max 3.93e-05 p99.9 9.30e-06 p99 4.32e-06] | 0038 5 [max 5.40e-05 p99.9 9.27e-06 p99 4.30e-06] | worse 1 better 1 | below every float 13, least subnormal 13 / 13
+tiny float32 seed 0: invbetai 7 [max 2.03e-03 p99.9 2.90e-04 p99 3.21e-06] | 0038 5 [max 2.38e-03 p99.9 2.86e-04 p99 3.18e-06] | worse 92 better 83 | below every float 35116, least subnormal 35116 / 35116
+tiny float32 seed 1: invbetai 7 [max 2.34e-03 p99.9 2.36e-04 p99 2.90e-06] | 0038 5 [max 2.09e-03 p99.9 2.35e-04 p99 2.82e-06] | worse 92 better 68 | below every float 35070, least subnormal 35070 / 35070
+main float64 seed 0: invbetai 7 [max 4.60e-06 p99.9 3.62e-06 p99 1.85e-06] | 0038 5 [max 4.60e-06 p99.9 3.62e-06 p99 1.85e-06] | worse 6 better 11 | below every float 0, least subnormal 0 / 0
+main float64 seed 1: invbetai 7 [max 4.88e-06 p99.9 3.72e-06 p99 1.89e-06] | 0038 5 [max 4.88e-06 p99.9 3.72e-06 p99 1.89e-06] | worse 8 better 10 | below every float 0, least subnormal 0 / 0
+tiny float64 seed 0: invbetai 7 [max 1.62e-04 p99.9 1.78e-08 p99 5.77e-15] | 0038 5 [max 5.85e-05 p99.9 1.79e-08 p99 5.77e-15] | worse 53 better 54 | below every float 9672, least subnormal 9672 / 9672
+tiny float64 seed 1: invbetai 7 [max 8.54e-05 p99.9 2.85e-08 p99 5.77e-15] | 0038 5 [max 1.37e-04 p99.9 3.05e-08 p99 5.77e-15] | worse 57 better 50 | below every float 9534, least subnormal 9533 / 9533

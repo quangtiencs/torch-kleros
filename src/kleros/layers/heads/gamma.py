@@ -23,12 +23,16 @@ TAIL_MEAN_STEPS = 2
 _TAIL_START_STEPS = 4
 
 
-def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tensor:
+def gamma_quantile_start(
+    k: Tensor, q: Tensor, z: Tensor | None = None, upper: Tensor | None = None
+) -> Tensor:
     """Return a start in ``log x`` for the quantile at level ``q`` of ``Gamma(k, 1)``.
 
     Wilson-Hilferty, ``k (1 - 1/(9k) + z / (3 sqrt k))^3`` with the normal quantile ``z``
     of ``q``, and the left-tail asymptote ``(q Gamma(k + 1))^(1/k)`` where the cube is not
-    positive (design 0009, D2). ``z`` is computed from ``q`` unless given.
+    positive (design 0009, D2). ``z`` is computed from ``q`` unless given. ``upper``, the
+    upper tail ``1 - q``, is taken from ``q`` unless given: a caller that holds it more
+    precisely than ``q`` keeps its digits below the float epsilon (design 0038).
 
     Above the median, far in the right tail, Wilson-Hilferty misses the root by units of
     ``x``: below it for a shape under 1, above it beyond about ``1 - 1e-6`` for any shape,
@@ -46,14 +50,15 @@ def gamma_quantile_start(k: Tensor, q: Tensor, z: Tensor | None = None) -> Tenso
     wh = torch.where(positive, wh, (torch.log(q) + _math.lgamma(k + 1)) / k)
     # x = L + (k - 1) log x + log(1 + (k - 1)/x + (k - 1)(k - 2)/x^2),
     # L = -log((1 - q) Gamma(k)), by fixed-point steps from L.
-    big_l = -(torch.log1p(-q) + _math.lgamma(k))
+    log_upper = torch.log1p(-q) if upper is None else torch.log(upper)
+    big_l = -(log_upper + _math.lgamma(k))
     x = big_l.clamp(min=1.0)
     for _ in range(_TAIL_START_STEPS):
         series = 1 + (k - 1) / x * (1 + (k - 2) / x)
         x = (big_l + (k - 1) * torch.log(x) + torch.log(series.clamp(min=0.1))).clamp(min=1.0)
     log_tail = torch.log(x)
-    upper = (q > 0.5) & (big_l > 1)
-    tail = upper & ((x > 2 * (k + 1)) | ((k < 1) & (log_tail > wh)))
+    right = (q > 0.5) & (big_l > 1)
+    tail = right & ((x > 2 * (k + 1)) | ((k < 1) & (log_tail > wh)))
     return torch.where(tail, log_tail, wh)
 
 
