@@ -581,6 +581,60 @@ def test_betainc_relative_where_a_shape_is_below_one(dtype, rtol) -> None:
     assert np.max(np.abs(got[keep] / ref[keep] - 1)) <= rtol
 
 
+@pytest.mark.parametrize(("dtype", "rtol", "atol"), [(F64, 1e-10, 1e-11), (F32, 1e-4, 2e-3)])
+def test_betainc_gradients_follow_the_value(dtype, rtol, atol) -> None:
+    """Autograd's ``dI/da``, ``dI/db`` and ``dI/dx`` against mpmath (design 0043).
+
+    Relative where ``I <= 1/2``, relative to ``max(1, |gradient|)`` above, over the series,
+    the continued fraction and ``bgrat``, in both tails; the float32 ``1 - I`` region is
+    left out, as for the value. Measured on design 0043's grid: 3e-12 and 7e-6 relative,
+    5e-13 and 8e-4 above.
+    """
+    rng = np.random.default_rng(8)
+    n = 30
+    lu = lambda lo, hi: np.exp(rng.uniform(np.log(lo), np.log(hi), n))  # noqa: E731 - test helper
+    small, other = lu(1e-3, 1.0), lu(1e-3, 1e2)
+    a = np.concatenate([small, other, lu(1, 1e2), lu(8, 1e3)])
+    b = np.concatenate([other, small, lu(1, 1e2), lu(1e-3, 0.99)])
+    level = np.concatenate([lu(1e-8, 0.5) for _ in range(4)])
+    upper = np.concatenate([rng.random(3 * n) < 0.5, np.zeros(n, dtype=bool)])
+    x = special.betaincinv(a, b, level)
+    y = np.where(upper, special.betaincinv(b, a, level), 1 - x)
+    x = np.where(upper, 1 - y, x)
+    a, b, x, y = (_t(v, dtype).double().numpy() for v in (a, b, x, y))
+    ok = np.minimum(x, y) >= 1e3 * torch.finfo(dtype).tiny
+    a, b, x, y = a[ok], b[ok], x[ok], y[ok]
+    xr, yr = np.where(x <= 0.5, x, 1 - y), np.where(x <= 0.5, 1 - x, y)
+
+    def value(p, q, u, v):
+        return mpmath.betainc(p, q, 0, u if u <= 0.5 else 1 - v, regularized=True)
+
+    def ref_of(p: float, q: float, u: float, v: float) -> tuple[float, ...]:
+        with mpmath.workdps(30 + int(-np.log10(min(u, v)))):
+            p, q, u, v = (mpmath.mpf(w) for w in (p, q, u, v))
+            log_dx = (
+                (p - 1) * mpmath.log(u) + (q - 1) * mpmath.log(v) - mpmath.log(mpmath.beta(p, q))
+            )
+            return (
+                float(value(p, q, u, v)),
+                float(mpmath.diff(lambda t: value(t, q, u, v), p)),
+                float(mpmath.diff(lambda t: value(p, t, u, v), q)),
+                float(mpmath.exp(log_dx)),
+            )
+
+    ref = np.array([ref_of(*t) for t in zip(a, b, xr, yr, strict=True)])
+    leaves = [_t(v, dtype).requires_grad_() for v in (a, b, x, y)]
+    got = torch.autograd.grad(_math.betainc(*leaves).sum(), leaves)
+    ga, gb, gx, gy = (g.double().numpy() for g in got)
+    keep = ~((b < 1) & (a < _math.BETAINC_BGRAT_MIN[dtype]) & (x > 0.5))
+    low = keep & (ref[:, 0] <= 0.5)
+    for g, r in ((ga, ref[:, 1]), (gb, ref[:, 2]), (gx - gy, ref[:, 3])):
+        assert np.isfinite(g).all()
+        assert np.max(np.abs(g[low] - r[low]) / np.abs(r[low])) <= rtol
+        high = keep & ~low
+        assert np.max(np.abs(g[high] - r[high]) / np.maximum(1, np.abs(r[high]))) <= atol
+
+
 def test_betainc_open_point_of_design_0023() -> None:
     """A lower tail of 1e-100 beyond ``x = 1/2``, from the continued fraction.
 
