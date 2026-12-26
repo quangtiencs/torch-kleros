@@ -11,6 +11,14 @@ affected heads.
 
 ## [Unreleased]
 
+### Changed
+
+- `import kleros` no longer imports every layer, and with them torch: `kleros`,
+  `kleros.layers` and their subpackages import the file of a name when the name is first
+  read (`kleros.layers.IndependentNormal`, `from kleros.layers import IndependentNormal`),
+  as PEP 562 allows since Python 3.7. A program pays for the layers it uses; names,
+  import paths and results are unchanged.
+
 ## [0.24.1] - 2026-12-27
 
 ### Changed

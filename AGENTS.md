@@ -42,10 +42,11 @@ src/kleros/
   __init__.py              # re-exports the namespaces and __version__ only
   py.typed
   _typing.py               # Params, Noise
+  _lazy.py                 # lazy namespaces (PEP 562): a file is imported when a name is read
   _math.py                 # shared ONNX-safe helpers (normal cdf, bisection, ...)
   constraints.py           # kleros.constraints
   layers/                  # kleros.layers
-    __init__.py            # re-exports every public layer
+    __init__.py            # re-exports every public layer, lazily (_lazy.py)
     heads/
       _base.py             # DistributionHead, ParamSpec: sizes, layout, standardisation,
                            # bind, sampling, init_bias_
@@ -422,7 +423,7 @@ English:
 | `ensemble` | `layers/ensemble/` |
 | `matryoshka` | `layers/matryoshka/` |
 | `constraints`, `losses`, `infer`, `serving`, `metrics` | The namespace of that name |
-| `core` | `__init__.py`, `_math.py`, `_typing.py` |
+| `core` | `__init__.py`, `_lazy.py`, `_math.py`, `_typing.py` |
 | `spec` | `SPEC.md`, `CATALOG.md` |
 | `agents` | `AGENTS.md` |
 | `user-guide`, `api`, `gallery` | `docs/user_guide/`, `docs/api/`, `examples/` |
