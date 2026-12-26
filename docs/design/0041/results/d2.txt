@@ -1,0 +1,35 @@
+NegativeBinomial                 V1=0 V2=0 V3=0: finite loss, grad not  15; small-gradient rows not finite 2, their grad err max 5.4e+03; loss err max 2.3e-06
+NegativeBinomial                 V1=0 V2=0 V3=1: finite loss, grad not   2; small-gradient rows not finite 2, their grad err max 4.1e+05; loss err max 6.6e-06
+NegativeBinomial                 V1=0 V2=1 V3=0: finite loss, grad not  15; small-gradient rows not finite 2, their grad err max 5.4e+03; loss err max 2.3e-06
+NegativeBinomial                 V1=0 V2=1 V3=1: finite loss, grad not   2; small-gradient rows not finite 2, their grad err max 4.1e+05; loss err max 6.6e-06
+NegativeBinomial                 V1=1 V2=0 V3=0: finite loss, grad not  15; small-gradient rows not finite 2, their grad err max 5.4e+03; loss err max 8.6e-06
+NegativeBinomial                 V1=1 V2=0 V3=1: finite loss, grad not   2; small-gradient rows not finite 2, their grad err max 4.1e+05; loss err max 3.2e-06
+NegativeBinomial                 V1=1 V2=1 V3=0: finite loss, grad not  13; small-gradient rows not finite 0, their grad err max 5.4e+03; loss err max 8.6e-06
+NegativeBinomial                 V1=1 V2=1 V3=1: finite loss, grad not   2; small-gradient rows not finite 2, their grad err max 4.1e+05; loss err max 3.2e-06
+ZeroInflatedNegativeBinomial     V1=0 V2=0 V3=0: finite loss, grad not   8; small-gradient rows not finite 6, their grad err max 5.8e+00; loss err max 2.6e-06
+ZeroInflatedNegativeBinomial     V1=0 V2=0 V3=1: finite loss, grad not   2; small-gradient rows not finite 2, their grad err max 4.3e+03; loss err max 5.1e-06
+ZeroInflatedNegativeBinomial     V1=0 V2=1 V3=0: finite loss, grad not   8; small-gradient rows not finite 6, their grad err max 5.8e+00; loss err max 2.6e-06
+ZeroInflatedNegativeBinomial     V1=0 V2=1 V3=1: finite loss, grad not   2; small-gradient rows not finite 2, their grad err max 4.3e+03; loss err max 5.1e-06
+ZeroInflatedNegativeBinomial     V1=1 V2=0 V3=0: finite loss, grad not   8; small-gradient rows not finite 6, their grad err max 6.8e+00; loss err max 6.6e-06
+ZeroInflatedNegativeBinomial     V1=1 V2=0 V3=1: finite loss, grad not   2; small-gradient rows not finite 2, their grad err max 4.3e+03; loss err max 6.6e-06
+ZeroInflatedNegativeBinomial     V1=1 V2=1 V3=0: finite loss, grad not   6; small-gradient rows not finite 4, their grad err max 6.8e+00; loss err max 6.6e-06
+ZeroInflatedNegativeBinomial     V1=1 V2=1 V3=1: finite loss, grad not   2; small-gradient rows not finite 2, their grad err max 4.3e+03; loss err max 6.6e-06
+Tweedie                          V1=0 V2=0 V3=0: finite loss, grad not  11; small-gradient rows not finite 3, their grad err max 5.0e-01; loss err max 3.4e-06
+Tweedie                          V1=0 V2=0 V3=1: finite loss, grad not  11; small-gradient rows not finite 3, their grad err max 5.0e-01; loss err max 3.4e-06
+Tweedie                          V1=0 V2=1 V3=0: finite loss, grad not   8; small-gradient rows not finite 0, their grad err max 5.0e-01; loss err max 3.4e-06
+Tweedie                          V1=0 V2=1 V3=1: finite loss, grad not   8; small-gradient rows not finite 0, their grad err max 5.0e-01; loss err max 3.4e-06
+Tweedie                          V1=1 V2=0 V3=0: finite loss, grad not  11; small-gradient rows not finite 3, their grad err max 5.0e-01; loss err max 3.4e-06
+Tweedie                          V1=1 V2=0 V3=1: finite loss, grad not  11; small-gradient rows not finite 3, their grad err max 5.0e-01; loss err max 3.4e-06
+Tweedie                          V1=1 V2=1 V3=0: finite loss, grad not   8; small-gradient rows not finite 0, their grad err max 5.0e-01; loss err max 3.4e-06
+Tweedie                          V1=1 V2=1 V3=1: finite loss, grad not   8; small-gradient rows not finite 0, their grad err max 5.0e-01; loss err max 3.4e-06
+--- rows fixed by V1 + V2: float32 gradient against float64
+NegativeBinomial: same bits elsewhere False
+   row 101: float32 ['2.95e-17', '0'] float64 ['-5.89e-17', '3.19e-16']
+   row 326: float32 ['1.38e-13', '0'] float64 ['-1.38e-13', '-2.23e-16']
+ZeroInflatedNegativeBinomial: same bits elsewhere False
+   row 334: float32 ['-7.15e-22', '0.902', '0'] float64 ['-9.62e-22', '9.19e-06', '9.62e-17']
+   row 1003: float32 ['-1.85e-21', '2.7e-06', '0'] float64 ['-2.42e-22', '2.7e-12', '6.06e-17']
+Tweedie: same bits elsewhere True
+   row 28: float32 ['0', '-2.18e-14'] float64 ['1', '-4.35e-14']
+   row 543: float32 ['0', '-0.956'] float64 ['1', '-1.91']
+   row 609: float32 ['0', '-5.08e-07'] float64 ['0', '-1.02e-06']

@@ -110,14 +110,21 @@ Reading the results
 
 * **stable to raw x10** (asymmetric Laplace, beta, gamma, hurdle gamma, log-logistic,
   Dagum, Kumaraswamy, Tweedie, negative binomial, zero-inflated negative binomial): at
-  ``x30`` a ``positive_exp`` distribution parameter reaches its cap :math:`e^{80}` next to
-  a scale or another shape at ``min_positive``, and the true gradient, about their ratio,
-  exceeds the float32 range. The loss stays finite, except for the Dagum head, whose
-  negative log likelihood itself exceeds float32 for a hundredth of the rows, where
-  ``shape`` and ``concentration`` both reach :math:`10^{26}` or more, and the Tweedie
-  head, for three rows in a thousand, where ``event_rate`` times ``y / rate`` leaves the
-  float32 range. A trained network does
-  not produce such outputs, and gradient clipping removes the overflow.
+  ``x30`` a ``positive_exp`` distribution parameter reaches its cap :math:`e^{80}` next
+  to a scale or another shape at ``min_positive``. The true gradient there, measured in
+  float64 in design 0041, is :math:`10^{13}` or more, mostly above :math:`10^{25}`, and
+  derivatives inside the density such as :math:`1/\sigma^2` overflow float32 before the
+  chain rule scales them down; in eleven rows of the negative binomial, zero-inflated
+  negative binomial and Tweedie heads, where a shape exceeds :math:`10^{21}`, the true
+  gradient is small, and float32 gives ``inf`` or ``nan``. The loss stays finite, except
+  for the Dagum head, whose negative log likelihood itself exceeds float32 for a
+  hundredth of the rows, where ``shape`` and ``concentration`` both reach
+  :math:`10^{26}` or more, and the Tweedie head, for three rows in a thousand, where
+  ``event_rate`` times ``y / rate`` leaves the float32 range. A trained network does not
+  produce such outputs. Gradient clipping does not repair them:
+  :func:`torch.nn.utils.clip_grad_norm_` scales every gradient by 0 when one is
+  infinite, which turns that one into ``nan``. At ``x10`` every gradient of these heads
+  is finite.
   :class:`~kleros.layers.GaussianCopulaLowRank` (with a gamma marginal) is stable to ``x10``
   for another reason: at ``x30`` the marginal's concentration reaches ``1e26`` or
   ``1e-6``, which gives normal scores of ``1e13``, while ``scale_diag`` at ``min_positive``

@@ -1,6 +1,7 @@
 # 0041 — Non-finite losses and gradients at extreme raw values
 
-- **Status**: accepted 2026-12-26 (Q1 to Q4: (a)); D1 implemented
+- **Status**: accepted 2026-12-26 (Q1 to Q4: (a)); D1 and D4 implemented; D2 prototyped
+  and not kept (its own criterion)
 - **Prototypes**: measured; `extremes.py` next to this file, its output in `results/`
 - **Date**: 2026-12-26
 - **Follows**: the special-function experiments planned after release 0.24.0
@@ -118,6 +119,26 @@ within 1.8e-7 (relative to `1 + |g|`); `tests/layers/heads/test_skew_student_t.p
 checks loss and gradients against float64 for `df` of 1, 4 and 30, with the asymmetry
 over the whole range of its constraint, where the old code gave inf on 117 of 512 rows.
 The head is now "stable", its served graph unchanged (1042 nodes).
+
+**D2, prototyped and not kept** (`d2.py`, `results/d2.txt`). V1 (`log(prob1)` as
+`log mu − log(r + mu)`) and V2 (`no_grad_below_normal` on `num` in the log of
+`phi_ratio`) together make 7 of the 11 rows finite (none alone does it for the negative
+binomial), but not correct: the Tweedie gradients are 0 and −0.96 where float64 gives 1
+and −1.9, one zero-inflated row gives 0.90 for 9e-6. V2 drops the gradient of
+`log num`, which is not negligible there: `num` is subnormal because a shape is beyond
+1e21, while `d log num / d raw` is of order 1. A gradient finite and wrong is worse than
+`nan`, which at least shows. The 4 nan rows of the zero-inflated head, from `den²` in
+the derivative of `num / den`, need V3 (`phi_ratio(x s, a)` in `log_beta_prefactor`),
+which changes every `betainc` and, in these heads, makes 13 rows of F2 finite while the
+gradient of others grows to 4e5 times its float64 value. Neither meets the criterion of
+Q2 (a). The prototype also shows that where a shape is beyond 1e21, float32 gradients
+that are finite are not accurate either: up to 0.5 (Tweedie), 6 (zero-inflated) and 5e3
+(negative binomial) relative to `1 + |g|`, in the rows of F3 and others. Exact gradients
+there would need these densities written in logs of their parameters.
+
+**D3**: no change. **D4, implemented.** "Reading the results" in
+`docs/user_guide/evaluation.rst` now says what the gradients at x30 are, and no longer
+that gradient clipping removes the overflow, which `clip_grad_norm_` does not.
 
 ## Limits
 
