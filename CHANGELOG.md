@@ -17,48 +17,45 @@ affected heads.
   `PowerSpherical` take 5 Halley steps instead of 7 (design 0038): their start now uses
   the gamma limit of the beta distribution where one shape is below 1 and a power-law
   lower bound of the quantile at deep levels, where the start of `invbetai` lay units of
-  `logit y` from the root. Accuracy is unchanged; the exported graph of the beta head
-  has 13 % fewer ONNX nodes and serves its quantiles about a fifth faster.
-- The cdf, quantiles and CRPS of `IndependentBinomial`, `IndependentNegativeBinomial` and
-  `IndependentZeroInflatedNegativeBinomial` no longer build the methods of
-  `_math.betainc` that their shapes, at least 1, never select (design 0042): the series
-  and `bgrat` for the binomial head, `bgrat` for the negative binomial heads. Results are
-  the same bits; the exported binomial head has 36 % fewer ONNX nodes and the negative
-  binomial head 22 %, and at one row they serve about as fast as in 0.24.0 again.
-- `_math.betainc` builds its `bgrat` without Python loops (design 0042): `lgamma(1 + b)`
-  comes from one series up to `b = 1` and gives `lgamma(b)` as well, and the series of
-  `Q(b, z)` is summed along one axis. Its accuracy is unchanged; one call has 1296 ONNX
-  nodes instead of 1599, and the exported beta, Dirichlet and zero-one-inflated beta
-  heads about 480 fewer, so at one row they serve within 1.5 times 0.24.0 again.
+  `logit y` from the root. Accuracy is unchanged.
+- The cost of the heads that call `_math.betainc`, after designs 0038 to 0042 and the
+  fixes below, against 0.24.0 (float32, one thread; design 0042): at 1024 rows the
+  quantiles of the beta and Dirichlet heads are 2.4 and 2.7 times faster in eager mode
+  and 1.2 to 1.4 times faster served in onnxruntime, those of the binomial head twice as
+  fast in eager mode, and those of the negative binomial head as fast as before served
+  and 1.2 times faster in eager mode. At one row,
+  where the size of the graph dominates, they are slower: the served beta and Dirichlet
+  heads 1.4 to 1.5 times, the binomial and negative binomial heads about 1.1 times. The
+  exported graphs of the beta, Dirichlet and zero-one-inflated beta heads have about
+  1 860 more ONNX nodes (5 600 to 5 800), those of the binomial and negative binomial
+  heads 350 and 500 more. The binomial and negative binomial heads build only the
+  methods of `betainc` that their shapes select, and `bgrat` is built without Python
+  loops (design 0042).
 
 ### Fixed
 
-- `_math.betainc` in float32, for `min(a, b) < 1e5`: where `ab/(a + b) > 1000` and one
-  shape is far larger than the other (a mean near 0 or 1), Paulson's approximation
-  rounded the logs of its ratio and lost up to 1.6e-4 against the documented 1e-4; it is
-  now within 6e-5 within 9 standard deviations of the mean. The cdf and quantiles of the
-  beta, Dirichlet, zero-one-inflated beta, binomial and negative binomial heads gain
-  those digits at large shapes; float64 is unchanged. `CATALOG.md` also states the
-  bound for any `x`, 2e-4: far beyond the mean, a result near 0 or 1 can lose that much
-  to the series, as it did before.
-- Samples and quantiles of skewed beta distributions in float32 (design 0039): where both
-  shapes are at least 1 and a quantile lies beyond 1/2 at a level below about 1e-6, the
-  cdf was `1 − I` and rounded to 0, so the solver bisected blindly and returned values
-  far from the root (10 in 2 million samples of Beta(1173, 65) more than 3 standard
-  deviations off). `_math.betainc` now takes TOMS 708's continued fraction from the side
-  of the mean where `x` lies for `min(a, b) ≥ 1` below the switch to Paulson's
-  approximation, which itself moves from 1000 to 3e4 in float64. Its error falls from
-  6e-5 to 1.3e-5 in float32 and from 6e-6 to 2e-7 in float64; the series that remains
-  for `min(a, b) < 1` has 64 terms in float32 and 128 in float64 instead of 512. The
-  cdf, quantiles and samples of the beta, Dirichlet, zero-one-inflated beta, power
-  spherical, binomial and negative binomial heads gain from it.
-- The same defect where one shape is below 1 (design 0040): 1 to 11 in 2 million float32
-  samples of `Beta(1000, 0.5)`, `Beta(1e4, 0.9)`, `Beta(50, 0.2)` and `Beta(10, 0.001)`
-  fell more than 3 standard deviations off; now none. For `b < 1 ≤ a` beyond `x = 1/2`
-  (`a` from 3 in float32, from 8 in float64), `_math.betainc` takes TOMS 708's
-  asymptotic expansion `bgrat`, whose result keeps its relative accuracy, instead of
-  `1 − I` from the series. At one row a served beta head costs about 1.3 times as much
-  as before this change, and one beta quantile in eager mode about 1.5 times.
+- The accuracy of `_math.betainc` (designs 0039 and 0042): in float32, for
+  `min(a, b) < 1e5`, Paulson's approximation rounded the logs of its ratio where one
+  shape is far larger than the other and lost up to 1.6e-4 against the documented 1e-4;
+  the error is now 1.3e-5 within 9 standard deviations of the mean and 1.2e-5 for any
+  `x`, and 2e-7 instead of 6e-6 in float64. Below its switch to Paulson's approximation,
+  `betainc` takes TOMS 708's continued fraction where both shapes are at least 1, from
+  the side of the mean where `x` lies, and the series of 64 terms in float32 and 128 in
+  float64 (512 before) where one is below 1; the switch moves from 1000 to 3e4 in
+  float64. A result below 1/2 keeps its relative accuracy (2e-13 in float64 and 1.3e-5
+  in float32 where a shape is below 1). The cdf and quantiles of the beta, Dirichlet,
+  zero-one-inflated beta, power spherical, binomial and negative binomial heads gain
+  from it.
+- Samples and quantiles of skewed beta distributions in float32 (designs 0039 and
+  0040): where a quantile lies beyond 1/2 at a level below about 1e-6, the cdf was
+  `1 − I` and rounded to 0, so the solver bisected blindly and returned values far from
+  the root. 10 in 2 million samples of `Beta(1173, 65)` and 1 to 11 of `Beta(1000, 0.5)`,
+  `Beta(1e4, 0.9)`, `Beta(50, 0.2)` and `Beta(10, 0.001)` fell more than 3 standard
+  deviations off; now none. `betainc` now keeps such a tail relative: by the continued
+  fraction where both shapes are at least 1, and by TOMS 708's asymptotic expansion
+  `bgrat` for `b < 1 ≤ a` beyond `x = 1/2`, `a` from 3 in float32 and from 8 in
+  float64. Below those `a` the tail is still `1 − I`, accurate to 2.1e-14 absolute in
+  float64.
 - `IndependentSkewStudentT.log_prob` far from `loc` (design 0041): with an asymmetry far
   from 1, `u = z γ` passed 1.8e19 and its square overflowed float32, so the loss was
   `inf` where the negative log likelihood is a few hundred (58 of 1024 rows at raw
