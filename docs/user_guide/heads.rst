@@ -1671,7 +1671,7 @@ the interior.
 ``log_prob`` mixes masses at the bounds with a density inside, as the zero-inflated
 heads do. The quantiles are 0 up to :math:`p_0`, 1 from :math:`p_0 + p_{\mathrm{mid}}`
 on, and the beta quantile in between, by safeguarded Halley steps with the costs of
-:class:`~kleros.layers.IndependentBeta` (about 3400 ONNX nodes).
+:class:`~kleros.layers.IndependentBeta`.
 
 References
 ----------

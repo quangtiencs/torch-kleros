@@ -190,7 +190,7 @@ quantile error in units of the interquartile range, 0.05 to 0.95):
   gamma, which pays one incomplete gamma function per element. Measured against their own NLL: less for the ordinal head; 3 to 4 times
   for the discrete Laplace, beta-binomial, Poisson and skew Student's t heads (2.6 for
   the binomial, 2.7 for the truncated normal with two bounds); 7 to 11 times for the
-  zero-inflated Poisson, truncated normal with one bound and Laplace mixture heads; 20 to 40 times for the negative binomial, beta, zero-one inflated
+  zero-inflated Poisson, truncated normal with one bound and Laplace mixture heads; 13 to 40 times for the negative binomial, beta, zero-one inflated
   beta, hurdle, zero-inflated negative binomial and von Mises heads; about 75 times
   for `IndependentMixtureLogNormal` and 100 times for `IndependentWeibull`.
 - `IndependentStudentT` needs `df > 1/2` and `IndependentSkewStudentT` `df > 1`.

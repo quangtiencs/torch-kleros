@@ -151,23 +151,23 @@ Reading the results
   their best. Its 32 bin probabilities per input are estimated from the samples, which
   leaves about 0.05 nats, and the excess grows again after 500 steps as the network fits
   the noise of the training set (design 0017).
-* **Serving cost** follows the quantile method. Closed-form heads serve 1024 rows in under
-  half a millisecond in every format, and onnxruntime is often the fastest; the truncated
-  normal, whose quantiles work in log space so that a vanishing interval mass cannot
-  underflow, takes about 3 ms eager and 9 ms in onnxruntime. Heads whose quantiles are
-  found by root finding evaluate the cdf at every step. Newton's and Halley's methods
-  need few steps: the gamma and hurdle gamma heads take about 5 ms, the beta head 12 ms
-  and the Dirichlet head 32 ms. Bisection needs more steps but a cheaper cdf: the
-  mixtures take 3 to 6 ms (the Student-t mixture bisects on a Chebyshev series of its
-  cdf, design 0021). The count heads need no bisection beyond two steps: Newton on a
-  signed root puts their quantile within one count (design 0024). The Poisson and
-  binomial heads serve in 2 to 5 ms eager and 5 to 10 ms in onnxruntime, with 1 200 to
-  2 300 nodes; the negative binomial heads, which first solve for a gamma quantile, in
-  10 ms eager and 22 ms in onnxruntime, with about 4 000 nodes. onnxruntime is 1.6 to
-  3.1 times slower than eager PyTorch for these heads. AOTInductor is 2.9 to 4.8 times
-  faster than eager for the mixtures (not for the average of an ensemble) and up to 1.5
-  times for the other heads that find a root. Serve fewer levels, or ``mean`` and
-  ``stddev`` only, when latency matters.
+* **Serving cost** follows the quantile method; the table gives the time of each format
+  and the size of the ONNX graph. Closed-form heads are the cheapest, and onnxruntime is
+  often the fastest for them; the truncated normal, whose quantiles work in log space so
+  that a vanishing interval mass cannot underflow, costs as much as a head that finds a
+  root. Heads whose quantiles are found by root finding evaluate the cdf at every step.
+  Newton's and Halley's methods need few steps of a costly cdf: the gamma and hurdle
+  gamma heads, and two to four times as much the beta, zero-one-inflated beta and
+  Dirichlet heads, whose incomplete beta function keeps its tails relative (designs
+  0039, 0040 and 0042). Bisection needs more steps but a cheaper cdf: the mixtures (the Student-t
+  mixture bisects on a Chebyshev series of its cdf, design 0021). The count heads need
+  no bisection beyond two steps: Newton on a signed root puts their quantile within one
+  count (design 0024); the negative binomial heads, which first solve for a gamma
+  quantile, cost two to five times as much as the Poisson and binomial heads.
+  onnxruntime takes two to two and a half times as long as eager PyTorch for the heads
+  that find a root by Newton's or Halley's method. AOTInductor is faster than eager for every head that finds a
+  root, up to four times for the mixtures (not for the average of an ensemble). Serve
+  fewer levels, or ``mean`` and ``stddev`` only, when latency matters.
 * A negative excess NLL at the end (beta) is sampling noise of the 4000 test targets, about
   0.02 nats.
 * The spline quantile head removes 90 % of its excess in 25 steps partly because it starts

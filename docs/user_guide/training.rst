@@ -210,7 +210,7 @@ incomplete gamma function per element. Against
 their own likelihood, the other heads cost less (ordinal), 3 to 4 times (discrete
 Laplace, beta-binomial, Poisson, skew Student's t; the binomial 2.6 times and the
 truncated normal 2.7 times with two bounds), 7 to 11 times (zero-inflated Poisson,
-truncated normal with one bound, Laplace mixture), 20 to 40 times (negative
+truncated normal with one bound, Laplace mixture), 13 to 40 times (negative
 binomial, beta, zero-one inflated beta, hurdle, zero-inflated negative binomial,
 von Mises), 75 times (log-normal mixture) and 100 times (Weibull). Each head's Notes
 give its float32 accuracy and limits; the scores built on the incomplete beta function

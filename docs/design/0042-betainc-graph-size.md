@@ -2,7 +2,8 @@
 
 - **Status**: accepted 2026-12-26; D1 and D2 implemented
 - **Prototypes**: measured; next to this file, `cost.py` (the heads that call `betainc`, at
-  git refs) and `bgrat.py` (D2 against D1: accuracy and graph), their output in `results/`
+  git refs), `bgrat.py` (D2 against D1: accuracy and graph) and `crps.py` (the cost of
+  `CRPSLoss`), their output in `results/`
 - **Date**: 2026-12-26
 - **Follows**: designs 0038, 0039 and 0040, each measured against the one before; the rule
   of designs 0023 and 0024: accuracy never worse, latency at one row not worse than about
@@ -66,7 +67,11 @@ Results (`results/d1.txt`), v0.24.0 → before D1 → after:
 Against 0.24.0 at one row, the binomial head now costs 1.14 times as much served and 1.08
 times in eager mode, the negative binomial head 1.12 and 1.07 times; at 1024 rows both
 are as fast or faster. The time of `CRPSLoss` with its gradient, against `NLLLoss`, falls
-from about 15 to 13.5 times for the negative binomial head.
+for the negative binomial heads, from 16.9 to 13.5 times and from 32 to 26 times for the
+zero-inflated one (`crps.py`, `results/crps.txt`: 0.24.0 against D2, 4000 rows, one
+thread); those of the beta, zero-one-inflated beta, hurdle gamma and von Mises heads do
+not move (21, 20, 19 and 17 times). Design 0026 had measured 20 to 37 times for the
+group on another setup; the user guide now gives it as 13 to 40 times.
 
 The beta and Dirichlet heads do select `bgrat`, and stay at about 1.5 to 1.6 times 0.24.0
 at one row: D1 does not reach them.
