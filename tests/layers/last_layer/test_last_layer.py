@@ -1,6 +1,6 @@
 """Formulas of the last-layer heads against closed forms and references (design 0002, §6).
 
-test_contract.py runs the SPEC rules on them through cases.py; this file checks what is
+test_contract.py runs the SPEC rules on them through cases; this file checks what is
 specific to a Bayesian last layer: the bound, the KL, the posterior optimum, the predictive
 approximations, the feature density, the warnings and the errors.
 """

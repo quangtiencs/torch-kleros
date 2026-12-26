@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import torch
 
-# Make tests/layers/heads/cases.py importable as "cases".
+# Make the package tests/layers/heads/cases importable as "cases".
 sys.path.insert(0, str(Path(__file__).parent / "layers" / "heads"))
 
 # The dynamo ONNX exporter logs one warning per optional torchvision op.

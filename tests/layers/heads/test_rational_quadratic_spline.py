@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 import torch.nn as nn
-from cases import _RationalSplineReference
+from cases.rational_quadratic_spline import _RationalSplineReference
 from scipy import integrate
 from torch import Tensor
 

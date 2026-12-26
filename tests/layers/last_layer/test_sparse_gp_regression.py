@@ -1,6 +1,6 @@
 """SparseGPRegressionNormal against the unwhitened SVGP, the exact GP and its own contract.
 
-test_contract.py runs the SPEC rules on it through cases.py; this file checks the formulas
+test_contract.py runs the SPEC rules on it through cases; this file checks the formulas
 of design 0006: the predictive, the bound, the KL, the score, the initialisation, the
 numerics, the export constants and the warnings.
 """

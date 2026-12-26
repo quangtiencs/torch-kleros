@@ -1,4 +1,4 @@
-"""Every SPEC rule, run against every head in cases.py."""
+"""Every SPEC rule, run against every head in cases."""
 
 import inspect
 import math
@@ -163,9 +163,10 @@ def test_cdf_matches_reference(case: Case) -> None:
 
 def _atoms(case: Case) -> list[float]:
     """Points where the head puts a mass besides integers: bounds, the zero of a gate."""
-    if case.cls is kleros.layers.IndependentCensoredNormal:
+    # By name: the tests of one family import no other head (Bazel, design 0044).
+    if case.cls.__name__ == "IndependentCensoredNormal":
         return [float(case.kwargs[k]) for k in ("low", "high") if case.kwargs.get(k) is not None]
-    if case.cls is kleros.layers.IndependentZeroOneInflatedBeta:
+    if case.cls.__name__ == "IndependentZeroOneInflatedBeta":
         return [0.0, 1.0]
     if case.zero_atom or "ZeroInflated" in case.cls.__name__:
         return [0.0]

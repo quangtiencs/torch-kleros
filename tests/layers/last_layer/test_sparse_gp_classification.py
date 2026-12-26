@@ -1,6 +1,6 @@
 """SparseGPClassificationCategorical: training objectives, predictive, scores, density, export.
 
-test_contract.py runs the SPEC rules on it through cases.py, and
+test_contract.py runs the SPEC rules on it through cases, and
 test_sparse_gp_regression.py checks the GP core it shares with the regression head; this
 file checks the formulas specific to classification in design 0006: the Jensen and delta
 objectives against Monte Carlo, the mean-field predictive and its entropy, the feature

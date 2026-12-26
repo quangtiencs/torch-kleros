@@ -86,8 +86,11 @@ src/kleros/
 
 tests/                     # mirrors src/kleros
   layers/heads/
-    cases.py               # one entry per head: constructor kwargs + torch.distributions reference
-    test_contract.py       # runs every SPEC rule against every head in cases.py
+    cases/                 # one entry per head: constructor kwargs + torch.distributions reference
+      __init__.py          # FAMILIES; CASES of every family, or of those KLEROS_CASES names
+      _case.py             # the Case record and the references several families share
+      normal.py            # one module per family of heads, as in src/kleros/layers
+    test_contract.py       # runs every SPEC rule against every head in cases/
     test_golden_layout.py
     test_<family>.py       # only formulas specific to one head
   layers/bayesian/
@@ -197,8 +200,9 @@ One change contains all of:
    `layers/embeddings/<name>.py`, `layers/random_features/<name>.py`,
    `layers/ensemble/<name>.py` or `layers/matryoshka/<name>.py`, re-exported from `kleros/layers/__init__.py`.
 2. Its entry in `CATALOG.md` (and a new constraint in `SPEC.md` §5, if any).
-3. For heads: an entry in `tests/layers/heads/cases.py` (so the contract and golden layout tests
-   cover it), plus `test_<family>.py` for formulas specific to it and its restrictions.
+3. For heads: an entry in `tests/layers/heads/cases/<family>.py`, a new module of which is
+   also in `FAMILIES` of `cases/__init__.py` (so the contract and golden layout tests cover
+   it), plus `test_<family>.py` for formulas specific to it and its restrictions.
    The contract tests also cover `entropy`, `expected_excess`, `upper_cvar` and `lower_cvar`.
 4. A full docstring, its entry in `docs/api/`, and a section in `docs/user_guide/`
    ("Documentation" below). If it implements a method from a paper or a book, a row in

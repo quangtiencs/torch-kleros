@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 import torch.nn as nn
-from cases import _SplineReference
+from cases.spline_quantile import _SplineReference
 from scipy import integrate
 
 import kleros
