@@ -17,9 +17,6 @@ from torch import Tensor, nn
 from kleros._typing import Noise, Params
 from kleros.layers.bayesian._base import BayesianModule
 from kleros.layers.heads._base import DistributionHead, _levels
-from kleros.layers.heads.stable import IndependentStable
-from kleros.layers.heads.student_t_learned_df import IndependentStudentTLearnedDf
-from kleros.layers.last_layer._gp import _SparseGP
 
 __all__ = ["ServedProgram", "export_onnx", "export_pt2", "find_head", "load_pt2"]
 
@@ -142,7 +139,8 @@ def _eval_mode(model: nn.Module) -> Iterator[None]:
     # inverse Cholesky factor of their inducing points once, as a constant: ONNX has no
     # Cholesky (design 0006, D5). IndependentStudentTLearnedDf freezes its df, and
     # IndependentStable its alpha and beta, so that their quantiles are constants of the
-    # graph (design 0013, D7; design 0028).
+    # graph (design 0013, D7; design 0028). Each of them has _export_constants; found by
+    # name, so that serving imports none of them (design 0044).
     modes = [(m, m.training) for m in model.modules()]
     samplers = [(m, m._mc_sample) for m in model.modules() if isinstance(m, BayesianModule)]
     try:
@@ -151,8 +149,9 @@ def _eval_mode(model: nn.Module) -> Iterator[None]:
             m._mc_sample = False
         with torch.no_grad(), ExitStack() as constants:
             for sub in model.modules():
-                if isinstance(sub, (_SparseGP, IndependentStudentTLearnedDf, IndependentStable)):
-                    constants.enter_context(sub._export_constants())
+                export_constants = getattr(sub, "_export_constants", None)
+                if export_constants is not None:
+                    constants.enter_context(export_constants())
             yield
     finally:
         for module, mode in modes:
