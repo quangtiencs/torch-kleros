@@ -10,7 +10,7 @@ each choice. This file is the index from a published method to both.
 
 **Keeping it current.** A change that implements a method from a paper or a book adds its
 row in the same commit, with the reference in the docstring of the public name
-(`AGENTS.md`, "Documentation"). A row names a public path, or a function of `_math.py` for
+(`AGENTS.md`, "Documentation"). A row names a public path, or a function of `kleros._math` for
 numerical methods. A method that is removed loses its row.
 
 ## Distributions of the target

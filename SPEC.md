@@ -402,10 +402,10 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
   `where`, `cumsum`, `gather`, `clamp`, `matmul`, `concat`, reductions. Not allowed: `lgamma`, `digamma`,
   `erfinv`, `erfc`, `gammainc`, `betainc`, `searchsorted`, `torch.distributions`, random
   sampling, `.item()`.
-- **8.9 Special functions**: the forbidden torch ops have ONNX-safe replacements in `_math.py`, the
-  same code in eager and exported graphs (design 0001, D7). `CATALOG.md`, "Special
-  functions", lists each with its method and accuracy; `tests/test_math.py` checks every
-  bound against scipy.
+- **8.9 Special functions**: the forbidden torch ops have ONNX-safe replacements in
+  `kleros._math`, the same code in eager and exported graphs (design 0001, D7). `CATALOG.md`,
+  "Special functions", lists each with its method and accuracy; `tests/test_math.py` checks
+  every bound against scipy.
 - **8.10 Sparse GP heads** (design 0006, D4): squared distances in the expanded form after
   centring both arguments on the mean of the inducing points, clamped at 0; `K_ZZ` factorised
   in float64 with a fixed jitter `1e-6·σ₀²` (no retry loop), or in float32 with `1e-4·σ₀²` on

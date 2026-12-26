@@ -931,7 +931,7 @@ changes the output.
 ## Special functions
 
 The torch ops that `SPEC.md` §8 forbids on the serving path have ONNX-safe replacements in
-`_math.py`, the same code in eager and exported graphs (design 0001, D7):
+`kleros._math`, the same code in eager and exported graphs (design 0001, D7):
 
 | Function | Method | Error |
 |---|---|---|

@@ -478,15 +478,17 @@ def test_betainc_shapes_at_least_one_leave_the_result_unchanged(dtype) -> None:
 
 def test_betainc_shapes_at_least_one_build_neither_bgrat_nor_the_series(monkeypatch) -> None:
     """``b_at_least_one`` builds no ``bgrat``; with ``a_at_least_one`` no series either."""
+    # betainc looks these names up in the module that defines it.
+    from kleros._math import beta as beta_math
 
     def fail(*args, **kwargs):
         raise AssertionError("built a method that these shapes never select")
 
     a, b, x = torch.full((4,), 2.0), torch.full((4,), 3.0), torch.full((4,), 0.7)
-    monkeypatch.setattr(_math, "_bgrat_log", fail)
-    monkeypatch.setattr(_math, "_bgrat_coefficients", fail)
+    monkeypatch.setattr(beta_math, "_bgrat_log", fail)
+    monkeypatch.setattr(beta_math, "_bgrat_coefficients", fail)
     _math.betainc(a, b, x, 1 - x, b_at_least_one=True)
-    monkeypatch.setattr(_math, "log_sum_exp_series_blocks", fail)
+    monkeypatch.setattr(beta_math, "log_sum_exp_series_blocks", fail)
     _math.betainc(a, b, x, 1 - x, a_at_least_one=True, b_at_least_one=True)
     with pytest.raises(AssertionError, match="never select"):
         _math.betainc(a, b, x, 1 - x, b_at_least_one=True)

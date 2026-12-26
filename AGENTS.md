@@ -21,7 +21,7 @@ for. Each rule starts with its ID (`§8.6`); cite rules by ID in commits and rev
 | A loss, or `kleros.infer` | §6, §8, §10, §12 | |
 | A metric (`kleros.metrics`), or `cdf_below` | §2, §6, §9, §17 | `docs/user_guide/metrics.rst` |
 | Export or serving | §8, §14 | |
-| `_math.py` | §8 | `CATALOG.md`, "Special functions"; rerun the heads it affects ("Adding a layer", step 7) |
+| `_math/` | §8 | `CATALOG.md`, "Special functions"; rerun the heads it affects ("Adding a layer", step 7) |
 | A constraint or the raw layout | §5, §15 | `tests/layers/heads/test_golden_layout.py` first |
 | Docs, examples, the skill | §2 | "Documentation" below |
 
@@ -43,7 +43,11 @@ src/kleros/
   py.typed
   _typing.py               # Params, Noise
   _lazy.py                 # lazy namespaces (PEP 562): a file is imported when a name is read
-  _math.py                 # shared ONNX-safe helpers (normal cdf, bisection, ...)
+  _math/                   # shared ONNX-safe helpers, one module per family; __init__.py
+                           # re-exports them lazily
+    basic.py · roots.py    # constants, expm1, log1p, ...; bisection, Newton and Halley
+    normal.py · gamma.py · beta.py · weibull.py · vonmises.py · rps.py · bessel.py
+    student_t.py · expint.py · counts.py
   constraints.py           # kleros.constraints
   layers/                  # kleros.layers
     __init__.py            # re-exports every public layer, lazily (_lazy.py)
@@ -212,7 +216,7 @@ One change contains all of:
    updates `benchmarks/results/head_evaluation.json` and the table of
    `docs/user_guide/evaluation.rst` (`tests/test_evaluation.py` checks both). A verdict other
    than "stable" is explained in the head's Notes. Rerun the heads that a change to shared code
-   (`_math.py`, a base class, a constraint) affects.
+   (`_math/`, a base class, a constraint) affects.
 
 ## Documentation
 
@@ -372,7 +376,7 @@ class IndependentStudentT(DistributionHead):
 - Every change lands with its tests. The suite and the examples stay green.
 - Every number of the error column of the "Special functions" table of `CATALOG.md` has its
   measurement in `tests/test_accuracy_claims.py`, which reads the number from the table. A
-  change to `_math.py` that moves an error, or a new number in that column, updates both.
+  change to `_math/` that moves an error, or a new number in that column, updates both.
 - Reference comparisons (`torch.distributions`, scipy): float64, fixed seeds, `rtol=1e-6`.
 - float32, ONNX and `init_bias_` round-trips: `rtol=1e-4` plus `atol=1e-5 * max(1, |target_scale|)`.
 - Bisection quantiles: test only `q ∈ [1e-4, 1 − 1e-4]`.
@@ -423,7 +427,7 @@ English:
 | `ensemble` | `layers/ensemble/` |
 | `matryoshka` | `layers/matryoshka/` |
 | `constraints`, `losses`, `infer`, `serving`, `metrics` | The namespace of that name |
-| `core` | `__init__.py`, `_lazy.py`, `_math.py`, `_typing.py` |
+| `core` | `__init__.py`, `_lazy.py`, `_math/`, `_typing.py` |
 | `spec` | `SPEC.md`, `CATALOG.md` |
 | `agents` | `AGENTS.md` |
 | `user-guide`, `api`, `gallery` | `docs/user_guide/`, `docs/api/`, `examples/` |
@@ -490,7 +494,7 @@ release follows, its notes condensed from the `CHANGELOG.md` section.
 1. Every description of a changed name still matches the code ("Descriptions follow the
    code" in "Documentation").
 2. Every new or changed number (an error bound, a domain, a count of terms) was measured, and
-   the measurement is a test. A bound of `_math.py` is in the "Special functions" table of
+   the measurement is a test. A bound of `_math/` is in the "Special functions" table of
    `CATALOG.md`.
 3. Every new mathematical statement (an inequality, "exact", "unbiased", "at most",
    "equivalent") has a test or a derivation in its design record; otherwise it is weakened
