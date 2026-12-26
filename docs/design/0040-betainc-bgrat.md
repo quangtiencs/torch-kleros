@@ -152,6 +152,15 @@ recurrence. Tails there are large unless `b` is tiny (relative error 3e-2 at wor
 grid of A3, absolute 8e-6). Paulson's approximation above the switch keeps an absolute
 accuracy only, as before.
 
+**Addendum (2026-12-26, review after design 0042).** The same holds in float64 below
+`a = 8`, which this section left out: for `b < 1 ≤ a < 8` beyond 1/2 the result is
+`1 − I`, accurate to 2.1e-14 absolute, so a lower tail below that is lost (`b` below
+about 1e-12; at `a = 3`, `b = 1e-20`, `x = 0.75` it gives 4.1e-15 for 3.6e-21). Outside
+that region, a result below 1/2 where a shape is below 1 is relative to 2.0e-13 in
+float64 and 1.3e-5 in float32 for shapes down to 1e-30 (against mpmath, 3000 points;
+`test_betainc_relative_where_a_shape_is_below_one`), better than the 1.5e-9 of A3,
+whose grid stopped at `b = 1e-4`.
+
 ## References
 
 1. DiDonato, A. R. and Morris, A. H. (1992). Algorithm 708: Significant digit computation

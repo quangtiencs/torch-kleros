@@ -1923,9 +1923,11 @@ def betainc(
     0039. In float32, for
     ``min(a, b) < 1e5``, <= 1.3e-5 within 9 standard deviations of the mean, again from
     Paulson's approximation, and <= 1.2e-5 for any ``x``. Below the switch a result
-    below 1/2 keeps its relative accuracy (1.5e-9 in float64 and 1.4e-5 in float32 where
-    a shape is below 1, design 0040), except in float32 for ``b < 1`` and ``a < 3`` beyond
-    ``x = 1/2``, where it is ``1 - I``. ``series_only`` (see :func:`betainc_at`) builds the
+    below 1/2 keeps its relative accuracy (where a shape is below 1, 2e-13 in float64 and
+    1.3e-5 in float32, shapes down to 1e-30; design 0040), except for ``b < 1`` beyond
+    ``x = 1/2`` with ``a`` below the least ``a`` of ``bgrat`` (3 in float32, 8 in
+    float64): there it is ``1 - I``, accurate in float64 to 2.1e-14 absolute, so a lower
+    tail below that is lost. ``series_only`` (see :func:`betainc_at`) builds the
     series alone; ``a_at_least_one`` and ``b_at_least_one`` leave out the methods that such
     shapes never select.
     """

@@ -507,18 +507,18 @@ def test_lgamma1p_of_bgrat_up_to_one(dtype, rtol, atol) -> None:
     assert np.max(err[~low]) <= atol
 
 
-@pytest.mark.parametrize(("dtype", "low", "rtol"), [(F64, 1.0, 5e-9), (F32, 3.0, 5e-5)])
+@pytest.mark.parametrize(("dtype", "low", "rtol"), [(F64, 8.0, 1e-12), (F32, 3.0, 5e-5)])
 def test_betainc_lower_tail_beyond_one_half_where_b_is_below_one(dtype, low, rtol) -> None:
     """TOMS 708's ``bgrat`` keeps ``I_x(a, b)`` relative for ``b < 1`` at ``x > 1/2``.
 
     The series took it as ``1 - I_{1-x}(b, a)``: 0 or noise in float32 below a level of
     about 1e-7 (Beta(10, 0.001) put 11 in 2 million float32 samples more than 3 standard
-    deviations off). Measured (design 0040): 1.5e-9 and 1.4e-5. In float32 ``a < 3`` keeps
-    the series; float64 resolves the tail from ``a = 1``.
+    deviations off). Measured: 3.4e-13 and 1.2e-5, ``b`` down to 1e-30. Below the least
+    ``a`` of ``bgrat`` (3 in float32, 8 in float64) the series remains.
     """
     rng = np.random.default_rng(6)
     a = np.exp(rng.uniform(np.log(low), np.log(1e5), 20000))
-    b = np.exp(rng.uniform(np.log(1e-4), 0, 20000))
+    b = np.exp(rng.uniform(np.log(1e-30), 0, 20000))
     y = np.exp(rng.uniform(np.log(1e-12), np.log(0.5), 20000))
     a, b, y = (_t(v, dtype).double().numpy() for v in (a, b, y))
     x = 1 - y if dtype == F64 else _t(1 - y, dtype).double().numpy()
@@ -526,6 +526,59 @@ def test_betainc_lower_tail_beyond_one_half_where_b_is_below_one(dtype, low, rto
     keep = (ref < 0.5) & (ref > (1e-290 if dtype == F64 else 1e-30))
     got = _math.betainc(_t(a, dtype), _t(b, dtype), _t(x, dtype), _t(y, dtype))
     assert np.max(np.abs(got.double().numpy()[keep] / ref[keep] - 1)) <= rtol
+
+
+def test_betainc_float64_below_the_least_a_of_bgrat_is_one_minus_i() -> None:
+    """For ``b < 1 <= a < 8`` beyond ``x = 1/2`` float64 keeps the series' ``1 - I``.
+
+    Absolute error 2.1e-14, so a result ``I`` is relative to about ``2e-14 / I``: a lower
+    tail below the rounding of ``1 - I`` (``b`` below about 1e-12) is lost.
+    """
+    rng = np.random.default_rng(6)
+    a = np.exp(rng.uniform(0, np.log(8), 20000))
+    b = np.exp(rng.uniform(np.log(1e-30), 0, 20000))
+    y = np.exp(rng.uniform(np.log(1e-12), np.log(0.5), 20000))
+    ref = special.betaincc(b, a, y)
+    keep = ref < 0.5
+    got = _math.betainc(_t(a, F64), _t(b, F64), _t(1 - y, F64), _t(y, F64)).numpy()
+    assert np.max(np.abs(got[keep] - ref[keep])) <= 5e-14
+
+
+@pytest.mark.parametrize(("dtype", "rtol"), [(F64, 1e-12), (F32, 3e-5)])
+def test_betainc_relative_where_a_shape_is_below_one(dtype, rtol) -> None:
+    """Below 1/2 the result is relative wherever a shape is below 1, down to 1e-30.
+
+    Against mpmath (from ``y`` beyond 1/2, as ``betainc`` reads it), shapes from 1e-30 to
+    1e5, except beyond ``x = 1/2`` with ``b < 1`` below the least ``a`` of ``bgrat``.
+    Measured on 3000 points: 2.0e-13 in float64 and 1.3e-5 in float32.
+    """
+    rng = np.random.default_rng(7)
+    n = 400
+    a = np.exp(rng.uniform(np.log(1e-30), np.log(1e5), n))
+    b = np.exp(rng.uniform(np.log(1e-30), np.log(1e5), n))
+    both = np.minimum(a, b) >= 1
+    b[both] = np.exp(rng.uniform(np.log(1e-30), 0, both.sum()))
+    t = _t(rng.uniform(-40, 40, n), dtype)
+    x, y = torch.sigmoid(t), torch.sigmoid(-t)
+    a, b = (_t(v, dtype).double().numpy() for v in (a, b))
+    xd, yd = x.double().numpy(), y.double().numpy()
+    one_minus = (b < 1) & (a < _math.BETAINC_BGRAT_MIN[dtype]) & (xd > 0.5)
+    keep = ~one_minus & (np.minimum(xd, yd) >= torch.finfo(dtype).tiny)
+
+    def ref_of(p: float, q: float, u: float, v: float) -> float:
+        with mpmath.workdps(40 + int(-np.log10(min(u, v)))):
+            w = mpmath.mpf(u) if u <= 0.5 else 1 - mpmath.mpf(v)
+            try:
+                return float(mpmath.betainc(mpmath.mpf(p), mpmath.mpf(q), 0, w, regularized=True))
+            except ValueError:  # mpmath does not converge at a few extreme points
+                return math.nan
+
+    rows = zip(a, b, xd, yd, keep, strict=True)
+    ref = np.array([ref_of(*v) if k else math.nan for *v, k in rows])
+    keep &= np.isfinite(ref) & (ref < 0.5) & (ref > (1e-290 if dtype == F64 else 1e-30))
+    got = _math.betainc(_t(a, dtype), _t(b, dtype), x, y).double().numpy()
+    assert keep.sum() > 80
+    assert np.max(np.abs(got[keep] / ref[keep] - 1)) <= rtol
 
 
 def test_betainc_open_point_of_design_0023() -> None:
