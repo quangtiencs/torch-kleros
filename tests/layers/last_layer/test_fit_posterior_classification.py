@@ -122,12 +122,13 @@ def test_event_shape_and_masks() -> None:
     _, grads = _bound(head, phi, y_masked, mask=observed)
     assert max(grads[k] for k in DISC_POSTERIOR) < 1e-5, grads
     rows = observed[:, 0]
-    a = Disc(in_features=5, num_categories=4).double().fit_posterior_([(phi, y, rows)], tol=TOL)
-    b = (
-        Disc(in_features=5, num_categories=4)
-        .double()
-        .fit_posterior_([(phi[rows], y[rows])], tol=TOL)
-    )
+    # MM stops about 3e-7 from the optimum, depending on the start: both heads start from
+    # the same state, so that only the mask differs.
+    a = Disc(in_features=5, num_categories=4).double()
+    b = Disc(in_features=5, num_categories=4).double()
+    b.load_state_dict(a.state_dict())
+    a.fit_posterior_([(phi, y, rows)], tol=TOL)
+    b.fit_posterior_([(phi[rows], y[rows])], tol=TOL)
     _assert_same(a, b, rtol=1e-6, atol=1e-8)
 
 
