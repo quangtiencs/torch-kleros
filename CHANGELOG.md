@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-27
+
 ### Changed
 
 - The quantiles of `IndependentBeta`, `Dirichlet`, `IndependentZeroOneInflatedBeta` and
