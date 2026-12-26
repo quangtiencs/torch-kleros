@@ -11838,8 +11838,8 @@
   "stability": {
    "finite_loss_x10": 1.0,
    "finite_grad_x10": 1.0,
-   "finite_loss_x30": 0.943359375,
-   "finite_grad_x30": 0.998046875,
+   "finite_loss_x30": 1.0,
+   "finite_grad_x30": 1.0,
    "logprob_f32_error_typical": 1.8822168592992513e-07,
    "quantile_f32_error_typical": 2.370056785827579e-07,
    "quantile_f32_kept_typical": 1.0,
@@ -12125,14 +12125,14 @@
     "q0.5",
     "q0.9"
    ],
-   "eager_ms": 2.057833014987409,
-   "onnx_export_s": 4.182773667038418,
+   "eager_ms": 2.0180625142529607,
+   "onnx_export_s": 3.8418145830510184,
    "onnx_nodes": 1042,
    "onnx_kb": 628.443,
-   "onnx_ms": 4.055291530676186,
-   "pt2_ms": 2.8202919638715684,
-   "aoti_compile_s": 11.879180499934591,
-   "aoti_ms": 1.635041437111795
+   "onnx_ms": 4.053229000419378,
+   "pt2_ms": 2.7519164723344147,
+   "aoti_compile_s": 12.873511124984361,
+   "aoti_ms": 1.3856459991075099
   }
  },
  "IndependentSplineQuantile": {

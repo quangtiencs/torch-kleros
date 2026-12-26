@@ -62,3 +62,47 @@ def test_quantiles_invert_the_cdf_for_every_df(df, dtype) -> None:
     wide = {k: v[:, None].expand(3, len(levels)) for k, v in p64.items()}
     err = (head.cdf(wide, q) - torch.tensor(levels, dtype=torch.float64)).abs()
     assert float(err.max()) <= (1e-12 if dtype == torch.float64 else 2e-6)
+
+
+@pytest.mark.parametrize("df", [1.0, 4.0, 30.0])
+def test_float32_log_prob_and_gradient_far_from_loc(df) -> None:
+    # An asymmetry far from 1 puts u = z * asymmetry beyond 1.8e19, where u * u overflows
+    # float32, while the log density is a few hundred (design 0041): the reference is the
+    # same formula in float64, where u * u does not overflow.
+    import math
+
+    head = kleros.layers.IndependentSkewStudentT(df=df)
+    g = torch.Generator().manual_seed(0)
+    n = 512
+    p64 = {
+        "loc": torch.randn(n, generator=g, dtype=torch.float64) * 30,
+        "scale": torch.exp(torch.empty(n, dtype=torch.float64).uniform_(-14, 3, generator=g)),
+        # the range of the constraint: from min_positive to exp(80)
+        "asymmetry": torch.exp(
+            torch.empty(n, dtype=torch.float64).uniform_(math.log(1e-6), 80, generator=g)
+        ),
+    }
+    p64 = {k: v.float().double() for k, v in p64.items()}  # representable in float32
+    y64 = (torch.randn(n, generator=g, dtype=torch.float64) * 30).float().double()
+    z = (y64 - p64["loc"]) / p64["scale"]
+    a = p64["asymmetry"]
+    u = torch.where(z >= 0, z / a, z * a)
+    log_norm = math.lgamma((df + 1) / 2) - math.lgamma(df / 2) - 0.5 * math.log(df * math.pi)
+    ref = (
+        math.log(2.0)
+        + torch.log(a)
+        - torch.log1p(a * a)
+        - torch.log(p64["scale"])
+        + log_norm
+        - (df + 1) / 2 * torch.log1p(u * u / df)
+    )
+    assert bool((u.abs() > 1e19).any()) and bool((u.abs() < 1e4).any())
+    p32 = {k: v.float().requires_grad_() for k, v in p64.items()}
+    lp = head.log_prob(p32, y64.float())
+    torch.testing.assert_close(lp.double(), ref, rtol=1e-6, atol=1e-5)
+    grads = torch.autograd.grad(lp.sum(), list(p32.values()))
+    assert all(bool(torch.isfinite(t).all()) for t in grads)
+    q64 = {k: v.clone().requires_grad_() for k, v in p64.items()}
+    grads64 = torch.autograd.grad(head.log_prob(q64, y64).sum(), list(q64.values()))
+    for t32, t64 in zip(grads, grads64, strict=True):
+        torch.testing.assert_close(t32.double(), t64, rtol=1e-4, atol=1e-5)

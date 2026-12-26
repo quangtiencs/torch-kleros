@@ -27,6 +27,10 @@ _CRPS_SERIES = 1e-3
 # most 1/4): w P(0 < T < w) - K (1 - ...) halves, and 1/2 - P(T > w) loses digits.
 _A_SERIES = 0.5
 _A_TERMS = 30
+# Beyond |u| = 1e4 sqrt(nu) the density takes log1p(u^2 / nu) from log |u|, formed from
+# log |y - loc|, log scale and log asymmetry: u * u overflows float32 from |u| of 1.8e19,
+# which an asymmetry far from 1 reaches, where the log density is still small (design 0041).
+_LOG_FAR = math.log(1e4)
 
 
 class IndependentSkewStudentT(DistributionHead):
@@ -290,16 +294,25 @@ class IndependentSkewStudentT(DistributionHead):
     def _log_prob(self, p: Params, y: Tensor) -> Tensor:
         scale, g = p["scale"], p["asymmetry"]
         log_g = torch.log(g)
-        z = (y - p["loc"]) / scale
-        u = torch.where(z >= 0, z / g, z * g)
+        d = y - p["loc"]
+        log_scale = torch.log(scale)
+        # log |u| = log |z| -+ log g; far from loc, log1p(u^2 / nu) = 2 log |u| - log nu
+        # + log1p(nu / u^2), with neither u nor u^2 formed. Safe arguments on both sides,
+        # so that no inf of the side not taken reaches the gradient.
+        positive = d >= 0
+        with torch.no_grad():
+            log_abs_u = torch.log(d.abs()) - log_scale + torch.where(positive, -log_g, log_g)
+            far = log_abs_u - 0.5 * math.log(self.df) > _LOG_FAR
+        d_far = torch.where(far, d, torch.ones_like(d))
+        log_u = torch.log(d_far.abs()) - log_scale + torch.where(positive, -log_g, log_g)
+        log_u = torch.where(far, log_u, torch.full_like(log_u, _LOG_FAR))
+        log_far = 2 * log_u - math.log(self.df) + torch.log1p(self.df * torch.exp(-2 * log_u))
+        z = torch.where(far, torch.zeros_like(d), d) / scale
+        u = torch.where(positive, z / g, z * g)
+        log_kernel = torch.where(far, log_far, torch.log1p(u * u / self.df))
         # log(2 g / (1 + g^2)) = log 2 + log g - softplus(2 log g), safe for all g > 0.
         log_prefactor = math.log(2.0) + log_g - F.softplus(2 * log_g)
-        return (
-            log_prefactor
-            - torch.log(scale)
-            + self._log_norm
-            - (self.df + 1) / 2 * torch.log1p(u * u / self.df)
-        )
+        return log_prefactor - log_scale + self._log_norm - (self.df + 1) / 2 * log_kernel
 
     def _cdf_values(self, loc: Tensor, scale: Tensor, g: Tensor, y: Tensor) -> Tensor:
         log_p0, log_1mp0 = self._log_p0(torch.log(g))

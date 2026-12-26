@@ -48,6 +48,11 @@ affected heads.
   asymptotic expansion `bgrat`, whose result keeps its relative accuracy, instead of
   `1 − I` from the series. At one row a served beta head costs about 1.3 times as much
   as before this change, and one beta quantile in eager mode about 1.5 times.
+- `IndependentSkewStudentT.log_prob` far from `loc` (design 0041): with an asymmetry far
+  from 1, `u = z γ` passed 1.8e19 and its square overflowed float32, so the loss was
+  `inf` where the negative log likelihood is a few hundred (58 of 1024 rows at raw
+  outputs of scale 30 in the evaluation). It is now formed from `log |u|` there; the head
+  is rated "stable".
 
 ## [0.24.0] - 2026-12-25
 

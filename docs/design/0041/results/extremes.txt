@@ -1,0 +1,95 @@
+torch 2.15.0
+== IndependentBeta (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 2
+      2 x DivBackward0 (inf), _math.py:764 phi_ratio: r = num / den; float64 |grad| 7e+26 to 1e+33
+== IndependentGamma (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 4
+      3 x MulBackward0 (inf), layers/heads/gamma.py:431 _log_prob: - k * _math.phi_ratio(y_safe, scale * k); float64 |grad| 2e+28 to 7e+34
+      1 x SoftplusBackward0 (inf), constraints.py:251 forward: return F.softplus(raw) + min_positive; float64 |grad| 4e+33 to 4e+33
+== IndependentNegativeBinomial (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 15
+      13 x DivBackward0 (inf), _math.py:764 phi_ratio: r = num / den; float64 |grad| 1e+13 to 2e+26
+      2 x LogBackward0 (inf), layers/heads/negative_binomial.py:392 _log_prob: lp = _math.log_beta_prefactor(r, k + 1, p; float64 |grad| 3e-16 to 1e-13; 2 at most 1e6
+== IndependentZeroInflatedNegativeBinomial (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 8
+      4 x DivBackward0 (nan), _math.py:764 phi_ratio: r = num / den; float64 |grad| 2e-07 to 1e+00; 4 at most 1e6
+      2 x LogBackward0 (inf), layers/heads/negative_binomial.py:392 _log_prob: lp = _math.log_beta_prefactor(r, k + 1, p; float64 |grad| 3e-12 to 9e-06; 2 at most 1e6
+      2 x DivBackward0 (inf), _math.py:764 phi_ratio: r = num / den; float64 |grad| 1e+13 to 3e+14
+== IndependentZeroOneInflatedBeta (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 1
+      1 x DivBackward0 (inf), _math.py:764 phi_ratio: r = num / den; float64 |grad| 4e+33 to 4e+33
+== IndependentHurdleGamma (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 3
+      2 x MulBackward0 (inf), layers/heads/gamma.py:431 _log_prob: - k * _math.phi_ratio(y_safe, scale * k); float64 |grad| 1e+16 to 6e+19
+      1 x SoftplusBackward0 (inf), constraints.py:251 forward: return F.softplus(raw) + min_positive; float64 |grad| 4e+33 to 4e+33
+== IndependentKumaraswamy (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 1
+      1 x LogBackward0 (inf), _math.py:1465 log1mexp: a = torch.log(-expm1(torch.where(near, xc, torch.full_like(xc, -1.; float64 |grad| 1e+25 to 1e+25
+== IndependentLogLogistic (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 1
+      1 x LogBackward0 (inf), layers/heads/weibull.py:501 _log_ratio: diff = torch.log(y) - torch.log(scale); float64 |grad| 1e+25 to 1e+25
+== IndependentDagum (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 10, float64 beyond float32 10; finite loss, gradient not: 1
+      1 x LogBackward0 (inf), layers/heads/weibull.py:501 _log_ratio: diff = torch.log(y) - torch.log(scale); float64 |grad| 4e+34 to 4e+34
+== IndependentTweedie (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 3, float64 beyond float32 3; finite loss, gradient not: 11
+      8 x DivBackward0 (inf), layers/heads/tweedie.py:256 _log_terms_density: lam_, z = lam[..., None], (lam * y / mu)[.; float64 |grad| 4e+32 to 8e+38
+      3 x LogBackward0 (inf), _math.py:769 phi_ratio: direct = u - (torch.log(num) - torch.log(den)); float64 |grad| 1e-06 to 2e+00; 3 at most 1e6
+== IndependentAsymmetricLaplace (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 3, float64 beyond float32 3; finite loss, gradient not: 1
+      1 x DivBackward0 (inf), layers/heads/asymmetric_laplace.py:184 _log_prob: z = (y - p["loc"]) / scale; float64 |grad| 4e+35 to 4e+35
+== IndependentSkewStudentT (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 58, float64 beyond float32 0; float64 loss of the others 2.4e+02 to 5.5e+02; finite loss, gradient not: 0
+== IndependentJohnsonSU (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 82, float64 beyond float32 82; finite loss, gradient not: 16
+      10 x DivBackward0 (inf), layers/heads/johnson_su.py:181 _log_prob: z = torch.where(far, torch.zeros_like(d), d) / s; float64 |grad| 1e+35 to 2e+38
+      4 x SoftplusBackward0 (inf), constraints.py:251 forward: return F.softplus(raw) + min_positive; float64 |grad| 2e+33 to 3e+38
+      2 x MulBackward0 (inf), layers/heads/johnson_su.py:185 _log_prob: a = gamma + delta * asinh_z; float64 |grad| 1e+38 to 1e+39
+== StudentTCopulaLowRank (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 7
+      4 x MulBackward0 (inf), layers/heads/gamma.py:431 _log_prob: - k * _math.phi_ratio(y_safe, scale * k); float64 |grad| 1e+33 to 7e+35
+      1 x LogBackward0 (nan), _math.py:1465 log1mexp: a = torch.log(-expm1(torch.where(near, xc, torch.full_like(xc, -1.; float64 |grad| 1e+36 to 1e+36
+      1 x SoftplusBackward0 (inf), constraints.py:251 forward: return F.softplus(raw) + min_positive; float64 |grad| 4e+33 to 4e+33
+      1 x LogBackward0 (inf), _math.py:769 phi_ratio: direct = u - (torch.log(num) - torch.log(den)); float64 |grad| 5e+26 to 5e+26
+== GaussianCopulaLowRank (1024 rows)
+   x10: loss not finite 0, float64 beyond float32 0; finite loss, gradient not: 0
+   x30: loss not finite 37, float64 beyond float32 34; float64 loss of the others 1.8e+38 to 3.3e+38; finite loss, gradient not: 74
+      61 x DivBackward0 (inf), layers/heads/multivariate_normal_lowrank.py:24 woodbury_whiten: rt = r / d; float64 |grad| 1e+31 to 2e+38
+      4 x LogBackward0 (nan), _math.py:1465 log1mexp: a = torch.log(-expm1(torch.where(near, xc, torch.full_like(xc, -1.; float64 |grad| 7e+34 to 4e+35
+      3 x SoftplusBackward0 (inf), constraints.py:251 forward: return F.softplus(raw) + min_positive; float64 |grad| 2e+31 to 1e+36
+      2 x LinalgQrBackward0 (nan), layers/heads/multivariate_normal_lowrank.py:29 woodbury_whiten: _, rfac = torch.linal; float64 |grad| 7e+29 to 6e+35
+      1 x LogBackward0 (inf), _math.py:1220 parts: log_ratio = torch.log(torch.where(low, x_far, a)) - torch.log(a); float64 |grad| 1e+29 to 1e+29
+      1 x LinalgQrBackward0 (inf), layers/heads/multivariate_normal_lowrank.py:29 woodbury_whiten: _, rfac = torch.linal; float64 |grad| 4e+34 to 4e+34
+      1 x DivBackward0 (inf), layers/heads/gamma.py:464 _normal_score: x = torch.where(positive, y, scale) / scale; float64 |grad| 3e+35 to 3e+35
+      1 x MulBackward0 (inf), layers/heads/gamma.py:431 _log_prob: - k * _math.phi_ratio(y_safe, scale * k); float64 |grad| 1e+36 to 1e+36
+== MultivariateNormalTriL (1024 rows)
+   x10: loss not finite 1, float64 beyond float32 1; finite loss, gradient not: 15
+      15 x LinalgSolveTriangularBackward0 (inf), layers/heads/multivariate_normal.py:42 tril_whiten: x: Tensor = torch.li; float64 |grad| 4e+32 to 7e+36
+   x30: loss not finite 62, float64 beyond float32 59; float64 loss of the others 1.7e+38 to 2.9e+38; finite loss, gradient not: 43
+      43 x LinalgSolveTriangularBackward0 (inf), layers/heads/multivariate_normal.py:42 tril_whiten: x: Tensor = torch.li; float64 |grad| 3e+32 to 2e+38
+== IndependentGumbel (1024 rows)
+   x10: loss not finite 194, float64 beyond float32 194; finite loss, gradient not: 0
+   x30: loss not finite 230, float64 beyond float32 230; finite loss, gradient not: 1
+      1 x DivBackward0 (inf), layers/heads/_location_scale.py:164 _log_prob: return self._standard_log_prob((y - loc) / ; float64 |grad| 7e+38 to 7e+38
+== IndependentWeibull (1024 rows)
+   x10: loss not finite 204, float64 beyond float32 204; finite loss, gradient not: 1
+      1 x LogBackward0 (inf), layers/heads/weibull.py:501 _log_ratio: diff = torch.log(y) - torch.log(scale); float64 |grad| 5e+36 to 5e+36
+   x30: loss not finite 211, float64 beyond float32 211; finite loss, gradient not: 0
+== IndependentRightCensoredWeibull (1024 rows)
+   x10: loss not finite 204, float64 beyond float32 204; finite loss, gradient not: 1
+      1 x LogBackward0 (inf), layers/heads/weibull.py:501 _log_ratio: diff = torch.log(y) - torch.log(scale); float64 |grad| 5e+36 to 5e+36
+   x30: loss not finite 211, float64 beyond float32 211; finite loss, gradient not: 0
