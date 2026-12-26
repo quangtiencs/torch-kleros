@@ -159,7 +159,7 @@ def _centred_crps(mu: Tensor, r: Tensor, y: Tensor) -> Tensor:
     pos = n >= 1
     shape_b = torch.where(pos, n, torch.ones_like(n))
     prob, prob1 = r / (r + mu), mu / (r + mu)
-    g = _math.betainc(r + 1, shape_b, prob, prob1)
+    g = _math.betainc(r + 1, shape_b, prob, prob1, a_at_least_one=True, b_at_least_one=True)
     gc = 1 - g
     g = torch.where(pos, g, torch.zeros_like(g))
     gc = torch.where(pos, gc, torch.ones_like(gc))
@@ -395,7 +395,7 @@ class IndependentNegativeBinomial(DistributionHead):
     def _cdf_at(self, r: Tensor, prob: Tensor, prob1: Tensor, k: Tensor) -> Tensor:
         """``P(Y <= k)`` for integer-valued ``k`` (0 below 0)."""
         kk = torch.floor(k).clamp(min=-1.0)
-        c = _math.betainc(r.expand_as(kk), kk.clamp(min=0.0) + 1, prob, prob1)
+        c = _math.betainc(r.expand_as(kk), kk.clamp(min=0.0) + 1, prob, prob1, b_at_least_one=True)
         return torch.where(kk < 0, torch.zeros_like(c), c)
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:

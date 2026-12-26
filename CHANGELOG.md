@@ -19,6 +19,12 @@ affected heads.
   lower bound of the quantile at deep levels, where the start of `invbetai` lay units of
   `logit y` from the root. Accuracy is unchanged; the exported graph of the beta head
   has 13 % fewer ONNX nodes and serves its quantiles about a fifth faster.
+- The cdf, quantiles and CRPS of `IndependentBinomial`, `IndependentNegativeBinomial` and
+  `IndependentZeroInflatedNegativeBinomial` no longer build the methods of
+  `_math.betainc` that their shapes, at least 1, never select (design 0042): the series
+  and `bgrat` for the binomial head, `bgrat` for the negative binomial heads. Results are
+  the same bits; the exported binomial head has 36 % fewer ONNX nodes and the negative
+  binomial head 22 %, and at one row they serve about as fast as in 0.24.0 again.
 
 ### Fixed
 

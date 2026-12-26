@@ -448,6 +448,50 @@ def test_betainc_series_only_is_the_series_of_betainc(dtype) -> None:
         assert grat.any() == (p is a)
 
 
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_betainc_shapes_at_least_one_leave_the_result_unchanged(dtype) -> None:
+    """Where the shapes hold, the flags of design 0042 give the bits of the full function.
+
+    Value and gradient, over the continued fraction, Paulson's approximation and, for
+    ``b_at_least_one`` alone, the series where ``a < 1``; with the ends ``x = 0`` and 1.
+    """
+    rng = np.random.default_rng(4)
+    n = 4000
+    a = np.exp(rng.uniform(0, np.log(1e7), n))
+    a_any = np.exp(rng.uniform(np.log(1e-3), np.log(1e7), n))
+    b = np.exp(rng.uniform(0, np.log(1e7), n))
+    a[:100], b[100:200] = 1.0, 1.0
+    x = special.expit(rng.uniform(-30, 30, n))
+    x[:50], x[50:100] = 0.0, 1.0
+    for p, flags in (
+        (a, {"a_at_least_one": True, "b_at_least_one": True}),
+        (a_any, {"b_at_least_one": True}),
+    ):
+        results = []
+        for kw in ({}, flags):
+            args = [_t(v, dtype).requires_grad_() for v in (p, b, x)]
+            value = _math.betainc(args[0], args[1], args[2], 1 - args[2], **kw)
+            results.append((value, *torch.autograd.grad(value.sum(), args)))
+        for full, pruned in zip(*results, strict=True):
+            assert torch.equal(full, pruned)
+
+
+def test_betainc_shapes_at_least_one_build_neither_bgrat_nor_the_series(monkeypatch) -> None:
+    """``b_at_least_one`` builds no ``bgrat``; with ``a_at_least_one`` no series either."""
+
+    def fail(*args, **kwargs):
+        raise AssertionError("built a method that these shapes never select")
+
+    a, b, x = torch.full((4,), 2.0), torch.full((4,), 3.0), torch.full((4,), 0.7)
+    monkeypatch.setattr(_math, "_bgrat_log", fail)
+    monkeypatch.setattr(_math, "_bgrat_coefficients", fail)
+    _math.betainc(a, b, x, 1 - x, b_at_least_one=True)
+    monkeypatch.setattr(_math, "log_sum_exp_series_blocks", fail)
+    _math.betainc(a, b, x, 1 - x, a_at_least_one=True, b_at_least_one=True)
+    with pytest.raises(AssertionError, match="never select"):
+        _math.betainc(a, b, x, 1 - x, b_at_least_one=True)
+
+
 @pytest.mark.parametrize(("dtype", "low", "rtol"), [(F64, 1.0, 5e-9), (F32, 3.0, 5e-5)])
 def test_betainc_lower_tail_beyond_one_half_where_b_is_below_one(dtype, low, rtol) -> None:
     """TOMS 708's ``bgrat`` keeps ``I_x(a, b)`` relative for ``b < 1`` at ``x > 1/2``.

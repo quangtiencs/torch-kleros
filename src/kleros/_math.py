@@ -1684,7 +1684,12 @@ def _bgrat_log(
 
 
 def betainc_at(
-    a: Tensor, b: Tensor, series_only: bool = False
+    a: Tensor,
+    b: Tensor,
+    series_only: bool = False,
+    *,
+    a_at_least_one: bool = False,
+    b_at_least_one: bool = False,
 ) -> Callable[[Tensor, Tensor], Tensor]:
     """Return ``(x, y) -> betainc(a, b, x, y)`` with the terms of ``a`` and ``b`` computed once.
 
@@ -1695,12 +1700,24 @@ def betainc_at(
     ``x = 1/2`` (the Student's t, ``b = 1/2``, whose far tails come from
     :func:`log_betainc_lower`): only the series is built, without ``bgrat``, which would
     otherwise replace it beyond 1/2 for a large ``a``.
+
+    ``b_at_least_one`` and ``a_at_least_one`` are for callers whose shapes are at least 1
+    by construction (design 0042): ``bgrat``, which applies only where ``b < 1``, is not
+    built for ``b_at_least_one``, nor the series for both. The result is the same where
+    the shapes hold; elsewhere it comes from the methods that are built.
     """
     steps = BETAINC_CF_STEPS.get(a.dtype, 256)
     switch = BETAINC_SWITCHES.get(a.dtype, 30000.0)
     terms = BETAINC_SERIES_TERMS.get(a.dtype, 128)
     ab = a + b
-    small = torch.ones_like(a, dtype=torch.bool) if series_only else torch.minimum(a, b) < 1
+    use_series = series_only or not (a_at_least_one and b_at_least_one)
+    use_bgrat = not series_only and not b_at_least_one
+    if series_only:
+        small = torch.ones_like(a, dtype=torch.bool)
+    elif use_series:
+        small = torch.minimum(a, b) < 1
+    else:
+        small = torch.zeros_like(a, dtype=torch.bool)
     big = (a * b / ab > switch) & ~small
     mid = ~small & ~big
     one = torch.ones_like(a)
@@ -1715,9 +1732,10 @@ def betainc_at(
     cab = ca + cb
     if not series_only:
         cf_ab, cf_ba = _bfrac_coefficients(ca, cb, steps), _bfrac_coefficients(cb, ca, steps)
-    sa, sb = torch.where(small, a, one), torch.where(small, b, one)  # series
-    ss = sa + sb
-    if not series_only:
+    if use_series:
+        sa, sb = torch.where(small, a, one), torch.where(small, b, one)  # series
+        ss = sa + sb
+    if use_bgrat:
         # bgrat where a >= BETAINC_BGRAT_MIN > 1 > b: stand-in shapes elsewhere.
         grat = (b < 1) & (a >= BETAINC_BGRAT_MIN.get(a.dtype, 8.0))
         ga = torch.where(grat, a, torch.full_like(a, 10.0))
@@ -1772,18 +1790,18 @@ def betainc_at(
         x = no_grad_below_normal(torch.where(ends, half, x))
         y = no_grad_below_normal(torch.where(ends, half, y))
         log_pref = -(pa * phi_ratio(x, pa / ps) + pb * phi_ratio(y, pb / ps)) + half_log
-        series = _series(x, y, log_pref)
         if series_only:
+            series = _series(x, y, log_pref)
             return torch.where(at_zero, torch.zeros_like(series), torch.where(at_one, 1.0, series))
 
         # Where a is large and b below 1, I_x(a, b) beyond x = 1/2 from bgrat, with its
         # relative accuracy, not as 1 - I_y(b, a) from the series. Where b is the large
         # shape, the series keeps the relative accuracy of I below 1/2, and beyond it I
         # is near 1.
-        use = grat & (y < 0.5)
-        yg = torch.where(use, y, torch.full_like(x, 0.25))
-        w = torch.exp(_bgrat_log(ga, gb, g_log_m, g_lgamma1p, g_lgamma, g_d, yg))
-        series = torch.where(use, w, series)
+        if use_bgrat:
+            use = grat & (y < 0.5)
+            yg = torch.where(use, y, torch.full_like(x, 0.25))
+            w = torch.exp(_bgrat_log(ga, gb, g_log_m, g_lgamma1p, g_lgamma, g_d, yg))
 
         # The continued fraction from the side of the mean x lies on: I_x(a, b) below it
         # (lam = a - (a + b) x > 0), 1 - I_y(b, a) above, each with its relative accuracy.
@@ -1813,7 +1831,12 @@ def betainc_at(
         lf3 = (torch.where(near, centred, direct) / 3).clamp(-30.0, 30.0)
         f3 = torch.exp(lf3)
         z = ((1 - c2) * expm1(lf3) + (c1 - c2)) / torch.sqrt(c2 * f3 * f3 + c1)
-        out = torch.where(small, series, torch.where(big, normal_cdf(z), frac))
+        out = torch.where(big, normal_cdf(z), frac)
+        if use_series:
+            series = _series(x, y, log_pref)
+            if use_bgrat:
+                series = torch.where(use, w, series)
+            out = torch.where(small, series, out)
         return torch.where(at_zero, torch.zeros_like(out), torch.where(at_one, 1.0, out))
 
     return evaluate
@@ -1838,7 +1861,16 @@ def log_betainc_lower(a: Tensor, b: Tensor, x: Tensor, y: Tensor) -> Tensor:
     return log_pref + log_sum
 
 
-def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor, series_only: bool = False) -> Tensor:
+def betainc(
+    a: Tensor,
+    b: Tensor,
+    x: Tensor,
+    y: Tensor,
+    series_only: bool = False,
+    *,
+    a_at_least_one: bool = False,
+    b_at_least_one: bool = False,
+) -> Tensor:
     """Return the regularised incomplete beta function ``I_x(a, b)``; ``y`` is ``1 - x``.
 
     Passing ``1 - x`` separately keeps it exact when the caller knows it. Three methods
@@ -1870,10 +1902,13 @@ def betainc(a: Tensor, b: Tensor, x: Tensor, y: Tensor, series_only: bool = Fals
     below 1/2 keeps its relative accuracy (1.5e-9 in float64 and 1.4e-5 in float32 where
     a shape is below 1, design 0040), except in float32 for ``b < 1`` and ``a < 3`` beyond
     ``x = 1/2``, where it is ``1 - I``. ``series_only`` (see :func:`betainc_at`) builds the
-    series alone.
+    series alone; ``a_at_least_one`` and ``b_at_least_one`` leave out the methods that such
+    shapes never select.
     """
     a, b, x, y = torch.broadcast_tensors(a, b, x, y)  # type: ignore[no-untyped-call]
-    return betainc_at(a, b, series_only)(x, y)
+    return betainc_at(
+        a, b, series_only, a_at_least_one=a_at_least_one, b_at_least_one=b_at_least_one
+    )(x, y)
 
 
 # ---------------------------------------------------------------------- Weibull moments

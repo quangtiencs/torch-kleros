@@ -265,7 +265,8 @@ class IndependentBinomial(DistributionHead):
         safe = torch.where(inside, kk, torch.zeros_like(kk))
         a = torch.where(inside, n - safe, torch.ones_like(safe))
         q, p = prob(-eta).expand_as(kk), prob(eta).expand_as(kk)
-        value = _math.betainc(a, safe + 1, q, p)
+        # Both shapes are at least 1: n - k >= 1 for whole n and k < n.
+        value = _math.betainc(a, safe + 1, q, p, a_at_least_one=True, b_at_least_one=True)
         value = torch.where(kk < 0, torch.zeros_like(value), value)
         return torch.where(kk >= n, torch.ones_like(value), value)
 
