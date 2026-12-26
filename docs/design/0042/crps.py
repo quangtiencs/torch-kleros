@@ -1,4 +1,4 @@
-"""CRPSLoss against NLLLoss, with the gradient, for the costliest heads (design 0042).
+"""CRPSLoss against NLLLoss, with the gradient, per head (design 0042).
 
 Run with the tree on PYTHONPATH: ``PYTHONPATH=<tree>/src .venv/bin/python
 docs/design/0042/crps.py TAG``. 4000 rows, raw outputs of scale 0.5, float32, one thread,
@@ -15,6 +15,18 @@ import torch
 import kleros
 
 HEADS = [
+    ("IndependentNormal", {"event_shape": 1}),
+    ("IndependentLaplace", {"event_shape": 1}),
+    ("IndependentLogistic", {"event_shape": 1}),
+    ("IndependentCauchy", {"event_shape": 1}),
+    ("IndependentAsymmetricLaplace", {"event_shape": 1}),
+    ("IndependentBernoulli", {"event_shape": 1}),
+    ("IndependentGumbel", {"event_shape": 1}),
+    ("IndependentMixtureNormal", {"event_shape": 1, "num_components": 3}),
+    ("IndependentCensoredNormal", {"event_shape": 1, "low": 0.0}),
+    ("IndependentLogNormal", {"event_shape": 1}),
+    ("IndependentStudentT", {"event_shape": 1, "df": 4.0}),
+    ("IndependentGamma", {"event_shape": 1}),
     ("IndependentBinomial", {"event_shape": 1, "total_count": 20}),
     ("IndependentNegativeBinomial", {"event_shape": 1}),
     ("IndependentZeroInflatedNegativeBinomial", {"event_shape": 1}),

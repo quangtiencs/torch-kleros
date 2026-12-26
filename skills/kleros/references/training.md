@@ -183,14 +183,14 @@ quantile error in units of the interquartile range, 0.05 to 0.95):
   `ELBOLoss`. For such a head the score can be estimated from samples (the message of
   `head.crps` gives the formula), at two to three times the cost and with more noise; the
   estimate does not converge for a distribution without a mean.
-- Cost of the loss and its gradient, per 4000 elements on one thread: the same as the NLL
-  (0.1 ms) for the normal, Laplace, logistic, Cauchy and asymmetric Laplace heads; 0.5 to
-  2.4 ms for Gumbel, the normal mixture, censored normal and log-normal; 0.65 ms for
-  `IndependentStudentT` (its incomplete beta function has a Chebyshev form); 7 ms for
-  gamma, which pays one incomplete gamma function per element. Measured against their own NLL: less for the ordinal head; 3 to 4 times
-  for the discrete Laplace, beta-binomial, Poisson and skew Student's t heads (2.6 for
-  the binomial, 2.7 for the truncated normal with two bounds); 7 to 11 times for the
-  zero-inflated Poisson, truncated normal with one bound and Laplace mixture heads; 13 to 40 times for the negative binomial, beta, zero-one inflated
+- Cost of the loss and its gradient against the NLL and its gradient, on 4000 elements
+  and one thread: about the same for the normal, Laplace, logistic, Cauchy, asymmetric
+  Laplace and Bernoulli heads, and less for the ordinal head; 2.5 to 4 times for Gumbel,
+  the normal mixture, censored normal, discrete Laplace, beta-binomial, Poisson,
+  binomial, skew Student's t and `IndependentStudentT` (its incomplete beta function has
+  a Chebyshev form), and the truncated normal with two bounds; 7 to 13 times for gamma,
+  which pays one incomplete gamma function per element, log-normal, zero-inflated
+  Poisson, the Laplace mixture and the truncated normal with one bound; 13 to 40 times for the negative binomial, beta, zero-one inflated
   beta, hurdle, zero-inflated negative binomial and von Mises heads; about 75 times
   for `IndependentMixtureLogNormal` and 100 times for `IndependentWeibull`.
 - `IndependentStudentT` needs `df > 1/2` and `IndependentSkewStudentT` `df > 1`.

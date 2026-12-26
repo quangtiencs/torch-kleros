@@ -4,3 +4,7 @@ wt_024 Binomial 3.6; NegativeBinomial 16.9; ZeroInflatedNegativeBinomial 32.1; B
 torch-kleros Binomial 3.6; NegativeBinomial 13.6; ZeroInflatedNegativeBinomial 25.9; Beta 21.2; ZeroOneInflatedBeta 19.8; HurdleGamma 18.6; VonMises 17.0
 wt_024 Binomial 3.5; NegativeBinomial 16.9; ZeroInflatedNegativeBinomial 31.8; Beta 21.7; ZeroOneInflatedBeta 20.4; HurdleGamma 18.6; VonMises 16.9
 torch-kleros Binomial 3.6; NegativeBinomial 13.5; ZeroInflatedNegativeBinomial 25.7; Beta 21.1; ZeroOneInflatedBeta 19.9; HurdleGamma 18.5; VonMises 16.8
+
+The same at 18ed778 with more heads (the user guide's cost of CRPSLoss), two runs
+run1 Normal 1.1; Laplace 1.0; Logistic 0.9; Cauchy 1.0; AsymmetricLaplace 1.1; Bernoulli 1.0; Gumbel 3.3; MixtureNormal 2.8; CensoredNormal 2.6; LogNormal 11.6; StudentT 2.7; Gamma 10.4; Binomial 3.7; NegativeBinomial 13.8; ZeroInflatedNegativeBinomial 26.2; Beta 21.1; ZeroOneInflatedBeta 19.8; HurdleGamma 18.9; VonMises 16.8
+run2 Normal 1.1; Laplace 1.0; Logistic 0.9; Cauchy 1.0; AsymmetricLaplace 1.1; Bernoulli 1.0; Gumbel 3.4; MixtureNormal 2.7; CensoredNormal 2.7; LogNormal 12.6; StudentT 2.8; Gamma 10.0; Binomial 3.5; NegativeBinomial 13.3; ZeroInflatedNegativeBinomial 25.1; Beta 20.9; ZeroOneInflatedBeta 19.7; HurdleGamma 18.1; VonMises 17.8

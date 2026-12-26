@@ -201,18 +201,18 @@ forms, accurate to 1e-6 there. Two limits remain. The score of
 :class:`~kleros.layers.IndependentLogNormal` and of
 :class:`~kleros.layers.IndependentGamma` loses its digits where float32 no longer
 resolves the spread of the target, as their ``log_prob`` does, and overflows where their
-mean does. And the cost differs by head: per 4000 elements on one thread, the loss and
-its gradient take 0.1 ms for the normal, Laplace, logistic, Cauchy, asymmetric Laplace
-and Bernoulli heads, as the likelihood does; 0.5 to 2.4 ms for the Gumbel, mixture,
-censored normal and log-normal heads; 0.65 ms for the Student's t head, whose incomplete
-beta function per element has a Chebyshev form; 7 ms for the gamma head, which needs an
-incomplete gamma function per element. Against
-their own likelihood, the other heads cost less (ordinal), 3 to 4 times (discrete
-Laplace, beta-binomial, Poisson, skew Student's t; the binomial 2.6 times and the
-truncated normal 2.7 times with two bounds), 7 to 11 times (zero-inflated Poisson,
-truncated normal with one bound, Laplace mixture), 13 to 40 times (negative
-binomial, beta, zero-one inflated beta, hurdle, zero-inflated negative binomial,
-von Mises), 75 times (log-normal mixture) and 100 times (Weibull). Each head's Notes
+mean does. And the cost differs by head. The loss and its gradient, against the
+likelihood and its gradient on 4000 elements and one thread (designs 0026 and 0042):
+about the same for the normal, Laplace, logistic, Cauchy, asymmetric Laplace and
+Bernoulli heads, and less for the ordinal head; 2.5 to 4 times for the Gumbel, normal
+mixture, censored normal, discrete Laplace, beta-binomial, Poisson, binomial, skew
+Student's t and Student's t heads (whose incomplete beta function per element has a
+Chebyshev form), and the truncated normal with two bounds; 7 to 13 times for the gamma
+head, which needs an incomplete gamma function per element, the log-normal,
+zero-inflated Poisson and Laplace mixture heads and the truncated normal with one
+bound; 13 to 40 times (negative binomial, beta, zero-one inflated beta, hurdle,
+zero-inflated negative binomial, von Mises), 75 times (log-normal mixture) and 100
+times (Weibull). Each head's Notes
 give its float32 accuracy and limits; the scores built on the incomplete beta function
 (negative binomial, beta) share its float32 floor, about 1e-5 absolute.
 
