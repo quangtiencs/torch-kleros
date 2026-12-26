@@ -492,6 +492,21 @@ def test_betainc_shapes_at_least_one_build_neither_bgrat_nor_the_series(monkeypa
         _math.betainc(a, b, x, 1 - x, b_at_least_one=True)
 
 
+@pytest.mark.parametrize(("dtype", "rtol", "atol"), [(F64, 2e-14, 5e-15), (F32, 1e-6, 5e-7)])
+def test_lgamma1p_of_bgrat_up_to_one(dtype, rtol, atol) -> None:
+    """``lgamma(1 + b)`` from the series of ``lgamma(2 + b)``: relative up to 1/2, then
+    absolute up to 1 (design 0042)."""
+    rng = np.random.default_rng(5)
+    b = np.concatenate([np.exp(rng.uniform(np.log(1e-35), 0, 500)), [0.5, 0.75, 1.0]])
+    b = _t(b, dtype).double().numpy()
+    with mpmath.workdps(80):  # 1 + b keeps the digits of b down to 1e-35
+        ref = np.array([float(mpmath.loggamma(1 + mpmath.mpf(v))) for v in b])
+    err = np.abs(_math._lgamma1p(_t(b, dtype)).double().numpy() - ref)
+    low = b <= 0.5
+    assert np.max(err[low] / np.abs(ref[low])) <= rtol
+    assert np.max(err[~low]) <= atol
+
+
 @pytest.mark.parametrize(("dtype", "low", "rtol"), [(F64, 1.0, 5e-9), (F32, 3.0, 5e-5)])
 def test_betainc_lower_tail_beyond_one_half_where_b_is_below_one(dtype, low, rtol) -> None:
     """TOMS 708's ``bgrat`` keeps ``I_x(a, b)`` relative for ``b < 1`` at ``x > 1/2``.

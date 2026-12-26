@@ -1,0 +1,38 @@
+torch 2.15.0, macOS-27.2.1-arm64-arm-64bit-Mach-O, arm64
+Cost, float32, one thread, median (a fresh process per run)
+   v0.24.0:
+      betainc: 659 nodes; N=1 0.63 ms; N=4096 9.69 ms
+      IndependentBeta: 3757 nodes; ONNX N=1 0.91 ms; eager quantiles N=1 3.73 ms; ONNX N=1024 47.99 ms; eager quantiles N=1024 50.93 ms; CRPS/NLL with gradient 21.5
+      Dirichlet: 3751 nodes; ONNX N=1 1.00 ms; eager quantiles N=1 3.83 ms; ONNX N=1024 117.41 ms; eager quantiles N=1024 147.34 ms
+      IndependentBinomial: 2407 nodes; ONNX N=1 0.57 ms; eager quantiles N=1 2.48 ms; ONNX N=1024 18.54 ms; eager quantiles N=1024 16.76 ms; CRPS/NLL with gradient 3.6
+      IndependentNegativeBinomial: 4355 nodes; ONNX N=1 1.05 ms; eager quantiles N=1 4.47 ms; ONNX N=1024 40.35 ms; eager quantiles N=1024 39.94 ms; CRPS/NLL with gradient 16.8
+   639a1d7:
+      betainc: 1599 nodes; N=1 1.60 ms; N=4096 6.49 ms
+      IndependentBeta: 6102 nodes; ONNX N=1 1.43 ms; eager quantiles N=1 6.25 ms; ONNX N=1024 40.06 ms; eager quantiles N=1024 21.49 ms; CRPS/NLL with gradient 20.8
+      Dirichlet: 6096 nodes; ONNX N=1 1.51 ms; eager quantiles N=1 6.25 ms; ONNX N=1024 81.05 ms; eager quantiles N=1024 54.37 ms
+      IndependentBinomial: 2754 nodes; ONNX N=1 0.66 ms; eager quantiles N=1 2.85 ms; ONNX N=1024 16.91 ms; eager quantiles N=1024 8.32 ms; CRPS/NLL with gradient 3.5
+      IndependentNegativeBinomial: 4858 nodes; ONNX N=1 1.19 ms; eager quantiles N=1 5.10 ms; ONNX N=1024 40.31 ms; eager quantiles N=1024 33.56 ms; CRPS/NLL with gradient 13.2
+   .:
+      betainc: 1296 nodes; N=1 1.29 ms; N=4096 6.24 ms
+      IndependentBeta: 5619 nodes; ONNX N=1 1.34 ms; eager quantiles N=1 5.65 ms; ONNX N=1024 38.53 ms; eager quantiles N=1024 21.31 ms; CRPS/NLL with gradient 20.9
+      Dirichlet: 5613 nodes; ONNX N=1 1.41 ms; eager quantiles N=1 5.66 ms; ONNX N=1024 81.85 ms; eager quantiles N=1024 54.58 ms
+      IndependentBinomial: 2754 nodes; ONNX N=1 0.65 ms; eager quantiles N=1 2.79 ms; ONNX N=1024 16.96 ms; eager quantiles N=1024 8.29 ms; CRPS/NLL with gradient 3.6
+      IndependentNegativeBinomial: 4858 nodes; ONNX N=1 1.18 ms; eager quantiles N=1 5.01 ms; ONNX N=1024 40.34 ms; eager quantiles N=1024 33.44 ms; CRPS/NLL with gradient 13.3
+   v0.24.0:
+      betainc: 659 nodes; N=1 0.65 ms; N=4096 9.71 ms
+      IndependentBeta: 3757 nodes; ONNX N=1 0.91 ms; eager quantiles N=1 3.81 ms; ONNX N=1024 48.03 ms; eager quantiles N=1024 50.99 ms; CRPS/NLL with gradient 21.5
+      Dirichlet: 3751 nodes; ONNX N=1 1.00 ms; eager quantiles N=1 3.91 ms; ONNX N=1024 117.42 ms; eager quantiles N=1024 147.41 ms
+      IndependentBinomial: 2407 nodes; ONNX N=1 0.58 ms; eager quantiles N=1 2.48 ms; ONNX N=1024 18.54 ms; eager quantiles N=1024 16.73 ms; CRPS/NLL with gradient 3.6
+      IndependentNegativeBinomial: 4355 nodes; ONNX N=1 1.06 ms; eager quantiles N=1 4.53 ms; ONNX N=1024 40.36 ms; eager quantiles N=1024 40.01 ms; CRPS/NLL with gradient 16.7
+   639a1d7:
+      betainc: 1599 nodes; N=1 1.54 ms; N=4096 6.44 ms
+      IndependentBeta: 6102 nodes; ONNX N=1 1.43 ms; eager quantiles N=1 6.00 ms; ONNX N=1024 40.10 ms; eager quantiles N=1024 21.31 ms; CRPS/NLL with gradient 21.3
+      Dirichlet: 6096 nodes; ONNX N=1 1.50 ms; eager quantiles N=1 6.04 ms; ONNX N=1024 81.29 ms; eager quantiles N=1024 54.08 ms
+      IndependentBinomial: 2754 nodes; ONNX N=1 0.66 ms; eager quantiles N=1 2.76 ms; ONNX N=1024 16.97 ms; eager quantiles N=1024 8.22 ms; CRPS/NLL with gradient 3.6
+      IndependentNegativeBinomial: 4858 nodes; ONNX N=1 1.18 ms; eager quantiles N=1 4.95 ms; ONNX N=1024 40.52 ms; eager quantiles N=1024 33.41 ms; CRPS/NLL with gradient 13.5
+   .:
+      betainc: 1296 nodes; N=1 1.26 ms; N=4096 6.24 ms
+      IndependentBeta: 5619 nodes; ONNX N=1 1.34 ms; eager quantiles N=1 5.52 ms; ONNX N=1024 38.60 ms; eager quantiles N=1024 21.11 ms; CRPS/NLL with gradient 20.8
+      Dirichlet: 5613 nodes; ONNX N=1 1.41 ms; eager quantiles N=1 5.57 ms; ONNX N=1024 81.77 ms; eager quantiles N=1024 54.61 ms
+      IndependentBinomial: 2754 nodes; ONNX N=1 0.66 ms; eager quantiles N=1 2.75 ms; ONNX N=1024 16.92 ms; eager quantiles N=1024 8.22 ms; CRPS/NLL with gradient 3.6
+      IndependentNegativeBinomial: 4858 nodes; ONNX N=1 1.18 ms; eager quantiles N=1 4.95 ms; ONNX N=1024 40.34 ms; eager quantiles N=1024 33.41 ms; CRPS/NLL with gradient 13.5

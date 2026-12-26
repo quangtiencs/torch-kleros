@@ -25,6 +25,11 @@ affected heads.
   and `bgrat` for the binomial head, `bgrat` for the negative binomial heads. Results are
   the same bits; the exported binomial head has 36 % fewer ONNX nodes and the negative
   binomial head 22 %, and at one row they serve about as fast as in 0.24.0 again.
+- `_math.betainc` builds its `bgrat` without Python loops (design 0042): `lgamma(1 + b)`
+  comes from one series up to `b = 1` and gives `lgamma(b)` as well, and the series of
+  `Q(b, z)` is summed along one axis. Its accuracy is unchanged; one call has 1296 ONNX
+  nodes instead of 1599, and the exported beta, Dirichlet and zero-one-inflated beta
+  heads about 480 fewer, so at one row they serve within 1.5 times 0.24.0 again.
 
 ### Fixed
 

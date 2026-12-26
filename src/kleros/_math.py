@@ -1489,6 +1489,8 @@ BETAINC_BGRAT_TERMS = {torch.float32: 4, torch.float64: 8}
 BETAINC_BGRAT_Q_SWITCH = 2.0
 BETAINC_BGRAT_Q_TERMS = {torch.float32: 12, torch.float64: 20}
 BETAINC_BGRAT_Q_STEPS = {torch.float32: 8, torch.float64: 64}
+# Terms of the series of lgamma(2 + b) in its lgamma(1 + b), b <= 1 (design 0042).
+BETAINC_BGRAT_LGAMMA_TERMS = {torch.float32: 24, torch.float64: 48}
 
 
 def log_beta_prefactor(
@@ -1604,18 +1606,36 @@ def _bgrat_coefficients(b: Tensor, terms: int) -> list[Tensor]:
     return d
 
 
-def _lgamma1p(b: Tensor) -> Tensor:
-    """Return ``lgamma(1 + b)`` for ``0 < b < 1``, relative near ``b = 0``.
+@functools.cache
+def _lgamma2p_series() -> tuple[float, ...]:
+    """Coefficients of ``lgamma(2 + b) = (1 - gamma) b + sum_k (-1)^k (zeta(k) - 1) b^k / k``.
 
-    Its zeta series (40 terms, 1e-12 at ``b = 1/2``) up to 1/2, where Lanczos is only
-    accurate absolutely; Lanczos above, where the value is not small.
+    ``k = 2, ..., 49``; ``zeta(k) - 1`` summed from 2, without the rounding of ``zeta(k)``.
     """
-    poly = torch.zeros_like(b)
-    for c in reversed(_lgamma1p_series()):
-        poly = c + b * poly
-    low = b <= 0.5
-    series = b * (-EULER_GAMMA + b * poly)
-    return torch.where(low, series, lgamma(1 + torch.where(low, torch.ones_like(b), b)))
+    m = 64
+    fm = float(m)
+    out = []
+    for k in range(2, 50):
+        head = sum(float(j) ** -k for j in range(2, m))
+        tail = fm ** (1 - k) / (k - 1) + 0.5 * fm**-k + k / 12 * fm ** (-k - 1)
+        tail -= k * (k + 1) * (k + 2) / 720 * fm ** (-k - 3)
+        out.append((-1) ** k * (head + tail) / k)
+    return tuple(out)
+
+
+def _lgamma1p(b: Tensor) -> Tensor:
+    """Return ``lgamma(1 + b)`` for ``0 < b <= 1``, relative near ``b = 0`` (design 0042).
+
+    ``lgamma(2 + b) - log1p(b)``, the first from its series in ``zeta(k) - 1``, whose terms
+    fall as ``2^-k`` up to ``b = 1``: 24 terms in float32, 48 in float64 (3e-15 there).
+    They are summed along one axis, so that the graph does not grow with them, and the
+    powers are ``exp(k log b)``, several times faster than ``pow`` in eager mode.
+    """
+    terms = BETAINC_BGRAT_LGAMMA_TERMS.get(b.dtype, 48)
+    k = torch.arange(2, terms + 2, dtype=b.dtype, device=b.device)
+    c = torch.tensor(_lgamma2p_series()[:terms], dtype=b.dtype, device=b.device)
+    powers = torch.exp(torch.log(b)[..., None] * k)
+    return (1 - EULER_GAMMA) * b + (powers * c).sum(-1) - log1p(b)
 
 
 def _log_gammaincc_below_one(b: Tensor, z: Tensor, lgamma1p_b: Tensor, lgamma_b: Tensor) -> Tensor:
@@ -1631,12 +1651,16 @@ def _log_gammaincc_below_one(b: Tensor, z: Tensor, lgamma1p_b: Tensor, lgamma_b:
     dtype = z.dtype
     above = z >= BETAINC_BGRAT_Q_SWITCH
     zt = torch.where(above, torch.ones_like(z), z)
-    term = torch.ones_like(zt)
-    t_sum = torch.zeros_like(zt)
-    for n in range(1, BETAINC_BGRAT_Q_TERMS.get(dtype, 20) + 1):
-        term = term * (-zt / n)
-        t_sum = t_sum + term / (b + n)
-    e = b * torch.log(zt) - lgamma1p_b
+    # The terms along one axis, so that the graph does not grow with them; z^n as
+    # exp(n log z), several times faster than pow in eager mode.
+    terms = BETAINC_BGRAT_Q_TERMS.get(dtype, 20)
+    n = torch.arange(1, terms + 1, dtype=dtype, device=z.device)
+    c = torch.tensor(
+        [(-1) ** i / math.factorial(i) for i in range(1, terms + 1)], dtype=dtype, device=z.device
+    )
+    log_zt = torch.log(zt)
+    t_sum = (torch.exp(log_zt[..., None] * n) * c / (b[..., None] + n)).sum(-1)
+    e = b * log_zt - lgamma1p_b
     q = -expm1(e) - torch.exp(e) * b * t_sum
     log_q_series = torch.log(q.clamp(min=torch.finfo(dtype).tiny))
     zc = torch.where(above, z, torch.full_like(z, BETAINC_BGRAT_Q_SWITCH))
@@ -1747,8 +1771,8 @@ def betainc_at(
             + gb * log1p((gb + 1) / (2 * g_nu))
             + (_stirling_series(ga + gb) - _stirling_series(ga))
         )
-        g_lgamma = lgamma(gb)
         g_lgamma1p = _lgamma1p(gb)
+        g_lgamma = g_lgamma1p - torch.log(gb)
         g_d = _bgrat_coefficients(gb, BETAINC_BGRAT_TERMS.get(a.dtype, 8))
     c1, c2 = 1 / (9 * a), 1 / (9 * b)  # Paulson
     log_ba = torch.log(b) - torch.log(a)

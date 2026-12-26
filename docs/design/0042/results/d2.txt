@@ -1,0 +1,17 @@
+torch 2.15.0
+1. lgamma(1 + b), 0 < b <= 1, against mpmath
+   torch.float64 before: relative, b <= 1/2: 3.6e-14; absolute, b > 1/2: 2.9e-15
+   torch.float64 after: relative, b <= 1/2: 6.5e-15; absolute, b > 1/2: 2.8e-15
+   torch.float32 before: relative, b <= 1/2: 1.9e-07; absolute, b > 1/2: 1.7e-06
+   torch.float32 after: relative, b <= 1/2: 6.0e-07; absolute, b > 1/2: 1.7e-07
+2. I_x(a, b) where bgrat applies, below 1/2: relative error against mpmath
+   torch.float64 before: 1347 points, max 4.0e-14, b >= 1e-4 4.0e-14, median 2.1e-15
+   torch.float64 after: 1347 points, max 4.0e-14, b >= 1e-4 4.0e-14, median 2.2e-15
+   torch.float32 before: 1323 points, max 1.1e-05, b >= 1e-4 1.1e-05, median 1.2e-06
+   torch.float32 after: 1323 points, max 1.1e-05, b >= 1e-4 1.1e-05, median 1.2e-06
+3. Before against after, 200 000 points of a in [e^-8, e^16], b down to e^-30
+   torch.float64: 1651 differ, 0 outside bgrat; relative difference 1.1e-13, of the gradient 9.5e-13; gradient finite: True
+   torch.float32: 1821 differ, 0 outside bgrat; relative difference 1.5e-05, of the gradient 1.5e-05; gradient finite: True
+4. ONNX nodes of one float32 betainc call
+   before: 1599
+   after: 1296
