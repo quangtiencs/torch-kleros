@@ -101,9 +101,12 @@ of D2, and `tests/test_math.py` patches the constants where they now live
 `tests/layers/heads/cases/` has `_case.py` (`Params`, `Case`, the shared references) and
 one module per family, named as its head module (`beta.py` for
 `kleros.layers.heads.beta`), whose `CASES` are its entries of the old file, in their
-order. `FAMILIES` in `cases/__init__.py` lists the modules in the order of the old file,
-and `CASES` and `IDS` join them in that order, so that the test IDs are those of
-`cases.py`. With `KLEROS_CASES=beta,gamma` they join only those families; unset, every
+order. `FAMILIES` in `cases/__init__.py` lists the modules in the order in which each
+family first appears in the old file, and `CASES` and `IDS` join them in that order: the
+same 197 test IDs as `cases.py`, grouped by family. The order differs, since the old file
+looped over event shapes outside the heads (`IndependentNormal()`, `IndependentLaplace()`,
+..., then `IndependentNormal(event_shape=(2,))`); a test that draws from the global random
+generator can see other numbers in one process, as `test_crps` does below. With `KLEROS_CASES=beta,gamma` they join only those families; unset, every
 family, and a module missing from `FAMILIES` is an error.
 
 `gen_build.py` turns a test file parametrized by `case` at module level
@@ -173,6 +176,15 @@ D5:
 | `_math/basic.py`, `heads/_base.py`, `constraints.py` | 217–228 | 100% | 99.9–100% |
 
 Before the split, every change to `_math.py`, to any head or to `cases.py` was 100%.
+
+**Saved models load across the change.** No class moved: a pickled head records the
+same 66 paths of classes (`kleros.layers.heads.beta.IndependentBeta`, ...) before and
+after, and none in `kleros._math`. Each of the 197 heads of `cases/`, saved with
+`torch.save` by 0.24.1, loads with this change and gives the same outputs bit for bit,
+and the other way round; so do the `.pt2` programs of `export_pt2` of the normal, beta
+and learned-df Student's t heads, with and without `aoti=True`. A `.pt2` holds no Python
+class: `torch.export.load` and `torch._inductor.aoti_load_package` read it without
+kleros installed.
 
 **Two outcomes differ.** `test_crps_at_large_raw_values` of the negative binomial and the
 zero-inflated negative binomial heads pass under xdist and fail in one process, on `main`

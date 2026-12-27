@@ -26,7 +26,8 @@ __all__ = [
     "ref_target",
 ]
 
-# The modules of this package, one per family, in the order of the cases.
+# The modules of this package, one per family, in the order in which each family first
+# appears in the old cases.py; CASES joins them in this order, grouped by family.
 FAMILIES = (
     "normal",
     "laplace",
