@@ -18,7 +18,9 @@ must declare every file it reads, and no more. This script reads them from the c
 Files that tests read as text, and code that they run from text (the README, the skill),
 are listed in ``EXTRA`` below. Every test reads the settings of pytest from
 ``//bazel:pytest_config``, cut out of ``pyproject.toml``. Shards and timeouts come from
-``bazel/test_durations.json``, the time of each test file in a full run.
+``bazel/test_durations.json``, the time of each test file in a full run, which
+``tools/test_durations.py`` writes; a test not in it gets the longest timeout, and a family
+of cases four shards, until it is measured.
 
 Usage::
 
@@ -404,7 +406,9 @@ def _timing(key: str, durations: dict[str, list[float]]) -> tuple[int, str]:
     ``key`` is the file's path, with ``[family]`` for a test of one family of cases; its
     value the time of all its tests and of the slowest one, which no shard splits.
     """
-    seconds, slowest = durations.get(key, [0.0, 0.0])
+    if key not in durations:  # not measured yet: never too short (tools/test_durations.py)
+        return (4 if "[" in key else 1), "eternal"
+    seconds, slowest = durations[key]
     shards = min(16, math.ceil(seconds / 60)) if seconds > 90 else 1
     per_shard = 3 * (seconds / shards + slowest) + 30  # a margin for a slower machine
     for limit, name in ((60, "short"), (300, "moderate"), (900, "long")):

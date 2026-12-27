@@ -73,7 +73,10 @@ A target of more than 90 s gets `min(16, ceil(total / 60))` shards. Its time-out
 times the time of one shard plus its slowest test, plus 30 s, rounded up to Bazel's
 `short` (60 s), `moderate` (300 s), `long` (900 s) or `eternal`: one slow ONNX test
 cannot be split across shards. This gives 154 short, 46 moderate, 19 long and 14 eternal
-targets.
+targets. A target that is not in the file, a new test file or a new family of cases, gets
+`eternal` and, for a family, four shards (the median family takes 89 s, the costliest
+4922 s), until `tools/test_durations.py` writes its times from the JUnit reports of
+`bazel-testlogs`; `gen_build.py` turns them into its shards and time-out.
 
 **Collection skips.** A file that skips itself (`pytest.importorskip` at the top, when an
 optional package is missing) collects no test, and pytest exits with 5. The runner treats

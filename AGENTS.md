@@ -122,6 +122,7 @@ bazel/
   requirements_lock.txt    # the third-party packages of the targets, pinned
 tools/
   gen_build.py             # writes the BUILD.bazel files from the imports of each file
+  test_durations.py        # the time of each test target, for its shards and timeout
 ```
 
 - A module becomes a package (`losses.py` → `losses/`) only when it grows; the import path stays.
@@ -165,7 +166,9 @@ tools/
   and the run fails if it reads one it does not declare. Namespaces import their files
   lazily (`_lazy.py`), so that a name read through `kleros.layers` or `_math` depends on
   its own file only. `test_contract.py` is a target per family of `cases/`
-  (`test_contract_beta`), and `test_contract` runs them all.
+  (`test_contract_beta`), and `test_contract` runs them all. A new test file or family
+  runs with the longest timeout until `python tools/test_durations.py`, after its first
+  run, records its time in `bazel/test_durations.json`; rerun `gen_build.py` then.
 
 ```bash
 pip install -e ".[dev]"                 # all extras + scipy, pytest, ruff, mypy, sphinx tools
@@ -180,6 +183,7 @@ sphinx-build -W --keep-going -b html docs docs/_build/html   # warnings are erro
 python docs/check_gallery_numbers.py    # after sphinx-build: numbers of the prose vs the output
 python examples/plot_<topic>.py
 python tools/gen_build.py               # after a new import, file or test: rewrite BUILD.bazel
+python tools/test_durations.py          # after a new test has run: its shards and timeout
 bazel test //...                        # every test, each file cached until its inputs change
 bazel test //tests/layers/heads:test_beta   # one test file
 bazel test //tests/layers/heads:test_contract_beta   # the contract tests of one family
