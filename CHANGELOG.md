@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.24.2] - 2026-12-27
+
 ### Changed
 
 - `import kleros` no longer imports every layer, and with them torch: `kleros`,
