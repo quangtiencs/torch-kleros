@@ -11,6 +11,8 @@ affected heads.
 
 ## [Unreleased]
 
+## [0.24.3] - 2026-12-27
+
 ### Fixed
 
 - The float32 gradient of `CRPSLoss` for `IndependentNegativeBinomial` and

@@ -4,4 +4,4 @@ A file of its own, so that a release changes no file that a test imports under B
 ``bazel/pytest_main.py`` puts a fixed version in its place (design 0044).
 """
 
-__version__ = "0.24.2"
+__version__ = "0.24.3"
