@@ -10,7 +10,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_conv.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         "//bazel:pytest_main",
@@ -38,7 +38,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_embedding.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         "//bazel:pytest_main",
@@ -62,7 +62,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_linear.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         "//bazel:pytest_main",

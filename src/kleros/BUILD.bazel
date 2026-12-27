@@ -44,7 +44,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath constraints.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "constraints.py",
     ],
     timeout = "short",
@@ -79,7 +79,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath infer.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "infer.py",
     ],
     timeout = "short",
@@ -121,7 +121,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath losses.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "losses.py",
     ],
     timeout = "short",
@@ -164,7 +164,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath metrics.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "metrics.py",
     ],
     timeout = "short",
@@ -209,7 +209,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath serving.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "serving.py",
     ],
     timeout = "moderate",

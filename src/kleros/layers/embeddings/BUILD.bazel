@@ -46,7 +46,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath linear.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "linear.py",
     ],
     timeout = "short",
@@ -83,7 +83,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath periodic.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "periodic.py",
     ],
     timeout = "short",
@@ -120,7 +120,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath piecewise_linear.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "piecewise_linear.py",
     ],
     timeout = "short",

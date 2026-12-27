@@ -39,7 +39,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath fourier.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "fourier.py",
     ],
     timeout = "short",

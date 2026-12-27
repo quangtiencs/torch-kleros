@@ -22,7 +22,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_accuracy_claims.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "//:CATALOG.md",
     ],
     timeout = "moderate",
@@ -55,7 +55,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_constraints.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         ":conftest",
@@ -81,7 +81,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_evaluation.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "//:evaluation_files",
     ],
     timeout = "short",
@@ -224,7 +224,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_infer.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         ":conftest",
@@ -253,7 +253,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_losses.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         ":conftest",
@@ -284,7 +284,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_math.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "long",
     deps = [
         ":conftest",
@@ -323,7 +323,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_metrics.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "moderate",
     deps = [
         ":conftest",
@@ -368,7 +368,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_readme.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "//:README.md",
         "//:SPEC.md",
     ],
@@ -513,7 +513,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_serving.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "moderate",
     deps = [
         ":conftest",
@@ -540,7 +540,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_serving_pt2.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     shard_count = 2,
     timeout = "long",
     deps = [
@@ -708,7 +708,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_skill.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "//:skill_files",
     ],
     timeout = "moderate",
@@ -856,7 +856,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_spec.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "//:spec_files",
         "//src/kleros:files",
         "//tests:files",

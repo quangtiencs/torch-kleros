@@ -16,8 +16,9 @@ must declare every file it reads, and no more. This script reads them from the c
   depends on every module below it.
 
 Files that tests read as text, and code that they run from text (the README, the skill),
-are listed in ``EXTRA`` below. Shards and timeouts come from ``bazel/test_durations.json``,
-the time of each test file in a full run.
+are listed in ``EXTRA`` below. Every test reads the settings of pytest from
+``//bazel:pytest_config``, cut out of ``pyproject.toml``. Shards and timeouts come from
+``bazel/test_durations.json``, the time of each test file in a full run.
 
 Usage::
 
@@ -485,7 +486,7 @@ def _builds() -> dict[Path, str]:
                 test_deps |= {_short(_label(f, owner), package) for f in examples.files}
                 test_deps |= {f"@pypi//{p}" for p in examples.pip}
             test_deps |= {"//bazel:pytest_main", "@pypi//pytest"}
-            data = ["//:pyproject.toml", *extra.get("data", [])]
+            data = ["//bazel:pytest_config", *extra.get("data", [])]
             fan_out = scans[path].fan_out
             if fan_out is None:
                 name = path.stem if is_test else f"{path.stem}_doctest"

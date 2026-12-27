@@ -10,7 +10,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_matryoshka_linear.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         "//bazel:pytest_main",
@@ -135,7 +135,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_matryoshka_linear_export.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         "//bazel:pytest_main",

@@ -2,8 +2,9 @@
 
 Bazel runs a test in its runfiles, a tree that holds only the files the target declares,
 with the working directory at its root. This runs pytest there with the settings of
-``pyproject.toml``, writes the JUnit report Bazel asks for and takes the target's shard of
-the tests when it has several.
+pytest in ``pyproject.toml``, which ``//bazel:pytest_config`` cuts out of it so that a
+change to the rest of the file runs no test again, writes the JUnit report Bazel asks for
+and takes the target's shard of the tests when it has several.
 
 A file of the runfiles is a link to the file of the repository, so a test that resolves
 links (``Path(__file__).resolve()``) could read files of the repository that the target
@@ -51,8 +52,8 @@ class _Undeclared:
 
     def __init__(self, runfiles: Path) -> None:
         self.runfiles = runfiles
-        # Any declared file links to the repository: pyproject.toml is declared by every test.
-        self.repository = (runfiles / "pyproject.toml").resolve().parent
+        # A declared file links to its file in the repository, as this one does.
+        self.repository = Path(__file__).resolve().parents[1]
         self.found: set[str] = set()
 
     def __call__(self, event: str, args: tuple[Any, ...]) -> None:
@@ -72,7 +73,10 @@ class _Undeclared:
 
 def main() -> int:
     """Run pytest on the paths given as arguments and return its exit code."""
-    args = ["-p", "no:cacheprovider", "-c", "pyproject.toml", "--rootdir", ".", "-q"]
+    # With -c, pytest loads only the conftest.py files below the folder of the settings,
+    # bazel/, unless --confcutdir says otherwise.
+    args = ["-p", "no:cacheprovider", "-q", "-c", "bazel/pytest_config.toml"]
+    args += ["--rootdir", ".", "--confcutdir", "."]
     if "XML_OUTPUT_FILE" in os.environ:
         args.append(f"--junitxml={os.environ['XML_OUTPUT_FILE']}")
     skips = _CollectionSkips()

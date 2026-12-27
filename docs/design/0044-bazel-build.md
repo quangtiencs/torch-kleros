@@ -41,8 +41,15 @@ Bazel 9.4.0 (`.bazelversion`), with rules_python 2.5.2, a hermetic Python 3.14 a
 packages of `bazel/requirements_lock.txt` (hashed, universal, from
 `bazel/requirements.in`). Every test file is a `py_test`, and so is every module of
 `src/kleros` with doctests (`<module>_doctest`). `bazel/pytest_main.py` runs pytest on
-the target's files with the settings of `pyproject.toml`, writes the JUnit report and
-takes the target's shard of the tests. `.bazelrc` keeps a disk cache in
+the target's files with the settings of pytest in `pyproject.toml`, writes the JUnit
+report and takes the target's shard of the tests. No test reads the rest of
+`pyproject.toml`, so the genrule `//bazel:pytest_config` cuts out its
+`[tool.pytest.ini_options]`, without comment lines and blank lines, and every test
+declares that file instead: a change to the dependencies, to the settings of ruff, mypy
+or hatch, or to a comment writes the same file again, and Bazel, which keys a test on the
+content of its inputs, runs no test again. With `-c`, pytest loads only the
+`conftest.py` files below the folder of the settings unless `--confcutdir` says
+otherwise; the runner passes the root. `.bazelrc` keeps a disk cache in
 `~/.cache/torch-kleros-bazel`, which outlives `bazel clean` and is shared by worktrees.
 
 `tools/gen_build.py` writes every `BUILD.bazel` from the imports of each file: a
@@ -149,14 +156,23 @@ the same 12560 test cases, with the same IDs and the same outcomes, except two (
 | Bazel, the same line taken out | 0.4 s | 0 of 232 |
 | Bazel, a comment added to `heads/beta.py` | 2682 s (critical path 2248 s) | 43 of 232 |
 | Bazel, the same comment taken out | 2.0 s | 0 of 232 |
+| Bazel, after the tests read `//bazel:pytest_config` | 5369 s (critical path 3131 s) | 230 of 233 |
+| Bazel, a comment added at the end of `pyproject.toml`, comments kept | 5008 s | 232 of 232 |
+| Bazel, the same comment taken out | 7.0 s | 0 of 232 |
 
-The last seven runs leave out `test_crps`, which fails (below) and so is never cached.
+The runs of 232 targets leave out `test_crps`, which fails (below) and so is never cached.
 Taking a change out costs a second or two: the results of the old content are still in
 the cache. `heads/laplace.py` is near the median of the heads (6.0% of the CPU, below);
 `heads/beta.py` is among the costliest: the Dirichlet, beta-binomial, power spherical and
 zero-one-inflated beta heads build on it, and the contract tests of the beta, Dirichlet
 and zero-one-inflated beta families hold single ONNX round-trips of 1423 s, 1614 s and
 1169 s, which no shard can split.
+
+The settings of pytest are the last section of `pyproject.toml`, so a comment added at
+the end of the file falls into them: while the genrule kept comment lines, that ran every
+target (above). It drops them now. With three targets cached, a comment added at the end
+of the file and a comment added to a setting of ruff ran none of them (0.15 s), and the
+genrule wrote the same bytes.
 
 **What a change runs again**, as a share of the 35891 s of CPU of the suite (from
 `bazel query 'rdeps(//..., <file>)'` and the times of the pytest run), before and after
@@ -191,13 +207,18 @@ zero-inflated negative binomial heads pass under xdist and fail in one process, 
 as well: the test draws its target from the global random generator, so its value
 depends on the tests that ran before it in the same process. Bisected to a32bf39 (the
 continued fraction of `betainc`); it is a fault of 0.24.1, not of this change, to be
-fixed on its own.
+fixed on its own. In the run after the tests read `//bazel:pytest_config`, which holds
+the same 12560 IDs, only the zero-inflated one failed.
 
 ## Limits
 
 - A failed test is not cached: `bazel test //...` runs it again every time.
-- `kleros/__init__.py` holds `__version__`, and every test reads `pyproject.toml` (the
-  settings of pytest): a release, or a change of `pyproject.toml`, runs every target.
+- `kleros/__init__.py` holds `__version__`, which every test imports: a release runs
+  every target. Moving it to a module of its own would not help much: `kleros.serving`
+  writes it into the metadata of every export, so the targets that export (98.7% of the
+  CPU of the suite) would still depend on it.
+- A change to the settings of pytest in `pyproject.toml`, other than to a comment or a
+  blank line, runs every target.
 - `heads/_base.py`, `constraints.py` and `_math/basic.py` are read by every head, and
   `heads/_base.py` imports `LinearEnsemble` and `MatryoshkaLinear` for `init_bias_`; a
   change to any of them runs every target. So do `cases/_case.py` and

@@ -35,7 +35,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath linear.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "linear.py",
     ],
     timeout = "short",

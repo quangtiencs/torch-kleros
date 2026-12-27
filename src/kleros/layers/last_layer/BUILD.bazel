@@ -45,7 +45,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath _base.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "_base.py",
     ],
     timeout = "short",
@@ -104,7 +104,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath _gp.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "_gp.py",
     ],
     timeout = "short",
@@ -147,7 +147,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath classification.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "classification.py",
     ],
     timeout = "short",
@@ -196,7 +196,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath regression.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "regression.py",
     ],
     timeout = "short",

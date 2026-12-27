@@ -17,3 +17,17 @@ filegroup(
     srcs = glob(["*"]),
     visibility = ["//visibility:public"],
 )
+
+# The settings of pytest, cut out of pyproject.toml without comment lines and blank lines.
+# A change to the rest of the file (its dependencies, ruff, mypy, hatch), or to a comment,
+# gives this file again byte for byte, so Bazel runs no test again (design 0044). Every
+# test reads this, not pyproject.toml. The section has no multi-line string, whose lines
+# this would cut.
+genrule(
+    name = "pytest_config",
+    srcs = ["//:pyproject.toml"],
+    outs = ["pytest_config.toml"],
+    cmd = "awk '/^\\[/ { keep = ($$0 == \"[tool.pytest.ini_options]\") } " +
+          "keep && !/^[[:space:]]*(#|$$)/' $< > $@",
+    visibility = ["//visibility:public"],
+)

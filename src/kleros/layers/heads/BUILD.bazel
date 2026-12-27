@@ -42,7 +42,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath _base.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "_base.py",
     ],
     timeout = "short",
@@ -113,7 +113,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath _location_scale.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "_location_scale.py",
     ],
     timeout = "short",
@@ -152,7 +152,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath _mixture.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "_mixture.py",
     ],
     timeout = "short",
@@ -202,7 +202,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath _spherical.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "_spherical.py",
     ],
     timeout = "short",
@@ -254,7 +254,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath _temperature.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "_temperature.py",
     ],
     timeout = "short",
@@ -291,7 +291,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath _wishart.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "_wishart.py",
     ],
     timeout = "short",
@@ -329,7 +329,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath _zero.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "_zero.py",
     ],
     timeout = "short",
@@ -365,7 +365,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath any_order_categorical.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "any_order_categorical.py",
     ],
     timeout = "short",
@@ -404,7 +404,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath asymmetric_laplace.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "asymmetric_laplace.py",
     ],
     timeout = "short",
@@ -445,7 +445,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath bernoulli.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "bernoulli.py",
     ],
     timeout = "short",
@@ -490,7 +490,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath beta.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "beta.py",
     ],
     timeout = "short",
@@ -532,7 +532,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath beta_binomial.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "beta_binomial.py",
     ],
     timeout = "short",
@@ -575,7 +575,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath binomial.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "binomial.py",
     ],
     timeout = "short",
@@ -613,7 +613,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath categorical.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "categorical.py",
     ],
     timeout = "short",
@@ -650,7 +650,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath cauchy.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "cauchy.py",
     ],
     timeout = "short",
@@ -693,7 +693,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath censored_normal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "censored_normal.py",
     ],
     timeout = "short",
@@ -734,7 +734,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath dagum.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "dagum.py",
     ],
     timeout = "short",
@@ -776,7 +776,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath dirichlet.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "dirichlet.py",
     ],
     timeout = "short",
@@ -813,7 +813,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath discrete_laplace.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "discrete_laplace.py",
     ],
     timeout = "short",
@@ -852,7 +852,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath discretized_logistic.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "discretized_logistic.py",
     ],
     timeout = "short",
@@ -912,7 +912,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath ensemble_average.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "ensemble_average.py",
     ],
     timeout = "short",
@@ -959,7 +959,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath gamma.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "gamma.py",
     ],
     timeout = "short",
@@ -997,7 +997,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath gaussian_copula.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "gaussian_copula.py",
     ],
     timeout = "short",
@@ -1041,7 +1041,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath gumbel.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "gumbel.py",
     ],
     timeout = "short",
@@ -1081,7 +1081,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath histogram.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "histogram.py",
     ],
     timeout = "short",
@@ -1121,7 +1121,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath hurdle_gamma.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "hurdle_gamma.py",
     ],
     timeout = "short",
@@ -1162,7 +1162,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath hurdle_lognormal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "hurdle_lognormal.py",
     ],
     timeout = "short",
@@ -1201,7 +1201,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath inverse_wishart.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "inverse_wishart.py",
     ],
     timeout = "short",
@@ -1241,7 +1241,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath johnson_su.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "johnson_su.py",
     ],
     timeout = "short",
@@ -1282,7 +1282,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath kumaraswamy.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "kumaraswamy.py",
     ],
     timeout = "short",
@@ -1321,7 +1321,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath laplace.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "laplace.py",
     ],
     timeout = "short",
@@ -1361,7 +1361,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath levy.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "levy.py",
     ],
     timeout = "short",
@@ -1400,7 +1400,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath logistic.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "logistic.py",
     ],
     timeout = "short",
@@ -1442,7 +1442,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath loglogistic.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "loglogistic.py",
     ],
     timeout = "short",
@@ -1484,7 +1484,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath lognormal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "lognormal.py",
     ],
     timeout = "short",
@@ -1523,7 +1523,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath mixture_laplace.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "mixture_laplace.py",
     ],
     timeout = "short",
@@ -1561,7 +1561,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath mixture_logistic.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "mixture_logistic.py",
     ],
     timeout = "short",
@@ -1606,7 +1606,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath mixture_lognormal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "mixture_lognormal.py",
     ],
     timeout = "short",
@@ -1649,7 +1649,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath mixture_multivariate_normal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "mixture_multivariate_normal.py",
     ],
     timeout = "short",
@@ -1690,7 +1690,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath mixture_normal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "mixture_normal.py",
     ],
     timeout = "short",
@@ -1730,7 +1730,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath mixture_student_t.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "mixture_student_t.py",
     ],
     timeout = "short",
@@ -1772,7 +1772,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath multivariate_normal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "multivariate_normal.py",
     ],
     timeout = "short",
@@ -1815,7 +1815,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath multivariate_normal_lowrank.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "multivariate_normal_lowrank.py",
     ],
     timeout = "short",
@@ -1858,7 +1858,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath multivariate_student_t.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "multivariate_student_t.py",
     ],
     timeout = "short",
@@ -1903,7 +1903,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath negative_binomial.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "negative_binomial.py",
     ],
     timeout = "short",
@@ -1944,7 +1944,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath normal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "normal.py",
     ],
     timeout = "short",
@@ -1983,7 +1983,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath ordinal_logistic.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "ordinal_logistic.py",
     ],
     timeout = "short",
@@ -2027,7 +2027,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath poisson.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "poisson.py",
     ],
     timeout = "short",
@@ -2068,7 +2068,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath power_spherical.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "power_spherical.py",
     ],
     timeout = "short",
@@ -2109,7 +2109,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath rational_quadratic_spline.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "rational_quadratic_spline.py",
     ],
     timeout = "short",
@@ -2151,7 +2151,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath right_censored_lognormal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "right_censored_lognormal.py",
     ],
     timeout = "short",
@@ -2193,7 +2193,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath right_censored_weibull.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "right_censored_weibull.py",
     ],
     timeout = "short",
@@ -2234,7 +2234,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath skew_student_t.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "skew_student_t.py",
     ],
     timeout = "short",
@@ -2274,7 +2274,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath spline_quantile.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "spline_quantile.py",
     ],
     timeout = "short",
@@ -2316,7 +2316,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath stable.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "stable.py",
     ],
     timeout = "moderate",
@@ -2359,7 +2359,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath student_t.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "student_t.py",
     ],
     timeout = "short",
@@ -2402,7 +2402,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath student_t_copula.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "student_t_copula.py",
     ],
     timeout = "short",
@@ -2449,7 +2449,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath student_t_learned_df.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "student_t_learned_df.py",
     ],
     timeout = "short",
@@ -2491,7 +2491,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath truncated_normal.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "truncated_normal.py",
     ],
     timeout = "short",
@@ -2531,7 +2531,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath tweedie.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "tweedie.py",
     ],
     timeout = "short",
@@ -2571,7 +2571,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath von_mises_fisher.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "von_mises_fisher.py",
     ],
     timeout = "short",
@@ -2613,7 +2613,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath vonmises.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "vonmises.py",
     ],
     timeout = "short",
@@ -2655,7 +2655,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath weibull.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "weibull.py",
     ],
     timeout = "short",
@@ -2694,7 +2694,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath wishart.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "wishart.py",
     ],
     timeout = "short",
@@ -2735,7 +2735,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath zero_inflated_negative_binomial.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "zero_inflated_negative_binomial.py",
     ],
     timeout = "short",
@@ -2776,7 +2776,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath zero_inflated_poisson.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "zero_inflated_poisson.py",
     ],
     timeout = "short",
@@ -2817,7 +2817,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath zero_one_inflated_beta.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "zero_one_inflated_beta.py",
     ],
     timeout = "short",

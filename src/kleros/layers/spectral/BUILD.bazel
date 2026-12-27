@@ -50,7 +50,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath aol.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "aol.py",
     ],
     timeout = "short",
@@ -86,7 +86,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath batchnorm.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "batchnorm.py",
     ],
     timeout = "short",
@@ -124,7 +124,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath conv.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "conv.py",
     ],
     timeout = "short",
@@ -160,7 +160,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath linear.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "linear.py",
     ],
     timeout = "short",

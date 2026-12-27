@@ -10,7 +10,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_tabm.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         "//bazel:pytest_main",
@@ -135,7 +135,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_tabm_export.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "moderate",
     deps = [
         "//bazel:pytest_main",
@@ -261,7 +261,7 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_tabm_upstream.py)"],
-    data = ["//:pyproject.toml"],
+    data = ["//bazel:pytest_config"],
     timeout = "short",
     deps = [
         "//bazel:pytest_main",

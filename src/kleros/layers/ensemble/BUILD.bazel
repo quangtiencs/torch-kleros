@@ -46,7 +46,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath linear.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "linear.py",
     ],
     timeout = "short",
@@ -87,7 +87,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath select.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "select.py",
     ],
     timeout = "short",
@@ -126,7 +126,7 @@ py_test(
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath tabm.py)"],
     data = [
-        "//:pyproject.toml",
+        "//bazel:pytest_config",
         "tabm.py",
     ],
     timeout = "short",
