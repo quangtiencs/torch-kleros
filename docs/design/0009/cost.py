@@ -28,6 +28,25 @@ from torch import Tensor, nn
 
 import proto
 
+
+def _set_math(name, value):
+    """Bind ``kleros._math.<name>`` to ``value`` wherever ``kleros._math`` binds it.
+
+    ``_math`` was one file when this prototype ran; it is a package since design 0044,
+    and its modules import names from one another, so setting the package's attribute
+    alone would not reach them. This binds the name in the package and in every module of
+    it that holds the name, as one assignment did in the single file.
+    """
+    import importlib
+
+    from kleros import _math as package
+
+    setattr(package, name, value)
+    for module in sorted(set(package._WHERE.values())):
+        module = importlib.import_module(module)
+        if name in vars(module):
+            setattr(module, name, value)
+
 SIZES = (1, 256, 16384)
 BIG = 65536
 
@@ -102,9 +121,9 @@ def latency(fn, repeats: int) -> float:
 def worker(family: str, method: str, dtype_name: str, backend: str) -> dict:
     torch.set_num_threads(1)
     if method.startswith("library-b"):
-        from kleros import _math
-
-        _math.GAMMAINC_BLOCK = _math.BETAINC_BLOCK = int(method.removeprefix("library-b"))
+        block = int(method.removeprefix("library-b"))
+        _set_math("GAMMAINC_BLOCK", block)
+        _set_math("BETAINC_BLOCK", block)
     dtype = getattr(torch, dtype_name)
     module = (BetaQuantile if family == "beta" else GammaQuantile)(method).eval()
     out: dict = {}

@@ -32,6 +32,25 @@ import kleros
 from kleros import _math
 from kleros.layers.heads import beta as beta_module
 
+
+def _set_math(name, value):
+    """Bind ``kleros._math.<name>`` to ``value`` wherever ``kleros._math`` binds it.
+
+    ``_math`` was one file when this prototype ran; it is a package since design 0044,
+    and its modules import names from one another, so setting the package's attribute
+    alone would not reach them. This binds the name in the package and in every module of
+    it that holds the name, as one assignment did in the single file.
+    """
+    import importlib
+
+    from kleros import _math as package
+
+    setattr(package, name, value)
+    for module in sorted(set(package._WHERE.values())):
+        module = importlib.import_module(module)
+        if name in vars(module):
+            setattr(module, name, value)
+
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -157,7 +176,7 @@ def sampling():
         row = []
         for f in (old.betainc_at, _math.betainc_at):
             saved = _math.betainc_at
-            _math.betainc_at = f
+            _set_math("betainc_at", f)
             try:
                 with torch.no_grad():
                     y = torch.cat([
@@ -165,7 +184,7 @@ def sampling():
                         for c in u.split(250_000)
                     ])
             finally:
-                _math.betainc_at = saved
+                _set_math("betainc_at", saved)
             row.append(str(int((np.abs(y.double().numpy() - true) / sd > 3).sum())))
         print(f"   Beta({a:g}, {b:g}): " + ", ".join(row), flush=True)
 
@@ -188,7 +207,8 @@ def _cost_of(variant):
     torch.set_num_threads(1)
     if variant == "before":
         old = before()
-        _math.betainc_at, _math.betainc = old.betainc_at, old.betainc
+        _set_math("betainc_at", old.betainc_at)
+        _set_math("betainc", old.betainc)
     gen = torch.Generator().manual_seed(0)
     cells = []
 

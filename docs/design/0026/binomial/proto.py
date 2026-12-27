@@ -32,6 +32,25 @@ import kleros
 from kleros import _math
 from kleros.layers.heads.beta_binomial import log_pmf as bb_log_pmf
 
+
+def _set_math(name, value):
+    """Bind ``kleros._math.<name>`` to ``value`` wherever ``kleros._math`` binds it.
+
+    ``_math`` was one file when this prototype ran; it is a package since design 0044,
+    and its modules import names from one another, so setting the package's attribute
+    alone would not reach them. This binds the name in the package and in every module of
+    it that holds the name, as one assignment did in the single file.
+    """
+    import importlib
+
+    from kleros import _math as package
+
+    setattr(package, name, value)
+    for module in sorted(set(package._WHERE.values())):
+        module = importlib.import_module(module)
+        if name in vars(module):
+            setattr(module, name, value)
+
 F64, F32 = torch.float64, torch.float32
 
 # ---------------------------------------------------------------- the binomial, centred
@@ -860,7 +879,7 @@ def measure_bb() -> None:
     for label, patch in (("library phi_ratio", None), ("phi_ratio with where", phi_ratio_where)):
         saved = _math.phi_ratio
         if patch is not None:
-            _math.phi_ratio = patch
+            _set_math("phi_ratio", patch)
         try:
             g = {}
             for dt in (F32, F64):
@@ -872,7 +891,7 @@ def measure_bb() -> None:
                 gp, gc, gy = torch.autograd.grad(v.sum(), (pi, c, yy))
                 g[dt] = [gp.double().numpy(), (gc * c).detach().double().numpy(), gy.double().numpy()]
         finally:
-            _math.phi_ratio = saved
+            _set_math("phi_ratio", saved)
         ep = np.abs(g[F32][0] - g[F64][0]) / np.maximum(np.abs(g[F64][0]), nvec)
         ec = np.abs(g[F32][1] - g[F64][1]) / np.maximum(np.abs(g[F64][1]), sd)
         nf = int(sum((~np.isfinite(t)).sum() for t in g[F32]) + sum((~np.isfinite(t)).sum() for t in g[F64]))

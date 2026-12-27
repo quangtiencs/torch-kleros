@@ -32,6 +32,25 @@ from torch import Tensor
 import kleros
 from kleros import _math
 
+
+def _set_math(name, value):
+    """Bind ``kleros._math.<name>`` to ``value`` wherever ``kleros._math`` binds it.
+
+    ``_math`` was one file when this prototype ran; it is a package since design 0044,
+    and its modules import names from one another, so setting the package's attribute
+    alone would not reach them. This binds the name in the package and in every module of
+    it that holds the name, as one assignment did in the single file.
+    """
+    import importlib
+
+    from kleros import _math as package
+
+    setattr(package, name, value)
+    for module in sorted(set(package._WHERE.values())):
+        module = importlib.import_module(module)
+        if name in vars(module):
+            setattr(module, name, value)
+
 F64 = torch.float64
 INV_2PI = 1 / (2 * math.pi)
 
@@ -511,7 +530,7 @@ class patched_phi_ratio:
 
     def __enter__(self):
         self._old = _math.phi_ratio
-        _math.phi_ratio = phi_ratio_where
+        _set_math("phi_ratio", phi_ratio_where)
 
     def __exit__(self, *exc):
-        _math.phi_ratio = self._old
+        _set_math("phi_ratio", self._old)

@@ -27,6 +27,25 @@ import evaluate_heads as E
 from kleros import _math
 from kleros.layers.heads import negative_binomial as nbm
 
+
+def _set_math(name, value):
+    """Bind ``kleros._math.<name>`` to ``value`` wherever ``kleros._math`` binds it.
+
+    ``_math`` was one file when this prototype ran; it is a package since design 0044,
+    and its modules import names from one another, so setting the package's attribute
+    alone would not reach them. This binds the name in the package and in every module of
+    it that holds the name, as one assignment did in the single file.
+    """
+    import importlib
+
+    from kleros import _math as package
+
+    setattr(package, name, value)
+    for module in sorted(set(package._WHERE.values())):
+        module = importlib.import_module(module)
+        if name in vars(module):
+            setattr(module, name, value)
+
 orig_phi, orig_pref, orig_lp = _math.phi_ratio, _math.log_beta_prefactor, nbm.IndependentNegativeBinomial._log_prob
 
 def phi_v2(num, den):
@@ -57,8 +76,8 @@ def lp_v1(self, p, y):
     return torch.where(count, lp, torch.full_like(lp, -torch.inf))
 
 def setv(v1, v2, v3):
-    _math.phi_ratio = phi_v2 if v2 else orig_phi
-    _math.log_beta_prefactor = pref_v3 if v3 else orig_pref
+    _set_math("phi_ratio", phi_v2 if v2 else orig_phi)
+    _set_math("log_beta_prefactor", pref_v3 if v3 else orig_pref)
     nbm.IndependentNegativeBinomial._log_prob = lp_v1 if v1 else orig_lp
 
 def rows(name):
