@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "benchmarks" / "evaluate_heads.py"
 RESULTS = ROOT / "benchmarks" / "results" / "head_evaluation.json"
 TABLE = ROOT / "docs" / "user_guide" / "evaluation_table.inc"

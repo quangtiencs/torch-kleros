@@ -1,0 +1,8 @@
+torch
+numpy
+scipy
+mpmath
+onnx
+onnxscript
+onnxruntime
+pytest

@@ -1,0 +1,17 @@
+# Bazel settings of torch-kleros (design 0044).
+
+# A cache on disk, shared by every clone and worktree of this machine and kept across
+# `bazel clean`: a test whose inputs did not change is not run again.
+common --disk_cache=~/.cache/torch-kleros-bazel
+# A fixed environment (PATH and the like), so that the shell does not change cache keys.
+common --incompatible_strict_action_env
+# No empty __init__.py in the runfiles: pytest imports tests/ as it does outside Bazel.
+common --incompatible_default_to_explicit_init_py
+
+test --test_output=errors
+test --test_summary=terse
+# Each test process takes one core (tests/conftest.py); Bazel runs one per core.
+test --test_env=OMP_NUM_THREADS=1
+
+# Local settings that are not shared, such as a remote cache.
+try-import %workspace%/user.bazelrc

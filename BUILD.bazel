@@ -1,0 +1,46 @@
+# Files at the root of the repository that tests read (design 0044).
+
+exports_files([
+    "CATALOG.md",
+    "README.md",
+    "SPEC.md",
+    "pyproject.toml",
+])
+
+# tests/test_spec.py: the rule IDs cited in the docs, and the paths of the tree of AGENTS.md.
+filegroup(
+    name = "spec_files",
+    srcs = glob([
+        "*.md",
+        "docs/conf.py",
+        "docs/index.rst",
+        "docs/glossary.rst",
+        "docs/user_guide/**/*.rst",
+        "docs/api/**/*.rst",
+        "examples/*.py",
+        "skills/**",
+        "benchmarks/*.py",
+        "benchmarks/results/*.json",
+        "MODULE.bazel",
+        "tools/**",
+    ]) + ["//bazel:files"],
+    visibility = ["//visibility:public"],
+)
+
+# tests/test_skill.py: the skill's code blocks, catalog and errors.
+filegroup(
+    name = "skill_files",
+    srcs = glob(["skills/**"]),
+    visibility = ["//visibility:public"],
+)
+
+# tests/test_evaluation.py: the evaluation script, its results and the table it writes.
+filegroup(
+    name = "evaluation_files",
+    srcs = [
+        "benchmarks/evaluate_heads.py",
+        "benchmarks/results/head_evaluation.json",
+        "docs/user_guide/evaluation_table.inc",
+    ],
+    visibility = ["//visibility:public"],
+)

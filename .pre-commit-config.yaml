@@ -32,3 +32,15 @@ repos:
         stages: [pre-commit]
         args: [--check]
         types_or: [python, pyi]
+
+  # The BUILD.bazel files follow the imports (design 0044): a new import, file or test
+  # needs `python tools/gen_build.py` before the commit.
+  - repo: local
+    hooks:
+      - id: bazel-build-files
+        name: BUILD.bazel files follow the imports
+        entry: python tools/gen_build.py --check
+        language: system
+        pass_filenames: false
+        files: ^(src|tests|tools)/.*\.py$
+        stages: [pre-commit]

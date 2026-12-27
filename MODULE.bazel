@@ -1,0 +1,23 @@
+"""Bazel module of torch-kleros: the tests as cached targets (design 0044).
+
+pip and pytest stay the way to install and test the package; Bazel runs the same tests,
+each test file a target whose result is cached until one of the files it reads changes.
+"""
+
+module(name = "torch_kleros")
+
+bazel_dep(name = "rules_python", version = "2.5.2")
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.14",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "pypi",
+    python_version = "3.14",
+    requirements_lock = "//bazel:requirements_lock.txt",
+)
+use_repo(pip, "pypi")

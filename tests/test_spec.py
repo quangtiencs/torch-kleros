@@ -14,7 +14,7 @@ import pytest
 import kleros
 from test_skill import _build, _heads
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).parents[1]
 SPEC = (ROOT / "SPEC.md").read_text()
 CATALOG = (ROOT / "CATALOG.md").read_text()
 AGENTS = (ROOT / "AGENTS.md").read_text()

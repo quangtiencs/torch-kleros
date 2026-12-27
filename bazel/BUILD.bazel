@@ -1,0 +1,19 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+exports_files([
+    "pytest_main.py",
+    "requirements_lock.txt",
+])
+
+py_library(
+    name = "pytest_main",
+    srcs = ["pytest_main.py"],
+    visibility = ["//visibility:public"],
+    deps = ["@pypi//pytest"],
+)
+
+filegroup(
+    name = "files",
+    srcs = glob(["*"]),
+    visibility = ["//visibility:public"],
+)

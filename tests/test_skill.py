@@ -13,7 +13,7 @@ import torch.nn as nn
 
 import kleros
 
-SKILL = Path(__file__).resolve().parents[1] / "skills" / "kleros"
+SKILL = Path(__file__).parents[1] / "skills" / "kleros"
 FILES = sorted(SKILL.rglob("*.md"))
 BLOCK = re.compile(r"^```python\n(.*?)^```", re.S | re.M)
 

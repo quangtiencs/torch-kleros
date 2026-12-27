@@ -116,6 +116,12 @@ CATALOG.md                 # every layer; part of the specification (SPEC §13)
 benchmarks/
   evaluate_heads.py        # stability, convergence and inference of every head
   results/head_evaluation.json
+MODULE.bazel               # Bazel: each test file a cached target (design 0044)
+bazel/
+  pytest_main.py           # runs pytest on the files of one target, in its runfiles
+  requirements_lock.txt    # the third-party packages of the targets, pinned
+tools/
+  gen_build.py             # writes the BUILD.bazel files from the imports of each file
 ```
 
 - A module becomes a package (`losses.py` → `losses/`) only when it grows; the import path stays.
@@ -149,6 +155,17 @@ benchmarks/
   AOTInductor tests, so that `-x` stops on a logic error before the export round-trips,
   which take most of the time. Use `-n auto` for a large selection; for a few tests the
   start of the workers costs more than it saves.
+- Bazel runs the same tests with a cache (design 0044): every test file, and every module
+  with doctests, is a target that runs again only when a file it reads changes, so after
+  a change `bazel test //...` runs the tests that the change can affect, and none twice.
+  The `BUILD.bazel` files are written by `python tools/gen_build.py` from the imports of
+  each file; run it after adding an import, a file or a test (a pre-commit hook checks
+  it). A target sees only the files it declares: a test that reads a file of the
+  repository as text, or runs code from text, names it in `EXTRA` of `tools/gen_build.py`,
+  and the run fails if it reads one it does not declare. Namespaces import their files
+  lazily (`_lazy.py`), so that a name read through `kleros.layers` or `_math` depends on
+  its own file only. `test_contract.py` is a target per family of `cases/`
+  (`test_contract_beta`), and `test_contract` runs them all.
 
 ```bash
 pip install -e ".[dev]"                 # all extras + scipy, pytest, ruff, mypy, sphinx tools
@@ -162,6 +179,10 @@ mypy src/kleros                         # strict = true in pyproject.toml
 sphinx-build -W --keep-going -b html docs docs/_build/html   # warnings are errors
 python docs/check_gallery_numbers.py    # after sphinx-build: numbers of the prose vs the output
 python examples/plot_<topic>.py
+python tools/gen_build.py               # after a new import, file or test: rewrite BUILD.bazel
+bazel test //...                        # every test, each file cached until its inputs change
+bazel test //tests/layers/heads:test_beta   # one test file
+bazel test //tests/layers/heads:test_contract_beta   # the contract tests of one family
 ```
 
 ## Rules
