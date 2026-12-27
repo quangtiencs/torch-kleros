@@ -61,11 +61,15 @@ path = "src/kleros/__init__.py"
 
 # The source distribution holds what builds the wheel. Without this list hatchling
 # packs every file that .gitignore does not exclude, tracked by git or not.
+# only-include: hatchling walks no other folder, such as Bazel's links to its output tree
+# (bazel-bin, design 0044), which it would follow. The BUILD files are not the package.
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/README.md", "/LICENSE", "/CHANGELOG.md"]
+only-include = ["src", "README.md", "LICENSE", "CHANGELOG.md"]
+exclude = ["BUILD.bazel"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kleros"]
+exclude = ["BUILD.bazel"]
 
 [tool.ruff]
 line-length = 100
