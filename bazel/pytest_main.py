@@ -11,10 +11,14 @@ links (``Path(__file__).resolve()``) could read files of the repository that the
 does not declare, and its cached result would not follow them. An audit hook (PEP 578)
 records every file opened or folder listed in the repository that is not in the runfiles,
 and the run fails if there is one.
+
+Before pytest imports kleros, the runner puts a module of a fixed version in place of
+``kleros/_version.py``, so that a release runs few tests again (design 0044, D6).
 """
 
 import os
 import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -71,8 +75,15 @@ class _Undeclared:
         self.found.add(f"{event} {rel}")
 
 
+# The version the tests see; kleros.serving writes it into the metadata of an export.
+VERSION = "0.0.0+bazel"
+
+
 def main() -> int:
     """Run pytest on the paths given as arguments and return its exit code."""
+    stamp = types.ModuleType("kleros._version")
+    stamp.__version__ = VERSION  # type: ignore[attr-defined]
+    sys.modules["kleros._version"] = stamp
     # With -c, pytest loads only the conftest.py files below the folder of the settings,
     # bazel/, unless --confcutdir says otherwise.
     args = ["-p", "no:cacheprovider", "-q", "-c", "bazel/pytest_config.toml"]

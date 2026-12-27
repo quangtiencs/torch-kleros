@@ -227,12 +227,15 @@ py_test(
     ],
 )
 
+exports_files(["_version.py"])
+
 filegroup(
     name = "files",
     srcs = [
         "__init__.py",
         "_lazy.py",
         "_typing.py",
+        "_version.py",
         "constraints.py",
         "infer.py",
         "losses.py",

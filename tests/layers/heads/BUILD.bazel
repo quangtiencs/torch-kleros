@@ -3971,7 +3971,10 @@ py_test(
     ],
     main = "//bazel:pytest_main.py",
     args = ["$(rootpath test_stable.py)"],
-    data = ["//bazel:pytest_config"],
+    data = [
+        "//bazel:pytest_config",
+        "//src/kleros:_version.py",
+    ],
     shard_count = 3,
     timeout = "long",
     deps = [

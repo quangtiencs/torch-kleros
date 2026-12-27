@@ -57,7 +57,7 @@ dev = [
 ]
 
 [tool.hatch.version]
-path = "src/kleros/__init__.py"
+path = "src/kleros/_version.py"
 
 # The source distribution holds what builds the wheel. Without this list hatchling
 # packs every file that .gitignore does not exclude, tracked by git or not.

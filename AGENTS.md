@@ -43,6 +43,7 @@ src/kleros/
   py.typed
   _typing.py               # Params, Noise
   _lazy.py                 # lazy namespaces (PEP 562): a file is imported when a name is read
+  _version.py              # __version__; under Bazel the tests see a fixed one
   _math/                   # shared ONNX-safe helpers, one module per family; __init__.py
                            # re-exports them lazily
     basic.py · roots.py    # constants, expm1, log1p, ...; bisection, Newton and Halley
@@ -510,11 +511,12 @@ of proj's weight and bias.
 
 ## Releases
 
-A release is the commit `build: release X.Y.Z` (`__version__` and a `## [X.Y.Z] - <date>`
-heading under `## [Unreleased]` in `CHANGELOG.md`, nothing else), an annotated tag `vX.Y.Z`
-with the message `torch-kleros X.Y.Z`, and the push of `main`, then of the tag. The tag push
-runs `.github/workflows/release.yml`, which publishes to PyPI and cannot be undone. A GitHub
-release follows, its notes condensed from the `CHANGELOG.md` section.
+A release is the commit `build: release X.Y.Z` (`__version__` in `src/kleros/_version.py`
+and a `## [X.Y.Z] - <date>` heading under `## [Unreleased]` in `CHANGELOG.md`, nothing
+else), an annotated tag `vX.Y.Z` with the message `torch-kleros X.Y.Z`, and the push of
+`main`, then of the tag. The tag push runs `.github/workflows/release.yml`, which publishes
+to PyPI and cannot be undone. A GitHub release follows, its notes condensed from the
+`CHANGELOG.md` section.
 
 **Review before the release commit.** The tests check structure and the bounds of
 `tests/test_accuracy_claims.py`; they do not read prose. Read `git log vPREV..HEAD` and

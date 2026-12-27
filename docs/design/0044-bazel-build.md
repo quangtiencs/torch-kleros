@@ -5,7 +5,8 @@
 - **Follows**: release 0.24.1, whose full suite took close to two hours on a laptop
 - **Amends**: `kleros/__init__.py` and every namespace import their files lazily;
   `_math.py` becomes the package `_math/`; `tests/layers/heads/cases.py` becomes the
-  package `cases/`; `kleros.serving` finds `_export_constants` by name
+  package `cases/`; `kleros.serving` finds `_export_constants` by name; `__version__`
+  moves to `kleros/_version.py`
 
 ## Context
 
@@ -139,6 +140,26 @@ three classes are the only ones that do, so exports are unchanged. Likewise
 `levels_last`, a reshape every quantile sampler uses, moved from `_math/counts.py` to
 `_math/basic.py`, which every head already imports.
 
+## D6. The tests see a fixed version
+
+`__version__` lived in `kleros/__init__.py`, which every test imports, so the commit of a
+release ran all 233 targets again for one changed line (5175 s to 5481 s in the runs
+below). A module of its own alone would not help: `kleros.serving` writes the version
+into the metadata of every export, so the targets that export (98.7% of the CPU of the
+suite) would still read it. So `__version__` moves to `kleros/_version.py`, which hatch
+reads for the package, and the tests do not declare that file: `bazel/pytest_main.py` puts a
+module of a fixed version, `0.0.0+bazel`, in `sys.modules` before pytest imports kleros,
+and `tools/gen_build.py` leaves the file out of every dependency. The two tests that read
+the version (`test_serving`, `test_serving_pt2`) compare the metadata of an export with
+`kleros.__version__`, not with a number, so they hold with either; pytest outside Bazel,
+the docs and the package see the real one. Two tests still declare it: `test_spec`, which
+reads the files of `src/kleros` as text, and `test_stable`, whose
+`test_kleros_needs_no_numpy` imports kleros in a new Python process, where the runner's
+module is not; `gen_build.py` gives the file to every test that starts Python
+(`sys.executable`). With the version changed, `test_spec` alone ran again among the
+targets tried (8.5 s), and `bazel query 'rdeps(//..., //src/kleros:_version.py)'` names
+these two tests only; `test_stable` takes 139 s of CPU in three shards.
+
 ## Measurements
 
 Same machine, torch and Python as above; `bazel test //... --keep_going`, at most 8
@@ -216,10 +237,8 @@ the same 12560 IDs, only the zero-inflated one failed.
 ## Limits
 
 - A failed test is not cached: `bazel test //...` runs it again every time.
-- `kleros/__init__.py` holds `__version__`, which every test imports: a release runs
-  every target. Moving it to a module of its own would not help much: `kleros.serving`
-  writes it into the metadata of every export, so the targets that export (98.7% of the
-  CPU of the suite) would still depend on it.
+- Under Bazel the tests see the version `0.0.0+bazel` (D6): a test that compares the
+  version with a fixed number, or with the changelog, holds only outside Bazel.
 - A change to the settings of pytest in `pyproject.toml`, other than to a comment or a
   blank line, runs every target.
 - `heads/_base.py`, `constraints.py` and `_math/basic.py` are read by every head, and

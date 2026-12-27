@@ -8,11 +8,10 @@ Bayesian modules learn a posterior over their own weights and train with the ELB
 from typing import TYPE_CHECKING
 
 from kleros import _lazy
+from kleros._version import __version__
 
 if TYPE_CHECKING:
     from kleros import constraints, infer, layers, losses, metrics, serving
-
-__version__ = "0.24.2"
 
 __all__ = ["__version__", "constraints", "infer", "layers", "losses", "metrics", "serving"]
 
