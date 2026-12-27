@@ -599,7 +599,10 @@ def test_crps_at_large_raw_values(case: Case) -> None:
     raw = raw.requires_grad_()
     p = head(raw)
     with torch.no_grad():
-        y = head.sample(p)
+        # A generator of its own, not the global one, whose state depends on the tests that
+        # ran before in the same process. Seed 0 draws targets at which both negative
+        # binomial heads had an infinite gradient before 0.24.3.
+        y = head.sample(p, generator=torch.Generator().manual_seed(0))
         reference = head.crps(_cast(p, F64), y.double())
         # The backward of softplus multiplies the gradient by exp(raw) before dividing, so
         # a gradient of 1e31 in a scale overflows float32 at raw = 18: keep a margin.

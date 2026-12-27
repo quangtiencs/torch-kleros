@@ -11,6 +11,15 @@ affected heads.
 
 ## [Unreleased]
 
+### Fixed
+
+- The float32 gradient of `CRPSLoss` for `IndependentNegativeBinomial` and
+  `IndependentZeroInflatedNegativeBinomial` at large counts, a regression of 0.24.1: the
+  continued fraction of `_math.betainc` multiplies `x^2` by a coefficient that grows as
+  the square of the count, and the gradient met that coefficient before `x`, so that it
+  overflowed to `inf` or NaN (at a mean of 2.4e14 and a count of 1.2e14, for example). It
+  is now finite and agrees with float64. The scores themselves were and are finite.
+
 ## [0.24.2] - 2026-12-27
 
 ### Changed

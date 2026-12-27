@@ -142,7 +142,9 @@ def _bfrac_value(
     n = torch.arange(1, k.shape[-1] + 1, dtype=x.dtype, device=x.device)
     xx, yy, cc = x[..., None], y[..., None], (1 + lam)[..., None]
     m00 = n + l_ * xx + e * (cc + n * (1 + yy))
-    m01 = k * (xx * xx)
+    # k grows as b^2 (1e28 at b = 1e14): x meets it first, so that the gradient, which
+    # multiplies the incoming one by k before x in k * (x * x), stays finite in float32.
+    m01 = k * xx * xx
     p00, p01 = _continuant_product(m00, m01)
     return p00 / (p00 * (1 + lam) / c1 + p01)
 

@@ -209,8 +209,8 @@ kleros installed.
 zero-inflated negative binomial heads pass under xdist and fail in one process, on `main`
 as well: the test draws its target from the global random generator, so its value
 depends on the tests that ran before it in the same process. Bisected to a32bf39 (the
-continued fraction of `betainc`); it is a fault of 0.24.1, not of this change, to be
-fixed on its own. In the run after the tests read `//bazel:pytest_config`, which holds
+continued fraction of `betainc`); it is a fault of 0.24.1, not of this change, fixed
+since on its own (design 0043, addendum). In the run after the tests read `//bazel:pytest_config`, which holds
 the same 12560 IDs, only the zero-inflated one failed.
 
 ## Limits

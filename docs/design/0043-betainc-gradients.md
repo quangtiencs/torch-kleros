@@ -58,6 +58,17 @@ that design 0042 has just made smaller. `test_betainc_gradients_follow_the_value
 keeps the bounds: relative 1e-10 and 1e-4 where `I ≤ 1/2`, 1e-11 and 2e-3 above,
 outside Paulson's approximation.
 
+## Addendum: a large incoming gradient
+
+The grid above passes a gradient of 1 to `betainc`. The CRPS of a negative binomial head
+of mean `mu` passes `2 mu`, and the partial numerators of the continued fraction were
+`k_n (x x)`, with `k_n` growing as `b^2` (1e28 at `b = 1e14`): the backward of that
+product multiplies the incoming gradient by `k_n` before `x`, which overflowed float32
+(`inf` and NaN in the gradient of `CRPSLoss` at a mean of 2.4e14, from 0.24.1 on). They
+are now `(k_n x) x`, the same two products, whose backward meets `x` first.
+`test_betainc_gradients_stay_finite_under_a_large_incoming_gradient` passes 1e14 at `b`
+up to 1e14 and agrees with float64 to 1e-4.
+
 ## References
 
 1. Boik, R. J. and Robinson-Cox, J. F. (1998). Derivatives of the incomplete beta

@@ -637,6 +637,27 @@ def test_betainc_gradients_follow_the_value(dtype, rtol, atol) -> None:
         assert np.max(np.abs(g[high] - r[high]) / np.maximum(1, np.abs(r[high]))) <= atol
 
 
+def test_betainc_gradients_stay_finite_under_a_large_incoming_gradient() -> None:
+    """The float32 gradient of the continued fraction at ``b`` up to 1e14, times 1e14.
+
+    Its coefficient ``k_n`` grows as ``b^2``; the CRPS of a negative binomial head of mean
+    ``mu`` passes ``2 mu`` to ``betainc``, and ``k_n`` met it before ``x`` did (``inf`` and
+    NaN in the gradient of ``CRPSLoss`` at a mean of 1e14). Against float64.
+    """
+    b = torch.tensor([1e8, 1e11, 1e14], dtype=F64).repeat_interleave(3)
+    x = torch.tensor([0.05, 0.2, 2.0], dtype=F64).repeat(3) / b
+    a = torch.full_like(b, 1.4)
+    grads = []
+    for dtype in (F32, F64):
+        leaves = [v.to(dtype).requires_grad_() for v in (a, x, 1 - x)]
+        value = _math.betainc(leaves[0], b.to(dtype), leaves[1], leaves[2])
+        ga, gx, gy = torch.autograd.grad((1e14 * value).sum(), leaves)
+        grads.append(torch.stack([ga, gx - gy]).double())
+    got, ref = grads
+    assert torch.isfinite(got).all()
+    torch.testing.assert_close(got, ref, rtol=1e-4, atol=0.0)
+
+
 def test_betainc_open_point_of_design_0023() -> None:
     """A lower tail of 1e-100 beyond ``x = 1/2``, from the continued fraction.
 
