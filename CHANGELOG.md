@@ -35,6 +35,13 @@ affected heads.
   `IndependentBinomial`, the lower tail of `IndependentDagum` for `shape > 20` without a
   mean), or no meaning. It no longer lists closed forms still to write.
 
+### Fixed
+
+- `IndependentKumaraswamy.expected_excess` far below the bulk, where `concentration1` is
+  large: it lost up to a sixth of its value (float32, `concentration1 = concentration0 =
+  50` at `k = 0.01`; float64 6e-7 at `k = 1e-7`). Where `F(k)` is below the dtype's eps
+  it is now `mean - k`, within the head's stated accuracy.
+
 ## [0.24.3] - 2026-12-27
 
 ### Fixed

@@ -158,6 +158,30 @@ def test_excess_far_above_the_bulk(a: float, b: float) -> None:
             assert abs(float(got) / float(want) - 1) < 1e-12, t
 
 
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_excess_far_below_the_bulk(dtype: torch.dtype) -> None:
+    """Thresholds with F(k) from 1e-3 down to below the float range: mean - k there.
+
+    Where b k^a fell below the smallest normal float, the expansion floored it, and with
+    c = 1/a small the excess lost a sixth of its value (float32, a = b = 50, k = 0.01).
+    """
+    head = L.IndependentKumaraswamy()
+    tol = TOLERANCES[dtype]["excess"]
+    with mpmath.workdps(50):
+        for a0, b0 in ((50.0, 50.0), (100.0, 10.0), (3.0, 1e3), (0.5, 20.0)):
+            prm = _params(a0, b0, dtype)
+            a, b = float(prm["concentration1"][0]), float(prm["concentration0"][0])
+            for log_f in (-7.0, -20.0, -40.0, -100.0, -400.0):
+                # F(k) ~ b k^a = 10^log_f, as long as k stays a positive float
+                k = 10 ** ((log_f - math.log10(b)) / a)
+                if not 0 < float(torch.tensor(k, dtype=dtype)) < 1:
+                    continue
+                kt = torch.tensor([k], dtype=dtype)
+                want = _excess(a, b, float(kt))
+                got = head.expected_excess(prm, kt)[0]
+                assert abs(float(got) / float(want) - 1) < tol, (a0, b0, log_f)
+
+
 def test_quantiles_and_cdf_in_both_tails() -> None:
     head = L.IndependentKumaraswamy()
     p = {k: v.expand(4) for k, v in _params(0.3, 50.0, F64).items()}

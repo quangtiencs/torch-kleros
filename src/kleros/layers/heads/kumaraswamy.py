@@ -257,9 +257,10 @@ class IndependentKumaraswamy(DistributionHead):
     (float64) and 2e-5 (float32) of the value, the entropy within 2e-15 and 4e-6
     (relative to :math:`\max(1, |H|)`), the tail means within 1e-11 and 6e-5, and the
     excess at the quantiles within 3e-11 and 1e-4 (float32: ``concentration1`` up to
-    100). Above it the float32 excess loses up to ``4e-6 * concentration1``: with
-    :math:`c` small and :math:`1 - k^a` near 1, :math:`I` is the complement of a value
-    near 1.
+    100), and the same below them, where :math:`F(k)` under the dtype's eps leaves
+    :math:`\mathrm{mean} - k`. Above it the float32 excess loses up to
+    ``4e-6 * concentration1``: with :math:`c` small and :math:`1 - k^a` near 1,
+    :math:`I` is the complement of a value near 1.
 
     The evaluation (:ref:`evaluation`) rates the head stable to raw outputs of scale 10:
     at scale 30, one row in a thousand has a gradient that is not finite, where
@@ -411,7 +412,13 @@ class IndependentKumaraswamy(DistributionHead):
         expansion = torch.log(cg) - torch.log(bg) + above
         out = torch.exp(torch.where(big, expansion, series))
         mean = self._mean(p)
-        return torch.where(inside, out, torch.where(k <= 0, mean - k, torch.zeros_like(out)))
+        # Below F(k) ~ b k^a = eps the excess is mean - k to the dtype's precision, as the
+        # rest, int_0^k F <= k F(k), is. There T = b k^a can fall below the smallest normal
+        # float, which the expansion floors, and tiny^c with c = 1/a small is far from 0
+        # (0.17 in float32 at a = 50): the expansion would lose a sixth of the excess.
+        negligible = log_ka + torch.log(b) < math.log(torch.finfo(k.dtype).eps)
+        out = torch.where(inside & ~negligible, out, mean - k)
+        return torch.where(k < 1, out, torch.zeros_like(out))
 
     def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
         b = p["concentration0"]
