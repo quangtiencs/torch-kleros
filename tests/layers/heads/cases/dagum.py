@@ -29,7 +29,7 @@ def _cases() -> list[Case]:
                     )
                 ),
                 mean_exists=lambda p: p["concentration"] > 1,
-                lower_exists=lambda p: (p["concentration"] > 0.5) & (p["shape"] <= 20),
+                lower_exists=lambda p: p["shape"] <= 20,
                 scale_statistic="geometric",
             ),
         ]

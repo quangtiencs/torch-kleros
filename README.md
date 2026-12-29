@@ -217,23 +217,23 @@ unconstrained raw outputs to valid values, in the units of `y`:
   Kumaraswamy heads (closed forms not written yet), the Dagum and Tweedie heads, the
   mixtures of logistic and Student's t components and the right-censored heads; the ranked probability score for counts, integers in a range and ordered classes, and
   the circular score for the von Mises head;
-- `entropy` in closed form for 45 heads, also served as the summary `"entropy"`; and for
-  risk, `upper_cvar` and `lower_cvar`, the conditional value at risk of each tail, with
-  `expected_excess`, `E[(Y − k)⁺]`, in closed form for 45 heads: the normal, Laplace,
-  logistic, Gumbel, Student's t, skew Student's t, asymmetric Laplace, log-normal,
+- `entropy` in closed form for 47 heads, also served as the summary `"entropy"`, the two
+  copulas' joint entropy included; and for risk, `upper_cvar` and `lower_cvar`, the
+  conditional value at risk of each tail, with `expected_excess`, `E[(Y − k)⁺]`,
+  in closed form for 50 heads: the normal, Laplace, logistic, Gumbel, Student's t (fixed
+  or learned `df`), skew Student's t, asymmetric Laplace, Johnson SU, log-normal,
   truncated and censored normal, Weibull, gamma, beta, Kumaraswamy, zero-one-inflated
-  beta, spline quantile, rational-quadratic spline and histogram heads; the log-logistic and Dagum heads, whose
-  excess and upper tail are `inf` where the mean does not exist, and whose lower tail
-  stays finite there down to a tail index of ½; the Bernoulli, Poisson, discrete Laplace,
-  beta-binomial and discretized logistic heads; the other
-  mixtures, whose quantile is bisected; the hurdle heads and the zero-inflated Poisson
-  head; the latent times of the right-censored heads; the marginals of the Dirichlet,
+  beta, spline quantile, rational-quadratic spline and histogram heads; the log-logistic
+  and Dagum heads, whose excess and upper tail are `inf` where the mean does not exist,
+  and whose lower tail stays finite there; the Bernoulli, Poisson, binomial, negative
+  binomial, discrete Laplace, beta-binomial and discretized logistic heads; the other
+  mixtures, whose quantile is bisected; the hurdle heads and both zero-inflated count
+  heads; the latent times of the right-censored heads; the marginals of the Dirichlet,
   multivariate normal and Student's t heads and the predictive distributions of the
   regression last layers; and the Lévy head, whose mean does not exist, so that only its
   lower tail is finite. The two copulas take the tails of their marginal head, and the
-  average of an ensemble those of its members. The other
-  heads raise `NotImplementedError`; `SPEC.md` §9.17 lists the closed forms still to be
-  written;
+  average of an ensemble those of its members. The other heads raise
+  `NotImplementedError`, and `SPEC.md` §9.17 gives the reason for each;
 - `to_torch`, to a `torch.distributions` object.
 
 **Epistemic uncertainty.**

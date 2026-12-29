@@ -10,6 +10,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.beta import beta_excess
 from kleros.layers.heads.gamma import gamma_quantile_at
 from kleros.layers.heads.poisson import _is_count
 
@@ -319,6 +320,23 @@ class IndependentNegativeBinomial(DistributionHead):
     so that the cdf's error far in the tail does not grow with ``y``. The score costs
     about 20 times the NLL.
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` uses the gamma-Poisson
+    mixture: with :math:`n = \lfloor k \rfloor`, :math:`p = r/(r + \mu)` and
+    :math:`U \sim \mathrm{Beta}(r, n + 1)`,
+    :math:`E[(Y - k)^+] = (r + n + 1)/p \, E[(U - p)^+] + (n + 1 - k) P(Y > n)`, two
+    positive terms, the first the beta excess of :class:`IndependentBeta`; the deficit is
+    :math:`(r + m)/p \, E[(p - U)^+]` with :math:`U \sim \mathrm{Beta}(r, m)`,
+    :math:`m = \lfloor k \rfloor`, plus :math:`(k - m) P(Y \le m)`. The upper conditional
+    value at risk is Rockafellar and Uryasev's at the integer quantile; the lower one
+    counts the values below the quantile :math:`m` from :math:`y p(y) = \mu p'(y - 1)`,
+    :math:`p'` the head with concentration :math:`r + 1`:
+    :math:`(\mu F'(m - 2) + m(\alpha - F(m - 1)))/\alpha`, which does not cancel where a
+    small concentration puts a spike at 0 (design 0045). Against mpmath for means from
+    0.05 to 1e4 and concentrations from 0.05 to 300, at levels from 1e-4 to 1 - 1e-4:
+    within 1e-11 in float64; in float32 within 3e-4 for the tail means and 5e-3 for the
+    excess, which inherits the float32 error of the beta excess far in a concentrated
+    tail.
+
     References
     ----------
     .. [1] Harremoës, P. (2016). Bounds on tail probabilities for negative binomial
@@ -336,6 +354,7 @@ class IndependentNegativeBinomial(DistributionHead):
     """
 
     has_crps = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -408,6 +427,52 @@ class IndependentNegativeBinomial(DistributionHead):
 
     def _crps(self, p: Params, y: Tensor) -> Tensor:
         return negative_binomial_crps(p["rate"], p["concentration"], y)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        # The head is Poisson given a gamma rate: with n = floor(k), the Poisson head's
+        # dual mixed over the rate is a beta excess (design 0045), U ~ Beta(r, n + 1):
+        # E[(Y - n)+] = (r + n + 1) / prob * E[(U - prob)+] + P(Y >= n + 1), and between
+        # counts the excess is linear: E[(Y - k)+] adds (n + 1 - k) P(Y >= n + 1).
+        mu, r = p["rate"].expand_as(k), p["concentration"].expand_as(k)
+        prob, prob1 = self._probs({"rate": mu, "concentration": r})
+        inside = k >= 0
+        n = torch.floor(torch.where(inside, k, torch.zeros_like(k)))
+        a = n + 1
+        above = _math.betainc(a, r, prob1, prob, a_at_least_one=True)  # P(Y >= n + 1)
+        whole = (r + a) / prob * beta_excess(r, a, prob, prob1)
+        excess = whole + (a - torch.where(inside, k, n)) * above
+        return torch.where(inside, excess, mu - k)
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        # With m = floor(k) >= 1, U ~ Beta(r, m): E[(m - Y)+] = (r + m) / prob *
+        # E[(prob - U)+], the beta deficit, and between counts (k - m) P(Y <= m).
+        mu, r = p["rate"].expand_as(k), p["concentration"].expand_as(k)
+        prob, prob1 = self._probs({"rate": mu, "concentration": r})
+        m = torch.floor(k.clamp(min=0.0))
+        a = m.clamp(min=1.0)
+        at_or_below = _math.betainc(r, m + 1, prob, prob1, b_at_least_one=True)  # P(Y <= m)
+        whole = torch.where(
+            m >= 1, (r + a) / prob * beta_excess(a, r, prob1, prob), torch.zeros_like(k)
+        )
+        deficit = whole + (k - m) * at_or_below
+        return torch.where(k >= 0, deficit, torch.zeros_like(k))
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # The upper mean adds positive terms (the default). The lower one, q - E[(q - Y)+]
+        # / level, cancels where the tail lies far below its quantile (a small
+        # concentration), so it is the sum of the counts below the quantile m, from
+        # y p(y) = mu p'(y - 1), p' with concentration r + 1 (design 0045):
+        # (mu F'(m - 2) + m (level - F(m - 1))) / level, two positive terms.
+        if upper:
+            return super()._tail_means(p, levels, upper)
+        m = self._quantiles(p, levels)
+        mu, r = p["rate"][..., None], p["concentration"][..., None]
+        prob, prob1 = self._probs({"rate": mu, "concentration": r})
+        prob, prob1, r = prob.expand_as(m), prob1.expand_as(m), r.expand_as(m)
+        level = torch.tensor(levels, dtype=m.dtype, device=m.device)
+        below = self._cdf_at(r, prob, prob1, m - 1)
+        counts = mu * self._cdf_at(r + 1, prob, prob1, m - 2)
+        return (counts + m * (level - below).clamp(min=0.0)) / level
 
     def _mean(self, p: Params) -> Tensor:
         return p["rate"]

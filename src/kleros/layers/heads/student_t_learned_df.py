@@ -12,7 +12,7 @@ from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import ParamSpec
 from kleros.layers.heads._location_scale import _LocationScaleHead
-from kleros.layers.heads.student_t import HILL_DF, _hill_log_tail
+from kleros.layers.heads.student_t import _CRPS_SERIES, HILL_DF, _hill_log_tail
 
 __all__ = ["IndependentStudentTLearnedDf"]
 
@@ -136,16 +136,27 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
     ``rsample`` draw ``loc + scale * z / sqrt(g)``, ``g ~ Gamma(nu / 2, nu / 2)``, with
     implicit reparameterisation, so samples have a gradient in ``df``;
     :meth:`~kleros.layers.DistributionHead.base_noise` draws standard Student's t noise
-    for the head's current ``df``. There is no CRPS: it would need the
-    gradient of the incomplete beta function in ``df``. No extra is needed.
+    for the head's current ``df``. There is no CRPS: the closed form of
+    :class:`IndependentStudentT` holds with a tensor ``df``, and automatic
+    differentiation of the incomplete beta function gives its gradient in ``df``
+    (design 0045), but it is not written. No extra is needed.
 
     :meth:`~kleros.layers.DistributionHead.entropy` is
     :math:`\log \sigma + \frac{\nu + 1}{2}(\psi(\frac{\nu + 1}{2}) - \psi(\frac{\nu}{2}))
     + \log(\sqrt{\nu} B(\frac{\nu}{2}, \frac12))`, from Stirling's formula and
     ONNX-safe functions so that it is served and differentiable in ``df``: an error of
-    1.5e-7 in float32 and 5e-13 in float64 over the range of ``df``. The conditional
-    values at risk are not computed: they would need the gradient of the incomplete beta
-    function in ``df``, as the CRPS (design 0013).
+    1.5e-7 in float32 and 5e-13 in float64 over the range of ``df``.
+
+    The expected excess is that of :class:`IndependentStudentT` with the tensor ``df``,
+    its gradient in ``df`` that of the incomplete beta function of the cdf, by automatic
+    differentiation of its series. The conditional values at risk are ``loc + scale * c``
+    with the constants of :class:`IndependentStudentT` computed in Python for the current
+    ``df``, as the quantiles, and finite since :math:`\nu > 2`. Unlike the quantiles they
+    have their gradient in ``df``: that of :math:`t + E[(T - t)^+]/(1 - \alpha)` at the
+    fixed quantile :math:`t`, whose derivative in :math:`t` vanishes there (Rockafellar and
+    Uryasev); an exported graph holds the constants only. Against mpmath for ``df`` from
+    2.1 to 999 (design 0045): the tail means within 1e-12 in float64 and 3e-7 in float32,
+    their gradient in the weight of ``df`` within 1e-8 and 5e-4.
 
     The Fisher information of :math:`\nu` decays as :math:`\nu^{-4}` [1]_, so a learned
     ``df`` above about 30 is a sign of tails close to normal rather than a measured value:
@@ -175,6 +186,7 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
     """
 
     has_entropy = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -264,8 +276,12 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
         return log_norm(df) - torch.log(scale) - (df + 1) / 2 * torch.log1p(z * z / df)
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
-        df = p["df"]
         z = (y - p["loc"]) / p["scale"]
+        tail = self._standard_upper_tail(z, p["df"])
+        return torch.where(z > 0, 1 - tail, tail)
+
+    def _standard_upper_tail(self, z: Tensor, df: Tensor) -> Tensor:
+        """Return ``P(T > |z|)`` of the standard Student's t with a tensor ``df``."""
         # x = df / (df + z^2) and 1 - x, each without cancellation or overflow of z^2.
         z2 = z * z
         x = 1 / (1 + z2 / df)
@@ -286,7 +302,7 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
             df_in = torch.where(hill, df, torch.full_like(df, HILL_DF))
             near = torch.where(hill, torch.exp(_hill_log_tail(t_in, df_in)), tail)
             tail = torch.where(outer, far, near)
-        return torch.where(z > 0, 1 - tail, tail)
+        return tail
 
     def _stddev(self, p: Params) -> Tensor:
         df = p["df"]
@@ -304,6 +320,79 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
         beta = _math.LOG_SQRT_2PI + x * _math.phi_ratio(h, x) + (rem(x) - rem(h))
         steps = _math.log1p(0.5 / x) + 0.5 / x - 1 / (2 * x + 1) + (drem(h) - drem(x))
         return torch.log(p["scale"]) + h * steps + beta
+
+    # ------------------------------------------------------------------ tails
+
+    def _standard_excess_df(self, z: Tensor, df: Tensor) -> Tensor:
+        """Return ``E[(T - z)+]`` of the standard Student's t with a tensor ``df > 2``.
+
+        As :class:`IndependentStudentT`: ``max(-z, 0) + g(|z|)`` with
+        ``g(a) = (df + a^2) / (df - 1) f(a) - a P(T > a)``, whose terms cancel by a factor
+        of at most ``df``, and the series of ``P(T > a)`` next to 0, where the incomplete
+        beta function has no finite gradient in ``a``. Its gradient in ``df`` is that of
+        the incomplete beta function, by automatic differentiation of its series (design
+        0045).
+        """
+        a = torch.where(z >= 0, z, -z)
+        c = torch.exp(log_norm(df))
+        spread = c * df / (df - 1) * torch.exp(-(df - 1) / 2 * torch.log1p(a * a / df))
+        small = a < _CRPS_SERIES
+        safe = torch.where(small, torch.ones_like(a), a)
+        near = torch.where(small, a, torch.zeros_like(a))
+        series = 0.5 - c * near * (1 - (df + 1) / (6 * df) * near * near)
+        tail = torch.where(small, series, self._standard_upper_tail(safe, df))
+        g = spread - a * tail
+        return torch.relu(-z) + g.clamp(min=0)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        scale = p["scale"]
+        return scale * self._standard_excess_df((k - p["loc"]) / scale, p["df"])
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        scale = p["scale"]
+        return scale * self._standard_excess_df((p["loc"] - k) / scale, p["df"])
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # loc + scale c, with c = (df + t^2) / (df - 1) f(t) / (1 - level) above and minus
+        # that over level below, t the standard quantile: in Python for the head's current
+        # df, as the quantiles (design 0013, D7). The quantiles have no gradient in df; the tail
+        # means do: c = t + E[(T - t)+] / (1 - level), whose derivative in t vanishes at
+        # the quantile (Rockafellar and Uryasev), so its gradient in df at a fixed t is
+        # the whole of it. That term adds 0 to the value; it is left out of an exported
+        # graph, where df is a constant (design 0045).
+        loc = p["loc"]
+        consts = []
+        ts = []
+        for nu in self._df_values():
+            log_norm_nu = (
+                math.lgamma((nu + 1) / 2) - math.lgamma(nu / 2) - 0.5 * math.log(nu * math.pi)
+            )
+            row, trow = [], []
+            for q in levels:
+                t = _math.student_t_ppf(q, nu)
+                f = math.exp(log_norm_nu - (nu + 1) / 2 * math.log1p(t * t / nu))
+                spread = (nu + t * t) / (nu - 1) * f
+                row.append(spread / (1 - q) if upper else -spread / q)
+                trow.append(t)
+            consts.append(row)
+            ts.append(trow)
+        shape = self.event_shape + (len(levels),)
+        c = torch.tensor(consts, dtype=loc.dtype, device=loc.device).reshape(shape)
+        df = p["df"]
+        if self._frozen_df is None and torch.is_grad_enabled() and df.requires_grad:
+            tq = torch.tensor(ts, dtype=loc.dtype, device=loc.device).reshape(shape)
+            dfl = df[..., None].expand(df.shape + (len(levels),))
+            mass = torch.tensor(
+                [1 / (1 - q) if upper else 1 / q for q in levels],
+                dtype=loc.dtype,
+                device=loc.device,
+            )
+            if upper:
+                envelope = tq + self._standard_excess_df(tq.expand_as(dfl), dfl) * mass
+            else:
+                envelope = tq - self._standard_excess_df(-tq.expand_as(dfl), dfl) * mass
+            c = c + (envelope - envelope.detach())
+        return loc[..., None] + p["scale"][..., None] * c
 
     # ------------------------------------------------------------------ quantiles
 

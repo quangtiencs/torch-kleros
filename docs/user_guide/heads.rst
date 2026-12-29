@@ -168,8 +168,10 @@ about 30 as "close to normal". Heavy tails are found quickly: with ``df = 2.5`` 
 learned value settles within a few hundred to a thousand Adam steps. Quantiles are
 ``loc + scale * t_q`` with ``t_q`` from a float64 bisection in Python, one per level and
 element of the target (about 0.3 ms each), on every call; the exporters freeze ``df``, so
-exported graphs hold ``t_q`` as a constant. Quantiles have no gradient in ``df``. There is
-no CRPS: train with :class:`~kleros.losses.NLLLoss`.
+exported graphs hold ``t_q`` as a constant. Quantiles have no gradient in ``df``; the
+conditional values at risk do, from the formula of Rockafellar and Uryasev at a fixed
+quantile, whose derivative in the quantile is 0 (:ref:`heads-risk`). There is no CRPS:
+train with :class:`~kleros.losses.NLLLoss`.
 
 
 .. _heads-cauchy:
@@ -1201,7 +1203,8 @@ intervals come from samples:
     draws = head.sample(params, (1000,))
     draws.quantile(0.9, dim=0)  # an interval from samples
 
-No entropy, CRPS or tail risk is written (``SPEC.md`` §9.17).
+There is no entropy, which the atom at 0 leaves undefined, no tail risk, whose expected
+excess is a series with no closed form, and no CRPS (``SPEC.md`` §9.17).
 
 
 .. _heads-multivariate:

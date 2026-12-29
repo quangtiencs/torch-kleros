@@ -66,8 +66,9 @@ only, since its targets are positive and its ``lower_cvar`` is finite. Where the
 sets the tail, the head cannot raise without reading tensor values: the log-logistic and
 Dagum heads (:ref:`heads-loglogistic`, :ref:`heads-dagum`) return ``inf`` for the
 excess and the upper tail mean of the rows whose ``concentration`` is at most 1. Their
-lower tail mean stays finite there and is served down to a ``concentration`` of one half
-(for the Dagum head, up to a ``shape`` of 20), NaN below (design 0033).
+lower tail mean stays finite there and is served for every ``concentration`` (for the
+Dagum head, up to a ``shape`` of 20, NaN above), ``inf`` only where it exceeds the
+float range (designs 0033 and 0045).
 
 The expected excess is the integral of the survival function,
 :math:`\mathbb{E}[(Y - k)^+] = \int_k^\infty P(Y > x) \, dx`, so it decreases in ``k``
@@ -97,12 +98,20 @@ one half, so that a tail far below its quantile keeps its digits. The Poisson he
 its excess from the gamma function of the dual, the gamma deficit, and the discrete
 Laplace head sums its geometric tails in a form whose large terms cancel by hand. The
 beta-binomial head sums its excess and its entropy over the table of masses of its cdf,
-positive terms only. The histogram and spline quantile heads add one uniform piece at a
+positive terms only. The negative binomial and binomial heads write their excess as a beta excess: the
+negative binomial is a Poisson count of a gamma rate, and the binomial excess is the
+integral over the success probability of its derivative, a binomial tail. Both count the
+values below a quantile for the lower tail mean, where the formula of Rockafellar and
+Uryasev would cancel at a spike at 0.
+The Johnson SU head writes its excess as a log-normal excess plus a log-normal deficit,
+and the learned-``df`` Student's t head serves the constants of the fixed-``df`` head with
+their gradient in ``df``, from the formula of Rockafellar and Uryasev at a fixed quantile. The histogram and spline quantile heads add one uniform piece at a
 time. A mixture sums
 the excesses of its components and finds its quantile by bisection, whose error enters
 the conditional value at risk only to second order; the hurdle heads add the atom of the
 gate at 0, the right-censored heads serve the tails of their latent time, the
-copulas those of their marginal head, and the average of an ensemble those of the
+copulas those of their marginal head (and a joint entropy, the marginal ones plus the
+copula's), and the average of an ensemble those of the
 mixture of its members that also gives its quantiles. Without a mean, the lower tail
 of the log-logistic and Dagum heads is an incomplete beta function whose second
 parameter is at most 0, written as a positive series up to a split point and a binomial
@@ -156,15 +165,25 @@ Heads with ``has_entropy`` list ``"entropy"`` among their summaries, and
 Limits
 ------
 
+Served tails are not free for every head. Those of the negative binomial, binomial and
+zero-inflated negative binomial heads add an incomplete beta function to the graph: the
+exported graph grows several times and its run time with it (design 0045 measures both).
+The Johnson SU head computes its tails in PyTorch only: both of its forms would be
+needed in the graph, which they make tens of times larger and slower, so the exporters
+refuse ``upper_cvar=`` and ``lower_cvar=`` for it. The location-scale heads, the
+learned-``df`` Student's t among them, serve a multiply and an add per level.
+
 The other heads raise ``NotImplementedError``, whose message gives the estimate from
-samples. ``SPEC.md`` §9.17 lists them: some have a closed form that is not written yet
-(the entropy of the binomial head, whose number of terms varies by row; the tail risk
-of the binomial and negative binomial heads, which needs positive forms of the
-incomplete beta function; the lower tail of the log-logistic and Dagum heads below a
-``concentration`` of one half), others have none (the entropy of a
-mixture, or of a distribution with an atom and a density). The Tweedie head has no tail
-risk: its CVaR needs the quantiles that it does not have (:ref:`heads-tweedie`). Labels,
-ordered classes, directions and matrices have no tails.
+samples. ``SPEC.md`` §9.17 gives each its reason. Most have no closed form (the entropy
+of a mixture, of the Poisson and negative binomial heads, an infinite series, or of the
+Johnson SU head, which needs the mean of a log-cosh of a normal variable). For a
+distribution with an atom and a density, such as the censored normal or the hurdle
+heads, the differential entropy is not defined. Two are left out by a recorded
+decision: the entropy of the binomial head, an exact sum whose number of terms varies
+by row and would need a bound in the graph, and the lower tail of the Dagum head
+without a mean beyond a ``shape`` of 20, NaN, where the series loses its digits. The
+Tweedie head has no tail risk: its CVaR needs the quantiles that it does not have
+(:ref:`heads-tweedie`). Labels, ordered classes, directions and matrices have no tails.
 
 References
 ----------

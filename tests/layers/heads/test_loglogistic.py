@@ -104,7 +104,7 @@ def test_expected_excess(dtype: torch.dtype, tol: float) -> None:
 def test_moments_that_do_not_exist() -> None:
     """``inf`` mean, standard deviation, excess and upper tail (D2).
 
-    The lower tail mean is finite from ``concentration > 1/2`` (design 0033), NaN below.
+    The lower tail mean is finite for every ``concentration`` (designs 0033, 0045).
     """
     head = L.IndependentLogLogistic()
     p = {
@@ -117,30 +117,43 @@ def test_moments_that_do_not_exist() -> None:
     excess = head.expected_excess(p, torch.ones(4, dtype=F64))
     upper, lower = head.upper_cvar(p, 0.9), head.lower_cvar(p, 0.1)
     assert torch.isinf(excess[:2]).all() and torch.isinf(upper[:2]).all()
-    assert torch.isnan(lower[0]) and torch.isfinite(lower[1:]).all()
+    assert torch.isfinite(lower).all()
     # The stand-in keeps the gradient of the missing elements at 0, not NaN.
-    (mean[2:].sum() + upper[2:].sum() + lower[1:].sum() + excess[2:].sum()).backward()
+    (mean[2:].sum() + upper[2:].sum() + excess[2:].sum()).backward()
     grad = p["concentration"].grad
     assert grad is not None and torch.isfinite(grad).all() and grad[0] == 0
+    p["concentration"].grad = None
+    head.lower_cvar(p, 0.1).sum().backward()
+    assert torch.isfinite(p["concentration"].grad).all()
 
 
-@pytest.mark.parametrize(("dtype", "tol"), [(F64, 2e-14), (F32, 5e-6)])
-def test_lower_tail_without_a_mean(dtype: torch.dtype, tol: float) -> None:
-    """``1/2 < concentration <= 1``: ``scale B_l(1 + a, 1 - a) / l`` against mpmath.
+HEAVY = (0.5001, 0.51, 0.6, 0.75, 0.9, 0.99, 0.9999, 1.0)
+HEAVIER = (0.5, 0.4999, 1 / 3, 0.25, 0.1, 0.03, 0.01)  # design 0045
+
+
+@pytest.mark.parametrize(
+    ("dtype", "heavy", "tol"),
+    [(F64, HEAVY, 2e-14), (F32, HEAVY, 5e-6), (F64, HEAVIER, 1e-13), (F32, HEAVIER, 1e-5)],
+)
+def test_lower_tail_without_a_mean(
+    dtype: torch.dtype, heavy: tuple[float, ...], tol: float
+) -> None:
+    """``concentration <= 1``: ``scale B_l(1 + a, 1 - a) / l`` against mpmath.
 
     ``B_l`` is the integral of the quantile function over the scale, finite for
-    ``l < 1`` although ``1 - a <= 0`` (design 0033); continuous across 1.
+    ``l < 1`` although ``1 - a <= 0`` (designs 0033, 0045); continuous across 1. Values
+    beyond the dtype are left out.
     """
     head = L.IndependentLogLogistic()
-    tiny = torch.finfo(dtype).tiny
+    tiny, huge = torch.finfo(dtype).tiny, torch.finfo(dtype).max
     with mpmath.workdps(40):
-        for beta in (0.5001, 0.51, 0.6, 0.75, 0.9, 0.99, 0.9999, 1.0):
+        for beta in heavy:
             p = _params(beta, dtype)
             a = 1 / mpmath.mpf(float(p["concentration"][0]))
             for level in LEVELS:
                 lv = mpmath.mpf(level)
                 ref = SCALE * mpmath.betainc(1 + a, 1 - a, 0, lv, regularized=False) / lv
-                if ref < 1e3 * tiny:
+                if not 1e3 * tiny < ref < huge / 1e3:
                     continue
                 assert _rel(head.lower_cvar(p, level)[0], ref) < tol, (beta, level)
     p = _params(1.0, F64)

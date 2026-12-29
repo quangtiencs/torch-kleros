@@ -19,8 +19,9 @@ An entry states: params (shape, constraint, role), the target transform if any, 
 `train_nll`, extra summaries, and restrictions. The closed form of `crps` of every head with
 `has_crps` is in `SPEC.md` §9.5, the limits of each in its Notes. The closed forms of
 `entropy` (`has_entropy`, also the summary `"entropy"`) and of `expected_excess`,
-`upper_cvar` and `lower_cvar` (`has_cvar`) are in `SPEC.md` §9.15 and §9.16; §9.17 lists the
-heads whose closed form is still to be written and those that have none.
+`upper_cvar` and `lower_cvar` (`has_cvar`) are in `SPEC.md` §9.15 and §9.16; §9.17 gives every
+other head the reason it has none: no closed form, not defined, not implemented by a recorded
+decision, or no meaning.
 
 Unless stated otherwise, `loc` is `real` / `location`, `scale` is `positive` / `scale`, and `logits`
 is `logits_softmax` with no role.
@@ -97,7 +98,10 @@ Notes:
   computed in Python on every call, never cached; the exporters enter `_export_constants`,
   which freezes `ν` as Python floats. The cdf is that of `IndependentStudentT` with a tensor
   `ν`. No CRPS. `base_noise` depends on the head's `ν`, a weight that is constant in an
-  exported graph.
+  exported graph. The expected excess is that of `IndependentStudentT` with the tensor `ν`; the
+  tail means are its Python constants for the current `ν`, with the gradient in `ν` of
+  `t + E[(T − t)⁺]/(1 − α)` at the fixed quantile `t` (Rockafellar–Uryasev), which the
+  quantiles lack (design 0045).
 - **`IndependentStable`** (design 0028): the α-stable distribution in Nolan's S0
   parameterisation, a location-scale family continuous in `α` and `β`. `α` and `β` are the
   head's weights `alpha_raw` and `beta_raw`, one per element, shared by every row, starting at
@@ -140,7 +144,13 @@ Notes:
   both in log space where a factor would overflow, so that they overflow only where they leave
   the float range (in float32 the stddev below `tailweight ≈ 0.106` at zero skewness);
   quantiles overflow only when the quantile itself exceeds the float32 range. `to_torch` raises
-  `NotImplementedError`.
+  `NotImplementedError`. The expected excess is the excess of the log-normal `scale·V/2`,
+  `V = exp((Z − skewness)/tailweight)`, plus the deficit of `scale/(2V)`, at
+  `scale·e^{±u}/2`, `u = asinh((k − loc)/scale)` (`lognormal_excess_and_deficit`); the tail
+  means are Rockafellar–Uryasev or the closed form in log space, whichever loses fewer digits
+  per element, `±inf` beyond the float range; not served by the exporters, whose
+  `upper_cvar=` and `lower_cvar=` raise (no light enough graph). No entropy: it needs
+  `E[log cosh((Z − skewness)/tailweight)]` (design 0045).
 - **`IndependentSplineQuantile`** (design 0010): a piecewise-linear quantile function with
   an exponential tail on each side, `Q(a) = k_1 + s_l·log(a/a_1)` below the first level,
   linear between the knots `k_i` at the levels `a_i`, `Q(a) = k_K − s_r·log((1 − a)/(1 − a_K))`
@@ -294,8 +304,9 @@ Notes:
   `log_prob` is `log β − log y + logsigmoid(t) + logsigmoid(−t)`. `mean` exists for `β > 1`
   and `stddev` for `β > 2`; elsewhere they are `inf`, element by element, so the default
   summaries are none and `p50`, `p90` are served (design 0031, D2). `expected_excess` and
-  `upper_cvar` are `inf` where the mean is; `lower_cvar` stays finite for `β > ½`, the
-  incomplete beta function of a parameter `1 − 1/β ≤ 0` (design 0033), and is NaN below. No KL divergence; the CRPS is not written yet.
+  `upper_cvar` are `inf` where the mean is; `lower_cvar` stays finite, the incomplete
+  beta function of a parameter `1 − 1/β ≤ 0` (designs 0033, 0045), `inf` only beyond the
+  float range. No KL divergence; the CRPS is not written yet.
   `safe_value` is `scale`.
 - **`IndependentDagum`**: `y > 0`, the Dagum (Burr III) distribution, `F = sigmoid(t)^p` with
   `t = a·log(y/scale)`, `a` = `concentration` (the upper tail index), `p` = `shape` (the
@@ -308,8 +319,8 @@ Notes:
   `shape < 10` and an expansion in incomplete gamma functions from there, up to
   `−log ℓ = shape` (a series in `−log ℓ / shape`, convergent below 2π); the excess is
   their Rockafellar–Uryasev form. Accuracy and its corners in the Notes (design 0031,
-  D4). Without a mean, `lower_cvar` stays finite for `a > ½` and `shape <= 20` (design
-  0033), NaN elsewhere. No KL divergence, no closed-form CRPS. `safe_value` is `scale`.
+  D4). Without a mean, `lower_cvar` stays finite for `shape <= 20` (designs 0033, 0045),
+  NaN above. No KL divergence, no closed-form CRPS. `safe_value` is `scale`.
 - **`IndependentLevy`**: `y > 0`, the Lévy distribution with location 0 (the stable
   distribution with `α = ½`, `β = 1`; the inverse gamma with shape ½ and scale `scale/2`,
   which `to_torch` returns). Scale-only standardisation, whose statistic is the harmonic mean
@@ -365,7 +376,11 @@ Notes:
   `m` of `G(m) = G_Γ(x_q)` then gives `F(⌈m⌉) ≥ q > F(⌈m⌉ − 2)`, at any `μ`, `r` and level;
   the gamma quantile takes no gradient. The bound fails by less than 1e-7 in level for `r < 0.02` and `μ > 1e6`
   (design 0024), within the accuracy of the cdf. `to_torch` passes `total_count = r`,
-  `logits = log(μ/r)`. `safe_value` is 0.
+  `logits = log(μ/r)`. `safe_value` is 0. The expected excess and deficit come from the
+  gamma-Poisson dual as the beta excess of `IndependentBeta`, positive terms; the lower tail
+  mean counts the values below the quantile with the head of concentration `r + 1`, without
+  the cancellation of Rockafellar–Uryasev at a spike at 0 (design 0045). No entropy (an
+  infinite series).
 - **`IndependentCategorical`**: `y` holds class indices of exact shape `[B..., *E]` in any
   dtype; other values have `log_prob = −inf`. No standardisation. `cdf`, `cdf_below` and `quantiles`
   raise `NotImplementedError`; `mean` and `stddev` do not exist. Summaries `probs` (`[B..., *E, K]`)
@@ -399,7 +414,9 @@ Notes:
   `gate_logits` in the raw layout. `P(0) = π + (1 − π)·P_c(0)`, `P(y) = (1 − π)·P_c(y)`;
   continuous bases have `P_c(0) = 0` (hurdle). Hurdle heads standardise over `y > 0` only.
   Moments are centred: `var = (1 − π)·Var_c + π(1 − π)·E_c²`. `safe_value` is 0. `to_torch`
-  raises `NotImplementedError`. `init_bias_` accepts `gate_probs=`.
+  raises `NotImplementedError`. `init_bias_` accepts `gate_probs=`. The expected excess and
+  deficit are the base's weighted by the gate; the zero-inflated negative binomial head's
+  lower tail mean is its base's form, the zeros adding no count (design 0045).
 - **`IndependentTweedie(power=p)`**, `1 < p < 2` fixed: the sum of `N ~ Poisson(λ)` gamma
   amounts of shape `α = (2 − p)/(p − 1)` and scale `γ = μ/(λα)`, with `μ` = `rate` (the
   mean) and `λ` = `event_rate`; `P(0) = e^{−λ}`, with no gate. `λ` instead of the
@@ -444,13 +461,16 @@ Notes:
   F⁻¹(Φ(w))` (closed forms; safeguarded Newton, `newton_bisect`, on the log of the smaller
   tail: Student-t in `asinh t`, four steps on its Chebyshev form and eight without it
   (design 0023); Gamma in `log x`, eight steps). Never `ndtri(F)`: from `F` alone every
-  score beyond about 5 is wrong in float32. `cdf`, quantiles and summaries are the marginal's.
+  score beyond about 5 is wrong in float32. `cdf`, quantiles and summaries are the marginal's,
+  but `entropy`, which is joint: the marginal entropies plus `log √det C ≤ 0` (design 0045).
 - `StudentTCopulaLowRank` couples the same continuous marginals through a Student's t copula
   with fixed `df > 0` and unit-row correlation `C`, giving symmetric tail dependence. Scores
   `t_i = T_ν⁻¹(Φ(z_i))` come from the marginal's tail-accurate normal scores by safeguarded
   Newton on the log tail with exact chain-rule gradients `φ(z_i)/t_ν(t_i)`. `log_prob` uses
   Woodbury whitening and `_log1p_maha`; a mask gives the exact observed sub-copula. `cdf`,
-  quantiles and summaries are the marginal's. The Student's t log tail (`standard_log_tail`)
+  quantiles and summaries are the marginal's, but `entropy`, which is joint: the marginal
+  entropies plus `log √det C + H_E(ν) − E·H_1(ν)`, the constant not 0 for `C = I`, where
+  uncorrelated t scores are not independent (design 0045). The Student's t log tail (`standard_log_tail`)
   keeps its relative accuracy for every `df`: the Chebyshev form (`student_t_log_tail_cheb`,
   design 0023) where `student_t_cdf_chebyshev` has coefficients (float32 up to `df` of about 1900,
   float64 up to about 270), four Newton steps for its inverse. Otherwise, below `df = 10`,
@@ -557,7 +577,11 @@ Notes:
   log p − log(1 − p) − log(n + 1)`, with `p` clamped at the smallest normal float and the exact
   log difference added back only where it underflows. The cdf is `betainc(n − k, k + 1, 1 − p,
   p)`. Probabilities on the serving path use `exp(−softplus(−x))`. `mean` `np`, `stddev`
-  `√(np(1 − p))`; default `mean`. `safe_value` is 0.
+  `√(np(1 − p))`; default `mean`. `safe_value` is 0. The expected excess is `n·E[(p − B)⁺]`,
+  `B ~ Beta(j, n − j)`, `j = ⌊k⌋ + 1`, plus `(j − k)·P(Y ≥ j)`; the deficit the same through
+  `n − Y`; the lower tail mean from `n − 1` trials as the negative binomial head's (design
+  0045). No entropy, by decision: its exact sum over `n + 1` values needs a bound on
+  `total_count` in the graph (`SPEC.md` §9.17).
 - **`IndependentBetaBinomial`**: `α = πc`, `β = (1 − π)c`. `log_prob` is
   `−c KL(π ‖ p̃) − (n + 2) KL(p₁ ‖ p̃) − log p̃ − log(1 − p̃) − log(n + 1)` plus moderate
   logarithms and Stirling remainders, `p̃ = (k + α)/(n + c)`, `p₁ = (k + 1)/(n + 2)`. `mean`

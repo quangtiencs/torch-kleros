@@ -209,11 +209,12 @@ class IndependentLogLogistic(DistributionHead):
     0031, D2). The lower tail mean stays finite there:
     :math:`\alpha \, B_\ell(1 + a, 1 - a) / \ell`, with :math:`B_\ell` the integral
     itself, whose second parameter :math:`1 - a \le 0` leaves :math:`B(1 + a, 1 - a)`
-    infinite. For :math:`1/2 < \beta \le 1` it is the Dagum head's of ``shape`` 1: the
-    positive series up to 1/2, then a binomial series to the level whose terms are
-    taken from ``expm1(x)/x`` where they would cancel, within 2e-14 (float64) and
-    5e-6 (float32) of mpmath, continuous across :math:`\beta = 1`; for
-    :math:`\beta \le 1/2` it is NaN (design 0033).
+    infinite. It is the Dagum head's of ``shape`` 1: the positive series up to 1/2,
+    then a binomial series to the level whose terms are taken from ``expm1(x)/x``
+    where they would cancel, within 2e-14 (float64) and 5e-6 (float32) of mpmath for
+    :math:`1/2 < \beta \le 1` and 1e-13 and 1e-5 for :math:`0.01 \le \beta \le 1/2`,
+    continuous across :math:`\beta = 1`; ``inf`` where the value exceeds the float
+    range (designs 0033, 0045).
 
     The evaluation (:ref:`evaluation`) rates the head stable to raw outputs of scale 10:
     at scale 30, one row in a thousand has a gradient that is not finite, where

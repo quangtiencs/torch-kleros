@@ -38,6 +38,74 @@ def _t1_gap(lo: Tensor, width: Tensor, t1_lo: Tensor, t1_hi: Tensor) -> Tensor:
     return torch.where(narrow, quadrature, width + t1_hi - t1_lo)
 
 
+def lognormal_excess_and_deficit(
+    loc: Tensor, s: Tensor, log_k: Tensor, w: Tensor
+) -> tuple[Tensor, Tensor]:
+    """Return ``E[(Y - k)+]`` and ``E[(k - Y)+]`` of ``Y = exp(loc + s Z)`` at ``k > 0``.
+
+    The threshold comes as ``log k`` and as its normal score ``w = (log k - loc) / s``,
+    so that a caller can give ``w`` without the cancellation of ``log k - loc`` and
+    never form a threshold beyond the float range
+    (:class:`~kleros.layers.IndependentJohnsonSU`).
+    """
+    # With w = (log k - loc) / s, M Phi(s - w) - k Phi(-w), in three centred forms
+    # (design 0027). M pdf(w - s) = k pdf(w), so with the Mills ratio M(x) = 1/inv(x)
+    # and T1 = inv(x) - x the difference of the tails is a product:
+    #   w >= s: k pdf(w) (s + T1(w) - T1(w - s)) / (inv(w) inv(w - s));
+    #   w <= 0: (M - k) + E[(k - Y)+], M - k = k expm1(s (s/2 - w)) and the deficit
+    #           k pdf(w) (s + T1(s - w) - T1(-w)) / (inv(-w) inv(s - w));
+    #   between: k (expm1(s (s/2 - w)) Phi(s - w) + Phi(s - w) - Phi(-w)), the
+    #           normal mass over a width s by quadrature when s is small, and from
+    #           s = 1 the difference itself.
+    # Both tails are one form on [lo, lo + s], lo = w - s or -w, evaluated once. The
+    # difference of T1 over the width s is an integral of a positive function
+    # (_t1_gap), by quadrature for a narrow distribution.
+    far = w >= s
+    below = w <= 0
+    zero = torch.zeros_like(w)
+    lo = torch.where(far, w - s, torch.where(below, -w, zero))
+    (inv_lo, t1_lo), (inv_hi, t1_hi) = _mills_many(lo, lo + s)
+    # pdf(w) is pdf(hi) above and pdf(lo) below, by symmetry.
+    at = torch.where(far, lo + s, lo)
+    tail = torch.exp(log_k + _math.normal_log_pdf(at)) * _t1_gap(lo, s, t1_lo, t1_hi)
+    tail = tail / (inv_lo * inv_hi)
+    wb = torch.where(below, w, zero)
+    # M - k = k expm1(x), x = s (s/2 - w) >= 0, as M (1 - exp(-x)): no overflow of
+    # exp(x) where k is tiny.
+    x = s * (0.5 * s - wb)
+    near = torch.exp(log_k + x) * -_math.expm1(-x) + tail
+    wm = torch.where(far | below, 0.5 * s, w)
+    # In the band 0 < w < s the mass straddles the median: 1 - Phi(-w) - Phi(w - s),
+    # the form _bounds.mass takes there, and Phi(s - w) >= 1/2.
+    upper = _math.ndtr(s - wm)
+    mass = torch.where(
+        s < _bounds.NARROW,
+        _bounds.integrate_around(_bounds.pdf, 0.5 * s - wm, 0.5 * s),
+        1 - _math.ndtr(-wm) - _math.ndtr(wm - s),
+    )
+    gap = _math.expm1(s * (0.5 * s - wm)) * upper
+    centred = torch.exp(log_k) * (gap + mass)
+    # From s = 1 the plain difference: its second term is at most 0.53 of the first
+    # in the band (the ratio of Mills ratios M(w) / M(w - s)), where gap and mass
+    # above would cancel for a wide distribution near w = s. Phi(-w) may underflow
+    # where k overflows, so that product is formed in log space.
+    plain = torch.exp(loc + 0.5 * s * s + torch.log(upper)) - torch.exp(log_k + _math.log_ndtr(-wm))
+    middle = torch.where(s < 1, centred, plain)
+    out = torch.where(far, tail, torch.where(below, near, middle))
+    excess = out
+    # The deficit, from the same pieces.
+    wf = torch.where(far, w, s)
+    far_d = tail - torch.exp(log_k) * _math.expm1(s * (0.5 * s - wf))
+    lower = _math.ndtr(wm - s)
+    centred_d = torch.exp(log_k) * (mass - _math.expm1(s * (0.5 * s - wm)) * lower)
+    plain_d = torch.exp(log_k + _math.log_ndtr(wm)) - torch.exp(
+        loc + 0.5 * s * s + torch.log(lower)
+    )
+    middle_d = torch.where(s < 1, centred_d, plain_d)
+    out_d = torch.where(far, far_d, torch.where(below, tail, middle_d))
+    return excess, out_d
+
+
 class IndependentLogNormal(_LocationScaleHead):
     r"""Log-normal distribution head for positive targets.
 
@@ -231,68 +299,13 @@ class IndependentLogNormal(_LocationScaleHead):
 
     def _excess_and_deficit(self, p: Params, k: Tensor) -> tuple[Tensor, Tensor]:
         """Return ``E[(Y - k)+]`` and ``E[(k - Y)+]``, which share their pieces."""
-        # With w = (log k - loc) / s, M Phi(s - w) - k Phi(-w), in three centred forms
-        # (design 0027). M pdf(w - s) = k pdf(w), so with the Mills ratio M(x) = 1/inv(x)
-        # and T1 = inv(x) - x the difference of the tails is a product:
-        #   w >= s: k pdf(w) (s + T1(w) - T1(w - s)) / (inv(w) inv(w - s));
-        #   w <= 0: (M - k) + E[(k - Y)+], M - k = k expm1(s (s/2 - w)) and the deficit
-        #           k pdf(w) (s + T1(s - w) - T1(-w)) / (inv(-w) inv(s - w));
-        #   between: k (expm1(s (s/2 - w)) Phi(s - w) + Phi(s - w) - Phi(-w)), the
-        #           normal mass over a width s by quadrature when s is small, and from
-        #           s = 1 the difference itself.
-        # Both tails are one form on [lo, lo + s], lo = w - s or -w, evaluated once. The
-        # difference of T1 over the width s is an integral of a positive function
-        # (_t1_gap), by quadrature for a narrow distribution.
-        loc, s = p["loc"], p["scale"]
+        loc = p["loc"]
         positive = k > 0
         log_k = torch.log(torch.where(positive, k, torch.ones_like(k)))
-        w = (log_k - loc) / s
-        far = w >= s
-        below = w <= 0
-        zero = torch.zeros_like(w)
-        lo = torch.where(far, w - s, torch.where(below, -w, zero))
-        (inv_lo, t1_lo), (inv_hi, t1_hi) = _mills_many(lo, lo + s)
-        # pdf(w) is pdf(hi) above and pdf(lo) below, by symmetry.
-        at = torch.where(far, lo + s, lo)
-        tail = torch.exp(log_k + _math.normal_log_pdf(at)) * _t1_gap(lo, s, t1_lo, t1_hi)
-        tail = tail / (inv_lo * inv_hi)
-        wb = torch.where(below, w, zero)
-        # M - k = k expm1(x), x = s (s/2 - w) >= 0, as M (1 - exp(-x)): no overflow of
-        # exp(x) where k is tiny.
-        x = s * (0.5 * s - wb)
-        near = torch.exp(log_k + x) * -_math.expm1(-x) + tail
-        wm = torch.where(far | below, 0.5 * s, w)
-        # In the band 0 < w < s the mass straddles the median: 1 - Phi(-w) - Phi(w - s),
-        # the form _bounds.mass takes there, and Phi(s - w) >= 1/2.
-        upper = _math.ndtr(s - wm)
-        mass = torch.where(
-            s < _bounds.NARROW,
-            _bounds.integrate_around(_bounds.pdf, 0.5 * s - wm, 0.5 * s),
-            1 - _math.ndtr(-wm) - _math.ndtr(wm - s),
-        )
-        gap = _math.expm1(s * (0.5 * s - wm)) * upper
-        centred = torch.exp(log_k) * (gap + mass)
-        # From s = 1 the plain difference: its second term is at most 0.53 of the first
-        # in the band (the ratio of Mills ratios M(w) / M(w - s)), where gap and mass
-        # above would cancel for a wide distribution near w = s. Phi(-w) may underflow
-        # where k overflows, so that product is formed in log space.
-        plain = torch.exp(loc + 0.5 * s * s + torch.log(upper)) - torch.exp(
-            log_k + _math.log_ndtr(-wm)
-        )
-        middle = torch.where(s < 1, centred, plain)
-        out = torch.where(far, tail, torch.where(below, near, middle))
-        excess = torch.where(positive, out, torch.exp(loc + 0.5 * s * s) - k)
-        # The deficit, from the same pieces.
-        wf = torch.where(far, w, s)
-        far_d = tail - torch.exp(log_k) * _math.expm1(s * (0.5 * s - wf))
-        lower = _math.ndtr(wm - s)
-        centred_d = torch.exp(log_k) * (mass - _math.expm1(s * (0.5 * s - wm)) * lower)
-        plain_d = torch.exp(log_k + _math.log_ndtr(wm)) - torch.exp(
-            loc + 0.5 * s * s + torch.log(lower)
-        )
-        middle_d = torch.where(s < 1, centred_d, plain_d)
-        out_d = torch.where(far, far_d, torch.where(below, tail, middle_d))
-        return excess, torch.where(positive, out_d, torch.zeros_like(k))
+        s = p["scale"]
+        excess, deficit = lognormal_excess_and_deficit(loc, s, log_k, (log_k - loc) / s)
+        excess = torch.where(positive, excess, torch.exp(loc + 0.5 * p["scale"] ** 2) - k)
+        return excess, torch.where(positive, deficit, torch.zeros_like(k))
 
     def _crps(self, p: Params, y: Tensor) -> Tensor:
         loc, scale = p["loc"], p["scale"]

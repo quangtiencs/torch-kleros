@@ -218,7 +218,8 @@ def export_onnx(
         tail (``head.upper_cvar``) and of the lower tail (``head.lower_cvar``), each
         served as an output named ``"upper_cvar"`` or ``"lower_cvar"`` plus the level
         in percent as for quantiles: 0.95 gives ``"upper_cvar95"``. Only for heads with
-        ``has_cvar``.
+        ``has_cvar``, but :class:`~kleros.layers.IndependentJohnsonSU`, which computes them
+        only in PyTorch.
     include_params : bool, default=False
         Also export the distribution parameters as ``"params.<name>"``.
     input_names : sequence of str, default=None
@@ -244,7 +245,8 @@ def export_onnx(
         If ``upper_cvar`` or ``lower_cvar`` is a number rather than a sequence of levels.
     ValueError
         If a summary is unsupported, a level is invalid, ``upper_cvar`` or ``lower_cvar``
-        is given for a head without ``has_cvar`` or is infinite (no mean, as
+        is given for a head without ``has_cvar``, for
+        :class:`~kleros.layers.IndependentJohnsonSU`, or is infinite (no mean, as
         ``upper_cvar`` of :class:`~kleros.layers.IndependentLevy`), nothing would be
         exported, the input names or batch sizes are wrong, or the model does not end in
         the head.
@@ -441,6 +443,11 @@ def _prepare(
         raise ValueError(
             f"{head._call_repr()} has no closed-form conditional value at risk "
             "(head.has_cvar is False); drop upper_cvar= and lower_cvar="
+        )
+    if (upper_levels or lower_levels) and head._serve_tail_error is not None:
+        raise ValueError(
+            f"{head._call_repr()} does not serve its conditional values at risk: "
+            f"{head._serve_tail_error}"
         )
     no_tails = not upper_levels and not lower_levels
     if not chosen and not levels and no_tails and not include_params and not noise_input:
@@ -654,7 +661,8 @@ def export_pt2(
         If ``upper_cvar`` or ``lower_cvar`` is a number rather than a sequence of levels.
     ValueError
         If a summary is unsupported, a level is invalid, ``upper_cvar`` or ``lower_cvar``
-        is given for a head without ``has_cvar`` or is infinite (no mean, as
+        is given for a head without ``has_cvar``, for
+        :class:`~kleros.layers.IndependentJohnsonSU`, or is infinite (no mean, as
         ``upper_cvar`` of :class:`~kleros.layers.IndependentLevy`), nothing would be
         exported, the input names or batch sizes are wrong, the model does not end in
         the head, or ``inductor_configs`` is given without ``aoti=True``.

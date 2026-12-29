@@ -6,6 +6,7 @@ from torch import Tensor
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.multivariate_normal_lowrank import (
+    low_rank_log_det,
     woodbury_whiten,
     woodbury_whiten_observed,
 )
@@ -110,6 +111,12 @@ class GaussianCopulaLowRank(DistributionHead):
     ``lower_cvar`` are those of each element's marginal, from the marginal head, which
     must have ``has_cvar``; the copula sets its own ``has_cvar`` to the marginal's.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is the joint one: the marginal
+    entropies plus the copula's, :math:`\tfrac12 \log\det C \le 0`, from the triangular
+    factor of :class:`MultivariateNormalLowRank`. With normal marginals it is the entropy
+    of :class:`MultivariateNormalLowRank` (design 0045). It goes to :math:`-\infty` as
+    :math:`C` becomes singular; the floor of ``scale_diag`` keeps it finite.
+
     References
     ----------
     .. [1] D. Salinas, M. Bohlke-Schneider, L. Callot, R. Medico and J. Gasthaus,
@@ -131,6 +138,8 @@ class GaussianCopulaLowRank(DistributionHead):
 
     joint_ndims = 1
     _noise_names = ("factor", "diag")
+    # Every marginal of MARGINALS has an entropy; the instance takes its marginal's flag.
+    has_entropy = True
 
     def __init__(
         self,
@@ -165,8 +174,10 @@ class GaussianCopulaLowRank(DistributionHead):
                 )
         # Not a submodule: the copula head owns the standardisation and has no weights.
         object.__setattr__(self, "marginal", marginal)
-        # The tails of each element are the marginal's, where it has them.
+        # The tails of each element are the marginal's, where it has them; the joint
+        # entropy adds the copula's to the marginal entropies.
         object.__setattr__(self, "has_cvar", marginal.has_cvar)
+        object.__setattr__(self, "has_entropy", marginal.has_entropy)
         self.rank = rank
         kwargs: dict[str, object] = {"target_scale": target_scale}
         if target_loc is not None:
@@ -224,13 +235,13 @@ class GaussianCopulaLowRank(DistributionHead):
         """Return the summaries of the marginal, which the copula leaves unchanged.
 
         The copula changes only the dependence between elements, so the marginal mean and
-        standard deviation of each element are those of the marginal head. The marginal's
-        ``"entropy"`` is left out: the entropy of the joint distribution is not theirs.
+        standard deviation of each element are those of the marginal head. ``"entropy"``
+        is the joint one, the marginal entropies plus the copula's (see the Notes).
 
         Returns
         -------
         tuple of str
-            The marginal's supported summaries.
+            The marginal's supported summaries, with the joint ``"entropy"``.
 
         See Also
         --------
@@ -241,7 +252,7 @@ class GaussianCopulaLowRank(DistributionHead):
         >>> import kleros
         >>> marginal = kleros.layers.IndependentStudentT(event_shape=3, df=1.5)
         >>> kleros.layers.GaussianCopulaLowRank(marginal=marginal, rank=1).supported_summaries()
-        ('mean',)
+        ('mean', 'entropy')
         """
         own = self.marginal.supported_summaries()
         return tuple(s for s in own if s != "entropy") + self._entropy_summary()
@@ -315,6 +326,12 @@ class GaussianCopulaLowRank(DistributionHead):
         return torch.where(valid, joint, torch.full_like(joint, -torch.inf))
 
     # ------------------------------------------------------------------ marginal methods
+
+    def _entropy(self, p: Params) -> Tensor:
+        # The marginal entropies plus the copula's, the entropy of the normal scores minus
+        # that of independent ones: log sqrt(det C) <= 0 (design 0045).
+        mp, w, d = self._split(p)
+        return self.marginal._entropy(mp).sum(-1) + low_rank_log_det(w, d)
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         return self.marginal._cdf(self._split(p)[0], y)

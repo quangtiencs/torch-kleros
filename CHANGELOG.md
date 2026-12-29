@@ -11,6 +11,30 @@ affected heads.
 
 ## [Unreleased]
 
+### Added
+
+- `IndependentLogLogistic.lower_cvar` and `IndependentDagum.lower_cvar` where
+  `concentration <= 1/2`: finite, where they were NaN (design 0045). The Dagum head keeps
+  NaN for `shape > 20` without a mean, by decision.
+- `expected_excess`, `upper_cvar` and `lower_cvar` of `IndependentNegativeBinomial`,
+  `IndependentBinomial` and `IndependentZeroInflatedNegativeBinomial` (`has_cvar`), served by
+  `export_onnx(upper_cvar=..., lower_cvar=...)` (design 0045).
+- `expected_excess`, `upper_cvar` and `lower_cvar` of `IndependentJohnsonSU`, finite or `inf`
+  of their sign however heavy the tails, in PyTorch only: `export_onnx` and `export_pt2`
+  raise for its `upper_cvar=` and `lower_cvar=`, since no light enough graph is known
+  (design 0045).
+- `expected_excess`, `upper_cvar` and `lower_cvar` of `IndependentStudentTLearnedDf`; the tail
+  means have their gradient in `df`, which the quantiles lack (design 0045).
+- `entropy` of `GaussianCopulaLowRank` and `StudentTCopulaLowRank`, the joint entropy, also
+  the summary `"entropy"` (design 0045).
+
+### Changed
+
+- `SPEC.md` §9.17 gives every head without a closed form of §9.15 or §9.16 its reason: no
+  closed form, not defined, not implemented by a recorded decision (the entropy of
+  `IndependentBinomial`, the lower tail of `IndependentDagum` for `shape > 20` without a
+  mean), or no meaning. It no longer lists closed forms still to write.
+
 ## [0.24.3] - 2026-12-27
 
 ### Fixed

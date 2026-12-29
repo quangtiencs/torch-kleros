@@ -43,8 +43,8 @@ class Case:
     # concentration > 1); elsewhere the excess and the upper tail mean are inf and the lower
     # one NaN (design 0031, D2). Default: everywhere.
     mean_exists: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
-    # Elements without a mean whose lower tail mean is still served (design 0033: the
-    # log-logistic and Dagum heads for 1/2 < concentration <= 1); the others are NaN.
+    # Elements without a mean whose lower tail mean is still served (designs 0033, 0045:
+    # the log-logistic head, and the Dagum head for shape <= 20); the others are NaN.
     lower_exists: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None
     # estimate_target_stats_ uses the median and half the interquartile range (stable: the
     # mean and the variance need not exist).
@@ -62,6 +62,9 @@ class Case:
     # scipy survival function, where 1 - ref_cdf loses a heavy tail that the expected
     # excess still integrates (default: 1 - ref_cdf).
     ref_sf: Callable[[dict[str, np.ndarray], np.ndarray], np.ndarray] | None = None
+    # E[(Y - k)+] of one element in closed form, where even the survival function's
+    # integral misses the mass of a heavy tail (default: that integral).
+    ref_excess: Callable[[dict[str, np.ndarray], float], float] | None = None
     # Elements whose draws the dtype resolves, for the Monte Carlo check of the entropy
     # (default: all).
     mc_valid: Callable[[dict[str, np.ndarray]], np.ndarray] | None = None

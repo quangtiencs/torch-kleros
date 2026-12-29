@@ -290,6 +290,9 @@ class DistributionHead(nn.Module):
     _loss_error: ClassVar[str | None] = None
     # Why the tail risk has no meaning for this head and what to use, or None (§9.17).
     _tail_error: ClassVar[str | None] = None
+    # Why the exporters do not serve this head's tail means, which it computes, and what
+    # to use, or None (§9.16: the Johnson SU head, design 0045).
+    _serve_tail_error: ClassVar[str | None] = None
     # Why this head has a cdf but no quantiles, base_noise or transform_noise, and what to
     # use, or None (§9.1: the Tweedie head, design 0031, D7).
     _quantile_error: ClassVar[str | None] = None

@@ -117,9 +117,11 @@ class IndependentTweedie(DistributionHead):
     ``mean``, ``stddev`` and the distribution parameters, but no quantiles or samples.
     ``sample`` draws :math:`N` and the gamma sum
     :math:`\mathrm{Gamma}(N\alpha, \gamma)` directly; ``rsample`` does not exist,
-    because :math:`N` is discrete. No entropy, CRPS, KL divergence or tail risk
-    (``expected_excess``, ``upper_cvar``, ``lower_cvar``) is written. ``to_torch``
-    raises ``NotImplementedError``.
+    because :math:`N` is discrete. There is no entropy, which the atom at 0 leaves
+    undefined, no tail risk (``expected_excess``, ``upper_cvar``, ``lower_cvar``), whose
+    expected excess is a series of incomplete gamma functions with no closed form and
+    whose conditional values at risk would need quantiles, and no CRPS or KL divergence
+    (``SPEC.md`` §9.17). ``to_torch`` raises ``NotImplementedError``.
 
     The evaluation (:ref:`evaluation`) rates the head stable to raw outputs of scale 10:
     at scale 30, one row in a hundred has a gradient that is not finite and three in a

@@ -51,9 +51,16 @@ def test_spec_tables_list_exactly_the_heads_with_closed_forms() -> None:
 
 
 def test_spec_lists_every_head_without_a_closed_form() -> None:
-    """Every head without ``has_entropy`` or ``has_cvar`` is named in §9.17 or §9.16."""
-    section = SPEC[SPEC.index("**9.17 Coverage") : SPEC.index("## 10. Training")]
-    named = set(re.findall(r"`(\w+)`", section))
+    """Every head without ``has_entropy`` or ``has_cvar`` is named in §9.17.
+
+    A head whose tails come from its marginal (the copulas) may be named in the prose of
+    §9.16 instead, outside its table.
+    """
+    coverage = SPEC[SPEC.index("**9.17 Coverage") : SPEC.index("## 10. Training")]
+    tails = SPEC[SPEC.index("**9.16 Expected") : SPEC.index("**9.17 Coverage")]
+    prose = "\n".join(line for line in tails.splitlines() if not line.lstrip().startswith("|"))
+    named = set(re.findall(r"`(\w+)`", coverage))
+    named_tails = named | set(re.findall(r"`(\w+)`", prose))
     families = ("IndependentMixture", "IndependentHurdle", "IndependentZeroInflated")
     for name in _heads():
         head = getattr(L, name)
@@ -63,7 +70,24 @@ def test_spec_lists_every_head_without_a_closed_form() -> None:
             assert name in named, name
         # Labels have no order, so no tail; the Cauchy head has no mean (§9.16).
         if not head.has_cvar and "Categorical" not in name and name != "IndependentCauchy":
-            assert name in named, name
+            assert name in named_tails, name
+
+
+def test_spec_coverage_leaves_no_closed_form_unwritten() -> None:
+    """§9.17 has the four headings and no list of closed forms still to write (design 0045).
+
+    A gap is either without a closed form, undefined, decided against with its reason,
+    or without meaning; "not yet" would let a closed form wait without a decision.
+    """
+    section = SPEC[SPEC.index("**9.17 Coverage") : SPEC.index("## 10. Training")]
+    headings = re.findall(r"^  - \*\*(.+?)\*\*", section, re.MULTILINE)
+    assert headings == [
+        "No closed form",
+        "Not defined",
+        "Not implemented, by decision",
+        "No meaning",
+    ]
+    assert "not yet" not in section.lower()
 
 
 # ---------------------------------------------------------------- closed forms vs mpmath
@@ -591,6 +615,487 @@ def test_beta_excess_and_tails(dtype, tol_tail, tol_excess) -> None:
                     assert abs(float(got) - float(ref)) <= tol_excess * float(ref), (mu, phi, level)
 
 
+# ---------------------------------------------------------------- count heads (design 0045)
+
+
+def _betainc_mp(a, b, x) -> mpmath.mpf:
+    """``I_x(a, b)`` from the side below the mean, by its positive series.
+
+    ``mpmath.betainc`` stops converging for shapes near 1e4; ``2F1(a + b, 1; a + 1; x)``
+    has term ratios below 1 on that side.
+    """
+    a, b, x = mpmath.mpf(a), mpmath.mpf(b), mpmath.mpf(x)
+    if x <= 0 or x >= 1:
+        return mpmath.mpf(0) if x <= 0 else mpmath.mpf(1)
+
+    def side(a, b, x):
+        log = a * mpmath.log(x) + b * mpmath.log1p(-x) - mpmath.log(a)
+        log -= mpmath.loggamma(a) + mpmath.loggamma(b) - mpmath.loggamma(a + b)
+        return mpmath.exp(log) * mpmath.hyp2f1(a + b, 1, a + 1, x, maxterms=10**6)
+
+    return side(a, b, x) if x <= a / (a + b) else 1 - side(b, a, 1 - x)
+
+
+def _nb_tails_mp(mu: float, r: float, k: float) -> tuple[mpmath.mpf, mpmath.mpf]:
+    """``E[(Y - k)+]`` and ``E[(k - Y)+]`` of the negative binomial head in mpmath.
+
+    From ``y p(y) = mu p'(y - 1)``, ``p'`` the head with ``concentration + 1``: the
+    excess is ``mu P(Y' >= n) - k P(Y >= n + 1)``, ``n = floor(k)``, each tail an
+    incomplete beta function; 40 digits cover the cancellation.
+    """
+    mu_, r_, k_ = mpmath.mpf(mu), mpmath.mpf(r), mpmath.mpf(k)
+    prob = r_ / (mu_ + r_)
+
+    def cdf(m: int, rr: mpmath.mpf) -> mpmath.mpf:
+        return _betainc_mp(rr, m + 1, prob) if m >= 0 else mpmath.mpf(0)
+
+    if k < 0:
+        return mu_ - k_, mpmath.mpf(0)
+    n = math.floor(k)
+    excess = mu_ * (1 - cdf(n - 1, r_ + 1)) - k_ * (1 - cdf(n, r_))
+    deficit = k_ * cdf(n, r_) - mu_ * cdf(n - 1, r_ + 1)
+    return excess, deficit
+
+
+def _binomial_tails_mp(n: int, s: float, k: float) -> tuple[mpmath.mpf, mpmath.mpf]:
+    """The same for the binomial head, from ``y p(y) = n s p'(y - 1)``, ``p'`` of ``n - 1``."""
+    s_, k_ = mpmath.mpf(s), mpmath.mpf(k)
+
+    def cdf(m: int, nn: int) -> mpmath.mpf:
+        if m < 0:
+            return mpmath.mpf(0)
+        if m >= nn:
+            return mpmath.mpf(1)
+        return _betainc_mp(nn - m, m + 1, 1 - s_)
+
+    m, mean = math.floor(k), n * s_
+    excess = mean * (1 - cdf(m - 1, n - 1)) - k_ * (1 - cdf(m, n))
+    deficit = k_ * cdf(m, n) - mean * cdf(m - 1, n - 1)
+    return excess, deficit
+
+
+def test_count_tail_identities_against_sums() -> None:
+    """The shifted-index identities of the references, against the sums they replace."""
+    mpmath.mp.dps = 40
+    mu, r = 30.0, 0.7
+    rm = mpmath.mpf(r)  # y + r in mpmath: in Python floats it rounds every term
+    prob = rm / (mu + rm)
+
+    def nb_pmf(y: int) -> mpmath.mpf:
+        log = mpmath.loggamma(y + rm) - mpmath.loggamma(y + 1) - mpmath.loggamma(rm)
+        return mpmath.exp(log + r * mpmath.log(prob) + y * mpmath.log(1 - prob))
+
+    for kf in (0.4, 7.0, 55.4):
+        excess, deficit = _nb_tails_mp(mu, r, kf)
+        top, k = math.floor(kf) + 1, mpmath.mpf(kf)
+        assert abs(excess / mpmath.fsum((y - k) * nb_pmf(y) for y in range(top, 4000)) - 1) < 1e-25
+        assert abs(deficit / mpmath.fsum((k - y) * nb_pmf(y) for y in range(top)) - 1) < 1e-25
+    n, s = 40, mpmath.mpf(0.03)
+    for kf in (0.4, 1.0, 5.4):
+        excess, deficit = _binomial_tails_mp(n, 0.03, kf)
+        pmf = [mpmath.binomial(n, y) * s**y * (1 - s) ** (n - y) for y in range(n + 1)]
+        top, k = math.floor(kf) + 1, mpmath.mpf(kf)
+        assert abs(excess / mpmath.fsum((y - k) * pmf[y] for y in range(top, n + 1)) - 1) < 1e-25
+        assert abs(deficit / mpmath.fsum((k - y) * pmf[y] for y in range(top)) - 1) < 1e-25
+
+
+# Measured in design 0045: levels from 1e-4 to 1 - 1e-4, every grid point below.
+_COUNT_TOLERANCES = {
+    # dtype: (excess at quantiles, tail means)
+    F64: (1e-11, 1e-11),
+    F32: (5e-3, 3e-4),
+}
+
+
+def _check_count_head(head, params, ppf, reference, grid, dtype) -> None:
+    tol_excess, tol_tail = _COUNT_TOLERANCES[dtype]
+    mpmath.mp.dps = 40
+    for point in grid:
+        p = params(point, dtype)
+        for level in (1e-4, 0.05, 0.5, 0.95, 1 - 1e-4):
+            q = float(ppf(point, level))
+            excess, deficit = reference(point, q)
+            upper = q + excess / (1 - mpmath.mpf(level))
+            lower = q - deficit / mpmath.mpf(level)
+            k = torch.tensor([q], dtype=dtype)
+            for got, ref, tol in (
+                (head.expected_excess(p, k), excess, tol_excess),
+                (head.upper_cvar(p, level), upper, tol_tail),
+                (head.lower_cvar(p, level), lower, tol_tail),
+            ):
+                if ref > 1e-30:
+                    err = abs(float(got[0]) - float(ref)) / float(ref)
+                    assert err <= tol, (point, level, err)
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_negative_binomial_tails(dtype: torch.dtype) -> None:
+    """Excess and tail means of the negative binomial head against mpmath.
+
+    Means from 0.05 to 1e4 and concentrations from 0.05 (a spike at 0 far below the
+    upper quantiles, where the lower tail mean of Rockafellar and Uryasev would cancel)
+    to 300.
+    """
+    from scipy import stats
+
+    _check_count_head(
+        L.IndependentNegativeBinomial(),
+        lambda pt, dt: {
+            "rate": torch.tensor([pt[0]], dtype=dt),
+            "concentration": torch.tensor([pt[1]], dtype=dt),
+        },
+        lambda pt, level: stats.nbinom.ppf(level, pt[1], pt[1] / (pt[0] + pt[1])),
+        lambda pt, q: _nb_tails_mp(pt[0], pt[1], q),
+        [(mu, r) for mu in (0.05, 30.0, 1e4) for r in (0.05, 5.0, 300.0)],
+        dtype,
+    )
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_binomial_tails(dtype: torch.dtype) -> None:
+    """Excess and tail means of the binomial head against mpmath, up to 1e4 trials."""
+    from scipy import stats
+
+    _check_count_head(
+        L.IndependentBinomial(),
+        lambda pt, dt: {
+            "logits": torch.tensor([math.log(pt[1]) - math.log1p(-pt[1])], dtype=dt),
+            "total_count": torch.tensor([float(pt[0])], dtype=dt),
+        },
+        lambda pt, level: stats.binom.ppf(level, pt[0], pt[1]),
+        lambda pt, q: _binomial_tails_mp(pt[0], pt[1], q),
+        [(n, s) for n in (1, 40, 10**4) for s in (1e-4, 0.5, 0.97)],
+        dtype,
+    )
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_zero_inflated_negative_binomial_tails(dtype: torch.dtype) -> None:
+    """The gate adds its zeros: the excess is the base's times ``1 - pi``."""
+    from scipy import stats
+
+    def ppf(pt, level):
+        mu, r, pi = pt
+        return 0.0 if level <= pi else stats.nbinom.ppf((level - pi) / (1 - pi), r, r / (mu + r))
+
+    def reference(pt, q):
+        mu, r, pi = pt
+        excess, deficit = _nb_tails_mp(mu, r, q)
+        return (1 - pi) * excess, pi * q + (1 - pi) * deficit
+
+    _check_count_head(
+        L.IndependentZeroInflatedNegativeBinomial(),
+        lambda pt, dt: {
+            "rate": torch.tensor([pt[0]], dtype=dt),
+            "concentration": torch.tensor([pt[1]], dtype=dt),
+            "gate_logits": torch.tensor([math.log(pt[2] / (1 - pt[2]))], dtype=dt),
+        },
+        ppf,
+        reference,
+        [(mu, r, pi) for mu in (1.0, 1e4) for r in (0.05, 5.0) for pi in (0.1, 0.6)],
+        dtype,
+    )
+
+
+# ---------------------------------------------------------------- Johnson SU (design 0045)
+
+
+def _jsu_tail_mp(gamma: float, delta: float, z: mpmath.mpf, upper: bool) -> mpmath.mpf:
+    """``E[sinh((Z - gamma) / delta); Z > z]`` (``Z < z`` below) in mpmath, closed form.
+
+    ``E[exp(c Z); Z > z] = exp(c^2 / 2) Q(z - c)``; 80 digits cover the cancellation of
+    the two terms for a large ``delta``.
+    """
+    g, c = mpmath.mpf(gamma), 1 / mpmath.mpf(delta)
+
+    def side(x: mpmath.mpf) -> mpmath.mpf:
+        tail = mpmath.erfc(x / mpmath.sqrt(2)) / 2
+        return tail if upper else 1 - tail
+
+    return (
+        mpmath.exp(c * c / 2)
+        / 2
+        * (mpmath.exp(-g * c) * side(z - c) - mpmath.exp(g * c) * side(z + c))
+    )
+
+
+_JSU_GRID = [(g, d) for g in (-3.0, 0.0, 0.7, 4.0) for d in (0.08, 0.15, 0.3, 1.0, 5.0, 100.0, 1e4)]
+
+
+def _jsu(gamma: float, delta: float, dtype: torch.dtype) -> dict[str, torch.Tensor]:
+    return {
+        "loc": torch.zeros(1, dtype=dtype),
+        "scale": torch.ones(1, dtype=dtype),
+        "skewness": torch.tensor([gamma], dtype=dtype),
+        "tailweight": torch.tensor([delta], dtype=dtype),
+    }
+
+
+@pytest.mark.parametrize(("dtype", "tol", "tol_heavy"), [(F64, 1e-14, 3e-13), (F32, 5e-6, 1e-4)])
+def test_johnson_su_tail_means(dtype: torch.dtype, tol: float, tol_heavy: float) -> None:
+    """Both tail means against mpmath, from ``tailweight`` 0.08 (heavy) to 1e4 (normal).
+
+    Error relative to ``|value| + stddev``: a light-tailed head has a stddev of
+    ``scale / tailweight``, far below ``scale``, and the closed form of the two
+    exponential tails would cancel there. For ``tailweight <= 1`` also relative to the
+    value, which Rockafellar and Uryasev's formula would lose where a heavy tail puts
+    the quantile far from the tail mean.
+    """
+    mpmath.mp.dps = 80
+    head = L.IndependentJohnsonSU()
+    for gamma, delta in _JSU_GRID:
+        p = _jsu(gamma, delta, dtype)
+        w = mpmath.exp(1 / mpmath.mpf(delta) ** 2)
+        sd = float(mpmath.sqrt((w - 1) * (w * mpmath.cosh(2 * gamma / mpmath.mpf(delta)) + 1) / 2))
+        for level in (1e-4, 0.05, 0.5, 0.95, 1 - 1e-4):
+            z = mpmath.sqrt(2) * mpmath.erfinv(2 * mpmath.mpf(level) - 1)
+            for upper in (True, False):
+                mass = 1 - mpmath.mpf(level) if upper else mpmath.mpf(level)
+                ref = float(_jsu_tail_mp(gamma, delta, z, upper) / mass)
+                if abs(ref) > torch.finfo(dtype).max / 1e3:
+                    continue
+                got = float((head.upper_cvar if upper else head.lower_cvar)(p, level)[0])
+                err = abs(got - ref) / (abs(ref) + sd)
+                assert err <= tol, (gamma, delta, level, upper, got, ref)
+                if delta <= 1:
+                    assert abs(got - ref) <= tol_heavy * abs(ref), (gamma, delta, level, upper)
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [(F64, 2e-13), (F32, 2e-5)])
+def test_johnson_su_excess_and_deficit(dtype: torch.dtype, tol: float) -> None:
+    """``E[(Y - k)+]`` and ``E[(k - Y)+]`` against mpmath, relative, from ``k = -1e6`` to 1e8."""
+    mpmath.mp.dps = 80
+    head = L.IndependentJohnsonSU()
+    info = torch.finfo(dtype)
+    for gamma, delta in _JSU_GRID:
+        p = _jsu(gamma, delta, dtype)
+        for k in (-1e6, -30.0, -1.0, -1e-3, 0.0, 0.2, 3.0, 50.0, 1e8):
+            k_mp = mpmath.mpf(k)
+            # The deficit is the excess of the mirror -Y, Johnson SU with -skewness.
+            z_up = gamma + delta * mpmath.asinh(k_mp)
+            z_down = -gamma + delta * mpmath.asinh(-k_mp)
+            excess = (
+                _jsu_tail_mp(gamma, delta, z_up, True)
+                - k_mp * mpmath.erfc(z_up / mpmath.sqrt(2)) / 2
+            )
+            deficit = (
+                _jsu_tail_mp(-gamma, delta, z_down, True)
+                + k_mp * mpmath.erfc(z_down / mpmath.sqrt(2)) / 2
+            )
+            kk = torch.tensor([k], dtype=dtype)
+            for got, ref in (
+                (head.expected_excess(p, kk), excess),
+                (head._expected_deficit(p, kk), deficit),
+            ):
+                if not 1e3 * info.tiny < ref < info.max / 1e3:
+                    continue
+                assert abs(float(got[0]) / float(ref) - 1) <= tol, (gamma, delta, k, got, ref)
+
+
+@pytest.mark.parametrize("export", ["export_onnx", "export_pt2"])
+def test_johnson_su_tails_are_not_served(tmp_path, export: str) -> None:
+    """The exporters refuse the tails, which the head computes in PyTorch (design 0045)."""
+    head = L.IndependentJohnsonSU()
+    model = nn.Sequential(nn.Linear(4, head.input_size), head)
+    for tails in ({"upper_cvar": (0.9,)}, {"lower_cvar": (0.1,)}):
+        with pytest.raises(ValueError, match="does not serve its conditional values at risk"):
+            getattr(kleros.serving, export)(model, torch.randn(8, 4), tmp_path / "m", **tails)
+    p = model(torch.randn(8, 4))
+    assert torch.isfinite(head.upper_cvar(p, 0.9)).all()
+
+
+@pytest.mark.parametrize("dtype", [F32, F64])
+def test_johnson_su_tails_beyond_the_float_range(dtype: torch.dtype) -> None:
+    """A tail mean beyond the float range is inf of its sign, with finite gradients."""
+    head = L.IndependentJohnsonSU()
+    gamma = torch.tensor([0.0, 30.0, -30.0, 0.0, 0.0], dtype=dtype)
+    delta = torch.tensor([1e-6, 1e-6, 0.05, 1e5, 0.3], dtype=dtype)
+    p = {
+        "loc": torch.zeros(5, dtype=dtype, requires_grad=True),
+        "scale": torch.ones(5, dtype=dtype, requires_grad=True),
+        "skewness": gamma.requires_grad_(),
+        "tailweight": delta.requires_grad_(),
+    }
+    for level in (1e-6, 0.5, 1 - 1e-6):
+        upper, lower = head.upper_cvar(p, level), head.lower_cvar(p, level)
+        assert not torch.isnan(upper).any() and not torch.isnan(lower).any()
+        assert upper[0] == torch.inf and lower[0] == -torch.inf
+        assert torch.isfinite(upper[3:]).all() and torch.isfinite(lower[3:]).all()
+        grads = torch.autograd.grad((upper + lower).sum(), list(p.values()))
+        assert all(torch.isfinite(g).all() for g in grads)
+
+
+# ---------------------------------------------------------------- learned df (design 0045)
+
+
+def _t_tail_mean_mp(nu: mpmath.mpf, level: float, upper: bool) -> mpmath.mpf:
+    """The standard Student's t tail mean ``(nu + t^2) / (nu - 1) f(t) / (1 - q)``."""
+    from scipy import stats
+
+    q = mpmath.mpf(level)
+
+    def tail(t: mpmath.mpf) -> mpmath.mpf:
+        return mpmath.betainc(nu / 2, 0.5, 0, nu / (nu + t * t), regularized=True) / 2
+
+    def pdf(t: mpmath.mpf) -> mpmath.mpf:
+        log = mpmath.loggamma((nu + 1) / 2) - mpmath.loggamma(nu / 2)
+        return mpmath.exp(log - (nu + 1) / 2 * mpmath.log1p(t * t / nu)) / mpmath.sqrt(
+            nu * mpmath.pi
+        )
+
+    t = mpmath.mpf(stats.t.ppf(level, float(nu)))
+    for _ in range(6):  # Newton from scipy's quantile
+        t -= ((1 - tail(t) if t > 0 else tail(t)) - q) / pdf(t)
+    spread = (nu + t * t) / (nu - 1) * pdf(t)
+    return spread / (1 - q) if upper else -spread / q
+
+
+@pytest.mark.parametrize(("dtype", "tol", "tol_grad"), [(F64, 1e-12, 1e-8), (F32, 3e-7, 5e-4)])
+def test_learned_df_tail_means_and_their_gradient_in_df(
+    dtype: torch.dtype, tol: float, tol_grad: float
+) -> None:
+    """Tail means against mpmath, and their derivative in ``df``, which the quantiles lack.
+
+    The derivative comes from ``t + E[(T - t)+] / (1 - q)`` at the quantile ``t``
+    (Rockafellar and Uryasev: its derivative in ``t`` vanishes there).
+    """
+    from kleros.layers.heads.student_t_learned_df import raw_from_df
+
+    mpmath.mp.dps = 30
+    for df in (2.1, 5.0, 30.0, 999.0):
+        head = L.IndependentStudentTLearnedDf(event_shape=1).to(dtype)
+        with torch.no_grad():
+            head.df_raw.fill_(raw_from_df(df))
+        nu = mpmath.mpf(float(head.df.detach()))
+        (dnu,) = torch.autograd.grad(head.df.sum(), head.df_raw)
+        for level in (1e-4, 0.05, 0.5, 0.95, 1 - 1e-4):
+            for upper in (True, False):
+                p = head(torch.zeros(1, head.input_size, dtype=dtype))
+                scale = float(p["scale"][0, 0])
+                got = (head.upper_cvar if upper else head.lower_cvar)(p, level)
+                ref = scale * _t_tail_mean_mp(nu, level, upper)
+                value = float(got.detach())
+                assert abs(value - float(ref)) <= tol * abs(float(ref)), (df, level, upper)
+                (grad,) = torch.autograd.grad(got.sum(), head.df_raw)
+                slope = scale * mpmath.diff(
+                    lambda n, q=level, u=upper: _t_tail_mean_mp(n, q, u), nu
+                )
+                expected = float(slope) * float(dnu)
+                assert abs(float(grad) - expected) <= tol_grad * abs(expected), (df, level, upper)
+
+
+def test_learned_df_excess_against_the_fixed_df_head() -> None:
+    """At a given ``df`` the excess and deficit are those of :class:`IndependentStudentT`."""
+    head = L.IndependentStudentTLearnedDf(event_shape=3).double()
+    df = float(head.df.detach()[0])
+    fixed = L.IndependentStudentT(event_shape=3, df=df)
+    p = head(torch.randn(6, head.input_size, dtype=F64, generator=torch.Generator().manual_seed(0)))
+    k = torch.tensor([-40.0, -1.0, 0.0, 1e-4, 2.0, 1e6], dtype=F64)[:, None].expand(6, 3)
+    q = {"loc": p["loc"], "scale": p["scale"]}
+    torch.testing.assert_close(
+        head.expected_excess(p, k), fixed.expected_excess(q, k), rtol=1e-12, atol=1e-14
+    )
+    torch.testing.assert_close(
+        head._expected_deficit(p, k), fixed._expected_deficit(q, k), rtol=1e-12, atol=1e-14
+    )
+
+
+# ---------------------------------------------------------------- copula entropy (design 0045)
+
+
+def _copula_params(marginal: dict[str, torch.Tensor], seed: int) -> dict[str, torch.Tensor]:
+    g = torch.Generator().manual_seed(seed)
+    return {
+        **marginal,
+        "cov_factor": torch.randn(4, 3, 2, generator=g, dtype=F64),
+        "scale_diag": torch.rand(4, 3, generator=g, dtype=F64) + 0.1,
+    }
+
+
+def _normalised(
+    p: dict[str, torch.Tensor], sigma: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The low-rank factors of ``diag(sigma) C diag(sigma)``, ``C`` the copula's correlation."""
+    w, d = p["cov_factor"], p["scale_diag"]
+    norm = torch.sqrt((w * w).sum(-1) + d * d)
+    return sigma[..., None] * w / norm[..., None], sigma * d / norm
+
+
+def test_gaussian_copula_entropy_of_normal_marginals_is_the_joint_normal() -> None:
+    """With normal marginals the Gaussian copula is the multivariate normal head."""
+    marginal = L.IndependentNormal(event_shape=3)
+    head = L.GaussianCopulaLowRank(marginal=marginal, rank=2)
+    sigma = torch.tensor([0.3, 2.0, 7.0], dtype=F64).expand(4, 3)
+    p = _copula_params({"loc": torch.zeros(4, 3, dtype=F64), "scale": sigma}, 0)
+    w, d = _normalised(p, sigma)
+    joint = L.MultivariateNormalLowRank(event_shape=3, rank=2)
+    expected = joint.entropy({"loc": p["loc"], "cov_factor": w, "scale_diag": d})
+    torch.testing.assert_close(head.entropy(p), expected, rtol=1e-12, atol=1e-12)
+    assert "entropy" in head.supported_summaries()
+
+
+def test_student_t_copula_entropy_of_t_marginals_is_the_joint_t() -> None:
+    """With Student's t marginals of its ``df`` the t copula is the multivariate t head.
+
+    Its constant ``H_E(df) - E H_1(df)`` is not 0 for an identity correlation: -0.110
+    for ``df = 3`` and ``E = 3``.
+    """
+    for df in (3.0, 10.0, 1e4):
+        marginal = L.IndependentStudentT(event_shape=3, df=df)
+        head = L.StudentTCopulaLowRank(marginal=marginal, df=df, rank=2)
+        sigma = torch.tensor([0.3, 2.0, 7.0], dtype=F64).expand(4, 3)
+        p = _copula_params({"loc": torch.zeros(4, 3, dtype=F64), "scale": sigma}, 1)
+        w, d = _normalised(p, sigma)
+        joint = L.MultivariateStudentTLowRank(event_shape=3, df=df, rank=2)
+        expected = joint.entropy({"loc": p["loc"], "cov_factor": w, "scale_diag": d})
+        torch.testing.assert_close(head.entropy(p), expected, rtol=1e-12, atol=1e-12)
+    mpmath.mp.dps = 30
+    nu, e = mpmath.mpf(3), 3
+
+    def h(n: int) -> mpmath.mpf:
+        return (
+            (nu + n) / 2 * (mpmath.digamma((nu + n) / 2) - mpmath.digamma(nu / 2))
+            + n / 2 * mpmath.log(nu * mpmath.pi)
+            + mpmath.loggamma(nu / 2)
+            - mpmath.loggamma((nu + n) / 2)
+        )
+
+    const = float(h(e) - e * h(1))
+    assert abs(const + 0.110) < 1e-3
+    head = L.StudentTCopulaLowRank(marginal=L.IndependentGamma(event_shape=3), df=3.0, rank=1)
+    p = {
+        "concentration": torch.ones(1, 3, dtype=F64),
+        "scale": torch.ones(1, 3, dtype=F64),
+        "cov_factor": torch.zeros(1, 3, 1, dtype=F64),
+        "scale_diag": torch.ones(1, 3, dtype=F64),
+    }
+    independent = L.IndependentGamma(event_shape=3).entropy(
+        {"concentration": p["concentration"], "scale": p["scale"]}
+    )
+    torch.testing.assert_close(head.entropy(p), independent.sum(-1) + const, rtol=0, atol=1e-13)
+
+
+@pytest.mark.parametrize("copula", ["gaussian", "student_t"])
+def test_copula_entropy_against_samples(copula: str) -> None:
+    """Gamma marginals: the closed form is ``-E[log p(Y)]`` within 4 standard errors."""
+    marginal = L.IndependentGamma(event_shape=3)
+    if copula == "gaussian":
+        head = L.GaussianCopulaLowRank(marginal=marginal, rank=1)
+    else:
+        head = L.StudentTCopulaLowRank(marginal=marginal, df=3.0, rank=1)
+    p = {
+        "concentration": torch.tensor([[0.7, 2.0, 9.0]], dtype=F64),
+        "scale": torch.tensor([[1.0, 0.5, 3.0]], dtype=F64),
+        "cov_factor": torch.tensor([[[1.0], [0.8], [-0.6]]], dtype=F64),
+        "scale_diag": torch.tensor([[0.5, 0.7, 0.9]], dtype=F64),
+    }
+    g = torch.Generator().manual_seed(0)
+    y = head.sample(p, (200_000,), generator=g)
+    lp = head.log_prob({k: v.expand((200_000,) + v.shape) for k, v in p.items()}, y)
+    estimate, se = -float(lp.mean()), float(lp.std()) / math.sqrt(lp.numel())
+    assert abs(float(head.entropy(p)[0]) - estimate) < 4 * se
+
+
 def test_dirichlet_and_zoib_tails_are_their_parts() -> None:
     """The Dirichlet marginals are betas; the zero-one-inflated beta adds its atoms."""
     alpha = torch.tensor([[0.7, 2.0, 5.0]], dtype=F64)
@@ -904,8 +1409,8 @@ def test_asymmetric_laplace_tails_are_exponential() -> None:
 
 
 def test_errors_name_the_estimate_from_samples() -> None:
-    head = L.IndependentNegativeBinomial()
-    p = {"rate": torch.tensor([2.0]), "concentration": torch.tensor([3.0])}
+    head = L.IndependentTweedie(power=1.5)  # neither closed form, by decision (§9.17)
+    p = {"rate": torch.tensor([2.0]), "event_rate": torch.tensor([3.0])}
     with pytest.raises(NotImplementedError, match=r"has_entropy is False.*log_prob\(p, z\)"):
         head.entropy(p)
     with pytest.raises(NotImplementedError, match=r"has_cvar is False.*clamp\(min=0\)"):
@@ -1012,15 +1517,19 @@ def test_level_errors_name_the_method(tmp_path) -> None:
 
 
 def test_delegating_heads_drop_the_entropy_of_their_parts() -> None:
+    """A mixture or an ensemble has no entropy; a copula serves its joint one, once."""
     marginal = L.IndependentNormal(event_shape=3)
     member = L.IndependentNormal(event_shape=3)
     for head in (
         L.IndependentMixtureNormal(num_components=2),
-        L.GaussianCopulaLowRank(marginal=marginal, rank=1),
-        L.StudentTCopulaLowRank(marginal=marginal, df=5.0, rank=1),
         L.EnsembleAverageDistribution(member=member, ensemble_size=2),
     ):
         assert not head.has_entropy and "entropy" not in head.supported_summaries()
+    for head in (
+        L.GaussianCopulaLowRank(marginal=marginal, rank=1),
+        L.StudentTCopulaLowRank(marginal=marginal, df=5.0, rank=1),
+    ):
+        assert head.has_entropy and head.supported_summaries().count("entropy") == 1
 
 
 # ---------------------------------------------------------------- serving
@@ -1061,7 +1570,7 @@ def test_export_names_and_levels(tmp_path) -> None:
 
 def test_export_refuses_tails_without_a_closed_form(tmp_path) -> None:
     pytest.importorskip("onnxscript")
-    head = L.IndependentNegativeBinomial()
+    head = L.IndependentTweedie(power=1.5)
     model = nn.Sequential(nn.Linear(4, head.input_size), head)
     with pytest.raises(ValueError, match="has_cvar is False"):
         kleros.serving.export_onnx(model, torch.randn(8, 4), tmp_path / "m.onnx", upper_cvar=(0.9,))

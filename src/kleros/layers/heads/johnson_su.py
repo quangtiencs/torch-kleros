@@ -10,6 +10,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.lognormal import lognormal_excess_and_deficit
 
 __all__ = ["IndependentJohnsonSU"]
 
@@ -112,6 +113,30 @@ class IndependentJohnsonSU(DistributionHead):
     :class:`statistics.NormalDist`, and need no extra. ``rsample`` is available.
     ``to_torch`` raises ``NotImplementedError``: torch has no Johnson SU distribution.
 
+    The expected excess comes from two log-normal tails: with
+    :math:`V = e^{(Z - \gamma)/\delta}` and
+    :math:`u = \operatorname{asinh}((k - \xi)/\lambda)`,
+    :math:`(Y - k)^+ = \tfrac{\lambda}{2}((V - e^u)^+ + (e^{-u} - V^{-1})^+)`, the excess of
+    the log-normal :math:`\lambda V / 2` plus the deficit of :math:`\lambda V^{-1} / 2`, in
+    the forms of :class:`IndependentLogNormal`, with their normal score
+    :math:`\gamma + \delta u` given directly. The conditional values at risk are
+    Rockafellar and Uryasev's at the quantile, or the closed form
+    :math:`\xi + \tfrac{\lambda}{2}(A - B)` with
+    :math:`A = e^{c^2/2 - \gamma c} Q(z_\alpha - c)/(1 - \alpha)`,
+    :math:`B = e^{c^2/2 + \gamma c} Q(z_\alpha + c)/(1 - \alpha)` and :math:`c = 1/\delta`
+    (:math:`\Phi` and :math:`\alpha` for the lower tail), in log space: per element the
+    one that loses fewer digits, the second alone where the pieces of the first could
+    leave the float range, and ``inf`` of its sign beyond it (design 0045). The exporters
+    do not serve them: together the two forms multiply the size and the run time of the
+    graph by tens, and no lighter one is known, so ``upper_cvar=`` and ``lower_cvar=``
+    raise ``ValueError``. Against
+    mpmath for ``tailweight`` from 0.08 to 1e4: the tail means within 1e-14 in float64
+    and 5e-6 in float32 of their value plus the standard deviation, and for
+    ``tailweight <= 1`` within 3e-13 and 1e-4 of their value; the excess and deficit
+    within 2e-13 and 2e-5 relative, for thresholds from -1e6 to 1e8. The entropy is not
+    computed: it has no closed form, since it needs
+    :math:`E[\log\cosh((Z - \gamma)/\delta)]`.
+
     Examples
     --------
     >>> import torch
@@ -126,6 +151,14 @@ class IndependentJohnsonSU(DistributionHead):
     """
 
     has_rsample = True
+    has_cvar = True
+    _serve_tail_error = (
+        "no light enough graph for them is known yet: both of their forms are needed, and "
+        "together they multiply the size and the run time of the head's graph by tens "
+        "(design 0045). Drop upper_cvar= and lower_cvar=; compute them in PyTorch with "
+        "head.upper_cvar and head.lower_cvar, or serve quantiles, or noise_input=True and "
+        "estimate them from samples"
+    )
 
     def __init__(
         self,
@@ -233,6 +266,96 @@ class IndependentJohnsonSU(DistributionHead):
         )
         gamma, delta = p["skewness"][..., None], p["tailweight"][..., None]
         return loc + _scaled_sinh(p["scale"][..., None], (z - gamma) / delta)
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # Two forms, each taken where it loses fewer digits (design 0045):
+        # - Rockafellar-Uryasev, q + E[(Y - q)+] / (1 - level) above and
+        #   q - E[(q - Y)+] / level below, from the positive terms of _excess_and_deficit;
+        #   it loses (|q - loc| + E / mass) / |result - loc|, much where a heavy tail
+        #   pulls q far from the tail mean;
+        # - the closed form loc + scale / 2 (A - B), A = exp(c^2/2 - skewness c)
+        #   Q(z - c) / (1 - level) and B = exp(c^2/2 + skewness c) Q(z + c) / (1 - level)
+        #   above (Phi and level below), c = 1/tailweight, in log space; it loses
+        #   (A + B) / |A - B| = coth(|log A - log B| / 2), much for a small c.
+        # Only the closed form is taken where the pieces of the other may leave the float
+        # range: their largest exponent is at most log(scale) + c^2/2 + c(|skewness| +
+        # |z|). There it gives the value, or inf of its sign. Each branch gets harmless
+        # values where the other is used, so that no gradient is nan.
+        loc, scale = p["loc"][..., None], p["scale"][..., None]
+        gamma, delta = p["skewness"][..., None], p["tailweight"][..., None]
+        c = 1 / delta
+        nd = NormalDist()
+        zs = [nd.inv_cdf(q) for q in levels]
+        log_max = math.log(torch.finfo(loc.dtype).max)
+        bound = torch.log(scale) + c * (0.5 * c + gamma.abs() + max(abs(z) for z in zs))
+        wide = (bound > log_max - 10).any(-1)  # per element: all levels take one branch
+        one = torch.ones_like(p["tailweight"])
+        safe = {
+            **p,
+            "skewness": torch.where(wide, torch.zeros_like(one), p["skewness"]),
+            "tailweight": torch.where(wide, one, p["tailweight"]),
+        }
+        q = self._quantiles(safe, levels)
+        expand = {k: v[..., None] for k, v in safe.items()}
+        tail = self._excess_and_deficit(expand, q)[0 if upper else 1]
+        inv = [1 / (1 - lv) if upper else 1 / lv for lv in levels]
+        per_mass = tail * torch.tensor(inv, dtype=q.dtype, device=q.device)
+        plain = q + per_mass if upper else q - per_mass
+        wide = wide[..., None]
+        z = torch.tensor(zs, dtype=loc.dtype, device=loc.device)
+        mass = [math.log1p(-lv) if upper else math.log(lv) for lv in levels]
+        log_mass = torch.tensor(mass, dtype=loc.dtype, device=loc.device)
+        sign = -1.0 if upper else 1.0
+        base = torch.log(scale) - _LOG_2 + 0.5 * c * c - log_mass
+        log_a = base - gamma * c + _math.log_ndtr_safe(sign * (z - c))
+        log_b = base + gamma * c + _math.log_ndtr_safe(sign * (z + c))
+        gap = (log_a - log_b).abs()
+        apart = gap > 0
+        gap_safe = torch.where(apart, gap, torch.ones_like(gap))
+        log_spread = torch.maximum(log_a, log_b) + torch.log(-_math.expm1(-gap_safe))
+        over = log_spread >= log_max
+        size = torch.exp(torch.where(over, torch.zeros_like(log_spread), log_spread))
+        size = torch.where(over, torch.full_like(size, torch.inf), size)
+        spread = torch.where(log_a >= log_b, size, -size)
+        closed = loc + torch.where(apart, spread, torch.zeros_like(spread))
+        with torch.no_grad():
+            lost_closed = 1 / torch.tanh(0.5 * gap_safe)
+            lost_plain = ((q - loc).abs() + per_mass) / (plain - loc).abs()
+            pick = wide | (apart & (lost_closed < lost_plain))
+        return torch.where(pick, closed, plain)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        return self._excess_and_deficit(p, k)[0]
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        return self._excess_and_deficit(p, k)[1]
+
+    def _excess_and_deficit(self, p: Params, k: Tensor) -> tuple[Tensor, Tensor]:
+        """Return ``E[(Y - k)+]`` and ``E[(k - Y)+]`` from two log-normal tails.
+
+        With ``V = exp((Z - skewness) / tailweight)`` and ``u = asinh((k - loc) / scale)``,
+        ``Y - k = scale / 2 ((V - e^u) + (e^-u - 1/V))``, and both brackets have the sign
+        of ``Z - z_k``. So the excess is that of the log-normal ``scale V / 2`` at
+        ``scale e^u / 2`` plus the deficit of ``scale / (2 V)`` at ``scale e^-u / 2``,
+        two positive terms; the deficit swaps the two. No ``exp(1 / (2 tailweight^2))``
+        is formed alone, where it would overflow before the tail mass shrinks it.
+        """
+        scale, gamma = p["scale"], p["skewness"]
+        c = 1 / p["tailweight"]
+        d = k - p["loc"]
+        # u = asinh(d / scale), from log|d| - log scale where d / scale overflows (_FAR).
+        far = d.abs() > _FAR * scale
+        z = torch.where(far, torch.zeros_like(d), d) / scale
+        log_abs = torch.log(torch.where(far, d.abs(), scale)) - torch.log(scale)
+        u = torch.where(far, torch.sign(d) * (log_abs + _LOG_2), torch.asinh(z))
+        # The normal score of k, gamma + u / c, is the score of both log-normals (with
+        # opposite signs): given directly, not as a difference of their logs, which would
+        # lose it where c is small.
+        half = torch.log(scale) - _LOG_2
+        w = gamma + p["tailweight"] * u
+        e_up, d_up = lognormal_excess_and_deficit(half - gamma * c, c, half + u, w)
+        e_down, d_down = lognormal_excess_and_deficit(half + gamma * c, c, half - u, -w)
+        return e_up + d_down, d_up + e_down
 
     def _draw_noise(
         self,

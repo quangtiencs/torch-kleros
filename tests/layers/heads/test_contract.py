@@ -572,6 +572,9 @@ def _excess_reference(case: Case, p: dict[str, np.ndarray], k: np.ndarray) -> np
             return float(1 - case.ref_cdf(one, np.asarray(x)))
 
         lower = float(k[idx])
+        if case.ref_excess is not None:
+            out[idx] = case.ref_excess(one, lower)
+            continue
         if case.discrete:
             # The survival function is constant on [n, n + 1): a sum of unit pieces, which
             # quad over a staircase would miss.
@@ -1148,7 +1151,7 @@ def _served_tails(head: kleros.layers.DistributionHead) -> dict[str, tuple[float
 
     Without a mean, a positive head still serves its lower tail (the Lévy head).
     """
-    if not head.has_cvar:
+    if not head.has_cvar or head._serve_tail_error is not None:
         return {}
     if "mean" not in head.supported_summaries():
         positive = head._in_support(torch.tensor([-1.0, 1.0])).tolist() == [False, True]

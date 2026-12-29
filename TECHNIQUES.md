@@ -133,7 +133,7 @@ graphs (`SPEC.md` §8). Bounds are measured in `tests/test_math.py`.
 | Vector scaling | Recalibrate a multiclass classifier with a scale and a bias per class of its logits, fitted on held-out rows | Guo et al. (2017) | `fit_calibration_(method="vector")` of `kleros.layers.IndependentCategorical` | 0034 |
 | σ-scaling | Recalibrate an overconfident regression head without retraining it: multiply its predicted scales by one factor per target, fitted to the NLL of held-out rows | Laves et al. (2020) | `kleros.layers.DistributionHead.fit_calibration_` (`method="sigma"`) of every head with a location and a scale role | 0034 |
 | Consistency resampling | The binned calibration error a perfectly calibrated classifier would show on the same predictions, from labels drawn from the predicted probabilities | Bröcker and Smith (2007) | `ece_reference` of `kleros.metrics.reliability` | 0025 |
-| Conditional value at risk by the formula of Rockafellar and Uryasev | The mean of a tail beyond a quantile (expected shortfall), for counts and labels as for densities: `Q(α) + E[(Y − Q(α))⁺]/(1 − α)` from the closed-form expected excess, with the constants of a location-scale family computed once in Python | Rockafellar and Uryasev (2002) | `kleros.layers.DistributionHead.upper_cvar`, `lower_cvar`, `expected_excess`; `upper_cvar=` and `lower_cvar=` of `kleros.serving.export_onnx` | 0027 |
+| Conditional value at risk by the formula of Rockafellar and Uryasev | The mean of a tail beyond a quantile (expected shortfall), for counts and labels as for densities: `Q(α) + E[(Y − Q(α))⁺]/(1 − α)` from the closed-form expected excess, with the constants of a location-scale family computed once in Python. The formula is a minimum over the threshold, so its derivative in the quantile vanishes: the tail means of a learned `df` take their gradient at a fixed quantile | Rockafellar and Uryasev (2002) | `kleros.layers.DistributionHead.upper_cvar`, `lower_cvar`, `expected_excess`; `upper_cvar=` and `lower_cvar=` of `kleros.serving.export_onnx`; the gradient in `df` of `IndependentStudentTLearnedDf.upper_cvar` | 0027, 0045 |
 
 ## Implemented, no source recorded
 
@@ -145,6 +145,8 @@ from. Add the reference when the file is next changed, then move the row up.
 | Mean-field Gaussian posterior over weights with a `softplus` scale, trained with the ELBO | `kleros.layers.BayesianLinear`, `BayesianConv*`, `BayesianEmbedding`, `kleros.losses.ELBOLoss` |
 | Hurdle and zero-inflated models, and the CRPS of a distribution with a point mass at zero (design 0026) | `IndependentHurdleGamma`, `IndependentHurdleLogNormal`, `IndependentZeroInflatedPoisson`, `IndependentZeroInflatedNegativeBinomial` |
 | Johnson's S_U distribution | `IndependentJohnsonSU` |
+| Expected excess of the negative binomial and binomial distributions as a beta excess, through the gamma-Poisson and beta-binomial duals (design 0045) | `expected_excess` of `IndependentNegativeBinomial`, `IndependentBinomial`, `IndependentZeroInflatedNegativeBinomial` |
+| Joint entropy of a copula model as the marginal entropies plus the entropy of the copula (design 0045) | `entropy` of `GaussianCopulaLowRank`, `StudentTCopulaLowRank` |
 | Censored and truncated normal regression | `IndependentCensoredNormal`, `IndependentTruncatedNormal` |
 | Implicit reparameterisation of gamma, beta and Dirichlet samples | `rsample` of `IndependentGamma`, `IndependentBeta`, `Dirichlet` (design 0001, Q4) |
 | Lanczos approximation of `lgamma` (g = 7, n = 9) | `_math.lgamma` |

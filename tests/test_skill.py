@@ -614,8 +614,8 @@ TRIGGERS = {
         kleros.layers.IndependentSkewStudentT(event_shape=1, df=1.0)(torch.zeros(3, 3)), _y
     ),
     "... has no closed-form ... in kleros (... is False). Estimate it from samples": (
-        lambda t: kleros.layers.IndependentNegativeBinomial().upper_cvar(
-            {"rate": torch.ones(2), "concentration": torch.ones(2)}, 0.9
+        lambda t: kleros.layers.IndependentTweedie(power=1.5).upper_cvar(
+            {"rate": torch.ones(2), "event_rate": torch.ones(2)}, 0.9
         )
     ),
     (
@@ -695,10 +695,19 @@ TRIGGERS = {
         )
     ),
     (
+        "IndependentJohnsonSU(...) does not serve its conditional values at risk: no light "
+        "enough graph for them is known yet"
+    ): lambda t: kleros.serving.export_onnx(
+        nn.Sequential(nn.Linear(2, 4), kleros.layers.IndependentJohnsonSU()),
+        torch.randn(4, 2),
+        t / "m.onnx",
+        upper_cvar=(0.9,),
+    ),
+    (
         "... has no closed-form conditional value at risk (head.has_cvar is False); drop "
         "upper_cvar= and lower_cvar="
     ): lambda t: kleros.serving.export_onnx(
-        nn.Sequential(nn.Linear(2, 2), kleros.layers.IndependentNegativeBinomial()),
+        nn.Sequential(nn.Linear(2, 2), kleros.layers.IndependentTweedie(power=1.5)),
         torch.randn(4, 2),
         t / "m.onnx",
         upper_cvar=(0.9,),

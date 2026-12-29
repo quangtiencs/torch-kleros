@@ -9,6 +9,7 @@ from torch import Tensor
 from kleros import _math
 from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
+from kleros.layers.heads.beta import beta_excess
 
 __all__ = ["IndependentBinomial"]
 
@@ -150,6 +151,23 @@ class IndependentBinomial(DistributionHead):
     standard deviations: there the rounding of :math:`np` itself moves the score by as
     much (design 0026).
 
+    :meth:`~kleros.layers.DistributionHead.expected_excess` is, with
+    :math:`j = \lfloor k \rfloor + 1 \in [1, n - 1]` and
+    :math:`B \sim \mathrm{Beta}(j, n - j)`, :math:`n E[(p - B)^+] + (j - k) P(Y \ge j)`:
+    the first term is the integral over :math:`p` of its derivative
+    :math:`n P(\mathrm{Bin}(n - 1, p) \ge j)`, the beta excess of :class:`IndependentBeta`;
+    it is :math:`np - k` below 0 and 0 from :math:`n` on. The deficit is the same through
+    :math:`n - Y \sim \mathrm{Bin}(n, 1 - p)`. The upper conditional value at risk is
+    Rockafellar and Uryasev's at the integer quantile; the lower one is
+    :math:`(np F'(m - 2) + m(\alpha - F(m - 1)))/\alpha` at the quantile :math:`m`,
+    :math:`F'` the cdf of :math:`n - 1` trials, from :math:`y p(y) = np \, p'(y - 1)`
+    (design 0045). The entropy is not computed: it has no closed form, and its exact sum
+    over :math:`n + 1` values would need a bound on ``total_count`` in the graph
+    (``SPEC.md`` §9.17). Against mpmath up to :math:`10^4` trials, at levels from 1e-4
+    to 1 - 1e-4: within 1e-11 in float64; in float32 within 3e-4 for the tail means and
+    5e-3 for the excess, the largest far in the tails of :math:`10^4` trials, where the
+    beta excess loses digits in float32.
+
     References
     ----------
     .. [1] Zubkov, A. M. and Serov, A. A. (2013). A complete proof of universal
@@ -172,6 +190,7 @@ class IndependentBinomial(DistributionHead):
     """
 
     has_crps = True
+    has_cvar = True
 
     def __init__(
         self,
@@ -279,6 +298,54 @@ class IndependentBinomial(DistributionHead):
 
     def _crps(self, p: Params, y: Tensor) -> Tensor:
         return binomial_crps(p["logits"], p["total_count"].to(y.dtype), y)
+
+    def _expected_excess(self, p: Params, k: Tensor) -> Tensor:
+        # With j = floor(k) + 1, 1 <= j <= n - 1: E[(Y - j)+] = n E[(p - B)+],
+        # B ~ Beta(j, n - j), the integral over p of its derivative n P(Bin(n - 1, p) >= j)
+        # (design 0045); between counts the excess adds (j - k) P(Y >= j).
+        eta, n = p["logits"].expand_as(k), p["total_count"].to(k.dtype).expand_as(k)
+        s, sc = prob(eta), prob(-eta)
+        j = torch.floor(k) + 1
+        ok = (j >= 1) & (j <= n - 1)
+        ja, jb = torch.where(ok, n - j, torch.ones_like(j)), torch.where(ok, j, torch.ones_like(j))
+        whole = torch.where(ok, n * beta_excess(ja, jb, sc, s), torch.zeros_like(k))
+        has = (j >= 1) & (j <= n)
+        aa = torch.where(has, j, torch.ones_like(j))
+        bb = torch.where(has, n - j + 1, torch.ones_like(j))
+        above = torch.where(has, _math.betainc(aa, bb, s, sc), torch.zeros_like(k))  # P(Y >= j)
+        excess = whole + (j - k) * above
+        return torch.where(k < 0, n * s - k, torch.where(k >= n, torch.zeros_like(k), excess))
+
+    def _expected_deficit(self, p: Params, k: Tensor) -> Tensor:
+        # The mirror: n - Y ~ Bin(n, 1 - p), so with m = floor(k), 1 <= m <= n - 1,
+        # E[(m - Y)+] = n E[(1 - p - B)+], B ~ Beta(n - m, m); between counts
+        # (k - m) P(Y <= m).
+        eta, n = p["logits"].expand_as(k), p["total_count"].to(k.dtype).expand_as(k)
+        s, sc = prob(eta), prob(-eta)
+        m = torch.floor(k)
+        ok = (m >= 1) & (m <= n - 1)
+        ma, mb = torch.where(ok, m, torch.ones_like(m)), torch.where(ok, n - m, torch.ones_like(m))
+        whole = torch.where(ok, n * beta_excess(ma, mb, s, sc), torch.zeros_like(k))
+        has = (m >= 0) & (m <= n - 1)
+        aa = torch.where(has, n - m, torch.ones_like(m))
+        bb = torch.where(has, m + 1, torch.ones_like(m))
+        at_or_below = torch.where(has, _math.betainc(aa, bb, sc, s), torch.ones_like(k))
+        deficit = whole + (k - m) * at_or_below
+        return torch.where(k < 0, torch.zeros_like(k), torch.where(k >= n, k - n * s, deficit))
+
+    def _tail_means(self, p: Params, levels: list[float], upper: bool) -> Tensor:
+        # The upper mean adds positive terms (the default); the lower one is the sum of
+        # the counts below the quantile m, from y p(y) = n p p'(y - 1), p' with
+        # total_count n - 1 (design 0045): (n p F'(m - 2) + m (level - F(m - 1))) / level.
+        if upper:
+            return super()._tail_means(p, levels, upper)
+        m = self._quantiles(p, levels)
+        eta = p["logits"][..., None].expand_as(m)
+        n = p["total_count"][..., None].to(m.dtype).expand_as(m)
+        level = torch.tensor(levels, dtype=m.dtype, device=m.device)
+        below = self._cdf_at(eta, n, m - 1)
+        counts = n * prob(eta) * self._cdf_at(eta, n - 1, m - 2)
+        return (counts + m * (level - below).clamp(min=0.0)) / level
 
     def _mean(self, p: Params) -> Tensor:
         return p["total_count"] * prob(p["logits"])

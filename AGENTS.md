@@ -238,10 +238,11 @@ One change contains all of:
    in the head table of `README.md`, with its count (`tests/test_readme.py`).
 6. For heads: `entropy` (`has_entropy`, `_entropy`) and the tail risk of `SPEC.md` §9.16
    (`has_cvar`: `_expected_excess`, and `_tail_means` or `_expected_deficit`) wherever a closed
-   form exists, each formula in the head's Notes and in the tables of §9.15 and §9.16. A closed
-   form not written yet, or none at all, goes in the lists of §9.17, so that the next change
-   knows what is left; a head that gains one leaves them. Both are columns of the skill's
-   catalog (`tests/test_skill.py`).
+   form exists, each formula in the head's Notes and in the tables of §9.15 and §9.16. Every
+   gap goes in §9.17 under one of its four headings (no closed form, not defined, not
+   implemented by a recorded decision, no meaning) with its reason; a closed form that exists
+   is written, or decided against there, never left for later. Both are columns of the
+   skill's catalog (`tests/test_skill.py`).
 7. For heads: its evaluation, from `python benchmarks/evaluate_heads.py --only <Head>`, which
    updates `benchmarks/results/head_evaluation.json` and the table of
    `docs/user_guide/evaluation.rst` (`tests/test_evaluation.py` checks both). A verdict other
@@ -259,6 +260,12 @@ switch point searches for its name in the docstrings of `src/`, `docs/user_guide
 same commit every sentence that describes the old code: its formula, method, switch points,
 number of terms or steps, and accuracy. A sentence copied from a similar function is checked
 against the code it now describes.
+
+**Mathematical claims are checked when written.** A claim that something has or lacks a
+closed form, is exact, needs a missing function, or returns NaN or inf cites the design
+record, test or measurement (mpmath, a derivation) that shows it, in the same commit. Check
+it against `_math` and the head's code before writing it; a claim that cannot be shown is
+weakened to what is shown.
 
 **Tooling**
 

@@ -10,6 +10,7 @@ from kleros._typing import Noise, Params
 from kleros.layers.heads._base import DistributionHead, ParamSpec
 from kleros.layers.heads.gaussian_copula import MARGINALS
 from kleros.layers.heads.multivariate_normal_lowrank import (
+    low_rank_log_det,
     woodbury_whiten,
     woodbury_whiten_observed,
 )
@@ -155,6 +156,15 @@ class StudentTCopulaLowRank(DistributionHead):
     ``lower_cvar`` are those of each element's marginal, from the marginal head, which
     must have ``has_cvar``; the copula sets its own ``has_cvar`` to the marginal's.
 
+    :meth:`~kleros.layers.DistributionHead.entropy` is the joint one: the marginal
+    entropies plus the copula's,
+    :math:`\tfrac12 \log\det C + H_E(\nu) - E \, H_1(\nu)`, with :math:`H_n` the entropy of
+    the standard :math:`n`-variate Student's t, a constant computed in Python. The
+    constant is not 0 even for :math:`C = I` (-0.110 for :math:`\nu = 3`, :math:`E = 3`):
+    uncorrelated t scores are not independent. With Student's t marginals of the
+    copula's ``df`` it is the entropy of :class:`MultivariateStudentTLowRank` (design
+    0045).
+
     References
     ----------
     .. [1] Demarta, S. and McNeil, A. J. (2005). The t copula and related copulas.
@@ -178,6 +188,8 @@ class StudentTCopulaLowRank(DistributionHead):
 
     joint_ndims = 1
     _noise_names = ("factor", "diag", "w")
+    # Every marginal of MARGINALS has an entropy; the instance takes its marginal's flag.
+    has_entropy = True
 
     def __init__(
         self,
@@ -215,8 +227,10 @@ class StudentTCopulaLowRank(DistributionHead):
                     "marginal at its defaults"
                 )
         object.__setattr__(self, "marginal", marginal)
-        # The tails of each element are the marginal's, where it has them.
+        # The tails of each element are the marginal's, where it has them; the joint
+        # entropy adds the copula's to the marginal entropies.
         object.__setattr__(self, "has_cvar", marginal.has_cvar)
+        object.__setattr__(self, "has_entropy", marginal.has_entropy)
         self.df = df
         self.rank = rank
         self._log_norm_1d = (
@@ -279,13 +293,13 @@ class StudentTCopulaLowRank(DistributionHead):
         """Return the summaries of the marginal, which the copula leaves unchanged.
 
         The copula changes only the dependence between elements, so the marginal mean and
-        standard deviation of each element are those of the marginal head. The marginal's
-        ``"entropy"`` is left out: the entropy of the joint distribution is not theirs.
+        standard deviation of each element are those of the marginal head. ``"entropy"``
+        is the joint one, the marginal entropies plus the copula's (see the Notes).
 
         Returns
         -------
         tuple of str
-            The marginal's supported summaries.
+            The marginal's supported summaries, with the joint ``"entropy"``.
 
         See Also
         --------
@@ -297,7 +311,7 @@ class StudentTCopulaLowRank(DistributionHead):
         >>> marginal = kleros.layers.IndependentStudentT(event_shape=3, df=1.5)
         >>> head = kleros.layers.StudentTCopulaLowRank(marginal=marginal, df=5.0, rank=1)
         >>> head.supported_summaries()
-        ('mean',)
+        ('mean', 'entropy')
         """
         own = self.marginal.supported_summaries()
         return tuple(s for s in own if s != "entropy") + self._entropy_summary()
@@ -399,6 +413,18 @@ class StudentTCopulaLowRank(DistributionHead):
         return torch.where(valid, joint, torch.full_like(joint, -torch.inf))
 
     # ------------------------------------------------------------------ marginal methods
+
+    def _entropy(self, p: Params) -> Tensor:
+        # The marginal entropies plus the copula's, the entropy of the t scores minus that
+        # of independent ones: log sqrt(det C) + H_E(df) - E H_1(df), H_n the entropy of
+        # the standard n-variate t, in Python. The constant is negative even for C = I,
+        # where the t scores are uncorrelated but not independent (design 0045).
+        mp, w, d = self._split(p)
+        (e,) = self.event_shape
+        const = _math.multivariate_student_t_entropy_float(
+            self.df, e
+        ) - e * _math.student_t_entropy_float(self.df)
+        return self.marginal._entropy(mp).sum(-1) + low_rank_log_det(w, d) + const
 
     def _cdf(self, p: Params, y: Tensor) -> Tensor:
         return self.marginal._cdf(self._split(p)[0], y)

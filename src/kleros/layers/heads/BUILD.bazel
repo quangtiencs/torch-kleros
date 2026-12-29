@@ -555,6 +555,7 @@ py_library(
     deps = [
         ":__init__",
         ":_base",
+        ":beta",
         "//src/kleros/_math:__init__",
         "//src/kleros/_math:basic",
         "//src/kleros/_math:beta",
@@ -1224,6 +1225,7 @@ py_library(
     deps = [
         ":__init__",
         ":_base",
+        ":lognormal",
         "//src/kleros/_math:__init__",
         "//src/kleros/_math:basic",
         "//src/kleros/_math:normal",
@@ -1881,6 +1883,7 @@ py_library(
     deps = [
         ":__init__",
         ":_base",
+        ":beta",
         ":gamma",
         ":poisson",
         "//src/kleros/_math:__init__",
@@ -2388,6 +2391,7 @@ py_library(
         "//src/kleros/_math:__init__",
         "//src/kleros/_math:basic",
         "//src/kleros/_math:normal",
+        "//src/kleros/_math:student_t",
         "//src/kleros/layers:__init__",
         "//src/kleros:__init__",
         "//src/kleros:_typing",

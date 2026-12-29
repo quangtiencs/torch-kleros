@@ -30,6 +30,25 @@ class JohnsonSUReference(ScipyReference):
         return torch.as_tensor(np.vectorize(sd)(*args))
 
 
+def _excess(p: dict[str, np.ndarray], k: float) -> float:
+    """``E[(Y - k)+]`` in the normal variable, closed form in mpmath.
+
+    ``(Y - k)+`` is ``loc + scale sinh((Z - g) / d) - k`` above ``z_k``, and
+    ``E[exp(c Z); Z > z] = exp(c^2 / 2) Q(z - c)``: the integral of scipy's survival
+    function misses most of a tail as heavy as ``tailweight = 0.05``.
+    """
+    mpmath.mp.dps = 60
+    g, d = mpmath.mpf(float(p["skewness"])), mpmath.mpf(float(p["tailweight"]))
+    loc, scale, c = mpmath.mpf(float(p["loc"])), mpmath.mpf(float(p["scale"])), 1 / d
+    z = g + d * mpmath.asinh((mpmath.mpf(k) - loc) / scale)
+
+    def q(x: mpmath.mpf) -> mpmath.mpf:
+        return mpmath.erfc(x / mpmath.sqrt(2)) / 2
+
+    up = mpmath.exp(c * c / 2) / 2 * (mpmath.exp(-g * c) * q(z - c) - mpmath.exp(g * c) * q(z + c))
+    return float(scale * up + (loc - k) * q(z))
+
+
 def _cases() -> list[Case]:
     out: list[Case] = []
     for e in ((), (2,), (2, 3)):
@@ -46,6 +65,7 @@ def _cases() -> list[Case]:
                 ),
                 True,
                 torch_equivalent=False,
+                ref_excess=_excess,
             ),
         ]
     return out

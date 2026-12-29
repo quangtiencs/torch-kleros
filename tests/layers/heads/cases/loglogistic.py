@@ -25,7 +25,7 @@ def _cases() -> list[Case]:
                 # still holds most of the excess.
                 ref_sf=lambda p, y: special.expit(-p["concentration"] * np.log(y / p["scale"])),
                 mean_exists=lambda p: p["concentration"] > 1,
-                lower_exists=lambda p: p["concentration"] > 0.5,
+                lower_exists=lambda p: p["concentration"] > 0,
                 scale_statistic="geometric",
             ),
         ]
