@@ -2126,10 +2126,10 @@ default=None
         rule in the units of ``y``, lower is better, and for a point prediction it is the
         absolute error. Heads with ``has_crps`` compute it in closed form: every
         ``Independent*`` head of a real, positive, bounded, count or ordinal target
-        except :class:`~kleros.layers.IndependentJohnsonSU`,
-        :class:`~kleros.layers.IndependentStudentTLearnedDf`, the mixtures of logistic
-        or Student's t components and the right-censored heads, and the von Mises head,
-        with the circular score. :class:`~kleros.losses.CRPSLoss` trains a head with it;
+        except the Johnson S_U, log-logistic, Dagum, Kumaraswamy, Lévy, α-stable and
+        Tweedie heads, the mixtures of logistic or Student's t components and the right-censored
+        heads (``SPEC.md`` §9.5 gives each reason), and the von Mises head, with the
+        circular score. :class:`~kleros.losses.CRPSLoss` trains a head with it;
         the :ref:`User Guide <training-crps>` says when to prefer it to the likelihood.
 
         .. versionchanged:: 0.9.0

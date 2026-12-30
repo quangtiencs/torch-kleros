@@ -268,8 +268,10 @@ class IndependentKumaraswamy(DistributionHead):
     the log density with respect to ``concentration1`` is about :math:`b / a` there,
     beyond the range of float32; the loss itself stays finite.
 
-    The head has no closed-form KL divergence. Its CRPS has a closed form in incomplete
-    beta functions that is not written yet, so ``crps`` raises ``NotImplementedError``.
+    The head has no closed-form KL divergence. Its CRPS has a closed form through the
+    excess and the means of the minimum and maximum of two draws, but in float32 its
+    error grows with ``concentration1`` (2.7e-3 at 1e4), so it is not implemented, by
+    decision (``SPEC.md`` §9.5), and ``crps`` raises ``NotImplementedError``.
 
     References
     ----------

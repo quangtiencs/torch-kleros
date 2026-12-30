@@ -146,7 +146,8 @@ A published form exists; each needs work of its own before it meets D3.
 | hurdle and zero-inflated heads, mixtures of Laplace and log-normal components | Forms exist or can be derived; each is a design of its own |
 
 No closed form is known for `IndependentJohnsonSU` and for mixtures of logistic or
-Student's t components. The score is that of one real variable: joint, directional and
+Student's t components (*amended by design 0026, Q7*: the Johnson SU head has one, not
+implemented by decision). The score is that of one real variable: joint, directional and
 nominal heads have none by definition, and last-layer heads train with `ELBOLoss`.
 (`IndependentBernoulli` has a closed form — the Brier score `(y − p)²` — added later.)
 

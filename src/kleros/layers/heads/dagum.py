@@ -430,7 +430,10 @@ class IndependentDagum(DistributionHead):
     1e34 next to a ``scale`` of 1e-6, so that the gradient with respect to ``scale``,
     about :math:`a / b`, is beyond float32 too.
 
-    The head has no closed-form KL divergence or CRPS.
+    The head has no closed-form KL divergence. Its CRPS has a closed form, but the
+    forms found lose their accuracy as ``concentration`` nears 1 (0.16 in float32 at
+    1.001), so it is not implemented, by decision (``SPEC.md`` §9.5), and ``crps``
+    raises ``NotImplementedError``.
 
     References
     ----------

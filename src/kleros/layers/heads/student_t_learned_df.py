@@ -96,7 +96,7 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
 
     See Also
     --------
-    IndependentStudentT : A fixed ``df``, also below 2; a cdf of tail accuracy and a CRPS.
+    IndependentStudentT : A fixed ``df``, also below 2; a cdf of tail accuracy.
     IndependentNormal : The limit as ``df`` goes to infinity.
 
     Notes
@@ -136,10 +136,20 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
     ``rsample`` draw ``loc + scale * z / sqrt(g)``, ``g ~ Gamma(nu / 2, nu / 2)``, with
     implicit reparameterisation, so samples have a gradient in ``df``;
     :meth:`~kleros.layers.DistributionHead.base_noise` draws standard Student's t noise
-    for the head's current ``df``. There is no CRPS: the closed form of
-    :class:`IndependentStudentT` holds with a tensor ``df``, and automatic
-    differentiation of the incomplete beta function gives its gradient in ``df``
-    (design 0045), but it is not written. No extra is needed.
+    for the head's current ``df``. No extra is needed.
+
+    :meth:`~kleros.layers.DistributionHead.crps` is the closed form of
+    :class:`IndependentStudentT` with a tensor ``df``,
+    :math:`\sigma[|z|(2F(|z|) - 1) + K_1 (e^{-(\nu - 1)\log(1 + z^2/\nu)/2} - 1) + K_0]`
+    with :math:`K_1 = 2\nu f(0)/(\nu - 1)` and the score at 0,
+    :math:`K_0 = K_1 (1 - B(\frac12, \nu - \frac12)/B(\frac12, \frac{\nu}{2}))`, whose
+    beta ratio comes from the normalising constant at :math:`\nu` and :math:`2\nu - 1`
+    and so from its series at large :math:`\nu`. Its gradient in ``df`` is that of the
+    incomplete beta function of the cdf, by automatic differentiation (design 0045), so
+    :class:`~kleros.losses.CRPSLoss` trains ``df`` too. Against mpmath for ``df`` from
+    2.05 to 999 and :math:`|z|` up to 1e4: within 1.2e-11 (float64) and 1e-6 (float32)
+    of the score, and its gradient in the weight of ``df`` within 5e-8 and 1.2e-3 of
+    the gradient plus a thousandth of the score.
 
     :meth:`~kleros.layers.DistributionHead.entropy` is
     :math:`\log \sigma + \frac{\nu + 1}{2}(\psi(\frac{\nu + 1}{2}) - \psi(\frac{\nu}{2}))
@@ -187,6 +197,7 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
 
     has_entropy = True
     has_cvar = True
+    has_crps = True
 
     def __init__(
         self,
@@ -320,6 +331,26 @@ class IndependentStudentTLearnedDf(_LocationScaleHead):
         beta = _math.LOG_SQRT_2PI + x * _math.phi_ratio(h, x) + (rem(x) - rem(h))
         steps = _math.log1p(0.5 / x) + 0.5 / x - 1 / (2 * x + 1) + (drem(h) - drem(x))
         return torch.log(p["scale"]) + h * steps + beta
+
+    def _crps(self, p: Params, y: Tensor) -> Tensor:
+        # As IndependentStudentT, with a tensor df > 2: |z| (2 F(|z|) - 1) + K1 expm1(...)
+        # + K0, K1 = 2 df c / (df - 1), K0 = -K1 expm1(log B(1/2, df - 1/2) / B(1/2, df/2)),
+        # the log of the beta ratio as log_norm(df) - log_norm(2 df - 1) plus a logarithm,
+        # each log_norm from its series at large df, where lgamma differences cancel.
+        df, scale = p["df"], p["scale"]
+        d = (y - p["loc"]).abs()
+        z = d / scale
+        log_c = log_norm(df)
+        c = torch.exp(log_c)
+        k1 = 2 * df * c / (df - 1)
+        log_ratio = log_c - log_norm(2 * df - 1) + 0.5 * torch.log(df / (2 * df - 1))
+        k0 = -k1 * torch.expm1(log_ratio)
+        small = z < _CRPS_SERIES
+        zs = torch.where(small, torch.ones_like(z), z)
+        series = 2 * c * z * (1 - (df + 1) / (6 * df) * z * z)
+        odd = torch.where(small, series, 1 - 2 * self._standard_upper_tail(zs, df))
+        spread = k1 * torch.expm1(-(df - 1) / 2 * torch.log1p(z * z / df))
+        return d * odd + scale * (spread + k0)
 
     # ------------------------------------------------------------------ tails
 

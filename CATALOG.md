@@ -97,7 +97,9 @@ Notes:
   `ν = 20` and its series `−½ log 2π − 1/(4ν) + 1/(24ν³) − 1/(20ν⁵)` from 20 on. Quantiles are
   computed in Python on every call, never cached; the exporters enter `_export_constants`,
   which freezes `ν` as Python floats. The cdf is that of `IndependentStudentT` with a tensor
-  `ν`. No CRPS. `base_noise` depends on the head's `ν`, a weight that is constant in an
+  `ν`. The CRPS is that of `IndependentStudentT` with a tensor `ν`, the beta ratio of its
+  constant from the normalising constant at `ν` and `2ν − 1`, its gradient in `ν` that of the
+  incomplete beta function (design 0045). `base_noise` depends on the head's `ν`, a weight that is constant in an
   exported graph. The expected excess is that of `IndependentStudentT` with the tensor `ν`; the
   tail means are its Python constants for the current `ν`, with the gradient in `ν` of
   `t + E[(T − t)⁺]/(1 − α)` at the fixed quantile `t` (Rockafellar–Uryasev), which the
@@ -306,7 +308,7 @@ Notes:
   summaries are none and `p50`, `p90` are served (design 0031, D2). `expected_excess` and
   `upper_cvar` are `inf` where the mean is; `lower_cvar` stays finite, the incomplete
   beta function of a parameter `1 − 1/β ≤ 0` (designs 0033, 0045), `inf` only beyond the
-  float range. No KL divergence; the CRPS is not written yet.
+  float range. No KL divergence; the CRPS is not implemented, by decision (SPEC §9.5).
   `safe_value` is `scale`.
 - **`IndependentDagum`**: `y > 0`, the Dagum (Burr III) distribution, `F = sigmoid(t)^p` with
   `t = a·log(y/scale)`, `a` = `concentration` (the upper tail index), `p` = `shape` (the
@@ -320,7 +322,8 @@ Notes:
   `−log ℓ = shape` (a series in `−log ℓ / shape`, convergent below 2π); the excess is
   their Rockafellar–Uryasev form. Accuracy and its corners in the Notes (design 0031,
   D4). Without a mean, `lower_cvar` stays finite for `shape <= 20` (designs 0033, 0045),
-  NaN above. No KL divergence, no closed-form CRPS. `safe_value` is `scale`.
+  NaN above. No KL divergence; the CRPS is not implemented, by decision (SPEC §9.5).
+  `safe_value` is `scale`.
 - **`IndependentLevy`**: `y > 0`, the Lévy distribution with location 0 (the stable
   distribution with `α = ½`, `β = 1`; the inverse gamma with shape ½ and scale `scale/2`,
   which `to_torch` returns). Scale-only standardisation, whose statistic is the harmonic mean
@@ -357,7 +360,7 @@ Notes:
   one positive term, `mean·I_{1−k^a}(b + 1, c)`; the tail means are incomplete beta
   functions below `concentration0 = 10` and the expansion in incomplete gamma functions of
   `IndependentDagum` from there, while `c ≤ b^(2/3)` and `−log v ≤ 1` (the series beyond). Accuracy and its corners in the Notes
-  (design 0031, D5). No KL divergence; the CRPS has a closed form not written yet.
+  (design 0031, D5). No KL divergence; the CRPS is not implemented, by decision (SPEC §9.5).
   `safe_value` is the median.
 - **`IndependentPoisson`**: counts in any dtype; non-integer or negative `y` has
   `log_prob = −inf`. Scale-only on `rate`: `y` is never transformed and there is no NLL offset

@@ -148,7 +148,7 @@ form. CVaR: whether `head.upper_cvar(params, level)`, `head.lower_cvar(params, l
 | `IndependentLogistic` | | `loc`, `scale` | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentGumbel` | | `loc`, `scale` | affine | mean, stddev, entropy | yes | yes | yes | yes |
 | `IndependentStudentT` | `df` (fixed) | `loc`, `scale` | affine | mean (df > 1), stddev (df > 2), entropy | yes | no | yes (df > 1/2) | yes (df > 1) |
-| `IndependentStudentTLearnedDf` | | `loc`, `scale`, `df` | affine | mean, stddev, entropy | yes | no | no | yes |
+| `IndependentStudentTLearnedDf` | | `loc`, `scale`, `df` | affine | mean, stddev, entropy | yes | no | yes | yes |
 | `IndependentSkewStudentT` | `df` (fixed) | `loc`, `scale`, `asymmetry` | affine | mean (df > 1), stddev (df > 2), entropy | no | no | yes (df > 1) | yes (df > 1) |
 | `IndependentCauchy` | | `loc`, `scale` | affine | entropy only; quantiles | yes | yes | yes | no |
 | `IndependentStable` | | `loc`, `scale`, `alpha`, `beta` | affine (median, half the IQR) | none; quantiles | yes | no | no | no |

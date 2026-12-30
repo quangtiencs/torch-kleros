@@ -211,12 +211,13 @@ unconstrained raw outputs to valid values, in the units of `y`:
 - `sample`, and `rsample` for reparameterisable families;
 - `kl_divergence` in closed form for 22 families, and `kl_divergence_uniform` against the
   uniform prior on the sphere, for variational autoencoders;
-- `crps`, the continuous ranked probability score, in closed form for 34 heads: every
+- `crps`, the continuous ranked probability score, in closed form for 35 heads: every
   `Independent*` head of a real, positive, bounded, count, integer or ordinal target except the
-  Johnson S_U head, the learned-df Student's t, the α-stable head, the log-logistic and
-  Kumaraswamy heads (closed forms not written yet), the Dagum and Tweedie heads, the
-  mixtures of logistic and Student's t components and the right-censored heads; the ranked probability score for counts, integers in a range and ordered classes, and
-  the circular score for the von Mises head;
+  Johnson S_U, log-logistic, Dagum and Kumaraswamy heads (closed forms that lose their
+  accuracy, not implemented by decision), the Lévy head (an
+  infinite score), the α-stable and Tweedie heads, the mixtures of logistic and Student's t components and the right-censored
+  heads; the ranked probability score for counts, integers in a range and ordered classes,
+  and the circular score for the von Mises head;
 - `entropy` in closed form for 47 heads, also served as the summary `"entropy"`, the two
   copulas' joint entropy included; and for risk, `upper_cvar` and `lower_cvar`, the
   conditional value at risk of each tail, with `expected_excess`, `E[(Y − k)⁺]`,

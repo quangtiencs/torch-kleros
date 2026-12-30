@@ -145,7 +145,7 @@ of taking ``df`` as given. Its ``df`` is a weight of the head, one per element o
 shared by every row: the network predicts ``loc`` and ``scale`` of each row, and the head
 fits one tail weight to all residuals. Use it when the tails are clearly not normal but you
 do not know by how much; keep :class:`~kleros.layers.IndependentStudentT` when ``df`` is
-known, when the tails are heavier than ``df = 2``, or when you need the CRPS.
+known, or when the tails are heavier than ``df = 2``.
 
 .. code-block:: python
 
@@ -170,8 +170,9 @@ learned value settles within a few hundred to a thousand Adam steps. Quantiles a
 element of the target (about 0.3 ms each), on every call; the exporters freeze ``df``, so
 exported graphs hold ``t_q`` as a constant. Quantiles have no gradient in ``df``; the
 conditional values at risk do, from the formula of Rockafellar and Uryasev at a fixed
-quantile, whose derivative in the quantile is 0 (:ref:`heads-risk`). There is no CRPS:
-train with :class:`~kleros.losses.NLLLoss`.
+quantile, whose derivative in the quantile is 0 (:ref:`heads-risk`). The CRPS is the
+closed form of the fixed-``df`` head with its gradient in ``df``, so
+:class:`~kleros.losses.CRPSLoss` trains ``df`` as :class:`~kleros.losses.NLLLoss` does.
 
 
 .. _heads-cauchy:
@@ -348,8 +349,8 @@ over each tail are incomplete beta functions for ``shape`` below 10, and from th
 except for levels far in the lower tail, an expansion in incomplete gamma functions,
 since the beta series would need about ``shape`` terms. Both keep a small tail accurate; the Notes of the class give the
 accuracy and the corners where it degrades (``concentration`` near 1, or both
-``shape`` and ``1 / concentration`` small). There is no closed-form CRPS: train it with
-the NLL.
+``shape`` and ``1 / concentration`` small). The CRPS has a closed form, but it loses its
+accuracy as ``concentration`` nears 1, so it is not implemented: train with the NLL.
 
 .. code-block:: python
 
@@ -459,7 +460,8 @@ on, the tails switch to the expansion in incomplete gamma functions of the Dagum
 except far in a tail, where the beta series converges fast.
 The Notes of the class give their accuracy, and the one corner where float32 loses
 digits (the expected excess for ``concentration1`` above 100). The CRPS has a closed
-form that is not written yet: train it with the NLL.
+form, but its float32 error grows with ``concentration1`` as the excess's does, so it is
+not implemented: train with the NLL.
 
 .. code-block:: python
 

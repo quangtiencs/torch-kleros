@@ -1,6 +1,6 @@
 # 0026 — The CRPS of counts, ordered classes, bounded and circular targets
 
-- **Status**: accepted and implemented (2026-12-16)
+- **Status**: accepted and implemented (2026-12-16); addendum 2026-12-30
 - **Prototypes**: measured, code and outputs in `0026/`, one folder per group of heads,
   each with a `NOTES.md` that holds its derivation and its full tables
 - **Source**: the closed forms of Jordan, Krüger and Lerch (2019) for the truncated normal,
@@ -201,9 +201,68 @@ is one dataset and one network; it shows the regime, not a rule.
 - No closed form is known for `IndependentJohnsonSU`, the mixtures of logistic or
   Student's t components and `IndependentStudentTLearnedDf`; the right-censored heads
   would need the censoring distribution; the skew Student's t for `1/2 < df <= 1`.
+  *Amended by the addendum below*: `IndependentStudentTLearnedDf` has the score (Q6),
+  and `IndependentJohnsonSU` a closed form, not implemented by decision (Q7).
 - `_lgamma1p` lives in `weibull.py` and `beta.py` imports it; the Mills-ratio helpers
   live in `truncated_normal.py`. Both move to `_math.py` in a change of their own, with
   rows in the "Special functions" table of `CATALOG.md`.
+
+## Addendum (2026-12-30): the learned-`df` head, and the forms decided against
+
+Written with design 0045, which closed the gaps of §9.15 to §9.17; the CRPS of the heads
+that `SPEC.md` §9.5 still listed is recorded here, with the other forms of this record.
+
+- **Q6. CRPS of the learned-`df` Student's t head.** Design 0013, D9 left it out because
+  it needs the gradient of the incomplete beta function in `ν`, which automatic
+  differentiation of `_math.betainc` now gives (design 0045, D6). The score is that of
+  `IndependentStudentT`, `|z|(2F(|z|) − 1) + K₁ expm1(−(ν − 1) log1p(z²/ν)/2) + K₀`, with
+  tensor constants `K₁ = 2ν f(0)/(ν − 1)` and `K₀ = −K₁ expm1(log B(½, ν − ½) − log B(½, ν/2))`.
+  The log of the beta ratio is `log_norm(ν) − log_norm(2ν − 1) + ½ log(ν/(2ν − 1))`, from
+  the normalising constant of the head at `ν` and `2ν − 1`, which takes its series from
+  `ν = 20` on: two differences of `lgamma` would lose the gradient in float32 at large `ν`.
+  `ν > 2`, so `K₁` has no singularity.
+- **Q7. CRPS decided against.** `CRPS = 2E[(Y − y)⁺] + y − E[max(Y, Y′)]
+  = 2E[(y − Y)⁺] + E[min(Y, Y′)] − y`, since `∫_{−∞}^y F² = E[(y − max)⁺]` and
+  `∫_y^∞ (1 − F)² = E[(min − y)⁺] = 2E[(Y − y)⁺] − E[(max − y)⁺]`. With the expected
+  excess of the heads, both are closed forms for the Johnson SU, log-logistic, Dagum and
+  Kumaraswamy heads:
+  - Johnson SU: `E|Y − Y′| = 2λ e^{c²/2} cosh(γc) erf(c/2)`, `c = 1/δ` (mpmath: 1e-31).
+    The two terms cancel as the tails grow heavy; `∫_y^∞ (1 − F)²` in `w = γ + δ asinh`,
+    integrated by parts, leaves `∫ Φ̄(w) φ(w − c) dw`, a bivariate normal probability,
+    and `_math` has no bivariate normal cdf. Not implemented.
+  - Log-logistic and Dagum: `E[max]` is the mean of the Dagum of shape `2p`
+    (`∫ u Q(u) du = b p B(2p + 1/a, 1 − 1/a)`, mpmath 1e-31), infinite for `a ≤ 1`, and
+    `E[min] = b Γ(1 − 1/a)(2Γ(p + 1/a)/Γ(p) − Γ(2p + 1/a)/Γ(2p))`, finite for `a > ½`
+    (against quadrature of `∫(1 − F)²`: 1e-21 to 1e-31 at `a = 3, 1.5, 0.8, 0.9`, 2e-7 at
+    `a = 0.6`, where the tail `x^{−1.2}` limits the quadrature). Below `a = 1`,
+    `E[(y − Y)⁺] = α (1/a) B_{F(y)}(1 + 1/a, −1/a)` for the log-logistic, an incomplete beta
+    function with a negative parameter. Not implemented.
+  - Kumaraswamy: `E[min]` is the mean of `Kumaraswamy(a, 2b)`. With the excess fixed below
+    the bulk (commit `1bea8f4`), the form is within the excess's own accuracy, whose
+    float32 error grows with `concentration1` (2.7e-3 at 1e4, table below). Not
+    implemented, by decision of the maintainer.
+  The table below measures the forms built from the heads' own excess, the upper one where
+  `F(y) ≥ ½` and the lower one with `E[(y − Y)⁺] = E[(Y − y)⁺] + y − mean` elsewhere.
+
+**CRPS forms of Q7.** Worst relative error against mpmath quadrature of
+`∫F² + ∫(1 − F)²`, the constants `E[max]`, `E[min]` in mpmath, the excess from the head:
+
+| head | grid | float64 | float32 |
+|---|---|---|---|
+| Johnson SU | `tailweight` 5 to 0.1, `skewness` 0 and ±1, `y` in [−30, 30] | 1.5e-2 (`tailweight = 0.1`) | no digits |
+| Johnson SU | `tailweight` 5 to 0.2 | 1.7e-11 | 7.0e-3 (0.2) |
+| log-logistic | concentration 1.001 to 1000, `y` in [1e-3, 100] | 6.2e-12 | 0.15 (1.001), 1.6e-4 (1000) |
+| Dagum | concentration 1.001 to 100, shape 0.3 to 5 | 9.4e-12 | 0.16 (1.001) |
+| Kumaraswamy | both concentrations 0.5 to 1000, `y` in [0.01, 0.99] | 2.5e-13 | 6.9e-5 |
+| Kumaraswamy | `concentration1 = 1e4`, `y` up to `1 − 1e-5` | 7.1e-12 | 2.7e-3 |
+
+**CRPS of the learned-`df` head (Q6).** Against mpmath for `ν` from 2.05 to 999 and `|z|`
+from 0 to 1e4: the score within 1.2e-11 (float64) and 9.2e-7 (float32), its gradient in
+the weight of `ν` within 4.6e-8 and 1.2e-3 of `|gradient| + 1e-3 · score`, the largest
+in float32 at `ν = 10`, `z = 1`, where the gradient changes sign.
+
+Apple M2, torch 2.15.0, Python 3.14.11; mpmath at 30 to 80 digits as the reference. Errors
+are relative unless stated.
 
 ## References
 

@@ -2,6 +2,7 @@
 
 import math
 
+import mpmath
 import pytest
 import torch
 from scipy import special, stats
@@ -15,6 +16,8 @@ from kleros.layers.heads.student_t_learned_df import (
     log_norm,
     raw_from_df,
 )
+
+F32, F64 = torch.float32, torch.float64
 
 
 def _head_with_df(df: list[float], dtype: torch.dtype = torch.float64):
@@ -169,11 +172,55 @@ def test_base_noise_uses_the_current_df() -> None:
         assert stats.kstest(x, stats.t(df).cdf).pvalue > 1e-3
 
 
-def test_no_crps() -> None:
+def _crps_mp(df: float, z: float) -> mpmath.mpf:
+    """The CRPS of the standard Student's t, ``|z|(2F - 1) + 2f(df + z^2)/(df - 1) - K``."""
+    nu, a = mpmath.mpf(df), abs(mpmath.mpf(z))
+    f = mpmath.gamma((nu + 1) / 2) / (mpmath.gamma(nu / 2) * mpmath.sqrt(nu * mpmath.pi))
+    f *= (1 + a * a / nu) ** (-(nu + 1) / 2)
+    tail = mpmath.betainc(nu / 2, 0.5, 0, nu / (nu + a * a), regularized=True) / 2
+    k = (
+        2
+        * mpmath.sqrt(nu)
+        * mpmath.beta(0.5, nu - 0.5)
+        / ((nu - 1) * mpmath.beta(0.5, nu / 2) ** 2)
+    )
+    return a * (1 - 2 * tail) + 2 * f * (nu + a * a) / (nu - 1) - k
+
+
+@pytest.mark.parametrize(("dtype", "tol", "grad_tol"), [(F64, 2e-11, 1e-7), (F32, 2e-6, 2e-3)])
+def test_crps_and_its_gradient_in_df(dtype: torch.dtype, tol: float, grad_tol: float) -> None:
+    """The score and its gradient in the weight of df against mpmath (design 0026, Q6).
+
+    The gradient is compared with |gradient| + 1e-3 * score: it changes sign in z.
+    """
     head = kleros.layers.IndependentStudentTLearnedDf()
-    assert not head.has_crps
-    with pytest.raises(NotImplementedError, match="NLLLoss"):
-        kleros.losses.CRPSLoss(head)
+    t_max = math.log(DF_MAX - DF_MIN - DF_DELTA)
+    with mpmath.workdps(40):
+        for df in (2.05, 3.0, 10.0, 100.0, 999.0):
+            theta = math.log(df - DF_MIN - DF_DELTA)
+            raw = torch.tensor(theta, dtype=dtype, requires_grad=True)
+            nu = df_from_raw(raw)
+            nu_value = float(nu.detach().double())
+            # d nu / d theta = exp(theta_eff) * sigmoid(t_max - theta)
+            slope = (nu_value - DF_MIN - DF_DELTA) / (1 + math.exp(theta - t_max))
+            for z in (0.0, 1e-4, 0.3, 1.0, 3.0, 100.0, 1e4):
+                p = {"loc": torch.zeros((), dtype=dtype), "scale": torch.ones((), dtype=dtype)}
+                p["df"] = nu
+                got = head.crps(p, torch.tensor(z, dtype=dtype))
+                want = _crps_mp(nu_value, z)
+                assert abs(float(got.detach()) / float(want) - 1) < tol, (df, z)
+                (grad,) = torch.autograd.grad(got, raw, retain_graph=True)
+                want_grad = mpmath.diff(lambda v, z=z: _crps_mp(v, z), nu_value) * slope
+                err = abs(float(grad) - float(want_grad))
+                assert err < grad_tol * (abs(float(want_grad)) + 1e-3 * float(want)), (df, z)
+
+
+def test_crps_loss_trains_df() -> None:
+    head = kleros.layers.IndependentStudentTLearnedDf()
+    assert head.has_crps
+    loss = kleros.losses.CRPSLoss(head)(head(torch.zeros(8, head.input_size)), torch.ones(8))
+    loss.backward()
+    assert head.df_raw.grad is not None and torch.isfinite(head.df_raw.grad).all()
 
 
 def test_df_learns_heavy_tails() -> None:

@@ -194,7 +194,8 @@ in the library.
     1e4): with `c` small and `1 − k^a` near 1, `I` is the complement of a value near 1,
     and the series on the other side has a second parameter `b + 1 > 1`;
   - no closed-form KL within the family; the CRPS is closed form in incomplete beta
-    functions and is not written yet (§9.5).
+    functions and is not written yet (§9.5). *Amended by design 0026, Q7*: the CRPS of
+    the log-logistic, Dagum and Kumaraswamy heads is not implemented, by decision.
 
 - **D6. Skellam: dropped** (Q5). `Y = N₊ − N₋`, `N± ~ Poisson(μ±)` independent [6].
   Its uses are few (goal differences, price changes in ticks, differences of photon

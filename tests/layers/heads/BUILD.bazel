@@ -4072,6 +4072,7 @@ py_test(
         "//src/kleros:losses",
         "//src/kleros:serving",
         "//tests:conftest",
+        "@pypi//mpmath",
         "@pypi//numpy",
         "@pypi//onnx",
         "@pypi//pytest",

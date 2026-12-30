@@ -72,10 +72,12 @@ weights, reductions and checks:
 **Which heads.** The loss needs a head with a closed-form score, ``head.has_crps``:
 every ``Independent*`` head of a real, positive, bounded, count or ordinal target except
 :class:`~kleros.layers.IndependentJohnsonSU`,
-:class:`~kleros.layers.IndependentStudentTLearnedDf`,
-:class:`~kleros.layers.IndependentStable`, the mixtures of logistic or Student's t
-components and the right-censored heads, whose score would need the
-censoring distribution. :class:`~kleros.layers.IndependentStudentT` needs
+:class:`~kleros.layers.IndependentLogLogistic`, :class:`~kleros.layers.IndependentDagum`,
+:class:`~kleros.layers.IndependentKumaraswamy`, :class:`~kleros.layers.IndependentLevy`,
+:class:`~kleros.layers.IndependentStable`,
+:class:`~kleros.layers.IndependentTweedie`, the mixtures of logistic or Student's t
+components and the right-censored heads, whose score would need the censoring
+distribution (``SPEC.md`` §9.5 gives each reason). :class:`~kleros.layers.IndependentStudentT` needs
 ``df > 1/2`` and :class:`~kleros.layers.IndependentSkewStudentT` ``df > 1``; for
 :class:`~kleros.layers.IndependentBernoulli` the score is the Brier score. For any other
 head the loss raises ``NotImplementedError`` and names the loss that trains it. The score

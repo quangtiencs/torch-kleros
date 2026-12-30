@@ -94,7 +94,8 @@ C(ν)     = lgamma((ν + 1)/2) − lgamma(ν/2) − ½ log(ν π)
   serves it unchanged (the first version of this record said otherwise). The CRPS would
   need the gradient of the incomplete beta function in `ν`: `has_crps` is `False`, and
   the error of `CRPSLoss` points to `NLLLoss`. No log cdf pair, so the head is not a
-  copula marginal.
+  copula marginal. *Amended by design 0026, Q6*: automatic differentiation of
+  `_math.betainc` now gives that gradient, and the head has `has_crps`.
 
 ## Not adopted (measured)
 

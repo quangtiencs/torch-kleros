@@ -222,9 +222,10 @@ class IndependentLogLogistic(DistributionHead):
     density with respect to ``scale`` is :math:`\beta / \alpha` there, beyond the range
     of float32; the loss itself stays finite.
 
-    The head has no closed-form KL divergence. Its CRPS has a closed form for
-    :math:`\beta > 1` [1]_ that is not written yet, so ``crps`` raises
-    ``NotImplementedError``.
+    The head has no closed-form KL divergence. Its CRPS has a closed form [1]_, but
+    the forms found lose their accuracy as :math:`\beta` nears 1 (0.15 in float32 at
+    :math:`\beta = 1.001`), so it is not implemented, by decision (``SPEC.md`` §9.5),
+    and ``crps`` raises ``NotImplementedError``.
 
     References
     ----------

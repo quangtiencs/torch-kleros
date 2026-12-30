@@ -27,6 +27,8 @@ affected heads.
   means have their gradient in `df`, which the quantiles lack (design 0045).
 - `entropy` of `GaussianCopulaLowRank` and `StudentTCopulaLowRank`, the joint entropy, also
   the summary `"entropy"` (design 0045).
+- `IndependentStudentTLearnedDf.crps` (`has_crps`), with its gradient in `df`, so that
+  `CRPSLoss` trains the head (design 0026, Q6).
 
 ### Changed
 
@@ -34,6 +36,10 @@ affected heads.
   closed form, not defined, not implemented by a recorded decision (the entropy of
   `IndependentBinomial`, the lower tail of `IndependentDagum` for `shape > 20` without a
   mean), or no meaning. It no longer lists closed forms still to write.
+- `SPEC.md` §9.5 no longer says that the CRPS of `IndependentJohnsonSU` and
+  `IndependentDagum` has no closed form: it has one, as have those of
+  `IndependentLogLogistic` and `IndependentKumaraswamy`, but each loses its accuracy over
+  part of the head's range, so none is implemented, by decision (design 0026, Q7).
 
 ### Fixed
 

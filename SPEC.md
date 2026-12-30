@@ -542,18 +542,32 @@ example after `model.half()`), it raises `TypeError` saying to use `torch.autoca
     above (`_math.vonmises_crps`).
   - **Infinite**: the score of `IndependentLevy`, whose `1 − F(x)` decays as `x^(−½)`, so
     that the integral of its square diverges; it has no `has_crps`.
-  - **Not written yet**: the score of `IndependentLogLogistic` has a closed form for
-    `β > 1` (Taillardat et al., 2016, through incomplete beta functions); it is finite for
-    `β > ½`. The head has no `has_crps` until it is written (design 0031, D3). The score
-    of `IndependentKumaraswamy` is finite and has a closed form in incomplete beta
-    functions (`E|Y − Y′| = 2∫F(1 − F)` is a difference of two complete beta functions);
-    not written yet either (design 0031, D5).
-  - **No closed form here**: no closed form is known for `IndependentJohnsonSU`, the
-    mixtures of logistic or Student's t components, `IndependentStudentTLearnedDf`
-    (design 0013), `IndependentStable` (design 0028; infinite for `α ≤ 1`),
-    `IndependentDagum` (design 0031) and `IndependentTweedie` (a double series over the
-    numbers of events of two draws, design 0031, D7), nor for the right-censored heads, whose score would need the
-    censoring distribution. The CRPS is a score of one real variable: joint and nominal
+  - **Not implemented, by decision** (design 0026, Q7): a closed form exists, but every form
+    found loses its accuracy over part of the head's range.
+    - `IndependentJohnsonSU`: `E|Y − y| − ½E|Y − Y′|`, with the expected excess and
+      `E|Y − Y′| = 2λ e^{c²/2} cosh(γc) erf(c/2)`, `c = 1/δ`. Its two terms cancel as the
+      tails grow heavy (1.5e-2 in float64 at `tailweight = 0.1`); a form without the
+      cancellation needs `∫_y^∞ (1 − F)²`, a bivariate normal probability, and `_math`
+      has no bivariate normal cdf.
+    - `IndependentLogLogistic` and `IndependentDagum` (concentration `a`, shape `p`):
+      `2E[(Y − y)⁺] + y − E[max(Y, Y′)]`, `E[max]` the mean of the Dagum of shape `2p`,
+      which diverges as `a` nears 1 (0.15 in float32 at `a = 1.001`). The score is finite
+      for `a > ½`; the form through the minimum, `2E[(y − Y)⁺] + E[min(Y, Y′)] − y`, with
+      `E[min] = b Γ(1 − 1/a)(2Γ(p + 1/a)/Γ(p) − Γ(2p + 1/a)/Γ(2p))` (`α Γ(1 + 1/a)
+      Γ(2 − 1/a)` for the log-logistic), holds there too, but `E[(y − Y)⁺]` needs the
+      incomplete beta function with a negative parameter below `a = 1`, and the Dagum's
+      `E[min]` has a removable singularity at `a = 1`. Both forms subtract terms of the
+      size of the scale from a score of the size of the spread, `scale/a`.
+    - `IndependentKumaraswamy` (concentrations `a`, `b`): `2E[(Y − y)⁺] + y −
+      E[max(Y, Y′)]` where `F(y) ≥ ½`, `2E[(y − Y)⁺] + E[min(Y, Y′)] − y` elsewhere, with
+      `E[min] = μ(a, 2b)`, `E[max] = 2μ(a, b) − μ(a, 2b)`, `μ(a, b) = b B(1 + 1/a, b)` the
+      mean. Accurate in float64 (7e-12 up to `a = 1e4`), but in float32 its error grows
+      with `a` as that of the excess: 6.9e-5 up to `a = 1000`, 2.7e-3 at `a = 1e4`.
+  - **No closed form here**: no closed form is known for the mixtures of logistic or
+    Student's t components, `IndependentStable` (design 0028; infinite for `α ≤ 1`) and
+    `IndependentTweedie` (a double series over the numbers of events of two draws, design
+    0031, D7), nor for the right-censored heads, whose score would need the censoring
+    distribution. The CRPS is a score of one real variable: joint and nominal
     heads have none by definition, and of the directional heads only
     `IndependentVonMises` has one, the circular score above.
 - **9.6 KL divergence** (`has_kl`): closed forms within a family, for the encoder of a variational
