@@ -518,6 +518,9 @@ def test_the_heads_with_a_closed_form() -> None:
         # test_rational_quadratic_spline.py against quadrature, in float32 and at large raw.
         "IndependentRationalQuadraticSpline",
         "IndependentVonMises",  # the circular score, tested on its own below
+        # Its score and its gradient in df: tested in test_student_t_learned_df.py
+        # against mpmath.
+        "IndependentStudentTLearnedDf",
     }
 
 
