@@ -1,6 +1,6 @@
 # 0021 — Accuracy and cost of the special functions and the root finders
 
-- **Status**: implemented
+- **Status**: implemented; amended 2026-12-31 (D4, the float32 error of `gammainc`)
 - **Prototypes**: measured (code and results in `0021/`)
 - **Date**: proposed and accepted 2026-12-12
 - **Source**: Temme's uniform expansion of the incomplete gamma function (Temme [1];
@@ -128,7 +128,13 @@ three terms and ten Taylor terms. `λ - 1` is computed as `(x - a)/a`, exact nea
 | `log_gammainc_pair`, `log Q` | 0.11 / 0.11 | 6.3e-5 / 4.2e-13 |
 
 (the logs relative to `max(1, |log|)`, from `accuracy.py`; `tests/test_math.py` checks
-them against mpmath up to `a = 1e6`.) Cost, measured back to back on one machine:
+them against mpmath up to `a = 1e6`.) *Amended 2026-12-31*: the float32 `gammainc`
+reaches 4e-6 absolute rather than 5.0e-7, just beyond `|λ − 1| = 0.01`, where `η`
+leaves its series in `λ − 1` for `λ − 1 − log1p(λ − 1)`, whose float32 difference has a
+relative error up to 2.6e-5 there (against mpmath); the points of `accuracy.py` did not fall there. Measured on
+that band, shapes 300 to 1e6, against scipy: 3.3e-6 (`tests/test_accuracy_claims.py`,
+the "Special functions" table of `CATALOG.md`). It moved the float32 CRPS of the gamma
+head at a relative spread of 0.01 from 8.4e-6 to 1.4e-5 (design 0011, addendum). Cost, measured back to back on one machine:
 Poisson 7 586 → 10 108 nodes, onnxruntime 95.5 → 103.9 ms, eager 24.8 → 27.0 ms; gamma
 1 493 → 1 948 nodes and about the same latency.
 

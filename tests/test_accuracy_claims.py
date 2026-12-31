@@ -254,6 +254,23 @@ def _gammainc_temme_f64() -> float:
     return float(np.max(np.abs(got - ref)))
 
 
+def _gammainc_temme_f32() -> float:
+    """``a`` from 300 to 1e6: the points of float64, six standard deviations around the
+    mean, and the band just beyond ``|x/a - 1| = 0.01``, where ``eta`` switches from its
+    series to ``x/a - 1 - log1p(x/a - 1)``, whose float32 difference loses digits."""
+    a, x = _temme_points(F32)
+    bulk = np.repeat(np.geomspace(300, 1e6, 60), 121)
+    z = np.tile(np.linspace(-6, 6, 121), 60)
+    band = np.repeat(np.geomspace(300, 1e6, 200), 202)
+    beyond = np.linspace(0.01, 0.013, 101)
+    lm1 = np.tile(np.concatenate([beyond, -beyond]), 200)
+    a = np.concatenate([a, _rounded(bulk, F32), _rounded(band, F32)])
+    x_bulk, x_band = bulk + z * np.sqrt(bulk), band * (1 + lm1)
+    x = np.concatenate([x, _rounded(x_bulk, F32), _rounded(x_band, F32)])
+    got = _math.gammainc(_t(a, F32), _t(x, F32)).double().numpy()
+    return float(np.max(np.abs(got - special.gammainc(a, x))))
+
+
 def _gamma_pair_points(dtype: torch.dtype) -> tuple[np.ndarray, np.ndarray]:
     """Shapes in [0.05, 299]: x at uniform levels, and x packed just above the split."""
     rng = np.random.default_rng(0)
@@ -557,7 +574,12 @@ CLAIMS: dict[str, list[Callable[[], float]]] = {
         lambda: _ndtri(F64),
         lambda: _ndtri(F32),
     ],
-    "gammainc": [lambda: _gammainc_series(F32), lambda: _gammainc_series(F64), _gammainc_temme_f64],
+    "gammainc": [
+        lambda: _gammainc_series(F32),
+        _gammainc_temme_f32,
+        lambda: _gammainc_series(F64),
+        _gammainc_temme_f64,
+    ],
     "log_gammainc_pair": [
         lambda: _log_gammainc_pair_series(F64),
         lambda: _log_gammainc_pair_series(F32),

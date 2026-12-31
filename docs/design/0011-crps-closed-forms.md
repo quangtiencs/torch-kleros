@@ -226,7 +226,8 @@ shape of 300, where the rows of this case lie (shapes 5000 to 15000):
   both sides of it gives 8.4e-6 and 1.4e-5. In the bulk, shapes 300 to 1e5 and six
   standard deviations either side of the mean, the float32 `gammainc` is off by up to
   1.4e-6 absolute (`0011/gamma_floor.py`, against mpmath): within the 3.1e-5 of the
-  "Special functions" table of `CATALOG.md`, above the 5.0e-7 of the table of D4.
+  "Special functions" table of `CATALOG.md`, above the 5.0e-7 of the table of D4. Just
+  beyond `|x/a − 1| = 0.01` it reaches 4e-6, which D4 now records (amended 2026-12-31).
 
 The accuracy is not raised. `0011/gamma_floor.py` compares the error of each row with
 the change of the score that rounding `y` to float32 alone causes,

@@ -687,7 +687,9 @@ def gammainc(a: Tensor, x: Tensor) -> Tensor:
     the mean, and the result is 1. From ``a = 300``, Temme's uniform expansion
     (:class:`_TemmeAt`, design 0021). Absolute error in float64 below 1e-10 for
     ``a < 300`` and 2e-15 from ``a = 300``; in float32 below 3.1e-5, reached far in the
-    upper tail, where the prefactor and the log of the sum cancel in the exponent.
+    upper tail, where the prefactor and the log of the sum cancel in the exponent, and
+    below 4e-6 from ``a = 300``, reached just beyond ``|x/a - 1| = 0.01``, where ``eta``
+    leaves its series for ``x/a - 1 - log1p(x/a - 1)``, a difference that loses digits.
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
     return gammainc_at(a)(x)
