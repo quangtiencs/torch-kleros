@@ -1,0 +1,12 @@
+{
+  "library": {
+    "median": 1.727855841211592e-06,
+    "max": 1.4366995891747164e-05
+  },
+  "rounding of y": {
+    "median": 5.577373348714103e-06,
+    "max": 8.9603542331497e-06
+  },
+  "share above twice the rounding": 0.0158,
+  "gammainc float32, bulk, absolute": 1.4262684377153168e-06
+}

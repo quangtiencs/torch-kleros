@@ -47,6 +47,10 @@ affected heads.
   large: it lost up to a sixth of its value (float32, `concentration1 = concentration0 =
   50` at `k = 0.01`; float64 6e-7 at `k = 1e-7`). Where `F(k)` is below the dtype's eps
   it is now `mean - k`, within the head's stated accuracy.
+- The Notes of `IndependentGamma` quote the float32 accuracy of its CRPS at a relative
+  spread of 0.01 as measured since Temme's expansion of `gammainc` (design 0021): 1.4e-5,
+  of the size that rounding `y` to float32 causes, where they said 7e-6 (design 0011,
+  addendum).
 
 ## [0.24.3] - 2026-12-27
 
