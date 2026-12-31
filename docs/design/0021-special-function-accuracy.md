@@ -128,15 +128,30 @@ three terms and ten Taylor terms. `λ - 1` is computed as `(x - a)/a`, exact nea
 | `log_gammainc_pair`, `log Q` | 0.11 / 0.11 | 6.3e-5 / 4.2e-13 |
 
 (the logs relative to `max(1, |log|)`, from `accuracy.py`; `tests/test_math.py` checks
-them against mpmath up to `a = 1e6`.) *Amended 2026-12-31*: the float32 `gammainc`
-reaches 4e-6 absolute rather than 5.0e-7, just beyond `|λ − 1| = 0.01`, where `η`
-leaves its series in `λ − 1` for `λ − 1 − log1p(λ − 1)`, whose float32 difference has a
-relative error up to 2.6e-5 there (against mpmath); the points of `accuracy.py` did not fall there. Measured on
-that band, shapes 300 to 1e6, against scipy: 3.3e-6 (`tests/test_accuracy_claims.py`,
-the "Special functions" table of `CATALOG.md`). It moved the float32 CRPS of the gamma
-head at a relative spread of 0.01 from 8.4e-6 to 1.4e-5 (design 0011, addendum). Cost, measured back to back on one machine:
+them against mpmath up to `a = 1e6`.) Cost, measured back to back on one machine:
 Poisson 7 586 → 10 108 nodes, onnxruntime 95.5 → 103.9 ms, eager 24.8 → 27.0 ms; gamma
 1 493 → 1 948 nodes and about the same latency.
+
+*Amended 2026-12-31*: the float32 `gammainc` reached 3.3e-6 absolute, not 5.0e-7, just
+beyond `|λ − 1| = 0.01`, where `η` left its series in `λ − 1` for the difference
+`λ − 1 − log1p(λ − 1)`, which has a float32 relative error up to 2.6e-5 there (against
+mpmath); the points of `accuracy.py` did not fall there. float32 now keeps the series up
+to `|λ − 1| = 0.1` (`TEMME_LM1_SERIES`): its nine terms leave 2e-10 of the sum there,
+and the difference beyond is off by at most 2.4e-6. float64 keeps 0.01, and its error,
+1.7e-15 on the points of the table, is unchanged. Against scipy, on shapes 300 to
+1e6 with the band just beyond the switch (`tests/test_accuracy_claims.py`, the "Special
+functions" table of `CATALOG.md`):
+
+| float32, a ≥ 300 | switch at 0.01 | switch at 0.1 |
+|---|---|---|
+| `gammainc`, absolute, the band beyond 0.01 | 3.3e-6 | 2.5e-7 |
+| `gammainc`, absolute, the band beyond 0.1 | — | 2.2e-7 |
+| `log_gammainc_pair`, relative to `max(1, \|log\|)` | 1.4e-5 | 2.2e-6 |
+
+The node counts of the exported gamma, hurdle gamma,
+Poisson and zero-inflated Poisson heads (2 415, 2 622, 1 230 and 1 432 with three
+quantiles). The float32 CRPS of the gamma head at a relative spread of 0.01 goes from
+1.4e-5 to 6.8e-6 (design 0011, addendum).
 
 `log_gammainc_pair` keeps the split of series and continued fraction below `a = 300`
 (it already computed both branches), and its series now sums 120 (float32) or 180

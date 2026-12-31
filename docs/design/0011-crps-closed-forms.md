@@ -212,9 +212,9 @@ as implemented.
 ## Addendum (2026-12-31): the float32 gamma score at a relative spread of 0.01
 
 A3 measured 7e-6 for the library's gamma score at a relative spread of 0.01. Rerun on
-the same rows (`accuracy.a3`), it gives 1.4e-5; the spreads 1e-4 and 1e-6 and the
-published form (2e-2) are unchanged. Two things moved, both in `_math.gammainc` above a
-shape of 300, where the rows of this case lie (shapes 5000 to 15000):
+the same rows (`accuracy.a3`) before this addendum, it gave 1.4e-5; the spreads 1e-4 and
+1e-6 and the published form (2e-2) did not move. Both changes came from `_math.gammainc`
+above a shape of 300, where the rows of this case lie (shapes 5000 to 15000):
 
 - **The reference.** A3 compares float32 with the library in float64, whose
   `gammainc` then used the Wilson–Hilferty approximation (4.4e-6 absolute, design 0021,
@@ -222,29 +222,29 @@ shape of 300, where the rows of this case lie (shapes 5000 to 15000):
   commit `cb8dd11` on the float32 inputs of A3, the float64 score of that time was off
   by 3.4e-6 against today's, and the float32 score by 8.4e-6 rather than 7e-6.
 - **The float32 `gammainc`.** Design 0021 (D4) replaced Wilson–Hilferty with Temme's
-  expansion, three terms in float32 (commit `c8ba8a9`). The same run at the commits on
-  both sides of it gives 8.4e-6 and 1.4e-5. In the bulk, shapes 300 to 1e5 and six
-  standard deviations either side of the mean, the float32 `gammainc` is off by up to
-  1.4e-6 absolute (`0011/gamma_floor.py`, against mpmath): within the 3.1e-5 of the
-  "Special functions" table of `CATALOG.md`, above the 5.0e-7 of the table of D4. Just
-  beyond `|x/a − 1| = 0.01` it reaches 4e-6, which D4 now records (amended 2026-12-31).
+  expansion (commit `c8ba8a9`). The same run at the commits on both sides of it gives
+  8.4e-6 and 1.4e-5. Just beyond `|x/a − 1| = 0.01`, where `η` left its series for a
+  float32 difference that loses digits, `gammainc` was off by 3.3e-6 absolute, and the
+  rows of this case sit there, about one standard deviation from the mean.
 
-The accuracy is not raised. `0011/gamma_floor.py` compares the error of each row with
-the change of the score that rounding `y` to float32 alone causes,
-`|2F(y) − 1|·|y|·2⁻²⁴` relative to the same denominator:
+D4 is amended: float32 now keeps the series of `η` up to `|x/a − 1| = 0.1`, which
+brings `gammainc` to 2.5e-7 at no cost in nodes. `0011/gamma_floor.py` compares the
+error of each row with the change of the score that rounding `y` to float32 alone
+causes, `|2F(y) − 1|·|y|·2⁻²⁴` relative to the same denominator:
 
 | On the 20000 rows of A3 at 0.01 | median | largest |
 |---|---|---|
-| the library's float32 score against float64 | 1.7e-6 | 1.4e-5 |
+| the library's float32 score against float64, before | 1.7e-6 | 1.4e-5 |
+| the same, after | 1.6e-6 | 6.8e-6 |
 | the rounding of `y` to float32 | 5.6e-6 | 9.0e-6 |
 
-1.6 % of the rows exceed twice the rounding of `y`. A more accurate float32 `gammainc`
-(more terms of Temme's expansion, or a centred argument) would change the gamma,
-Poisson and hurdle heads at large shapes, whose graphs D4 already grew by about 30 %,
-for an error of the size that a float32 `y` already carries. float64 is the remedy, as
-for `log_prob`. The Notes of `IndependentGamma` quote 1.4e-5, and
-`test_concentrated_gamma_keeps_its_accuracy` (shapes 5000 to 15000, 4000 rows, 1.2e-5
-over seeds 0 to 5) bounds the error at 3e-5 rather than 1e-4.
+The largest error is now below the largest change that the rounding of `y` makes; 1.6 %
+of the rows still exceed twice their own, rows where `2F(y) − 1` is near 0 and the
+rounding changes the score little. The float32 `gammainc` in the bulk (shapes 300 to
+1e5, six standard deviations either side of the mean) is off by 1.7e-7, against 1.4e-6
+before (`gamma_floor.py`, against mpmath). The Notes of `IndependentGamma` quote 6.8e-6,
+and `test_concentrated_gamma_keeps_its_accuracy` (shapes 5000 to 15000, 4000 rows, 6.4e-6
+to 7.0e-6 over seeds 0 to 5) bounds the error at 1e-5 rather than 1e-4.
 
 ## References
 
@@ -306,8 +306,8 @@ form and the published one in float32, against float64.
 
 The gamma score at a relative spread of 1e-4 and below is at the resolution of `y`
 itself: the spread is `eps·y` at 1e-7.
-*Amended by the addendum below*: the library's gamma score at 0.01 is 1.4e-5 since
-design 0021 (D4).
+*Amended by the addendum below*: the library's gamma score at 0.01 was 1.4e-5 after
+design 0021 (D4), and is 6.8e-6 since D4 was amended.
 
 **A4 — A large location** (`target_loc = 250000`, `target_scale = 0.5`): 1.5e-7 to 1.8e-6
 for the ten cases with a location and no bound.

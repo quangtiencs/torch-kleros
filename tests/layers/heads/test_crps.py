@@ -789,9 +789,10 @@ def test_wide_log_normal_keeps_its_accuracy() -> None:
 
 
 def test_concentrated_gamma_keeps_its_accuracy() -> None:
-    """Relative spread 0.01: 1.2e-5, where the published form is wrong by 2e-2 in float32.
+    """Relative spread 0.01: 7e-6, where the published form is wrong by 2e-2 in float32.
 
-    The error is of the size that rounding y to float32 causes (design 0011, addendum).
+    The largest error is below the largest change that rounding y to float32 makes
+    (design 0011, addendum).
     """
     head = kleros.layers.IndependentGamma()
     g = torch.Generator().manual_seed(2)
@@ -799,7 +800,7 @@ def test_concentrated_gamma_keeps_its_accuracy() -> None:
         "concentration": (0.5 + torch.rand(4000, dtype=F64, generator=g)) * 1e4,
         "scale": torch.exp(torch.randn(4000, dtype=F64, generator=g)),
     }
-    assert _relative(head, p, head.sample(p, generator=g)) < 3e-5
+    assert _relative(head, p, head.sample(p, generator=g)) < 1e-5
 
 
 @pytest.mark.parametrize("width", [1e-2, 1e-4])

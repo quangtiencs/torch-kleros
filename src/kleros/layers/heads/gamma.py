@@ -318,9 +318,9 @@ class IndependentGamma(DistributionHead):
     with :math:`P` the regularised incomplete gamma function. The library writes it as
     :math:`\theta \, ((x - k)(2 P(k, x) - 1) + 2 x f(x) - 1 / B(\tfrac12, k))` with
     :math:`f` the standard density, which keeps its accuracy at large concentrations
-    (1.4e-5 at a relative spread of 0.01 in float32, of the size that rounding ``y`` to
-    float32 alone causes, where the formula above is wrong by 2e-2; design 0011). Its
-    accuracy ends where float32 no longer resolves the spread of ``y``, the same floor
+    (6.8e-6 at a relative spread of 0.01 in float32, below the largest change that
+    rounding ``y`` to float32 makes, where the formula above is wrong by 2e-2; design
+    0011). Its accuracy ends where float32 no longer resolves the spread of ``y``, the same floor
     as ``log_prob``, and its derivative in ``y`` is unreliable for ``y`` below 1e-7 of
     the mean; the gradients in the distribution parameters are not affected.
     :class:`~kleros.losses.CRPSLoss` trains the head with it, as an alternative to the

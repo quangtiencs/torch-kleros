@@ -256,13 +256,13 @@ def _gammainc_temme_f64() -> float:
 
 def _gammainc_temme_f32() -> float:
     """``a`` from 300 to 1e6: the points of float64, six standard deviations around the
-    mean, and the band just beyond ``|x/a - 1| = 0.01``, where ``eta`` switches from its
-    series to ``x/a - 1 - log1p(x/a - 1)``, whose float32 difference loses digits."""
+    mean, and the band just beyond ``|x/a - 1| = 0.1``, where ``eta`` leaves its series
+    for ``x/a - 1 - log1p(x/a - 1)``, a float32 difference that loses digits there."""
     a, x = _temme_points(F32)
     bulk = np.repeat(np.geomspace(300, 1e6, 60), 121)
     z = np.tile(np.linspace(-6, 6, 121), 60)
     band = np.repeat(np.geomspace(300, 1e6, 200), 202)
-    beyond = np.linspace(0.01, 0.013, 101)
+    beyond = np.linspace(0.1, 0.13, 101)
     lm1 = np.tile(np.concatenate([beyond, -beyond]), 200)
     a = np.concatenate([a, _rounded(bulk, F32), _rounded(band, F32)])
     x_bulk, x_band = bulk + z * np.sqrt(bulk), band * (1 + lm1)

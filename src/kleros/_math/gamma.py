@@ -475,6 +475,13 @@ TEMME_ETA_SPLIT = 0.5
 # |eta| = 1/2 below 5e-10 and 1e-17 (design 0021).
 TEMME_TERMS = {torch.float32: (3, 10), torch.float64: (6, 20)}
 
+# Below this |x/a - 1|, eta^2 / 2 = lm1 - log1p(lm1) comes from its series in lm1 (nine
+# terms, whose tail is below 2e-10 of the sum at 0.1); above, from the difference, which
+# loses digits near the switch: up to 2.4e-6 of its value at 0.1 in float32 and 2.6e-5
+# at 0.01, where the error of gammainc reached 3.3e-6. float64 keeps 0.01, where the
+# tail is below 2e-19 (design 0021, D4, amended).
+TEMME_LM1_SERIES = {torch.float32: 0.1, torch.float64: 0.01}
+
 
 def _powers(v: Tensor, first: int, count: int, stride: int = 1) -> Tensor:
     """Return ``v ** (first + stride * i)`` for ``i < count`` in a trailing dim, by products."""
@@ -491,12 +498,14 @@ class _TemmeAt:
     ``Q = Phi(-eta sqrt(a)) + R`` and ``P = Phi(eta sqrt(a)) - R``, with
     ``R = exp(-a eta^2 / 2) / sqrt(2 pi a) sum_k C_k(eta) / a^k``,
     ``eta^2 / 2 = lambda - 1 - log(lambda)``, ``lambda = x / a`` and the sign of
-    ``lambda - 1`` (Temme, 1979; DLMF 8.12). ``TEMME_TERMS`` terms (3 in float32, 6 in
-    float64) leave less than the dtype's rounding from ``a = 300``. ``C_k`` is a Taylor
-    series in ``eta`` for ``|eta| <= TEMME_ETA_SPLIT`` and its closed form in ``1 / eta``
-    and ``1 / (lambda - 1)`` above; each sum is one ``matmul`` of the powers with a table
-    of coefficients, so the graph stays small where ``a`` changes at every call. The terms
-    that depend only on ``a`` are computed once, outside the root finders.
+    ``lambda - 1`` (Temme, 1979; DLMF 8.12), from its series in ``lambda - 1`` below
+    ``TEMME_LM1_SERIES`` (0.1 in float32, 0.01 in float64). ``TEMME_TERMS`` terms (3 in
+    float32, 6 in float64) leave less than the dtype's rounding from ``a = 300``. ``C_k``
+    is a Taylor series in ``eta`` for ``|eta| <= TEMME_ETA_SPLIT`` and its closed form in
+    ``1 / eta`` and ``1 / (lambda - 1)`` above; each sum is one ``matmul`` of the powers
+    with a table of coefficients, so the graph stays small where ``a`` changes at every
+    call. The terms that depend only on ``a`` are computed once, outside the root
+    finders.
     """
 
     def __init__(self, a: Tensor) -> None:
@@ -512,6 +521,7 @@ class _TemmeAt:
         self.taylor = table([list(row[:n_terms]) for row in _TEMME_TAYLOR[:k_terms]])
         self.inv_l = table([list(row) + [0.0] * (self.width - len(row)) for row in rows])
         self.eta_coef = torch.tensor(_TEMME_ETA[:k_terms], dtype=dtype, device=device)
+        self.lm1_series = TEMME_LM1_SERIES.get(dtype, TEMME_LM1_SERIES[torch.float64])
         self.a, self.sqrt_a = a, torch.sqrt(a)
         self.a_powers = _powers(1 / a, 0, k_terms)
         self.log_norm = -0.5 * torch.log(2 * math.pi * a)
@@ -521,14 +531,14 @@ class _TemmeAt:
         a = self.a
         x = x.clamp(min=torch.finfo(x.dtype).tiny)
         lm1 = (x - a) / a  # x - a is exact where x is near a
-        series = lm1.clamp(-0.01, 0.01)
+        series = lm1.clamp(-self.lm1_series, self.lm1_series)
         poly = torch.zeros_like(series)
         for m in range(8, -1, -1):  # lm1 - log1p(lm1) = lm1^2 sum_m (-1)^m lm1^m / (m + 2)
             poly = (-1) ** m / (m + 2) + series * poly
         # Each branch sees only arguments where it is smooth, so that the gradient that
         # torch.where sends through the branch it does not select stays finite (0, not
         # 0 * inf): near x = a, eta = lm1 sqrt(2 poly) has no square root of 0.
-        close = lm1.abs() < 0.01
+        close = lm1.abs() < self.lm1_series
         lm1_far = torch.where(close, torch.ones_like(lm1), lm1)
         x_far = torch.where(close, 2 * a, x)
         low = x_far < a / 2
@@ -688,8 +698,7 @@ def gammainc(a: Tensor, x: Tensor) -> Tensor:
     (:class:`_TemmeAt`, design 0021). Absolute error in float64 below 1e-10 for
     ``a < 300`` and 2e-15 from ``a = 300``; in float32 below 3.1e-5, reached far in the
     upper tail, where the prefactor and the log of the sum cancel in the exponent, and
-    below 4e-6 from ``a = 300``, reached just beyond ``|x/a - 1| = 0.01``, where ``eta``
-    leaves its series for ``x/a - 1 - log1p(x/a - 1)``, a difference that loses digits.
+    below 3e-7 from ``a = 300``.
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
     return gammainc_at(a)(x)
@@ -715,7 +724,7 @@ def log_gammainc_pair(a: Tensor, x: Tensor) -> tuple[Tensor, Tensor]:
     in float64 for ``a`` from 0.05 to 299 and ``x`` a normal float (design 0004, P2;
     design 0009, F1): the sum of 120 (float32) or 180 (float64) log terms keeps ``log P``
     to about 1e-12, and
-    ``1 - P`` near the split multiplies that by ``P / Q``. From ``a = 300``, 3e-5 in
+    ``1 - P`` near the split multiplies that by ``P / Q``. From ``a = 300``, 3e-6 in
     float32 and 5e-14 in float64, relative to ``max(1, |log|)``. ONNX-safe.
     """
     a, x = torch.broadcast_tensors(a, x)  # type: ignore[no-untyped-call]
